@@ -1,0 +1,1657 @@
+package com.competitivewords.app.data
+
+import android.content.Context
+import com.competitivewords.app.network.NetworkSettings
+import com.competitivewords.app.network.WireCodec
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.app.ui.theme.TileTheme
+import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.engine.AchievementEngine
+import com.competitivewords.core.engine.AchievementId
+import com.competitivewords.core.engine.AchievementStatsSnapshot
+import com.competitivewords.core.engine.AiLadderProgress
+import com.competitivewords.core.engine.DuplicateMatchEngine
+import com.competitivewords.core.engine.PlayerAnalyticsEngine
+import com.competitivewords.core.engine.WordBankEntry
+import com.competitivewords.core.model.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class MatchHistoryEntry(
+    val matchId: String,
+    val rulesetName: String,
+    val boardSizeLabel: String,
+    val topologyLabel: String,
+    val completedEpochMs: Long,
+    val playerNamesBySeat: Map<Int, String>,
+    val playerIdsBySeat: Map<Int, String>,
+    val finalScores: Map<Int, Int>,
+    val highestWord: String,
+    val highestWordScore: Int,
+    val totalTurns: Int,
+    val endReason: String,
+    val finalBoard: Board? = null,
+    val turnSummaries: List<String> = emptyList(),
+    val playTurnRecords: List<TurnRecord> = emptyList(),
+    val rackSize: Int = 7,
+    val fullRackBonus: Int = 50,
+    val initialBagTiles: List<Tile> = emptyList(),
+    val rulesetSnapshot: Ruleset? = null,
+    val seatsSnapshot: List<PlayerSeat> = emptyList(),
+    val isReplay: Boolean = false
+) {
+    val canReplaySameTiles: Boolean
+        get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
+}
+
+data class ActiveMatchSnapshot(
+    val state: MatchState,
+    val remainingBagTiles: List<Tile>,
+    val savedEpochMs: Long = System.currentTimeMillis(),
+    val initialBagTiles: List<Tile> = emptyList(),
+    val isReplay: Boolean = false,
+    val connectionModeName: String = "PASS_AND_PLAY",
+    val dailyIsoDate: String? = null
+) {
+    fun hasHumanOpponent(localPlayerId: String): Boolean =
+        state.seats.any { it.kind == PlayerKind.HUMAN && it.playerId != localPlayerId }
+
+    fun isLocalPlayersTurn(localPlayerId: String): Boolean =
+        state.seats.getOrNull(state.activeSeatIndex)?.playerId == localPlayerId
+
+    fun opponentNames(localPlayerId: String): List<String> =
+        state.seats.filter { it.playerId != localPlayerId }.map { it.displayName }
+}
+
+data class QuickPlaySettings(
+    val rulesetId: String = Ruleset.CLASSIC_ID,
+    val languageCode: String = "",
+    val aiTier: Int = 5,
+    val aiStyle: AiStyle = AiStyle.BALANCED,
+    val opponentCount: Int = 1,
+    val boardSizeOverride: Int = 0, // 0 = ruleset default
+    val clockModeOverride: MatchClockMode? = null, // null = ruleset default
+    val clockSecondsOverride: Int = 0
+) {
+    val isCustomized: Boolean
+        get() = this != QuickPlaySettings()
+}
+
+data class PlayerStatsSummary(
+    val matchesPlayed: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val highestScoringWord: String = "—",
+    val highestWordScore: Int = 0,
+    val averageScore: Int = 0,
+    val headToHeadWinsByPeerId: Map<String, Pair<Int, Int>> = emptyMap() // peerId -> (wins, losses)
+)
+
+data class DailyChallengeProgress(
+    val lastCompletedDate: String? = null,
+    val completedDates: Set<String> = emptySet(),
+    val bestDailyScore: Int = 0,
+    val solitaireBestScore: Int = 0
+) {
+    val totalCompleted: Int get() = completedDates.size
+    fun isDateCompleted(isoDate: String): Boolean = isoDate in completedDates || lastCompletedDate == isoDate
+}
+
+/**
+ * Atomic file-backed local persistence for Player Profile (Ed25519 keypair),
+ * saved Rulesets, reusable Word Override Lists, multi-slot paused Matches, Match History,
+ * local competitive stats, Quick Play defaults, Word Bank, Duplicate Mode stats, Onboarding state,
+ * and WebRTC Signaling/STUN/TURN NetworkSettings.
+ */
+class LocalStorageRepository(private val rootDir: File) {
+
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "competitive_words"))
+
+    init {
+        rootDir.mkdirs()
+    }
+
+    private val profileFile = File(rootDir, "player_profile.json")
+    private val rulesetsFile = File(rootDir, "rulesets.json")
+    private val overridesFile = File(rootDir, "override_lists.json")
+    private val historyFile = File(rootDir, "match_history.json")
+    private val legacyActiveMatchFile = File(rootDir, "active_match.json")
+    private val activeMatchesDir = File(rootDir, "active_matches")
+    private val quickPlayFile = File(rootDir, "quick_play_settings.json")
+    private val networkFile = File(rootDir, "network_settings.json")
+    private val dailyProgressFile = File(rootDir, "daily_progress.json")
+    private val achievementsFile = File(rootDir, "achievements.json")
+    private val wordBankFile = File(rootDir, "word_bank.json")
+    private val duplicateStatsFile = File(rootDir, "duplicate_stats.json")
+    private val onboardingFile = File(rootDir, "onboarding.json")
+
+    fun loadOrCreateProfile(defaultName: String = "Player"): PlayerProfile {
+        if (profileFile.exists()) {
+            runCatching {
+                val o = JSONObject(profileFile.readText())
+                return PlayerProfile(
+                    displayName = o.getString("displayName"),
+                    avatarColorHex = o.getLong("avatarColorHex"),
+                    publicKeyHex = o.getString("publicKeyHex"),
+                    privateKeyHex = o.getString("privateKeyHex")
+                )
+            }
+        }
+        val created = Ed25519.createProfile(defaultName.ifBlank { "Player" })
+        saveProfile(created)
+        return created
+    }
+
+    fun saveProfile(profile: PlayerProfile) {
+        val o = JSONObject().apply {
+            put("displayName", profile.displayName)
+            put("avatarColorHex", profile.avatarColorHex)
+            put("publicKeyHex", profile.publicKeyHex)
+            put("privateKeyHex", profile.privateKeyHex)
+        }
+        writeAtomic(profileFile, o.toString(2))
+    }
+
+    fun loadRulesets(): List<Ruleset> {
+        val classic = Ruleset.classic()
+        if (!rulesetsFile.exists()) return listOf(classic)
+        return runCatching {
+            val arr = JSONArray(rulesetsFile.readText())
+            val custom = (0 until arr.length())
+                .map { WireCodec.decodeRuleset(arr.getJSONObject(it)) }
+                .filterNot { it.isBuiltIn }
+            listOf(classic) + custom
+        }.getOrDefault(listOf(classic))
+    }
+
+    fun saveRuleset(ruleset: Ruleset) {
+        if (ruleset.isBuiltIn) return
+        val sanitized = ruleset.copy(
+            name = Ruleset.sanitizeName(ruleset.name).ifBlank {
+                Ruleset.autoGeneratedName(
+                    ruleset.boardWidth,
+                    ruleset.boardHeight,
+                    ruleset.topology,
+                    ruleset.bonusLayout.kind,
+                    ruleset.languageCodes
+                )
+            }
+        )
+        val custom = loadRulesets().filterNot { it.isBuiltIn || it.id == sanitized.id } + sanitized
+        val arr = JSONArray().apply { custom.forEach { put(WireCodec.encodeRuleset(it)) } }
+        writeAtomic(rulesetsFile, arr.toString(2))
+    }
+
+    fun deleteRuleset(rulesetId: String) {
+        if (rulesetId == Ruleset.CLASSIC_ID) return
+        val remaining = loadRulesets().filterNot { it.isBuiltIn || it.id == rulesetId }
+        val arr = JSONArray().apply { remaining.forEach { put(WireCodec.encodeRuleset(it)) } }
+        writeAtomic(rulesetsFile, arr.toString(2))
+    }
+
+    fun loadOverrideLists(): List<WordOverrideList> {
+        if (!overridesFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(overridesFile.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val added = buildSet {
+                    val a = o.optJSONArray("added") ?: JSONArray()
+                    for (j in 0 until a.length()) add(a.getString(j))
+                }
+                val banned = buildSet {
+                    val b = o.optJSONArray("banned") ?: JSONArray()
+                    for (j in 0 until b.length()) add(b.getString(j))
+                }
+                WordOverrideList(o.getString("id"), o.getString("name"), added, banned)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveOverrideList(list: WordOverrideList) {
+        val existing = loadOverrideLists().filterNot { it.id == list.id } + list
+        val arr = JSONArray().apply {
+            existing.forEach { item ->
+                put(JSONObject().apply {
+                    put("id", item.id)
+                    put("name", item.name)
+                    put("added", JSONArray(item.addedWords.toList()))
+                    put("banned", JSONArray(item.bannedWords.toList()))
+                })
+            }
+        }
+        writeAtomic(overridesFile, arr.toString(2))
+    }
+
+    fun loadHistory(): List<MatchHistoryEntry> {
+        if (!historyFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(historyFile.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val names = buildMap { o.getJSONObject("names").let { n -> n.keys().forEach { put(it.toInt(), n.getString(it)) } } }
+                val pids = buildMap { o.getJSONObject("pids").let { n -> n.keys().forEach { put(it.toInt(), n.getString(it)) } } }
+                val scores = buildMap { o.getJSONObject("scores").let { n -> n.keys().forEach { put(it.toInt(), n.getInt(it)) } } }
+                val board = o.optJSONObject("board")?.let { decodeBoardSnapshot(it) }
+                val summaries = o.optJSONArray("turnSummaries")?.let { ts ->
+                    (0 until ts.length()).map { idx -> ts.getString(idx) }
+                } ?: emptyList()
+                val playRecords = o.optJSONArray("playRecords")?.let { pr ->
+                    decodePlayTurnRecords(pr)
+                } ?: emptyList()
+                val initialBag = o.optJSONArray("initialBag")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx -> runCatching { decodeTile(arr.getJSONObject(idx)) }.getOrNull() }
+                } ?: emptyList()
+                val rulesetSnap = o.optJSONObject("rulesetSnap")?.let { ro ->
+                    runCatching { WireCodec.decodeRuleset(ro) }.getOrNull()
+                }
+                val seatsSnap = o.optJSONArray("seatsSnap")?.let { sa ->
+                    (0 until sa.length()).mapNotNull { idx -> runCatching { decodeSeat(sa.getJSONObject(idx)) }.getOrNull() }
+                } ?: emptyList()
+                MatchHistoryEntry(
+                    matchId = o.getString("matchId"),
+                    rulesetName = o.getString("rulesetName"),
+                    boardSizeLabel = o.getString("boardSize"),
+                    topologyLabel = o.getString("topology"),
+                    completedEpochMs = o.getLong("completed"),
+                    playerNamesBySeat = names,
+                    playerIdsBySeat = pids,
+                    finalScores = scores,
+                    highestWord = o.optString("bestWord", "—"),
+                    highestWordScore = o.optInt("bestWordScore", 0),
+                    totalTurns = o.optInt("turns", 0),
+                    endReason = o.optString("reason", ""),
+                    finalBoard = board,
+                    turnSummaries = summaries,
+                    playTurnRecords = playRecords,
+                    rackSize = o.optInt("rackSize", 7),
+                    fullRackBonus = o.optInt("fullRackBonus", 50),
+                    initialBagTiles = initialBag,
+                    rulesetSnapshot = rulesetSnap,
+                    seatsSnapshot = seatsSnap,
+                    isReplay = o.optBoolean("isReplay", false)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordCompletedMatch(
+        state: MatchState,
+        initialBagTiles: List<Tile> = emptyList(),
+        isReplay: Boolean = false
+    ) {
+        val bestWord = state.turnHistory.flatMap { it.formedWords }.maxByOrNull { it.score }
+        val namesBySeat = state.seats.associate { it.seatIndex to it.displayName }
+        val summaries = state.turnHistory.map { rec ->
+            val actor = namesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+            when (val act = rec.action) {
+                is TurnAction.PlayWords -> {
+                    val words = rec.formedWords.joinToString(", ") { it.word }
+                    "#${rec.turnNumber} $actor: $words (+${rec.scoreDelta})"
+                }
+                is TurnAction.TileSwap -> "#${rec.turnNumber} $actor: Swapped ${act.tileIds.size} tile(s)"
+                is TurnAction.Pass -> "#${rec.turnNumber} $actor: Pass"
+                is TurnAction.Resign -> "#${rec.turnNumber} $actor: Resigned"
+            }
+        }
+        val playRecords = state.turnHistory.filter { it.action is TurnAction.PlayWords }
+        val entry = MatchHistoryEntry(
+            matchId = state.matchId,
+            rulesetName = state.ruleset.name,
+            boardSizeLabel = "${state.ruleset.boardWidth}×${state.ruleset.boardHeight}",
+            topologyLabel = state.ruleset.topology.label,
+            completedEpochMs = System.currentTimeMillis(),
+            playerNamesBySeat = namesBySeat,
+            playerIdsBySeat = state.seats.associate { it.seatIndex to it.playerId },
+            finalScores = state.scores,
+            highestWord = bestWord?.word ?: "—",
+            highestWordScore = bestWord?.score ?: 0,
+            totalTurns = state.turnHistory.size,
+            endReason = state.endReason ?: "Finished",
+            finalBoard = state.board,
+            turnSummaries = summaries,
+            playTurnRecords = playRecords,
+            rackSize = state.ruleset.rackSize,
+            fullRackBonus = state.ruleset.fullRackBonus,
+            initialBagTiles = initialBagTiles,
+            rulesetSnapshot = state.ruleset,
+            seatsSnapshot = state.seats,
+            isReplay = isReplay
+        )
+        val updated = listOf(entry) + loadHistory().filterNot { it.matchId == entry.matchId }
+        val arr = JSONArray().apply {
+            updated.forEach { e ->
+                put(JSONObject().apply {
+                    put("matchId", e.matchId)
+                    put("rulesetName", e.rulesetName)
+                    put("boardSize", e.boardSizeLabel)
+                    put("topology", e.topologyLabel)
+                    put("completed", e.completedEpochMs)
+                    put("names", JSONObject().apply { e.playerNamesBySeat.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("pids", JSONObject().apply { e.playerIdsBySeat.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("scores", JSONObject().apply { e.finalScores.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("bestWord", e.highestWord)
+                    put("bestWordScore", e.highestWordScore)
+                    put("turns", e.totalTurns)
+                    put("reason", e.endReason)
+                    e.finalBoard?.let { put("board", encodeBoardSnapshot(it)) }
+                    put("turnSummaries", JSONArray(e.turnSummaries))
+                    put("playRecords", encodePlayTurnRecords(e.playTurnRecords))
+                    put("rackSize", e.rackSize)
+                    put("fullRackBonus", e.fullRackBonus)
+                    if (e.initialBagTiles.isNotEmpty()) {
+                        put("initialBag", JSONArray().apply { e.initialBagTiles.forEach { put(encodeTile(it)) } })
+                    }
+                    e.rulesetSnapshot?.let { put("rulesetSnap", WireCodec.encodeRuleset(it)) }
+                    if (e.seatsSnapshot.isNotEmpty()) {
+                        put("seatsSnap", JSONArray().apply { e.seatsSnapshot.forEach { put(encodeSeat(it)) } })
+                    }
+                    if (e.isReplay) {
+                        put("isReplay", true)
+                    }
+                })
+            }
+        }
+        writeAtomic(historyFile, arr.toString(2))
+    }
+
+    private fun encodePlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
+        for (rec in records) {
+            val play = rec.action as? TurnAction.PlayWords ?: continue
+            put(JSONObject().apply {
+                put("turn", rec.turnNumber)
+                put("seat", rec.seatIndex)
+                put("pid", rec.playerId)
+                put("delta", rec.scoreDelta)
+                put("ts", rec.timestampEpochMs)
+                put("placements", JSONArray().apply {
+                    for (p in play.placements) {
+                        put(JSONObject().apply {
+                            put("x", p.coord.x)
+                            put("y", p.coord.y)
+                            put("id", p.tileId)
+                            p.assignedBlankSymbol?.let { put("asgn", it) }
+                        })
+                    }
+                })
+                put("words", JSONArray().apply {
+                    for (fw in rec.formedWords) {
+                        put(JSONObject().apply {
+                            put("w", fw.word)
+                            put("axis", fw.axis.name)
+                            put("score", fw.score)
+                            put("loop", fw.isClosedLoop)
+                            put("coords", JSONArray().apply {
+                                for (c in fw.coords) {
+                                    put(JSONObject().apply { put("x", c.x); put("y", c.y) })
+                                }
+                            })
+                        })
+                    }
+                })
+            })
+        }
+    }
+
+    private fun decodePlayTurnRecords(arr: JSONArray): List<TurnRecord> = runCatching {
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val placements = buildList {
+                    val pa = o.optJSONArray("placements") ?: JSONArray()
+                    for (j in 0 until pa.length()) {
+                        val po = pa.getJSONObject(j)
+                        add(
+                            TilePlacementInput(
+                                coord = Coord(po.getInt("x"), po.getInt("y")),
+                                tileId = po.optInt("id", 0),
+                                assignedBlankSymbol = po.optString("asgn").takeIf { it.isNotEmpty() }
+                            )
+                        )
+                    }
+                }
+                val words = buildList {
+                    val wa = o.optJSONArray("words") ?: JSONArray()
+                    for (j in 0 until wa.length()) {
+                        val wo = wa.getJSONObject(j)
+                        val coords = buildList {
+                            val ca = wo.optJSONArray("coords") ?: JSONArray()
+                            for (k in 0 until ca.length()) {
+                                val co = ca.getJSONObject(k)
+                                add(Coord(co.getInt("x"), co.getInt("y")))
+                            }
+                        }
+                        add(
+                            FormedWord(
+                                word = wo.getString("w"),
+                                axis = runCatching { Axis.valueOf(wo.getString("axis")) }.getOrDefault(Axis.HORIZONTAL),
+                                coords = coords,
+                                score = wo.getInt("score"),
+                                isClosedLoop = wo.optBoolean("loop", false)
+                            )
+                        )
+                    }
+                }
+                add(
+                    TurnRecord(
+                        turnNumber = o.getInt("turn"),
+                        seatIndex = o.getInt("seat"),
+                        playerId = o.optString("pid", ""),
+                        action = TurnAction.PlayWords(placements),
+                        formedWords = words,
+                        scoreDelta = o.optInt("delta", 0),
+                        timestampEpochMs = o.optLong("ts", 0L)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeBoardSnapshot(board: Board): JSONObject = JSONObject().apply {
+        put("w", board.width)
+        put("h", board.height)
+        put("wrapH", board.topology.wrapHorizontal)
+        put("wrapV", board.topology.wrapVertical)
+        put("bonuses", JSONArray().apply {
+            for ((coord, bonus) in board.bonusSquares) {
+                if (bonus != BonusSquareType.NONE) {
+                    put(JSONObject().apply {
+                        put("x", coord.x); put("y", coord.y); put("b", bonus.name)
+                    })
+                }
+            }
+        })
+        put("tiles", JSONArray().apply {
+            for ((coord, placed) in board.placedTiles) {
+                put(JSONObject().apply {
+                    put("x", coord.x)
+                    put("y", coord.y)
+                    put("id", placed.tile.id)
+                    put("sym", placed.tile.symbol)
+                    put("pts", placed.tile.points)
+                    put("blk", placed.tile.isBlank)
+                    placed.tile.assignedBlankSymbol?.let { put("asgn", it) }
+                    put("turn", placed.placedOnTurn)
+                })
+            }
+        })
+    }
+
+    private fun decodeBoardSnapshot(o: JSONObject): Board? = runCatching {
+        val w = o.getInt("w")
+        val h = o.getInt("h")
+        val topology = BoardTopology(o.optBoolean("wrapH", false), o.optBoolean("wrapV", false))
+        val bonuses = HashMap<Coord, BonusSquareType>()
+        o.optJSONArray("bonuses")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val bo = arr.getJSONObject(i)
+                bonuses[Coord(bo.getInt("x"), bo.getInt("y"))] = BonusSquareType.valueOf(bo.getString("b"))
+            }
+        }
+        val placed = HashMap<Coord, PlacedTile>()
+        o.optJSONArray("tiles")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val to = arr.getJSONObject(i)
+                val coord = Coord(to.getInt("x"), to.getInt("y"))
+                val tile = Tile(
+                    id = to.getInt("id"),
+                    symbol = to.getString("sym"),
+                    points = to.getInt("pts"),
+                    isBlank = to.optBoolean("blk", false),
+                    assignedBlankSymbol = to.optString("asgn").takeIf { it.isNotEmpty() }
+                )
+                placed[coord] = PlacedTile(coord, tile, to.optInt("turn", 0))
+            }
+        }
+        Board(
+            width = w,
+            height = h,
+            topology = topology,
+            startZone = StartZone.forDimensions(w, h),
+            bonusSquares = bonuses,
+            placedTiles = placed
+        )
+    }.getOrNull()
+
+    fun computeStats(localPublicKeyHex: String): PlayerStatsSummary {
+        val history = loadHistory()
+        if (history.isEmpty()) return PlayerStatsSummary()
+        var wins = 0
+        var losses = 0
+        var totalMyScore = 0
+        var myCount = 0
+        var bestWord = "—"
+        var bestWordScore = 0
+        val h2h = HashMap<String, Pair<Int, Int>>()
+
+        for (entry in history) {
+            val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key ?: continue
+            val myScore = entry.finalScores[mySeat] ?: 0
+            val maxScore = entry.finalScores.values.maxOrNull() ?: 0
+            val won = myScore >= maxScore
+            if (won) wins++ else losses++
+            totalMyScore += myScore
+            myCount++
+            if (entry.highestWordScore > bestWordScore) {
+                bestWordScore = entry.highestWordScore
+                bestWord = entry.highestWord
+            }
+            for ((seat, pid) in entry.playerIdsBySeat) {
+                if (seat != mySeat) {
+                    val prev = h2h[pid] ?: (0 to 0)
+                    h2h[pid] = if (won) (prev.first + 1 to prev.second) else (prev.first to prev.second + 1)
+                }
+            }
+        }
+        return PlayerStatsSummary(
+            matchesPlayed = myCount,
+            wins = wins,
+            losses = losses,
+            highestScoringWord = bestWord,
+            highestWordScore = bestWordScore,
+            averageScore = if (myCount > 0) totalMyScore / myCount else 0,
+            headToHeadWinsByPeerId = h2h
+        )
+    }
+
+    fun loadNetworkSettings(): NetworkSettings {
+        if (!networkFile.exists()) return NetworkSettings()
+        return runCatching {
+            val o = JSONObject(networkFile.readText())
+            val stuns = o.optJSONArray("stuns")?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                ?: NetworkSettings().stunUrls
+            NetworkSettings(
+                signalingServerUrl = o.optString("signalingUrl", NetworkSettings().signalingServerUrl),
+                stunUrls = stuns,
+                turnUrl = o.optString("turnUrl", ""),
+                turnUsername = o.optString("turnUser", ""),
+                turnCredential = o.optString("turnCred", "")
+            )
+        }.getOrDefault(NetworkSettings())
+    }
+
+    fun saveNetworkSettings(settings: NetworkSettings) {
+        val o = JSONObject().apply {
+            put("signalingUrl", settings.signalingServerUrl)
+            put("stuns", JSONArray(settings.stunUrls))
+            put("turnUrl", settings.turnUrl)
+            put("turnUser", settings.turnUsername)
+            put("turnCred", settings.turnCredential)
+        }
+        writeAtomic(networkFile, o.toString(2))
+    }
+
+    fun computeAnalytics(localPublicKeyHex: String): PlayerAnalyticsEngine.AnalyticsReport {
+        val history = loadHistory()
+        if (history.isEmpty()) return PlayerAnalyticsEngine.AnalyticsReport()
+        val records = history.mapNotNull { entry ->
+            val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key
+                ?: return@mapNotNull null
+            val myScore = entry.finalScores[mySeat] ?: 0
+            val opponents = entry.playerIdsBySeat
+                .filterKeys { it != mySeat }
+                .map { (seat, pid) ->
+                    val tier = if (pid.startsWith("ai-tier-")) pid.removePrefix("ai-tier-").toIntOrNull() else null
+                    PlayerAnalyticsEngine.OpponentSummary(
+                        peerId = pid,
+                        displayName = entry.playerNamesBySeat[seat] ?: "Opponent",
+                        aiTier = tier
+                    )
+                }
+            val topOppScore = entry.finalScores
+                .filterKeys { it != mySeat }
+                .values
+                .maxOrNull()
+            PlayerAnalyticsEngine.CompletedMatchRecord(
+                matchId = entry.matchId,
+                completedEpochMs = entry.completedEpochMs,
+                topologyLabel = entry.topologyLabel,
+                boardSizeLabel = entry.boardSizeLabel,
+                myScore = myScore,
+                topOpponentScore = topOppScore,
+                opponents = opponents,
+                highestWord = entry.highestWord,
+                highestWordScore = entry.highestWordScore,
+                isReplay = entry.isReplay
+            )
+        }
+        return PlayerAnalyticsEngine.compute(records)
+    }
+
+    fun computeAiLadderProgress(localPublicKeyHex: String): AiLadderProgress {
+        val beaten = HashSet<Int>()
+        for (entry in loadHistory()) {
+            val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPublicKeyHex }?.key ?: continue
+            if (entry.playerIdsBySeat.size <= 1) continue
+            val myScore = entry.finalScores[mySeat] ?: 0
+            val maxScore = entry.finalScores.values.maxOrNull() ?: 0
+            if (myScore >= maxScore) {
+                for ((seat, pid) in entry.playerIdsBySeat) {
+                    if (seat != mySeat && pid.startsWith("ai-tier-")) {
+                        pid.removePrefix("ai-tier-").toIntOrNull()?.let { beaten += it }
+                    }
+                }
+            }
+        }
+        return AiLadderProgress(beatenLevels = beaten)
+    }
+
+    fun loadAccessibilitySettings(): AccessibilitySettings {
+        val file = File(rootDir, "accessibility_settings.json")
+        if (!file.exists()) return AccessibilitySettings()
+        return runCatching {
+            val o = JSONObject(file.readText())
+            val boardTheme = runCatching {
+                BoardTheme.valueOf(o.optString("boardTheme", BoardTheme.CLASSIC_IVORY.name))
+            }.getOrDefault(BoardTheme.CLASSIC_IVORY)
+            val tileTheme = if (o.has("tileTheme")) {
+                runCatching { TileTheme.valueOf(o.optString("tileTheme", TileTheme.CLASSIC_IVORY.name)) }
+                    .getOrDefault(TileTheme.CLASSIC_IVORY)
+            } else {
+                // Clean migration for legacy BoardTheme-only preferences (Issue #55)
+                when (boardTheme) {
+                    BoardTheme.WARM_WALNUT -> TileTheme.WARM_WOOD
+                    BoardTheme.MIDNIGHT_OBSIDIAN -> TileTheme.OCEAN_PORCELAIN
+                    else -> TileTheme.CLASSIC_IVORY
+                }
+            }
+            AccessibilitySettings(
+                themePreference = runCatching {
+                    ThemePreference.valueOf(o.optString("theme", ThemePreference.SYSTEM.name))
+                }.getOrDefault(ThemePreference.SYSTEM),
+                boardTheme = boardTheme,
+                tileTheme = tileTheme,
+                highContrast = o.optBoolean("highContrast", false),
+                fontScaleMultiplier = o.optDouble("fontScale", 1.0).toFloat().coerceIn(1.0f, 1.8f),
+                showZoomControls = o.optBoolean("showZoomControls", true),
+                showStepHints = o.optBoolean("showStepHints", true),
+                enableDragAndDrop = o.optBoolean("enableDragAndDrop", true),
+                enableAiMessages = o.optBoolean("enableAiMessages", true),
+                enableHaptics = o.optBoolean("enableHaptics", true),
+                enableSoundEffects = o.optBoolean("enableSoundEffects", false),
+                appLanguageCode = o.optString("appLanguage", "")
+            )
+        }.getOrDefault(AccessibilitySettings())
+    }
+
+    fun saveAccessibilitySettings(settings: AccessibilitySettings) {
+        val file = File(rootDir, "accessibility_settings.json")
+        val o = JSONObject().apply {
+            put("theme", settings.themePreference.name)
+            put("boardTheme", settings.boardTheme.name)
+            put("tileTheme", settings.tileTheme.name)
+            put("highContrast", settings.highContrast)
+            put("fontScale", settings.fontScaleMultiplier.toDouble())
+            put("showZoomControls", settings.showZoomControls)
+            put("showStepHints", settings.showStepHints)
+            put("enableDragAndDrop", settings.enableDragAndDrop)
+            put("enableAiMessages", settings.enableAiMessages)
+            put("enableHaptics", settings.enableHaptics)
+            put("enableSoundEffects", settings.enableSoundEffects)
+            put("appLanguage", settings.appLanguageCode)
+        }
+        writeAtomic(file, o.toString(2))
+    }
+
+    // ---- Customizable Quick Play Defaults (Issue #53) ----
+
+    fun loadQuickPlaySettings(): QuickPlaySettings {
+        if (!quickPlayFile.exists()) return QuickPlaySettings()
+        return runCatching {
+            val o = JSONObject(quickPlayFile.readText())
+            val clockMode = o.optString("clockMode", "").takeIf { it.isNotBlank() }?.let {
+                runCatching { MatchClockMode.valueOf(it) }.getOrNull()
+            }
+            QuickPlaySettings(
+                rulesetId = o.optString("rulesetId", Ruleset.CLASSIC_ID).ifBlank { Ruleset.CLASSIC_ID },
+                languageCode = o.optString("languageCode", ""),
+                aiTier = o.optInt("aiTier", 5).coerceIn(1, 12),
+                aiStyle = runCatching { AiStyle.valueOf(o.optString("aiStyle", AiStyle.BALANCED.name)) }
+                    .getOrDefault(AiStyle.BALANCED),
+                opponentCount = o.optInt("opponentCount", 1).coerceIn(1, 3),
+                boardSizeOverride = o.optInt("boardSizeOverride", 0).let { if (it == 0) 0 else it.coerceIn(4, 100) },
+                clockModeOverride = clockMode,
+                clockSecondsOverride = o.optInt("clockSecondsOverride", 0).coerceAtLeast(0)
+            )
+        }.getOrDefault(QuickPlaySettings())
+    }
+
+    fun saveQuickPlaySettings(settings: QuickPlaySettings) {
+        val o = JSONObject().apply {
+            put("rulesetId", settings.rulesetId)
+            put("languageCode", settings.languageCode)
+            put("aiTier", settings.aiTier.coerceIn(1, 12))
+            put("aiStyle", settings.aiStyle.name)
+            put("opponentCount", settings.opponentCount.coerceIn(1, 3))
+            put("boardSizeOverride", settings.boardSizeOverride)
+            settings.clockModeOverride?.let { put("clockMode", it.name) }
+            put("clockSecondsOverride", settings.clockSecondsOverride)
+        }
+        writeAtomic(quickPlayFile, o.toString(2))
+    }
+
+    fun resetQuickPlaySettings(): QuickPlaySettings {
+        val defaults = QuickPlaySettings()
+        saveQuickPlaySettings(defaults)
+        return defaults
+    }
+
+    // ---- Multi-Slot In-Progress Matches Persistence (Issue #56) ----
+
+    private fun matchSlotFile(matchId: String): File {
+        val safeName = matchId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "match" }
+        return File(activeMatchesDir, "$safeName.json")
+    }
+
+    private fun migrateLegacyActiveMatchIfNeeded() {
+        if (!legacyActiveMatchFile.exists()) return
+        runCatching {
+            val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
+            if (snap != null) {
+                activeMatchesDir.mkdirs()
+                val target = matchSlotFile(snap.state.matchId)
+                if (!target.exists()) {
+                    writeAtomic(target, encodeActiveMatchSnapshot(snap).toString())
+                }
+            }
+            legacyActiveMatchFile.delete()
+        }
+    }
+
+    fun saveInProgressMatch(snapshot: ActiveMatchSnapshot) {
+        migrateLegacyActiveMatchIfNeeded()
+        val state = snapshot.state
+        if (state.status == MatchStatus.FINISHED || state.status == MatchStatus.ABORTED) {
+            deleteInProgressMatch(state.matchId)
+            return
+        }
+        activeMatchesDir.mkdirs()
+        writeAtomic(matchSlotFile(state.matchId), encodeActiveMatchSnapshot(snapshot).toString())
+    }
+
+    fun loadInProgressMatches(localPlayerId: String? = null): List<ActiveMatchSnapshot> {
+        migrateLegacyActiveMatchIfNeeded()
+        if (!activeMatchesDir.exists()) return emptyList()
+        val files = activeMatchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
+        val snapshots = files.mapNotNull { file ->
+            runCatching { decodeActiveMatchSnapshot(JSONObject(file.readText())) }.getOrNull()
+        }
+        return if (localPlayerId != null) {
+            snapshots.sortedWith(
+                compareByDescending<ActiveMatchSnapshot> { it.hasHumanOpponent(localPlayerId) }
+                    .thenByDescending { it.isLocalPlayersTurn(localPlayerId) }
+                    .thenByDescending { it.savedEpochMs }
+            )
+        } else {
+            snapshots.sortedByDescending { it.savedEpochMs }
+        }
+    }
+
+    fun loadInProgressMatch(matchId: String): ActiveMatchSnapshot? {
+        migrateLegacyActiveMatchIfNeeded()
+        val direct = matchSlotFile(matchId)
+        if (direct.exists()) {
+            return runCatching { decodeActiveMatchSnapshot(JSONObject(direct.readText())) }.getOrNull()
+        }
+        return loadInProgressMatches().firstOrNull { it.state.matchId == matchId }
+    }
+
+    fun deleteInProgressMatch(matchId: String) {
+        migrateLegacyActiveMatchIfNeeded()
+        val direct = matchSlotFile(matchId)
+        if (direct.exists()) {
+            runCatching { direct.delete() }
+        }
+        if (legacyActiveMatchFile.exists()) {
+            runCatching {
+                val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
+                if (snap == null || snap.state.matchId == matchId) legacyActiveMatchFile.delete()
+            }
+        }
+    }
+
+    fun isAtSavedMatchCapacity(excludingMatchId: String? = null): Boolean {
+        val current = loadInProgressMatches()
+        if (excludingMatchId != null && current.any { it.state.matchId == excludingMatchId }) {
+            return false
+        }
+        return current.size >= MAX_SAVED_IN_PROGRESS_MATCHES
+    }
+
+    fun saveActiveMatch(
+        state: MatchState,
+        remainingBagTiles: List<Tile>,
+        initialBagTiles: List<Tile> = emptyList(),
+        isReplay: Boolean = false,
+        connectionModeName: String = "PASS_AND_PLAY",
+        dailyIsoDate: String? = null
+    ) {
+        if (state.status == MatchStatus.FINISHED || state.status == MatchStatus.ABORTED) {
+            deleteInProgressMatch(state.matchId)
+            return
+        }
+        saveInProgressMatch(
+            ActiveMatchSnapshot(
+                state = state,
+                remainingBagTiles = remainingBagTiles,
+                savedEpochMs = System.currentTimeMillis(),
+                initialBagTiles = initialBagTiles,
+                isReplay = isReplay,
+                connectionModeName = connectionModeName,
+                dailyIsoDate = dailyIsoDate
+            )
+        )
+    }
+
+    fun loadActiveMatch(): ActiveMatchSnapshot? = loadInProgressMatches().firstOrNull()
+
+    fun clearActiveMatch(matchId: String? = null) {
+        if (matchId != null) {
+            deleteInProgressMatch(matchId)
+        } else {
+            migrateLegacyActiveMatchIfNeeded()
+            activeMatchesDir.listFiles()?.forEach { runCatching { it.delete() } }
+            if (legacyActiveMatchFile.exists()) runCatching { legacyActiveMatchFile.delete() }
+        }
+    }
+
+    // ---- Personal Word Bank (Issue #41) ----
+
+    fun loadWordBank(): List<WordBankEntry> {
+        if (!wordBankFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(wordBankFile.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                WordBankEntry(
+                    word = o.getString("word"),
+                    languageCode = o.optString("lang", "en"),
+                    bestScore = o.optInt("bestScore", 0),
+                    note = o.optString("note", ""),
+                    addedEpochMs = o.optLong("added", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveWordBank(entries: List<WordBankEntry>) {
+        val arr = JSONArray().apply {
+            entries.forEach { e ->
+                put(JSONObject().apply {
+                    put("word", e.word)
+                    put("lang", e.languageCode)
+                    put("bestScore", e.bestScore)
+                    put("note", e.note)
+                    put("added", e.addedEpochMs)
+                })
+            }
+        }
+        writeAtomic(wordBankFile, arr.toString(2))
+    }
+
+    // ---- Duplicate Mode Stats (Issue #39) ----
+
+    fun loadDuplicateStats(): DuplicateMatchEngine.DuplicateStatsSummary {
+        if (!duplicateStatsFile.exists()) return DuplicateMatchEngine.DuplicateStatsSummary()
+        return runCatching {
+            val o = JSONObject(duplicateStatsFile.readText())
+            DuplicateMatchEngine.DuplicateStatsSummary(
+                matchesCompleted = o.optInt("matchesCompleted", 0),
+                bestEfficiencyPercent = o.optInt("bestEfficiencyPercent", 0),
+                bestHumanScore = o.optInt("bestHumanScore", 0),
+                totalRoundsPlayed = o.optInt("totalRoundsPlayed", 0)
+            )
+        }.getOrDefault(DuplicateMatchEngine.DuplicateStatsSummary())
+    }
+
+    fun recordDuplicateFinished(session: DuplicateMatchEngine.DuplicateSession): DuplicateMatchEngine.DuplicateStatsSummary {
+        val next = loadDuplicateStats().recordFinishedSession(session)
+        val o = JSONObject().apply {
+            put("matchesCompleted", next.matchesCompleted)
+            put("bestEfficiencyPercent", next.bestEfficiencyPercent)
+            put("bestHumanScore", next.bestHumanScore)
+            put("totalRoundsPlayed", next.totalRoundsPlayed)
+        }
+        writeAtomic(duplicateStatsFile, o.toString(2))
+        return next
+    }
+
+    // ---- First-Time Onboarding Flag (Issue #42) ----
+
+    fun hasCompletedOnboarding(): Boolean {
+        if (onboardingFile.exists()) {
+            return runCatching { JSONObject(onboardingFile.readText()).optBoolean("done", false) }.getOrDefault(false)
+        }
+        // Returning users who already have match history skip onboarding automatically
+        return loadHistory().isNotEmpty()
+    }
+
+    fun markOnboardingCompleted() {
+        val o = JSONObject().apply {
+            put("done", true)
+            put("completedAt", System.currentTimeMillis())
+        }
+        writeAtomic(onboardingFile, o.toString(2))
+    }
+
+    fun loadDailyProgress(): DailyChallengeProgress {
+        if (!dailyProgressFile.exists()) return DailyChallengeProgress()
+        return runCatching {
+            val o = JSONObject(dailyProgressFile.readText())
+            val lastDate = o.optString("lastCompletedDate", "").takeIf { it.isNotBlank() }
+            val dates = buildSet {
+                o.optJSONArray("completedDates")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val d = arr.optString(i, "")
+                        if (d.isNotBlank()) add(d)
+                    }
+                }
+                if (lastDate != null) add(lastDate)
+            }
+            DailyChallengeProgress(
+                lastCompletedDate = lastDate,
+                completedDates = dates,
+                bestDailyScore = o.optInt("bestDailyScore", 0),
+                solitaireBestScore = o.optInt("solitaireBestScore", 0)
+            )
+        }.getOrDefault(DailyChallengeProgress())
+    }
+
+    fun recordDailyCompletion(isoDate: String, score: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val updated = cur.copy(
+            lastCompletedDate = isoDate,
+            completedDates = cur.completedDates + isoDate,
+            bestDailyScore = maxOf(cur.bestDailyScore, score)
+        )
+        saveDailyProgress(updated)
+        return updated
+    }
+
+    fun recordSolitaireScore(score: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val updated = cur.copy(solitaireBestScore = maxOf(cur.solitaireBestScore, score))
+        saveDailyProgress(updated)
+        return updated
+    }
+
+    private fun saveDailyProgress(progress: DailyChallengeProgress) {
+        val o = JSONObject().apply {
+            progress.lastCompletedDate?.let { put("lastCompletedDate", it) }
+            put("completedDates", JSONArray(progress.completedDates.sorted()))
+            put("bestDailyScore", progress.bestDailyScore)
+            put("solitaireBestScore", progress.solitaireBestScore)
+        }
+        writeAtomic(dailyProgressFile, o.toString(2))
+    }
+
+    private data class StoredAchievementsRecord(
+        val stats: AchievementStatsSnapshot = AchievementStatsSnapshot(),
+        val unlockedAtById: Map<AchievementId, Long> = emptyMap(),
+        val processedMatchIds: Set<String> = emptySet()
+    )
+
+    private fun loadOrBackfillAchievementRecord(localPlayerId: String): StoredAchievementsRecord {
+        if (achievementsFile.exists()) {
+            val loaded = runCatching { decodeAchievementsRecord(JSONObject(achievementsFile.readText())) }.getOrNull()
+            if (loaded != null) return loaded
+        }
+        // First-time backfill from existing match history, daily progress, and saved custom rulesets
+        val history = loadHistory()
+        val daily = loadDailyProgress()
+        val customRulesetCount = loadRulesets().count { !it.isBuiltIn }
+        var matchesPlayed = 0
+        var matchesWon = 0
+        var totalWords = 0
+        var totalPoints = 0
+        var maxWordScore = 0
+        var bingos = 0
+        var maxAiBeaten = 0
+        var wrappedMatches = 0
+        var bestSolitaire = daily.solitaireBestScore
+        val processedIds = LinkedHashSet<String>()
+
+        for (entry in history) {
+            val mySeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == localPlayerId }?.key ?: continue
+            processedIds += entry.matchId
+            matchesPlayed++
+            val myScore = (entry.finalScores[mySeat] ?: 0).coerceAtLeast(0)
+            totalPoints += myScore
+            if (entry.playerIdsBySeat.size == 1) {
+                bestSolitaire = maxOf(bestSolitaire, myScore)
+            } else {
+                val maxScore = entry.finalScores.values.maxOrNull() ?: 0
+                if (myScore >= maxScore) {
+                    matchesWon++
+                    for ((seat, pid) in entry.playerIdsBySeat) {
+                        if (seat != mySeat && pid.startsWith("ai-tier-")) {
+                            val tier = pid.removePrefix("ai-tier-").toIntOrNull() ?: 0
+                            if (tier > maxAiBeaten) maxAiBeaten = tier
+                        }
+                    }
+                }
+            }
+            if (entry.topologyLabel.contains("Torus", ignoreCase = true) ||
+                entry.topologyLabel.contains("Wrap", ignoreCase = true) ||
+                entry.topologyLabel.contains("Cylinder", ignoreCase = true)
+            ) {
+                wrappedMatches++
+            }
+            for (rec in entry.playTurnRecords) {
+                if (rec.seatIndex != mySeat) continue
+                val play = rec.action as? TurnAction.PlayWords ?: continue
+                totalWords += rec.formedWords.size
+                for (fw in rec.formedWords) {
+                    if (fw.score > maxWordScore) maxWordScore = fw.score
+                }
+                if (entry.fullRackBonus > 0 && play.placements.size >= entry.rackSize) {
+                    bingos++
+                }
+            }
+        }
+
+        val stats = AchievementStatsSnapshot(
+            matchesPlayed = matchesPlayed,
+            matchesWon = matchesWon,
+            totalWordsPlayed = totalWords,
+            totalPointsScored = totalPoints,
+            maxSingleWordScore = maxWordScore,
+            fullRackBingos = bingos,
+            maxAiTierBeaten = maxAiBeaten,
+            dailyChallengesCompleted = daily.totalCompleted,
+            bestSolitaireScore = bestSolitaire,
+            wrappedBoardMatches = wrappedMatches,
+            customRulesetsCreated = customRulesetCount,
+            languagesPlayed = if (matchesPlayed > 0) setOf("en") else emptySet()
+        )
+        val eval = AchievementEngine.evaluate(stats)
+        val record = StoredAchievementsRecord(
+            stats = stats,
+            unlockedAtById = eval.updatedUnlockMap,
+            processedMatchIds = processedIds
+        )
+        saveAchievementsRecord(record)
+        return record
+    }
+
+    fun loadAchievements(localPlayerId: String): AchievementEngine.EvaluationResult {
+        val record = loadOrBackfillAchievementRecord(localPlayerId)
+        val daily = loadDailyProgress()
+        val customCount = loadRulesets().count { !it.isBuiltIn }
+        val mergedStats = record.stats.copy(
+            dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, daily.totalCompleted),
+            bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, daily.solitaireBestScore),
+            customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customCount)
+        )
+        val eval = AchievementEngine.evaluate(mergedStats, record.unlockedAtById)
+        if (mergedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
+            saveAchievementsRecord(
+                record.copy(stats = mergedStats, unlockedAtById = eval.updatedUnlockMap)
+            )
+        }
+        return eval
+    }
+
+    fun recordMatchForAchievements(
+        state: MatchState,
+        localPlayerId: String,
+        dailyProgress: DailyChallengeProgress,
+        customRulesetCount: Int
+    ): AchievementEngine.EvaluationResult {
+        val record = loadOrBackfillAchievementRecord(localPlayerId)
+        val alreadyProcessed = state.matchId in record.processedMatchIds
+        val updatedStats = if (alreadyProcessed) {
+            record.stats.copy(
+                dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, dailyProgress.totalCompleted),
+                bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, dailyProgress.solitaireBestScore),
+                customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
+            )
+        } else {
+            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId)
+            AchievementEngine.applyMatchContribution(
+                current = record.stats,
+                contribution = contribution,
+                dailyChallengesCompleted = dailyProgress.totalCompleted,
+                solitaireBestScore = dailyProgress.solitaireBestScore,
+                customRulesetsCount = customRulesetCount
+            )
+        }
+        val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
+        val nextProcessed = if (alreadyProcessed) record.processedMatchIds else record.processedMatchIds + state.matchId
+        saveAchievementsRecord(
+            StoredAchievementsRecord(
+                stats = updatedStats,
+                unlockedAtById = eval.updatedUnlockMap,
+                processedMatchIds = nextProcessed
+            )
+        )
+        return eval
+    }
+
+    fun syncCustomRulesetAchievements(
+        localPlayerId: String,
+        customRulesetCount: Int
+    ): AchievementEngine.EvaluationResult {
+        val record = loadOrBackfillAchievementRecord(localPlayerId)
+        val updatedStats = record.stats.copy(
+            customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
+        )
+        val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
+        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
+            saveAchievementsRecord(
+                record.copy(stats = updatedStats, unlockedAtById = eval.updatedUnlockMap)
+            )
+        }
+        return eval
+    }
+
+    private fun saveAchievementsRecord(record: StoredAchievementsRecord) {
+        val s = record.stats
+        val o = JSONObject().apply {
+            put("matchesPlayed", s.matchesPlayed)
+            put("matchesWon", s.matchesWon)
+            put("totalWordsPlayed", s.totalWordsPlayed)
+            put("totalPointsScored", s.totalPointsScored)
+            put("maxSingleWordScore", s.maxSingleWordScore)
+            put("fullRackBingos", s.fullRackBingos)
+            put("maxAiTierBeaten", s.maxAiTierBeaten)
+            put("dailyChallengesCompleted", s.dailyChallengesCompleted)
+            put("bestSolitaireScore", s.bestSolitaireScore)
+            put("wrappedBoardMatches", s.wrappedBoardMatches)
+            put("customRulesetsCreated", s.customRulesetsCreated)
+            put("languagesPlayed", JSONArray(s.languagesPlayed.sorted()))
+            put("unlocked", JSONObject().apply {
+                record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
+            })
+            put("processedMatches", JSONArray(record.processedMatchIds.toList().takeLast(500)))
+        }
+        writeAtomic(achievementsFile, o.toString(2))
+    }
+
+    private fun decodeAchievementsRecord(o: JSONObject): StoredAchievementsRecord {
+        val langs = buildSet {
+            val arr = o.optJSONArray("languagesPlayed") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val code = arr.optString(i, "")
+                if (code.isNotBlank()) add(code)
+            }
+        }
+        val unlocks = LinkedHashMap<AchievementId, Long>()
+        o.optJSONObject("unlocked")?.let { uo ->
+            uo.keys().forEach { key ->
+                // Ignore legacy DAILY_STREAK_7 safely (or preserve earned timestamp on DAILY_CHALLENGES_7)
+                val mappedKey = if (key == "DAILY_STREAK_7") AchievementId.DAILY_CHALLENGES_7.name else key
+                runCatching { AchievementId.valueOf(mappedKey) }.getOrNull()?.let { id ->
+                    unlocks.putIfAbsent(id, uo.optLong(key, 0L))
+                }
+            }
+        }
+        val processed = buildSet {
+            val arr = o.optJSONArray("processedMatches") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i, "")
+                if (id.isNotBlank()) add(id)
+            }
+        }
+        val stats = AchievementStatsSnapshot(
+            matchesPlayed = o.optInt("matchesPlayed", 0),
+            matchesWon = o.optInt("matchesWon", 0),
+            totalWordsPlayed = o.optInt("totalWordsPlayed", 0),
+            totalPointsScored = o.optInt("totalPointsScored", 0),
+            maxSingleWordScore = o.optInt("maxSingleWordScore", 0),
+            fullRackBingos = o.optInt("fullRackBingos", 0),
+            maxAiTierBeaten = o.optInt("maxAiTierBeaten", 0),
+            // Legacy bestDailyStreak field is ignored safely on load (Issue #54)
+            dailyChallengesCompleted = o.optInt("dailyChallengesCompleted", 0),
+            bestSolitaireScore = o.optInt("bestSolitaireScore", 0),
+            wrappedBoardMatches = o.optInt("wrappedBoardMatches", 0),
+            customRulesetsCreated = o.optInt("customRulesetsCreated", 0),
+            languagesPlayed = langs
+        )
+        return StoredAchievementsRecord(
+            stats = stats,
+            unlockedAtById = unlocks,
+            processedMatchIds = processed
+        )
+    }
+
+    /**
+     * Exports a single-file versioned JSON backup containing player identity, custom rulesets,
+     * word overrides, match history, daily challenge records, achievements, Quick Play defaults,
+     * network & display settings.
+     */
+    fun exportBackupJson(): String {
+        val accessibilityFile = File(rootDir, "accessibility_settings.json")
+        val bundle = JSONObject().apply {
+            put("format", "competitive-words-backup")
+            put("version", 1)
+            put("exportedAtEpochMs", System.currentTimeMillis())
+            if (profileFile.exists()) runCatching { put("profile", JSONObject(profileFile.readText())) }
+            if (rulesetsFile.exists()) runCatching { put("rulesets", JSONArray(rulesetsFile.readText())) }
+            if (overridesFile.exists()) runCatching { put("overrides", JSONArray(overridesFile.readText())) }
+            if (historyFile.exists()) runCatching { put("history", JSONArray(historyFile.readText())) }
+            if (dailyProgressFile.exists()) runCatching { put("dailyProgress", JSONObject(dailyProgressFile.readText())) }
+            if (achievementsFile.exists()) runCatching { put("achievements", JSONObject(achievementsFile.readText())) }
+            if (networkFile.exists()) runCatching { put("network", JSONObject(networkFile.readText())) }
+            if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
+            if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
+            if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
+            if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
+        }
+        return bundle.toString(2)
+    }
+
+    /**
+     * Validates and atomically restores a single-file JSON backup exported by [exportBackupJson].
+     */
+    fun importBackupJson(rawJson: String): Result<Int> = runCatching {
+        val o = JSONObject(rawJson)
+        require(o.optString("format") == "competitive-words-backup") {
+            "Not a Competitive Words backup file"
+        }
+        var sections = 0
+        o.optJSONObject("profile")?.let { prof ->
+            require(prof.has("displayName") && prof.has("publicKeyHex") && prof.has("privateKeyHex")) {
+                "Invalid profile section"
+            }
+            writeAtomic(profileFile, prof.toString(2))
+            sections++
+        }
+        o.optJSONArray("rulesets")?.let { arr ->
+            writeAtomic(rulesetsFile, arr.toString(2))
+            sections++
+        }
+        o.optJSONArray("overrides")?.let { arr ->
+            writeAtomic(overridesFile, arr.toString(2))
+            sections++
+        }
+        o.optJSONArray("history")?.let { arr ->
+            writeAtomic(historyFile, arr.toString(2))
+            sections++
+        }
+        o.optJSONObject("dailyProgress")?.let { dp ->
+            writeAtomic(dailyProgressFile, dp.toString(2))
+            sections++
+        }
+        o.optJSONObject("achievements")?.let { ach ->
+            writeAtomic(achievementsFile, ach.toString(2))
+            sections++
+        }
+        o.optJSONObject("network")?.let { net ->
+            writeAtomic(networkFile, net.toString(2))
+            sections++
+        }
+        o.optJSONObject("accessibility")?.let { acc ->
+            writeAtomic(File(rootDir, "accessibility_settings.json"), acc.toString(2))
+            sections++
+        }
+        o.optJSONObject("quickPlay")?.let { qp ->
+            writeAtomic(quickPlayFile, qp.toString(2))
+            sections++
+        }
+        o.optJSONArray("wordBank")?.let { wb ->
+            writeAtomic(wordBankFile, wb.toString(2))
+            sections++
+        }
+        o.optJSONObject("duplicateStats")?.let { ds ->
+            writeAtomic(duplicateStatsFile, ds.toString(2))
+            sections++
+        }
+        require(sections > 0) { "Backup file contained no restorable sections" }
+        sections
+    }
+
+    private fun writeAtomic(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        tmp.renameTo(target)
+    }
+
+    companion object {
+        const val MAX_SAVED_IN_PROGRESS_MATCHES = 8
+
+        private fun encodeSeat(seat: PlayerSeat): JSONObject = JSONObject().apply {
+            put("idx", seat.seatIndex)
+            put("id", seat.playerId)
+            put("name", seat.displayName)
+            put("kind", seat.kind.name)
+            seat.aiTier?.let { put("tier", it) }
+            seat.aiRunnerPeerId?.let { put("runner", it) }
+            put("style", seat.aiStyle.name)
+        }
+
+        private fun decodeSeat(so: JSONObject): PlayerSeat = PlayerSeat(
+            seatIndex = so.getInt("idx"),
+            playerId = so.getString("id"),
+            displayName = so.getString("name"),
+            kind = PlayerKind.valueOf(so.getString("kind")),
+            aiTier = if (so.has("tier")) so.getInt("tier") else null,
+            aiRunnerPeerId = so.optString("runner").takeIf { it.isNotEmpty() },
+            aiStyle = runCatching { AiStyle.valueOf(so.optString("style", AiStyle.BALANCED.name)) }
+                .getOrDefault(AiStyle.BALANCED)
+        )
+
+        private fun encodeTile(tile: Tile): JSONObject = JSONObject().apply {
+            put("id", tile.id)
+            put("sym", tile.symbol)
+            put("pts", tile.points)
+            put("blk", tile.isBlank)
+            tile.assignedBlankSymbol?.let { put("asgn", it) }
+        }
+
+        private fun decodeTile(o: JSONObject): Tile = Tile(
+            id = o.getInt("id"),
+            symbol = o.getString("sym"),
+            points = o.getInt("pts"),
+            isBlank = o.optBoolean("blk", false),
+            assignedBlankSymbol = o.optString("asgn").takeIf { it.isNotEmpty() }
+        )
+
+        private fun encodeBoard(board: Board): JSONObject = JSONObject().apply {
+            put("w", board.width)
+            put("h", board.height)
+            put("wrapH", board.topology.wrapHorizontal)
+            put("wrapV", board.topology.wrapVertical)
+            put("bonuses", JSONArray().apply {
+                for ((coord, bonus) in board.bonusSquares) {
+                    if (bonus != BonusSquareType.NONE) {
+                        put(JSONObject().apply { put("x", coord.x); put("y", coord.y); put("b", bonus.name) })
+                    }
+                }
+            })
+            put("tiles", JSONArray().apply {
+                for ((coord, placed) in board.placedTiles) {
+                    put(encodeTile(placed.tile).apply {
+                        put("x", coord.x)
+                        put("y", coord.y)
+                        put("turn", placed.placedOnTurn)
+                    })
+                }
+            })
+        }
+
+        private fun decodeBoard(o: JSONObject): Board {
+            val w = o.getInt("w")
+            val h = o.getInt("h")
+            val topology = BoardTopology(o.optBoolean("wrapH", false), o.optBoolean("wrapV", false))
+            val bonuses = HashMap<Coord, BonusSquareType>()
+            o.optJSONArray("bonuses")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val bo = arr.getJSONObject(i)
+                    bonuses[Coord(bo.getInt("x"), bo.getInt("y"))] = BonusSquareType.valueOf(bo.getString("b"))
+                }
+            }
+            val placed = HashMap<Coord, PlacedTile>()
+            o.optJSONArray("tiles")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val to = arr.getJSONObject(i)
+                    val coord = Coord(to.getInt("x"), to.getInt("y"))
+                    placed[coord] = PlacedTile(coord, decodeTile(to), to.optInt("turn", 0))
+                }
+            }
+            return Board(
+                width = w,
+                height = h,
+                topology = topology,
+                startZone = StartZone.forDimensions(w, h),
+                bonusSquares = bonuses,
+                placedTiles = placed
+            )
+        }
+
+        private fun encodeTurnHistory(records: List<TurnRecord>): JSONArray = JSONArray().apply {
+            for (rec in records) {
+                put(JSONObject().apply {
+                    put("turn", rec.turnNumber)
+                    put("seat", rec.seatIndex)
+                    put("pid", rec.playerId)
+                    put("delta", rec.scoreDelta)
+                    put("ts", rec.timestampEpochMs)
+                    if (rec.signatureHex.isNotEmpty()) put("sig", rec.signatureHex)
+                    when (val a = rec.action) {
+                        is TurnAction.PlayWords -> {
+                            put("kind", "PLAY")
+                            put("placements", JSONArray().apply {
+                                for (p in a.placements) {
+                                    put(JSONObject().apply {
+                                        put("x", p.coord.x); put("y", p.coord.y); put("id", p.tileId)
+                                        p.assignedBlankSymbol?.let { put("asgn", it) }
+                                    })
+                                }
+                            })
+                            if (a.chosenLoopStarts.isNotEmpty()) {
+                                put("loops", JSONObject().apply { a.chosenLoopStarts.forEach { (k, v) -> put(k, v) } })
+                            }
+                        }
+                        is TurnAction.TileSwap -> {
+                            put("kind", "SWAP")
+                            put("swapIds", JSONArray(a.tileIds))
+                        }
+                        is TurnAction.Pass -> put("kind", "PASS")
+                        is TurnAction.Resign -> put("kind", "RESIGN")
+                    }
+                    if (rec.formedWords.isNotEmpty()) {
+                        put("words", JSONArray().apply {
+                            for (fw in rec.formedWords) {
+                                put(JSONObject().apply {
+                                    put("w", fw.word)
+                                    put("axis", fw.axis.name)
+                                    put("score", fw.score)
+                                    put("loop", fw.isClosedLoop)
+                                    put("coords", JSONArray().apply {
+                                        for (c in fw.coords) put(JSONObject().apply { put("x", c.x); put("y", c.y) })
+                                    })
+                                })
+                            }
+                        })
+                    }
+                })
+            }
+        }
+
+        private fun decodeTurnHistory(arr: JSONArray): List<TurnRecord> = buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val action: TurnAction = when (o.optString("kind", "PASS")) {
+                    "PLAY" -> {
+                        val placements = buildList {
+                            val pa = o.optJSONArray("placements") ?: JSONArray()
+                            for (j in 0 until pa.length()) {
+                                val po = pa.getJSONObject(j)
+                                add(
+                                    TilePlacementInput(
+                                        coord = Coord(po.getInt("x"), po.getInt("y")),
+                                        tileId = po.optInt("id", 0),
+                                        assignedBlankSymbol = po.optString("asgn").takeIf { it.isNotEmpty() }
+                                    )
+                                )
+                            }
+                        }
+                        val loops = buildMap {
+                            o.optJSONObject("loops")?.let { lo -> lo.keys().forEach { put(it, lo.getInt(it)) } }
+                        }
+                        TurnAction.PlayWords(placements, loops)
+                    }
+                    "SWAP" -> {
+                        val ids = buildList {
+                            val sa = o.optJSONArray("swapIds") ?: JSONArray()
+                            for (j in 0 until sa.length()) add(sa.getInt(j))
+                        }
+                        TurnAction.TileSwap(ids)
+                    }
+                    "RESIGN" -> TurnAction.Resign
+                    else -> TurnAction.Pass
+                }
+                val words = buildList {
+                    val wa = o.optJSONArray("words") ?: JSONArray()
+                    for (j in 0 until wa.length()) {
+                        val wo = wa.getJSONObject(j)
+                        val coords = buildList {
+                            val ca = wo.optJSONArray("coords") ?: JSONArray()
+                            for (k in 0 until ca.length()) {
+                                val co = ca.getJSONObject(k)
+                                add(Coord(co.getInt("x"), co.getInt("y")))
+                            }
+                        }
+                        add(
+                            FormedWord(
+                                word = wo.getString("w"),
+                                axis = runCatching { Axis.valueOf(wo.getString("axis")) }.getOrDefault(Axis.HORIZONTAL),
+                                coords = coords,
+                                score = wo.getInt("score"),
+                                isClosedLoop = wo.optBoolean("loop", false)
+                            )
+                        )
+                    }
+                }
+                add(
+                    TurnRecord(
+                        turnNumber = o.getInt("turn"),
+                        seatIndex = o.getInt("seat"),
+                        playerId = o.optString("pid", ""),
+                        action = action,
+                        formedWords = words,
+                        scoreDelta = o.optInt("delta", 0),
+                        timestampEpochMs = o.optLong("ts", 0L),
+                        signatureHex = o.optString("sig", "")
+                    )
+                )
+            }
+        }
+
+        fun encodeActiveMatchSnapshot(snapshot: ActiveMatchSnapshot): JSONObject {
+            val s = snapshot.state
+            return JSONObject().apply {
+                put("v", 1)
+                put("savedAt", snapshot.savedEpochMs)
+                put("matchId", s.matchId)
+                put("ruleset", WireCodec.encodeRuleset(s.ruleset))
+                put("board", encodeBoard(s.board))
+                put("seats", JSONArray().apply {
+                    for (seat in s.seats) {
+                        put(JSONObject().apply {
+                            put("idx", seat.seatIndex)
+                            put("id", seat.playerId)
+                            put("name", seat.displayName)
+                            put("kind", seat.kind.name)
+                            seat.aiTier?.let { put("tier", it) }
+                            seat.aiRunnerPeerId?.let { put("runner", it) }
+                            put("style", seat.aiStyle.name)
+                        })
+                    }
+                })
+                put("scores", JSONObject().apply { s.scores.forEach { (k, v) -> put(k.toString(), v) } })
+                put("racks", JSONObject().apply {
+                    s.racks.forEach { (seatIdx, tiles) ->
+                        put(seatIdx.toString(), JSONArray().apply { tiles.forEach { put(encodeTile(it)) } })
+                    }
+                })
+                put("rackCounts", JSONObject().apply { s.rackCounts.forEach { (k, v) -> put(k.toString(), v) } })
+                put("bagCount", s.remainingBagCount)
+                put("activeSeat", s.activeSeatIndex)
+                put("turnNumber", s.turnNumber)
+                put("scoreless", s.consecutiveScorelessTurns)
+                put("resigned", JSONArray(s.resignedSeats.toList()))
+                put("history", encodeTurnHistory(s.turnHistory))
+                put("ovId", s.activeOverrides.id)
+                put("ovName", s.activeOverrides.name)
+                put("ovAdded", JSONArray(s.activeOverrides.addedWords.toList()))
+                put("ovBanned", JSONArray(s.activeOverrides.bannedWords.toList()))
+                put("clocks", JSONObject().apply { s.remainingClockMillis.forEach { (k, v) -> put(k.toString(), v) } })
+                put("status", s.status.name)
+                s.endReason?.let { put("endReason", it) }
+                s.endCode?.let { put("endCode", it.name) }
+                s.endActorName?.let { put("endActor", it) }
+                put("bagTiles", JSONArray().apply { snapshot.remainingBagTiles.forEach { put(encodeTile(it)) } })
+                if (snapshot.initialBagTiles.isNotEmpty()) {
+                    put("initialBagTiles", JSONArray().apply { snapshot.initialBagTiles.forEach { put(encodeTile(it)) } })
+                }
+                if (snapshot.isReplay) put("isReplay", true)
+                put("connMode", snapshot.connectionModeName)
+                snapshot.dailyIsoDate?.let { put("dailyIsoDate", it) }
+            }
+        }
+
+        fun decodeActiveMatchSnapshot(o: JSONObject): ActiveMatchSnapshot? = runCatching {
+            val ruleset = WireCodec.decodeRuleset(o.getJSONObject("ruleset"))
+            val board = decodeBoard(o.getJSONObject("board"))
+            val seats = buildList {
+                val sa = o.getJSONArray("seats")
+                for (i in 0 until sa.length()) {
+                    add(decodeSeat(sa.getJSONObject(i)))
+                }
+            }
+            val scores = buildMap { o.getJSONObject("scores").let { n -> n.keys().forEach { put(it.toInt(), n.getInt(it)) } } }
+            val racks = buildMap {
+                val ro = o.getJSONObject("racks")
+                ro.keys().forEach { seatKey ->
+                    val arr = ro.getJSONArray(seatKey)
+                    put(seatKey.toInt(), (0 until arr.length()).map { decodeTile(arr.getJSONObject(it)) })
+                }
+            }
+            val rackCounts = buildMap { o.getJSONObject("rackCounts").let { n -> n.keys().forEach { put(it.toInt(), n.getInt(it)) } } }
+            val resigned = buildSet {
+                o.optJSONArray("resigned")?.let { arr -> for (i in 0 until arr.length()) add(arr.getInt(i)) }
+            }
+            val clocks = buildMap {
+                o.optJSONObject("clocks")?.let { n -> n.keys().forEach { put(it.toInt(), n.getLong(it)) } }
+            }
+            val added = buildSet {
+                o.optJSONArray("ovAdded")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) }
+            }
+            val banned = buildSet {
+                o.optJSONArray("ovBanned")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) }
+            }
+            val overrides = WordOverrideList(
+                id = o.optString("ovId", ruleset.wordOverrides.id),
+                name = o.optString("ovName", ruleset.wordOverrides.name),
+                addedWords = added,
+                bannedWords = banned
+            )
+            val bagTiles = buildList {
+                val ba = o.optJSONArray("bagTiles") ?: JSONArray()
+                for (i in 0 until ba.length()) add(decodeTile(ba.getJSONObject(i)))
+            }
+            val initialBagTiles = buildList {
+                val iba = o.optJSONArray("initialBagTiles") ?: JSONArray()
+                for (i in 0 until iba.length()) add(decodeTile(iba.getJSONObject(i)))
+            }
+            val status = runCatching { MatchStatus.valueOf(o.optString("status", MatchStatus.IN_PROGRESS.name)) }
+                .getOrDefault(MatchStatus.IN_PROGRESS)
+            if (status != MatchStatus.IN_PROGRESS && status != MatchStatus.PAUSED_DISCONNECTED) return@runCatching null
+            val state = MatchState(
+                matchId = o.getString("matchId"),
+                ruleset = ruleset,
+                board = board,
+                seats = seats,
+                scores = scores,
+                racks = racks,
+                rackCounts = rackCounts,
+                remainingBagCount = o.getInt("bagCount"),
+                activeSeatIndex = o.getInt("activeSeat"),
+                turnNumber = o.getInt("turnNumber"),
+                consecutiveScorelessTurns = o.optInt("scoreless", 0),
+                resignedSeats = resigned,
+                turnHistory = o.optJSONArray("history")?.let { decodeTurnHistory(it) } ?: emptyList(),
+                activeOverrides = overrides,
+                remainingClockMillis = clocks,
+                status = status,
+                endReason = o.optString("endReason").takeIf { it.isNotEmpty() },
+                endCode = o.optString("endCode").takeIf { it.isNotEmpty() }?.let { runCatching { MatchEndCode.valueOf(it) }.getOrNull() },
+                endActorName = o.optString("endActor").takeIf { it.isNotEmpty() }
+            )
+            ActiveMatchSnapshot(
+                state = state,
+                remainingBagTiles = bagTiles,
+                savedEpochMs = o.optLong("savedAt", 0L),
+                initialBagTiles = initialBagTiles,
+                isReplay = o.optBoolean("isReplay", false),
+                connectionModeName = o.optString("connMode", "PASS_AND_PLAY").ifBlank { "PASS_AND_PLAY" },
+                dailyIsoDate = o.optString("dailyIsoDate", "").takeIf { it.isNotBlank() }
+            )
+        }.getOrNull()
+    }
+}

@@ -1,0 +1,198 @@
+package com.competitivewords.app
+
+import com.competitivewords.app.data.LocalStorageRepository
+import com.competitivewords.app.data.QuickPlaySettings
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.TileTheme
+import com.competitivewords.core.engine.AchievementId
+import com.competitivewords.core.engine.DeterministicBagReplay
+import com.competitivewords.core.engine.DuplicateMatchEngine
+import com.competitivewords.core.engine.RulesetPresets
+import com.competitivewords.core.engine.WordBankEngine
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import kotlin.random.Random
+
+class LocalStorageBackupTest {
+
+    private fun tempRepo(): LocalStorageRepository =
+        LocalStorageRepository(Files.createTempDirectory("cw-storage-test").toFile())
+
+    @Test
+    fun backupExportImportRoundTripPreservesProfileRulesetsHistoryWordBankDuplicateStatsAndInitialBag() {
+        val src = tempRepo()
+        val profile = src.loadOrCreateProfile("Tester")
+        val blitz = RulesetPresets.allPresets().first { it.id == RulesetPresets.PresetId.QUICK_BLITZ }.ruleset
+        src.saveRuleset(blitz)
+        src.saveAccessibilitySettings(
+            AccessibilitySettings(
+                highContrast = true,
+                boardTheme = BoardTheme.TOURNAMENT_EMERALD,
+                tileTheme = TileTheme.SLATE_DARK
+            )
+        )
+        src.saveQuickPlaySettings(
+            QuickPlaySettings(
+                rulesetId = blitz.id,
+                languageCode = "es",
+                aiTier = 8,
+                aiStyle = AiStyle.AGGRESSIVE,
+                opponentCount = 2,
+                boardSizeOverride = 11,
+                clockModeOverride = MatchClockMode.PER_TURN,
+                clockSecondsOverride = 60
+            )
+        )
+        src.recordDailyCompletion("2026-11-27", 310)
+        src.recordSolitaireScore(285)
+
+        val wb = WordBankEngine.addOrUpdate(emptyList(), "QUARTZ", "en", bestScore = 54, note = "Top Q play")
+        src.saveWordBank(wb)
+
+        val dupSession = DuplicateMatchEngine.startSession("dup-1", Ruleset.classic(), aiTier = 6, rng = Random(3L))
+            .copy(humanTotalScore = 210, aiTotalScore = 240, isFinished = true)
+        src.recordDuplicateFinished(dupSession)
+
+        val seats = listOf(
+            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-5", "Computer", PlayerKind.AI, aiTier = 5)
+        )
+        val orderedBag = LanguageRegistry.resolveTileDistribution(blitz).expandToBagTiles().shuffled(Random(99L))
+        val deal = DeterministicBagReplay.createMatchFromOrderedBag("hist-1", blitz, seats, orderedBag)
+        val finished = deal.state.copy(
+            status = MatchStatus.FINISHED,
+            scores = mapOf(0 to 240, 1 to 195),
+            endReason = "Bag empty"
+        )
+        src.recordCompletedMatch(finished, initialBagTiles = orderedBag)
+
+        val backupJson = src.exportBackupJson()
+
+        // Restore into a completely fresh storage directory
+        val dst = tempRepo()
+        val importRes = dst.importBackupJson(backupJson)
+        assertTrue("Import should succeed: ${importRes.exceptionOrNull()}", importRes.isSuccess)
+        assertTrue("Expected at least 7 sections restored", importRes.getOrThrow() >= 7)
+
+        val restoredProfile = dst.loadOrCreateProfile("Fallback")
+        assertEquals(profile.publicKeyHex, restoredProfile.publicKeyHex)
+        assertEquals("Tester", restoredProfile.displayName)
+        assertEquals(BoardTheme.TOURNAMENT_EMERALD, dst.loadAccessibilitySettings().boardTheme)
+        assertEquals(TileTheme.SLATE_DARK, dst.loadAccessibilitySettings().tileTheme)
+        assertTrue(dst.loadAccessibilitySettings().highContrast)
+
+        val restoredQp = dst.loadQuickPlaySettings()
+        assertEquals(blitz.id, restoredQp.rulesetId)
+        assertEquals("es", restoredQp.languageCode)
+        assertEquals(8, restoredQp.aiTier)
+        assertEquals(AiStyle.AGGRESSIVE, restoredQp.aiStyle)
+        assertEquals(2, restoredQp.opponentCount)
+        assertEquals(11, restoredQp.boardSizeOverride)
+        assertEquals(MatchClockMode.PER_TURN, restoredQp.clockModeOverride)
+        assertEquals(60, restoredQp.clockSecondsOverride)
+
+        assertEquals(1, dst.loadWordBank().size)
+        assertEquals("QUARTZ", dst.loadWordBank().first().word)
+        assertEquals(1, dst.loadDuplicateStats().matchesCompleted)
+        assertEquals(87, dst.loadDuplicateStats().bestEfficiencyPercent)
+
+        val restoredHistory = dst.loadHistory()
+        assertEquals(1, restoredHistory.size)
+        val entry = restoredHistory.first()
+        assertTrue("Restored history entry should support deterministic same-tile replay", entry.canReplaySameTiles)
+        assertEquals(orderedBag, entry.initialBagTiles)
+        assertEquals(blitz.boardWidth, entry.rulesetSnapshot?.boardWidth)
+        assertEquals(2, entry.seatsSnapshot.size)
+    }
+
+    @Test
+    fun legacyAccessibilityAndStreakDataLoadCleanlyWithoutCrashing() {
+        val dir = Files.createTempDirectory("cw-legacy-test").toFile()
+        File(dir, "accessibility_settings.json").writeText(
+            """{"theme":"DARK","boardTheme":"WARM_WALNUT","highContrast":false,"fontScale":1.0}"""
+        )
+        File(dir, "daily_progress.json").writeText(
+            """{"lastCompletedDate":"2026-11-20","currentStreak":5,"bestDailyScore":340,"solitaireBestScore":260}"""
+        )
+        File(dir, "achievements.json").writeText(
+            """{"matchesPlayed":3,"bestDailyStreak":7,"unlocked":{"DAILY_STREAK_7":123456789},"processedMatches":["m1"]}"""
+        )
+
+        val repo = LocalStorageRepository(dir)
+        val a11y = repo.loadAccessibilitySettings()
+        assertEquals(BoardTheme.WARM_WALNUT, a11y.boardTheme)
+        assertEquals(TileTheme.WARM_WOOD, a11y.tileTheme)
+
+        val daily = repo.loadDailyProgress()
+        assertEquals("2026-11-20", daily.lastCompletedDate)
+        assertEquals(1, daily.totalCompleted)
+        assertEquals(340, daily.bestDailyScore)
+
+        val profile = repo.loadOrCreateProfile("LegacyUser")
+        val ach = repo.loadAchievements(profile.publicKeyHex)
+        val dailyBadge = ach.items.first { it.id == AchievementId.DAILY_CHALLENGES_7 }
+        assertTrue("Legacy DAILY_STREAK_7 unlock should migrate cleanly to DAILY_CHALLENGES_7", dailyBadge.isUnlocked)
+    }
+
+    @Test
+    fun replayedHistoryMatchIsPersistedAsReplayAndDoesNotChangeElo() {
+        val repo = tempRepo()
+        val profile = repo.loadOrCreateProfile("RatedPlayer")
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-8", "Tactician", PlayerKind.AI, aiTier = 8)
+        )
+        val bag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().shuffled(Random(7L))
+        val ratedMatch = DeterministicBagReplay.createMatchFromOrderedBag("rated-1", ruleset, seats, bag).state.copy(
+            status = MatchStatus.FINISHED,
+            scores = mapOf(0 to 360, 1 to 290),
+            endReason = "Finished"
+        )
+        repo.recordCompletedMatch(ratedMatch, initialBagTiles = bag, isReplay = false)
+        val before = repo.computeAnalytics(profile.publicKeyHex)
+
+        val replayedMatch = DeterministicBagReplay.createMatchFromOrderedBag("replay-1", ruleset, seats, bag).state.copy(
+            status = MatchStatus.FINISHED,
+            scores = mapOf(0 to 500, 1 to 180),
+            endReason = "Finished"
+        )
+        repo.recordCompletedMatch(replayedMatch, initialBagTiles = bag, isReplay = true)
+        val after = repo.computeAnalytics(profile.publicKeyHex)
+
+        assertTrue(repo.loadHistory().first { it.matchId == "replay-1" }.isReplay)
+        assertFalse(repo.loadHistory().first { it.matchId == "rated-1" }.isReplay)
+        assertEquals(before.currentElo, after.currentElo)
+        assertEquals(before.peakElo, after.peakElo)
+        assertEquals(before.eloDeltaLastMatch, after.eloDeltaLastMatch)
+        assertEquals(before.eloHistory, after.eloHistory)
+    }
+
+    @Test
+    fun backupImportRejectsMalformedAndWrongFormatWithoutCorruptingExistingData() {
+        val repo = tempRepo()
+        val original = repo.loadOrCreateProfile("SafeUser")
+
+        assertTrue(repo.importBackupJson("not valid json {{{").isFailure)
+        assertTrue(repo.importBackupJson("""{"format":"other-app"}""").isFailure)
+        assertTrue(repo.importBackupJson("""{"format":"competitive-words-backup"}""").isFailure)
+        assertTrue(repo.importBackupJson("""{"format":"competitive-words-backup","profile":{"displayName":"Broken"}}""").isFailure)
+
+        val after = repo.loadOrCreateProfile("Fallback")
+        assertEquals(original.publicKeyHex, after.publicKeyHex)
+        assertEquals("SafeUser", after.displayName)
+    }
+
+    @Test
+    fun onboardingFlagDefaultsFalseForNewUsersAndTrueAfterCompletion() {
+        val repo = tempRepo()
+        assertFalse(repo.hasCompletedOnboarding())
+        repo.markOnboardingCompleted()
+        assertTrue(repo.hasCompletedOnboarding())
+    }
+}

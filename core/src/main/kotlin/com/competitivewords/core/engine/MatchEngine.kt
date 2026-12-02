@@ -1,0 +1,812 @@
+package com.competitivewords.core.engine
+
+import com.competitivewords.core.board.BoardGeometry
+import com.competitivewords.core.board.BonusLayoutGenerator
+import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.crypto.hexToBytes
+import com.competitivewords.core.crypto.toHex
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.model.*
+
+/**
+ * Deterministic core Match Engine.
+ * Handles placement validation, cyclic closed-loop disambiguation, Bonus Square scoring,
+ * Full-Rack Bonus, Tile Swap, Pass, Resign, Match Clocks, mid-Match Word Override voting,
+ * End-Game rack scoring, and Ed25519 Turn signing/verification.
+ */
+object MatchEngine {
+
+    enum class InvalidMoveCode {
+        MATCH_NOT_IN_PROGRESS,
+        NOT_YOUR_TURN,
+        NO_TILES_PLACED,
+        RACK_UNAVAILABLE,
+        DUPLICATE_TILE,
+        TILE_NOT_IN_RACK,
+        BLANK_NEEDS_SYMBOL,
+        SQUARE_CONFLICT,
+        OUT_OF_BOUNDS,
+        SQUARE_OCCUPIED,
+        NOT_SINGLE_LINE,
+        FIRST_PLAY_START_ZONE,
+        FIRST_PLAY_MIN_TWO,
+        MUST_CONNECT_EXISTING,
+        MUST_BE_CONTIGUOUS,
+        NO_WORDS_FORMED,
+        WORDS_NOT_IN_DICTIONARY,
+        WORDS_BANNED,
+        UNKNOWN
+    }
+
+    sealed class MovePreviewResult {
+        data class Valid(
+            val formedWords: List<FormedWord>,
+            val fullRackBonusAwarded: Int,
+            val totalScore: Int,
+            val unverifiedWords: List<String> = emptyList()
+        ) : MovePreviewResult()
+
+        data class AmbiguousCyclicLoop(
+            val spanKey: String,
+            val validRotations: List<BoardGeometry.ReadingCandidate>
+        ) : MovePreviewResult()
+
+        data class Invalid(
+            val reason: String,
+            val invalidWords: List<String> = emptyList(),
+            val code: InvalidMoveCode = InvalidMoveCode.UNKNOWN
+        ) : MovePreviewResult()
+    }
+
+    data class ChallengeOutcome(
+        val newState: MatchState,
+        val upheld: Boolean,
+        val invalidWords: List<String>,
+        val returnedDrawnTilesToBag: List<Tile>
+    )
+
+    data class OverrideProposal(
+        val proposalId: String,
+        val word: String,
+        val isBan: Boolean, // false = Add Word, true = Ban Word
+        val proposedByPlayerId: String,
+        val approvals: Set<String> = emptySet(),
+        val rejectedBy: String? = null
+    ) {
+        fun isUnanimouslyApproved(humanPlayerIds: Set<String>): Boolean =
+            rejectedBy == null && humanPlayerIds.isNotEmpty() && approvals.containsAll(humanPlayerIds)
+    }
+
+    fun createBoard(ruleset: Ruleset): Board {
+        val startZone = StartZone.forDimensions(ruleset.boardWidth, ruleset.boardHeight)
+        val bonuses = BonusLayoutGenerator.generate(
+            width = ruleset.boardWidth,
+            height = ruleset.boardHeight,
+            spec = ruleset.bonusLayout,
+            startZone = startZone
+        )
+        return Board(
+            width = ruleset.boardWidth,
+            height = ruleset.boardHeight,
+            topology = ruleset.topology,
+            startZone = startZone,
+            bonusSquares = bonuses
+        )
+    }
+
+    fun createInitialState(
+        matchId: String,
+        ruleset: Ruleset,
+        seats: List<PlayerSeat>,
+        initialRacks: Map<Int, List<Tile>>,
+        initialRackCounts: Map<Int, Int>,
+        remainingBagCount: Int
+    ): MatchState {
+        require(seats.size in 1..4) { "Match requires 1 to 4 Players, got ${seats.size}" }
+        val board = createBoard(ruleset)
+        val clockMillis = when (ruleset.matchClock.mode) {
+            MatchClockMode.NONE -> emptyMap()
+            MatchClockMode.PER_TURN -> seats.associate { it.seatIndex to ruleset.matchClock.perTurnSeconds * 1000L }
+            MatchClockMode.CHESS_CLOCK -> seats.associate { it.seatIndex to ruleset.matchClock.chessTotalSeconds * 1000L }
+        }
+        return MatchState(
+            matchId = matchId,
+            ruleset = ruleset,
+            board = board,
+            seats = seats,
+            scores = seats.associate { it.seatIndex to 0 },
+            racks = initialRacks,
+            rackCounts = initialRackCounts,
+            remainingBagCount = remainingBagCount,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            activeOverrides = ruleset.wordOverrides,
+            remainingClockMillis = clockMillis,
+            status = MatchStatus.IN_PROGRESS
+        )
+    }
+
+    private fun mapGeometryError(err: BoardGeometry.PlacementGeometryError): InvalidMoveCode = when (err) {
+        BoardGeometry.PlacementGeometryError.EMPTY_PLACEMENT -> InvalidMoveCode.NO_TILES_PLACED
+        BoardGeometry.PlacementGeometryError.OUT_OF_BOUNDS -> InvalidMoveCode.OUT_OF_BOUNDS
+        BoardGeometry.PlacementGeometryError.SQUARE_OCCUPIED -> InvalidMoveCode.SQUARE_OCCUPIED
+        BoardGeometry.PlacementGeometryError.BLANK_NEEDS_SYMBOL -> InvalidMoveCode.BLANK_NEEDS_SYMBOL
+        BoardGeometry.PlacementGeometryError.NOT_SINGLE_LINE -> InvalidMoveCode.NOT_SINGLE_LINE
+        BoardGeometry.PlacementGeometryError.OPENING_START_ZONE -> InvalidMoveCode.FIRST_PLAY_START_ZONE
+        BoardGeometry.PlacementGeometryError.OPENING_MIN_TWO -> InvalidMoveCode.FIRST_PLAY_MIN_TWO
+        BoardGeometry.PlacementGeometryError.MUST_CONNECT_EXISTING -> InvalidMoveCode.MUST_CONNECT_EXISTING
+        BoardGeometry.PlacementGeometryError.NOT_CONTIGUOUS -> InvalidMoveCode.MUST_BE_CONTIGUOUS
+        BoardGeometry.PlacementGeometryError.NO_WORD_FORMED -> InvalidMoveCode.NO_WORDS_FORMED
+    }
+
+    /**
+     * Evaluates a proposed PlayWords placement without mutating state.
+     * Used both for live UI score/validity preview and for authoritative Turn application.
+     */
+    fun previewPlay(
+        state: MatchState,
+        seatIndex: Int,
+        action: TurnAction.PlayWords,
+        lexicon: CompositeLexicon,
+        explicitTiles: Map<Int, Tile>? = null // Used when verifying a remote peer's revealed tiles
+    ): MovePreviewResult {
+        if (state.status != MatchStatus.IN_PROGRESS) {
+            return MovePreviewResult.Invalid("Match is not in progress (${state.status})", code = InvalidMoveCode.MATCH_NOT_IN_PROGRESS)
+        }
+        if (seatIndex != state.activeSeatIndex) {
+            return MovePreviewResult.Invalid("It is not seat $seatIndex's turn", code = InvalidMoveCode.NOT_YOUR_TURN)
+        }
+        if (action.placements.isEmpty()) {
+            return MovePreviewResult.Invalid("Must place at least one Tile", code = InvalidMoveCode.NO_TILES_PLACED)
+        }
+
+        val tileSource: Map<Int, Tile> = explicitTiles
+            ?: state.racks[seatIndex]?.associateBy { it.id }
+            ?: return MovePreviewResult.Invalid("Rack not available for seat $seatIndex", code = InvalidMoveCode.RACK_UNAVAILABLE)
+
+        val usedIds = HashSet<Int>()
+        val newPlacements = LinkedHashMap<Coord, Tile>()
+        for (input in action.placements) {
+            if (!usedIds.add(input.tileId)) {
+                return MovePreviewResult.Invalid("Duplicate Tile ID ${input.tileId} in placement", code = InvalidMoveCode.DUPLICATE_TILE)
+            }
+            val baseTile = tileSource[input.tileId]
+                ?: return MovePreviewResult.Invalid("Tile ID ${input.tileId} is not in Player's Rack", code = InvalidMoveCode.TILE_NOT_IN_RACK)
+            val resolvedTile = if (baseTile.isBlank) {
+                val chosen = input.assignedBlankSymbol?.uppercase()
+                if (chosen.isNullOrEmpty()) {
+                    return MovePreviewResult.Invalid("Blank Tile at ${input.coord} requires a Symbol", code = InvalidMoveCode.BLANK_NEEDS_SYMBOL)
+                }
+                baseTile.withBlankAssignment(chosen)
+            } else {
+                baseTile
+            }
+            if (newPlacements.put(input.coord, resolvedTile) != null) {
+                return MovePreviewResult.Invalid("Multiple Tiles placed on ${input.coord}", code = InvalidMoveCode.SQUARE_CONFLICT)
+            }
+        }
+
+        val geom = BoardGeometry.extractPlacementSpans(state.board, newPlacements)
+        if (geom is BoardGeometry.PlacementGeometryResult.Invalid) {
+            return MovePreviewResult.Invalid(geom.reason, code = mapGeometryError(geom.error))
+        }
+        val validGeom = geom as BoardGeometry.PlacementGeometryResult.Valid
+
+        val freePlay = state.ruleset.freePlayHonorRules
+        val challengeMode = !freePlay && state.ruleset.challengePolicy != ChallengePolicy.NONE
+        fun acceptsWord(word: String): Boolean = when {
+            freePlay || challengeMode -> word.length >= 2 && !lexicon.isBannedWord(word)
+            else -> lexicon.isValidWord(word)
+        }
+
+        val formedWords = mutableListOf<FormedWord>()
+        val invalidWords = mutableListOf<String>()
+        val unverifiedWords = mutableListOf<String>()
+
+        for (span in validGeom.spans) {
+            val candidates = span.readingCandidates()
+            val chosenCandidate = if (!span.isClosedLoop) {
+                val c = candidates.first()
+                if (!acceptsWord(c.word)) {
+                    invalidWords.add(c.word)
+                    continue
+                }
+                c
+            } else {
+                // Closed-loop wrapped row/column: check all cyclic rotations
+                val validRotations = candidates.filter { acceptsWord(it.word) }
+                if (validRotations.isEmpty()) {
+                    invalidWords.add(candidates.first().word)
+                    continue
+                }
+                val explicitChoice = action.chosenLoopStarts[span.spanKey]
+                if (explicitChoice != null) {
+                    val picked = validRotations.firstOrNull { it.rotationStart == explicitChoice }
+                    if (picked == null) {
+                        invalidWords.add(candidates[explicitChoice % candidates.size].word)
+                        continue
+                    }
+                    picked
+                } else if (validRotations.size == 1) {
+                    validRotations.first()
+                } else {
+                    return MovePreviewResult.AmbiguousCyclicLoop(
+                        spanKey = span.spanKey,
+                        validRotations = validRotations
+                    )
+                }
+            }
+
+            if (challengeMode && !lexicon.isValidWord(chosenCandidate.word)) {
+                unverifiedWords.add(chosenCandidate.word)
+            }
+            val wordScore = scoreWord(state.board, newPlacements, chosenCandidate.coords)
+            formedWords.add(
+                FormedWord(
+                    word = chosenCandidate.word,
+                    axis = span.axis,
+                    coords = chosenCandidate.coords,
+                    score = wordScore,
+                    isClosedLoop = span.isClosedLoop
+                )
+            )
+        }
+
+        if (invalidWords.isNotEmpty()) {
+            val allBanned = freePlay || challengeMode || invalidWords.all { lexicon.isBannedWord(it) }
+            return MovePreviewResult.Invalid(
+                reason = "Invalid word(s): ${invalidWords.joinToString(", ")}",
+                invalidWords = invalidWords,
+                code = if (allBanned) InvalidMoveCode.WORDS_BANNED else InvalidMoveCode.WORDS_NOT_IN_DICTIONARY
+            )
+        }
+
+        val fullRackBonus = if (action.placements.size == state.ruleset.rackSize) {
+            state.ruleset.fullRackBonus
+        } else {
+            0
+        }
+        val total = formedWords.sumOf { it.score } + fullRackBonus
+        return MovePreviewResult.Valid(
+            formedWords = formedWords,
+            fullRackBonusAwarded = fullRackBonus,
+            totalScore = total,
+            unverifiedWords = unverifiedWords
+        )
+    }
+
+    fun scoreWord(
+        board: Board,
+        newPlacements: Map<Coord, Tile>,
+        wordCoords: List<Coord>
+    ): Int {
+        var letterSum = 0
+        var wordMultiplier = 1
+        for (coord in wordCoords) {
+            val newlyPlaced = newPlacements[coord]
+            if (newlyPlaced != null) {
+                val bonus = board.bonusAt(coord)
+                letterSum += newlyPlaced.points * bonus.letterMultiplier
+                wordMultiplier *= bonus.wordMultiplier
+            } else {
+                val existing = board.tileAt(coord)?.tile ?: continue
+                letterSum += existing.points
+            }
+        }
+        return letterSum * wordMultiplier
+    }
+
+    /**
+     * Applies a validated PlayWords Turn, updating Board, Score, Rack, Turn history, and End-Game checks.
+     */
+    fun applyPlayWords(
+        state: MatchState,
+        seatIndex: Int,
+        action: TurnAction.PlayWords,
+        lexicon: CompositeLexicon,
+        drawnReplacementTiles: List<Tile>,
+        drawnCountForRemote: Int = drawnReplacementTiles.size,
+        explicitPlayedTiles: Map<Int, Tile>? = null,
+        timestampEpochMs: Long = System.currentTimeMillis(),
+        signatureHex: String = ""
+    ): MatchState {
+        val preview = previewPlay(state, seatIndex, action, lexicon, explicitPlayedTiles)
+        require(preview is MovePreviewResult.Valid) {
+            "Cannot apply invalid PlayWords turn: $preview"
+        }
+
+        val tileSource = explicitPlayedTiles ?: state.racks[seatIndex].orEmpty().associateBy { it.id }
+        val rawPlayedTiles = action.placements.map { tileSource.getValue(it.tileId) }
+        val placedList = action.placements.map { input ->
+            val raw = tileSource.getValue(input.tileId)
+            val resolved = if (raw.isBlank) raw.withBlankAssignment(input.assignedBlankSymbol!!.uppercase()) else raw
+            PlacedTile(coord = input.coord, tile = resolved, placedOnTurn = state.turnNumber)
+        }
+
+        val newBoard = state.board.withPlacements(placedList)
+        val newScores = state.scores.toMutableMap()
+        newScores[seatIndex] = (newScores[seatIndex] ?: 0) + preview.totalScore
+
+        val newRacks = state.racks.toMutableMap()
+        val existingRack = state.racks[seatIndex]
+        if (existingRack != null && explicitPlayedTiles == null) {
+            val playedIds = action.placements.map { it.tileId }.toSet()
+            newRacks[seatIndex] = existingRack.filterNot { it.id in playedIds } + drawnReplacementTiles
+        } else if (drawnReplacementTiles.isNotEmpty() && existingRack != null) {
+            val playedIds = action.placements.map { it.tileId }.toSet()
+            newRacks[seatIndex] = existingRack.filterNot { it.id in playedIds } + drawnReplacementTiles
+        }
+
+        val newRackCounts = state.rackCounts.toMutableMap()
+        val prevCount = newRackCounts[seatIndex] ?: 0
+        val actualDrawCount = minOf(drawnCountForRemote, state.remainingBagCount)
+        newRackCounts[seatIndex] = (prevCount - action.placements.size + actualDrawCount).coerceAtLeast(0)
+        val newBagCount = (state.remainingBagCount - actualDrawCount).coerceAtLeast(0)
+
+        val record = TurnRecord(
+            turnNumber = state.turnNumber,
+            seatIndex = seatIndex,
+            playerId = state.seats[seatIndex].playerId,
+            action = action,
+            formedWords = preview.formedWords,
+            scoreDelta = preview.totalScore,
+            timestampEpochMs = timestampEpochMs,
+            signatureHex = signatureHex
+        )
+
+        val challengeMode = !state.ruleset.freePlayHonorRules &&
+            state.ruleset.challengePolicy != ChallengePolicy.NONE &&
+            state.seats.size >= 2
+        val nextPendingChallenge = if (challengeMode) {
+            PendingChallenge(
+                turnNumber = state.turnNumber,
+                moverSeatIndex = seatIndex,
+                placedCoords = action.placements.map { it.coord },
+                playedTiles = rawPlayedTiles.map { if (it.isBlank) it.copy(assignedBlankSymbol = null) else it },
+                drawnReplacementTiles = drawnReplacementTiles,
+                scoreDelta = preview.totalScore,
+                formedWords = preview.formedWords.map { it.word },
+                unverifiedWords = preview.unverifiedWords
+            )
+        } else {
+            null
+        }
+
+        val updated = state.copy(
+            board = newBoard,
+            scores = newScores,
+            racks = newRacks,
+            rackCounts = newRackCounts,
+            remainingBagCount = newBagCount,
+            consecutiveScorelessTurns = 0,
+            turnHistory = state.turnHistory + record,
+            turnNumber = state.turnNumber + 1,
+            activeSeatIndex = nextActiveSeat(state, seatIndex),
+            pendingChallenge = nextPendingChallenge
+        )
+
+        // Check End-Game: Tile Bag empty AND acting Player emptied their Rack
+        if (newBagCount == 0 && (newRackCounts[seatIndex] ?: 0) == 0) {
+            val actor = state.seats[seatIndex].displayName
+            return finalizeEndGame(
+                state = updated.copy(pendingChallenge = null),
+                wentOutSeatIndex = seatIndex,
+                reason = "$actor emptied their Rack with an empty Tile Bag",
+                endCode = MatchEndCode.PLAYER_EMPTIED_RACK,
+                endActorName = actor
+            )
+        }
+        return resetPerTurnClockIfNeeded(updated)
+    }
+
+    /**
+     * Resolves an opponent's formal word challenge against [MatchState.pendingChallenge] (Issue #17).
+     *
+     * - If any formed word is NOT in [lexicon]: the challenge is **upheld** — the mover's tiles are
+     *   retracted to their rack, drawn replacement tiles are returned to the bag, points are reverted,
+     *   and turn stays on [challengerSeatIndex].
+     * - If all formed words ARE valid: the challenge **fails** — under [ChallengePolicy.DOUBLE_CHALLENGE]
+     *   the challenger loses their turn; under [ChallengePolicy.FIVE_POINT_PENALTY] the mover receives
+     *   +5 bonus points and the challenger keeps their turn.
+     */
+    fun applyChallenge(
+        state: MatchState,
+        challengerSeatIndex: Int,
+        lexicon: CompositeLexicon,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ): ChallengeOutcome {
+        require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
+        val pending = requireNotNull(state.pendingChallenge) { "No pending play to challenge" }
+        require(challengerSeatIndex == state.activeSeatIndex) { "Only the active player may challenge" }
+        require(challengerSeatIndex != pending.moverSeatIndex) { "A player cannot challenge their own play" }
+
+        val invalidWords = pending.formedWords.filter { !lexicon.isValidWord(it) }
+        if (invalidWords.isNotEmpty()) {
+            // Challenge upheld: retract tiles, restore mover rack, revert score, drop voided play
+            val revertedBoard = state.board.withoutPlacements(pending.placedCoords)
+            val revertedScores = state.scores.toMutableMap().apply {
+                put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) - pending.scoreDelta)
+            }
+            val drawnIds = pending.drawnReplacementTiles.map { it.id }.toSet()
+            val revertedRacks = state.racks.toMutableMap()
+            val moverRack = state.racks[pending.moverSeatIndex]
+            if (moverRack != null) {
+                revertedRacks[pending.moverSeatIndex] =
+                    moverRack.filterNot { it.id in drawnIds } + pending.playedTiles
+            }
+            val revertedCounts = state.rackCounts.toMutableMap().apply {
+                val cur = get(pending.moverSeatIndex) ?: 0
+                put(
+                    pending.moverSeatIndex,
+                    (cur - pending.drawnReplacementTiles.size + pending.playedTiles.size).coerceAtLeast(0)
+                )
+            }
+            val revertedBagCount = state.remainingBagCount + pending.drawnReplacementTiles.size
+            val revertedHistory = state.turnHistory.filterNot { it.turnNumber == pending.turnNumber }
+            val nextState = state.copy(
+                board = revertedBoard,
+                scores = revertedScores,
+                racks = revertedRacks,
+                rackCounts = revertedCounts,
+                remainingBagCount = revertedBagCount,
+                turnHistory = revertedHistory,
+                consecutiveScorelessTurns = state.consecutiveScorelessTurns + 1,
+                pendingChallenge = null
+            )
+            return ChallengeOutcome(
+                newState = nextState,
+                upheld = true,
+                invalidWords = invalidWords,
+                returnedDrawnTilesToBag = pending.drawnReplacementTiles
+            )
+        }
+
+        // Challenge unsuccessful: all words are valid in the dictionary!
+        return when (state.ruleset.challengePolicy) {
+            ChallengePolicy.FIVE_POINT_PENALTY -> {
+                val updatedScores = state.scores.toMutableMap().apply {
+                    put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + 5)
+                }
+                ChallengeOutcome(
+                    newState = state.copy(scores = updatedScores, pendingChallenge = null),
+                    upheld = false,
+                    invalidWords = emptyList(),
+                    returnedDrawnTilesToBag = emptyList()
+                )
+            }
+            else -> {
+                // DOUBLE_CHALLENGE: challenger forfeits their turn
+                val passed = applyPass(
+                    state = state.copy(pendingChallenge = null),
+                    seatIndex = challengerSeatIndex,
+                    timestampEpochMs = timestampEpochMs
+                )
+                ChallengeOutcome(
+                    newState = passed,
+                    upheld = false,
+                    invalidWords = emptyList(),
+                    returnedDrawnTilesToBag = emptyList()
+                )
+            }
+        }
+    }
+
+    fun applyPass(
+        state: MatchState,
+        seatIndex: Int,
+        timestampEpochMs: Long = System.currentTimeMillis(),
+        signatureHex: String = ""
+    ): MatchState {
+        require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
+        require(seatIndex == state.activeSeatIndex) { "Not seat $seatIndex's turn" }
+
+        val record = TurnRecord(
+            turnNumber = state.turnNumber,
+            seatIndex = seatIndex,
+            playerId = state.seats[seatIndex].playerId,
+            action = TurnAction.Pass,
+            formedWords = emptyList(),
+            scoreDelta = 0,
+            timestampEpochMs = timestampEpochMs,
+            signatureHex = signatureHex
+        )
+        val newScoreless = state.consecutiveScorelessTurns + 1
+        val activePlayerCount = state.seats.size - state.resignedSeats.size
+        val threshold = state.ruleset.scorelessTurnsMultiplier * activePlayerCount
+
+        val updated = state.copy(
+            consecutiveScorelessTurns = newScoreless,
+            turnHistory = state.turnHistory + record,
+            turnNumber = state.turnNumber + 1,
+            activeSeatIndex = nextActiveSeat(state, seatIndex),
+            pendingChallenge = null
+        )
+        if (newScoreless >= threshold) {
+            return finalizeEndGame(
+                state = updated,
+                wentOutSeatIndex = null,
+                reason = "Ended after $newScoreless consecutive scoreless Turns",
+                endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
+            )
+        }
+        return resetPerTurnClockIfNeeded(updated)
+    }
+
+    fun applyTileSwap(
+        state: MatchState,
+        seatIndex: Int,
+        swappedTileIds: List<Int>,
+        replacementTiles: List<Tile>,
+        timestampEpochMs: Long = System.currentTimeMillis(),
+        signatureHex: String = ""
+    ): MatchState {
+        require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
+        require(seatIndex == state.activeSeatIndex) { "Not seat $seatIndex's turn" }
+        require(swappedTileIds.isNotEmpty()) { "Must swap at least 1 Tile" }
+        require(state.remainingBagCount >= state.ruleset.minBagSizeForSwap) {
+            "Tile Swap requires at least ${state.ruleset.minBagSizeForSwap} Tiles in the Tile Bag (have ${state.remainingBagCount})"
+        }
+        require(swappedTileIds.size <= state.remainingBagCount) {
+            "Cannot swap more Tiles than remain in the Tile Bag"
+        }
+
+        val newRacks = state.racks.toMutableMap()
+        val currentRack = state.racks[seatIndex]
+        if (currentRack != null && replacementTiles.isNotEmpty()) {
+            val swappedSet = swappedTileIds.toSet()
+            require(swappedSet.all { id -> currentRack.any { it.id == id } }) {
+                "All swapped Tile IDs must belong to Player's Rack"
+            }
+            require(replacementTiles.size == swappedTileIds.size) {
+                "Replacement Tile count must match swapped count"
+            }
+            newRacks[seatIndex] = currentRack.filterNot { it.id in swappedSet } + replacementTiles
+        }
+
+        val record = TurnRecord(
+            turnNumber = state.turnNumber,
+            seatIndex = seatIndex,
+            playerId = state.seats[seatIndex].playerId,
+            action = TurnAction.TileSwap(swappedTileIds),
+            formedWords = emptyList(),
+            scoreDelta = 0,
+            timestampEpochMs = timestampEpochMs,
+            signatureHex = signatureHex
+        )
+
+        val newScoreless = state.consecutiveScorelessTurns + 1
+        val activePlayerCount = state.seats.size - state.resignedSeats.size
+        val threshold = state.ruleset.scorelessTurnsMultiplier * activePlayerCount
+
+        val updated = state.copy(
+            racks = newRacks,
+            consecutiveScorelessTurns = newScoreless,
+            turnHistory = state.turnHistory + record,
+            turnNumber = state.turnNumber + 1,
+            activeSeatIndex = nextActiveSeat(state, seatIndex),
+            pendingChallenge = null
+        )
+        if (newScoreless >= threshold) {
+            return finalizeEndGame(
+                state = updated,
+                wentOutSeatIndex = null,
+                reason = "Ended after $newScoreless consecutive scoreless Turns",
+                endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
+            )
+        }
+        return resetPerTurnClockIfNeeded(updated)
+    }
+
+    fun applyResign(
+        state: MatchState,
+        seatIndex: Int,
+        timestampEpochMs: Long = System.currentTimeMillis(),
+        signatureHex: String = "",
+        dueToClockExpiry: Boolean = false
+    ): MatchState {
+        require(state.status == MatchStatus.IN_PROGRESS || state.status == MatchStatus.PAUSED_DISCONNECTED) {
+            "Match already finished"
+        }
+        require(seatIndex !in state.resignedSeats) { "Seat $seatIndex already resigned" }
+
+        val record = TurnRecord(
+            turnNumber = state.turnNumber,
+            seatIndex = seatIndex,
+            playerId = state.seats[seatIndex].playerId,
+            action = TurnAction.Resign,
+            formedWords = emptyList(),
+            scoreDelta = 0,
+            timestampEpochMs = timestampEpochMs,
+            signatureHex = signatureHex
+        )
+        val newResigned = state.resignedSeats + seatIndex
+        val remainingSeats = state.seats.indices.filter { it !in newResigned }
+
+        if (remainingSeats.size <= 1) {
+            val actor = state.seats[seatIndex].displayName
+            val winnerName = remainingSeats.firstOrNull()?.let { state.seats[it].displayName } ?: "None"
+            return state.copy(
+                resignedSeats = newResigned,
+                turnHistory = state.turnHistory + record,
+                turnNumber = state.turnNumber + 1,
+                status = MatchStatus.FINISHED,
+                endReason = if (dueToClockExpiry) "$actor ran out of time; $winnerName wins" else "$actor resigned; $winnerName wins",
+                endCode = if (dueToClockExpiry) MatchEndCode.CLOCK_EXPIRED else MatchEndCode.ALL_OPPONENTS_RESIGNED,
+                endActorName = actor
+            )
+        }
+
+        val nextSeat = if (state.activeSeatIndex == seatIndex) {
+            nextActiveSeat(state.copy(resignedSeats = newResigned), seatIndex)
+        } else {
+            state.activeSeatIndex
+        }
+        return state.copy(
+            resignedSeats = newResigned,
+            activeSeatIndex = nextSeat,
+            turnHistory = state.turnHistory + record,
+            turnNumber = state.turnNumber + 1
+        )
+    }
+
+    /**
+     * Advances the active Player's Match Clock by elapsedMillis and applies expiry rules.
+     */
+    fun tickClock(state: MatchState, elapsedMillis: Long, timestampEpochMs: Long = System.currentTimeMillis()): MatchState {
+        if (state.status != MatchStatus.IN_PROGRESS || elapsedMillis <= 0L) return state
+        val clockCfg = state.ruleset.matchClock
+        if (clockCfg.mode == MatchClockMode.NONE) return state
+
+        val seat = state.activeSeatIndex
+        val prevRemaining = state.remainingClockMillis[seat] ?: return state
+        val newRemaining = prevRemaining - elapsedMillis
+        val updatedClocks = state.remainingClockMillis.toMutableMap()
+        updatedClocks[seat] = newRemaining
+
+        return when (clockCfg.mode) {
+            MatchClockMode.NONE -> state
+            MatchClockMode.PER_TURN -> {
+                if (newRemaining <= 0L) {
+                    applyPass(state.copy(remainingClockMillis = updatedClocks), seat, timestampEpochMs)
+                } else {
+                    state.copy(remainingClockMillis = updatedClocks)
+                }
+            }
+            MatchClockMode.CHESS_CLOCK -> {
+                if (newRemaining <= 0L && clockCfg.overtimePolicy == ChessOvertimePolicy.FORFEIT_ON_EXPIRY) {
+                    applyResign(state.copy(remainingClockMillis = updatedClocks), seat, timestampEpochMs, dueToClockExpiry = true)
+                } else if (newRemaining < 0L && clockCfg.overtimePolicy == ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE) {
+                    val prevOvertimeMins = if (prevRemaining < 0L) ((-prevRemaining + 59_999L) / 60_000L).toInt() else 0
+                    val newOvertimeMins = ((-newRemaining + 59_999L) / 60_000L).toInt()
+                    val deltaMins = (newOvertimeMins - prevOvertimeMins).coerceAtLeast(0)
+                    val newScores = state.scores.toMutableMap()
+                    if (deltaMins > 0) {
+                        newScores[seat] = (newScores[seat] ?: 0) - deltaMins * clockCfg.overtimePenaltyPerMinute
+                    }
+                    state.copy(remainingClockMillis = updatedClocks, scores = newScores)
+                } else {
+                    state.copy(remainingClockMillis = updatedClocks)
+                }
+            }
+        }
+    }
+
+    /**
+     * Applies an approved mid-Match Word Override when Override Lock was disabled pre-Match.
+     * Applies strictly to future Turns; never invalidates already-played words.
+     */
+    fun applyApprovedWordOverride(
+        state: MatchState,
+        proposal: OverrideProposal,
+        lexicon: CompositeLexicon
+    ): MatchState {
+        require(!state.ruleset.overrideLock) { "Word Overrides are locked for this Match (Override Lock is enabled)" }
+        val humanIds = state.seats.filter { it.kind == PlayerKind.HUMAN && it.seatIndex !in state.resignedSeats }
+            .map { it.playerId }.toSet()
+        require(proposal.isUnanimouslyApproved(humanIds)) {
+            "Mid-Match Word Override requires unanimous approval from all active human Players"
+        }
+
+        val normalized = proposal.word.trim().uppercase()
+        val current = state.activeOverrides
+        val updatedOverrides = if (proposal.isBan) {
+            current.copy(
+                bannedWords = current.bannedWords + normalized,
+                addedWords = current.addedWords - normalized
+            )
+        } else {
+            current.copy(
+                addedWords = current.addedWords + normalized,
+                bannedWords = current.bannedWords - normalized
+            )
+        }
+        lexicon.applyOverrides(updatedOverrides)
+        return state.copy(activeOverrides = updatedOverrides)
+    }
+
+    /**
+     * Applies classic end-game remaining-rack scoring:
+     * Each Player with tiles left loses the sum of their Rack points;
+     * if a Player went out, they gain the sum of all opponents' remaining Rack points.
+     */
+    fun finalizeEndGame(
+        state: MatchState,
+        wentOutSeatIndex: Int?,
+        reason: String,
+        revealedFinalRacks: Map<Int, List<Tile>> = state.racks,
+        endCode: MatchEndCode = MatchEndCode.FINISHED,
+        endActorName: String? = null
+    ): MatchState {
+        val finalScores = state.scores.toMutableMap()
+        var totalRemainingPoints = 0
+        for (seat in state.seats) {
+            if (seat.seatIndex == wentOutSeatIndex) continue
+            val rack = revealedFinalRacks[seat.seatIndex].orEmpty()
+            val rackSum = rack.sumOf { it.points }
+            finalScores[seat.seatIndex] = (finalScores[seat.seatIndex] ?: 0) - rackSum
+            totalRemainingPoints += rackSum
+        }
+        if (wentOutSeatIndex != null) {
+            finalScores[wentOutSeatIndex] = (finalScores[wentOutSeatIndex] ?: 0) + totalRemainingPoints
+        }
+        return state.copy(
+            scores = finalScores,
+            status = MatchStatus.FINISHED,
+            endReason = reason,
+            endCode = endCode,
+            endActorName = endActorName
+        )
+    }
+
+    /**
+     * Canonical deterministic payload for Ed25519 signing and independent peer verification.
+     */
+    fun canonicalTurnPayload(matchId: String, record: TurnRecord): ByteArray {
+        val actionDesc = when (val a = record.action) {
+            is TurnAction.PlayWords -> {
+                val sortedPlacements = a.placements.sortedWith(compareBy({ it.coord.y }, { it.coord.x }))
+                    .joinToString(";") { "${it.coord.x},${it.coord.y}:${it.tileId}:${it.assignedBlankSymbol ?: ""}" }
+                val loops = a.chosenLoopStarts.entries.sortedBy { it.key }
+                    .joinToString(",") { "${it.key}=${it.value}" }
+                "PLAY|$sortedPlacements|$loops"
+            }
+            is TurnAction.TileSwap -> "SWAP|${a.tileIds.sorted().joinToString(",")}"
+            is TurnAction.Pass -> "PASS"
+            is TurnAction.Resign -> "RESIGN"
+        }
+        val wordsDesc = record.formedWords.joinToString(",") { "${it.word}:${it.score}" }
+        val canonical = "CW-TURN-v1|$matchId|${record.turnNumber}|${record.seatIndex}|${record.playerId}|$actionDesc|$wordsDesc|${record.scoreDelta}|${record.timestampEpochMs}"
+        return canonical.toByteArray(Charsets.UTF_8)
+    }
+
+    fun signTurnRecord(matchId: String, record: TurnRecord, privateKeyHex: String): TurnRecord {
+        val sig = Ed25519.sign(canonicalTurnPayload(matchId, record), privateKeyHex.hexToBytes()).toHex()
+        return record.copy(signatureHex = sig)
+    }
+
+    fun verifyTurnSignature(matchId: String, record: TurnRecord): Boolean {
+        if (record.signatureHex.length != 128 || record.playerId.length != 64) return false
+        return Ed25519.verify(
+            message = canonicalTurnPayload(matchId, record),
+            signature = record.signatureHex.hexToBytes(),
+            publicKey = record.playerId.hexToBytes()
+        )
+    }
+
+    private fun nextActiveSeat(state: MatchState, fromSeat: Int): Int {
+        val n = state.seats.size
+        for (offset in 1..n) {
+            val candidate = (fromSeat + offset) % n
+            if (candidate !in state.resignedSeats) return candidate
+        }
+        return fromSeat
+    }
+
+    private fun resetPerTurnClockIfNeeded(state: MatchState): MatchState {
+        if (state.ruleset.matchClock.mode != MatchClockMode.PER_TURN) return state
+        val updated = state.remainingClockMillis.toMutableMap()
+        updated[state.activeSeatIndex] = state.ruleset.matchClock.perTurnSeconds * 1000L
+        return state.copy(remainingClockMillis = updated)
+    }
+}

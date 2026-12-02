@@ -1,0 +1,155 @@
+package com.competitivewords.app
+
+import com.competitivewords.app.data.ActiveMatchSnapshot
+import com.competitivewords.app.data.LocalStorageRepository
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.lexicon.LexiconLoader
+import com.competitivewords.core.model.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Verifies full JSON round-trip persistence for in-progress local matches (Issue #3),
+ * including board tiles, bonus layout, racks, remaining tile bag, turn history, clocks,
+ * active word overrides, and Honor Rules (freePlayHonorRules).
+ */
+class ActiveMatchSnapshotTest {
+
+    @Test
+    fun encodeAndDecodeActiveMatchSnapshotPreservesFullMatchState() {
+        val single = LexiconLoader.loadFromText("en", "en", "English", "CAT\nCATS\nAT")
+        val lex = CompositeLexicon(listOf(single), splitDigraphs = true)
+        val ruleset = Ruleset.classic().copy(
+            id = "custom-clock-honor",
+            name = "Timed Free-Play",
+            freePlayHonorRules = true,
+            matchClock = MatchClockConfig(
+                mode = MatchClockMode.CHESS_CLOCK,
+                chessTotalSeconds = 600,
+                overtimePolicy = ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
+            )
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-8", "Tactician", PlayerKind.AI, aiTier = 8, aiRunnerPeerId = "p0", aiStyle = AiStyle.WORDSMITH)
+        )
+        val rack0 = listOf(Tile(1, "C", 3), Tile(2, "A", 1), Tile(3, "T", 1), Tile(4, "", 0, isBlank = true))
+        val rack1 = listOf(Tile(5, "S", 1), Tile(6, "E", 1))
+        val bag = listOf(Tile(7, "Q", 10), Tile(8, "Z", 10), Tile(9, "R", 1))
+
+        var state = MatchEngine.createInitialState(
+            matchId = "snap-match-42",
+            ruleset = ruleset,
+            seats = seats,
+            initialRacks = mapOf(0 to rack0, 1 to rack1),
+            initialRackCounts = mapOf(0 to rack0.size, 1 to rack1.size),
+            remainingBagCount = bag.size
+        )
+        val play = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1),
+                TilePlacementInput(Coord(8, 7), 2),
+                TilePlacementInput(Coord(9, 7), 3)
+            )
+        )
+        state = MatchEngine.applyPlayWords(state, 0, play, lex, drawnReplacementTiles = listOf(bag[0]))
+        state = MatchEngine.tickClock(state, 12_000L)
+        state = MatchEngine.applyPass(state, 1)
+
+        val remainingBag = bag.drop(1)
+        val original = ActiveMatchSnapshot(state = state, remainingBagTiles = remainingBag, savedEpochMs = 1_700_000_000_000L)
+        val json = LocalStorageRepository.encodeActiveMatchSnapshot(original)
+        val decoded = LocalStorageRepository.decodeActiveMatchSnapshot(json)
+
+        assertNotNull("Decoded ActiveMatchSnapshot must not be null", decoded)
+        val restored = decoded!!.state
+        assertEquals(state.matchId, restored.matchId)
+        assertEquals(state.ruleset.freePlayHonorRules, restored.ruleset.freePlayHonorRules)
+        assertEquals(state.ruleset.matchClock, restored.ruleset.matchClock)
+        assertEquals(state.scores, restored.scores)
+        assertEquals(state.activeSeatIndex, restored.activeSeatIndex)
+        assertEquals(state.turnNumber, restored.turnNumber)
+        assertEquals(state.remainingClockMillis, restored.remainingClockMillis)
+        assertEquals(state.board.placedTiles.size, restored.board.placedTiles.size)
+        assertEquals("C", restored.board.tileAt(Coord(7, 7))?.tile?.symbol)
+        assertEquals(state.racks[0]?.map { it.id }, restored.racks[0]?.map { it.id })
+        assertEquals(state.racks[1]?.map { it.id }, restored.racks[1]?.map { it.id })
+        assertEquals(remainingBag.map { it.id }, decoded.remainingBagTiles.map { it.id })
+        assertEquals(2, restored.turnHistory.size)
+        assertTrue(restored.turnHistory[0].action is TurnAction.PlayWords)
+        assertTrue(restored.turnHistory[1].action is TurnAction.Pass)
+        assertEquals(AiStyle.WORDSMITH, restored.seats[1].aiStyle)
+    }
+
+    @Test
+    fun multiSlotPersistencePrioritizesHumanGamesMigratesLegacyAndTracksCapacityWithoutSilentEviction() {
+        val dir = java.nio.file.Files.createTempDirectory("cw-multislot-test").toFile()
+        val repo = LocalStorageRepository(dir)
+        val localId = "local-player"
+        val ruleset = Ruleset.classic()
+
+        fun buildSnap(id: String, humanOpponent: Boolean, myTurn: Boolean, savedAt: Long): ActiveMatchSnapshot {
+            val seats = if (humanOpponent) {
+                listOf(
+                    PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+                    PlayerSeat(1, "friend-1", "Friend", PlayerKind.HUMAN)
+                )
+            } else {
+                listOf(
+                    PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+                    PlayerSeat(1, "ai-tier-5", "Bot", PlayerKind.AI, aiTier = 5)
+                )
+            }
+            val state = MatchEngine.createInitialState(
+                matchId = id,
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = mapOf(0 to listOf(Tile(1, "A", 1)), 1 to listOf(Tile(2, "B", 3))),
+                initialRackCounts = mapOf(0 to 1, 1 to 1),
+                remainingBagCount = 10
+            ).copy(activeSeatIndex = if (myTurn) 0 else 1)
+            return ActiveMatchSnapshot(
+                state = state,
+                remainingBagTiles = listOf(Tile(3, "C", 3)),
+                savedEpochMs = savedAt,
+                isReplay = false,
+                connectionModeName = if (humanOpponent) "INTERNET_WEBRTC" else "PASS_AND_PLAY"
+            )
+        }
+
+        // Write a legacy active_match.json file and confirm it migrates cleanly
+        val legacySnap = buildSnap("legacy-bot", humanOpponent = false, myTurn = true, savedAt = 1_000L)
+        java.io.File(dir, "active_match.json").writeText(
+            LocalStorageRepository.encodeActiveMatchSnapshot(legacySnap).toString()
+        )
+
+        val botNewer = buildSnap("bot-newer", humanOpponent = false, myTurn = true, savedAt = 5_000L)
+        val humanWaiting = buildSnap("human-waiting", humanOpponent = true, myTurn = false, savedAt = 2_000L)
+        val humanMyTurn = buildSnap("human-my-turn", humanOpponent = true, myTurn = true, savedAt = 1_500L)
+
+        repo.saveInProgressMatch(botNewer)
+        repo.saveInProgressMatch(humanWaiting)
+        repo.saveInProgressMatch(humanMyTurn)
+
+        val ordered = repo.loadInProgressMatches(localId)
+        assertEquals(4, ordered.size)
+        // Human games pinned ahead of bot games; your turn ahead of waiting; newer ahead of older
+        assertEquals(listOf("human-my-turn", "human-waiting", "bot-newer", "legacy-bot"), ordered.map { it.state.matchId })
+        assertFalse("Legacy single-slot file should be removed after migration", java.io.File(dir, "active_match.json").exists())
+        assertFalse(repo.isAtSavedMatchCapacity())
+
+        // Fill up to MAX_SAVED_IN_PROGRESS_MATCHES and verify capacity detection without silent eviction
+        for (i in 1..(LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES - 4)) {
+            repo.saveInProgressMatch(buildSnap("extra-$i", humanOpponent = false, myTurn = true, savedAt = 6_000L + i))
+        }
+        assertEquals(LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES, repo.loadInProgressMatches(localId).size)
+        assertTrue(repo.isAtSavedMatchCapacity())
+        assertNotNull("Oldest legacy match must not be silently evicted", repo.loadInProgressMatch("legacy-bot"))
+
+        // Explicit deletion frees capacity
+        repo.deleteInProgressMatch("legacy-bot")
+        assertFalse(repo.isAtSavedMatchCapacity())
+        assertNull(repo.loadInProgressMatch("legacy-bot"))
+    }
+}

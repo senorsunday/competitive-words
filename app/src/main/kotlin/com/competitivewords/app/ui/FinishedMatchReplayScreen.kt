@@ -1,0 +1,520 @@
+package com.competitivewords.app.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import android.content.Intent
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.ai.AiCommentaryMessage
+import com.competitivewords.core.ai.MatchCoach
+import com.competitivewords.core.engine.LetterScorePart
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.TileBagTracker
+import com.competitivewords.core.engine.TileInspector
+import com.competitivewords.core.engine.WordScoreBreakdown
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FinishedMatchBoardScreen(
+    entry: MatchHistoryEntry?,
+    accessibility: AccessibilitySettings,
+    onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
+    onBack: () -> Unit
+) {
+    if (entry == null) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(tr(R.string.finished_title)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text(tr(R.string.finished_not_found))
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val isDark = resolveDarkTheme(accessibility)
+    val highContrast = accessibility.highContrast
+    val finalBoard = entry.finalBoard
+    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords) {
+        if (finalBoard != null && entry.playTurnRecords.isNotEmpty()) {
+            MatchReplay.buildFrames(finalBoard, entry.playTurnRecords, entry.playerNamesBySeat.keys)
+        } else {
+            emptyList()
+        }
+    }
+    var replayStep by remember(entry.matchId, replayFrames.size) {
+        mutableIntStateOf((replayFrames.size - 1).coerceAtLeast(0))
+    }
+    var isAutoPlaying by remember(entry.matchId) { mutableStateOf(false) }
+
+    LaunchedEffect(isAutoPlaying, replayStep, replayFrames.size) {
+        if (isAutoPlaying && replayFrames.isNotEmpty()) {
+            if (replayStep >= replayFrames.lastIndex) {
+                isAutoPlaying = false
+            } else {
+                delay(1100L)
+                replayStep = (replayStep + 1).coerceAtMost(replayFrames.lastIndex)
+            }
+        }
+    }
+
+    val activeFrame = replayFrames.getOrNull(replayStep)
+    val board = activeFrame?.board ?: finalBoard
+    val isViewingFinalStep = replayFrames.isEmpty() || replayStep >= replayFrames.lastIndex
+    val displayedScores = if (isViewingFinalStep || activeFrame == null) entry.finalScores else activeFrame.scoresBySeat
+    val defaultScale = if (board != null && board.width > 20) 1.5f else 1f
+    var scale by remember(entry.matchId) { mutableFloatStateOf(defaultScale) }
+    var pan by remember(entry.matchId) { mutableStateOf(Offset.Zero) }
+    var showMinimap by remember(entry.matchId) { mutableStateOf(board != null && (board.width > 20 || board.height > 20)) }
+    var showTurnLog by remember { mutableStateOf(false) }
+    var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
+    val topScore = displayedScores.values.maxOrNull() ?: 0
+
+    fun shareMatchSummary() {
+        val baseText = MatchReplay.formatShareSummary(
+            rulesetName = entry.rulesetName,
+            boardSizeLabel = entry.boardSizeLabel,
+            topologyLabel = entry.topologyLabel,
+            playerNamesBySeat = entry.playerNamesBySeat,
+            finalScores = entry.finalScores,
+            highestWord = entry.highestWord,
+            highestWordScore = entry.highestWordScore,
+            totalTurns = entry.totalTurns,
+            endReason = entry.endReason,
+            playRecords = entry.playTurnRecords
+        )
+        val text = if (finalBoard != null) {
+            baseText + "\n\n" + com.competitivewords.core.engine.MatchShareCardFormatter.renderEmojiMiniGrid(finalBoard)
+        } else {
+            baseText
+        }
+        runCatching {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, entry.rulesetName)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(sendIntent, null))
+        }
+    }
+
+    @Composable
+    fun ReplayScrubberBar() {
+        if (replayFrames.size <= 1) return
+        val frame = activeFrame ?: return
+        val rec = frame.activeRecord
+        val moveCaption = if (rec == null) {
+            tr(R.string.replay_start_board)
+        } else {
+            val actor = entry.playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+            val words = rec.formedWords.joinToString(" + ") { it.word }
+            tr(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
+        }
+        Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            isAutoPlaying = false
+                            replayStep = (replayStep - 1).coerceAtLeast(0)
+                        },
+                        enabled = replayStep > 0,
+                        modifier = Modifier.size(40.dp)
+                    ) { Icon(AppIcons.SkipPrevious, tr(R.string.replay_prev_btn)) }
+                    IconButton(
+                        onClick = {
+                            if (isAutoPlaying) {
+                                isAutoPlaying = false
+                            } else {
+                                if (replayStep >= replayFrames.lastIndex) replayStep = 0
+                                isAutoPlaying = true
+                            }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            if (isAutoPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
+                            if (isAutoPlaying) tr(R.string.replay_pause_btn) else tr(R.string.replay_play_btn)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            isAutoPlaying = false
+                            replayStep = (replayStep + 1).coerceAtMost(replayFrames.lastIndex)
+                        },
+                        enabled = replayStep < replayFrames.lastIndex,
+                        modifier = Modifier.size(40.dp)
+                    ) { Icon(AppIcons.SkipNext, tr(R.string.replay_next_btn)) }
+                    Slider(
+                        value = replayStep.toFloat(),
+                        onValueChange = {
+                            isAutoPlaying = false
+                            replayStep = it.roundToInt().coerceIn(0, replayFrames.lastIndex)
+                        },
+                        valueRange = 0f..replayFrames.lastIndex.toFloat(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = tr(R.string.replay_turn_indicator, replayStep, replayFrames.lastIndex),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = moveCaption,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun FinishedBoardArea(modifier: Modifier) {
+        Column(modifier = modifier) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .background(if (isDark) Color(0xFF0E1114) else Color(0xFFDAD5C9))
+            ) {
+                if (board != null) {
+                    InteractiveBoardCanvas(
+                        board = board,
+                        draftMap = emptyMap(),
+                        selectedCursor = null,
+                        cursorAxis = Axis.HORIZONTAL,
+                        isDark = isDark,
+                        highContrast = highContrast,
+                        scale = scale,
+                        pan = pan,
+                        lastPlayTurn = activeFrame?.highlightedTurnNumber,
+                        onTransform = { zoomDelta, panDelta ->
+                            val nextScale = (scale * zoomDelta).coerceIn(1f, 8f)
+                            scale = nextScale
+                            pan = if (nextScale <= 1.02f) Offset.Zero else pan + panDelta
+                        },
+                        onTapSquare = { coord ->
+                            if (board.tileAt(coord) != null) {
+                                inspectedTile = TileInspector.inspectPlayedTile(
+                                    board = board,
+                                    turnHistory = entry.playTurnRecords,
+                                    playerNamesBySeat = entry.playerNamesBySeat,
+                                    rackSize = entry.rackSize,
+                                    fullRackBonus = entry.fullRackBonus,
+                                    coord = coord
+                                )
+                            }
+                        }
+                    )
+                    if (showMinimap) {
+                        BoardMinimap(
+                            board = board,
+                            draftCoords = emptySet(),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(110.dp)
+                        )
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(tr(R.string.finished_no_board), modifier = Modifier.padding(16.dp))
+                    }
+                }
+            }
+            ReplayScrubberBar()
+            if (board != null && accessibility.showZoomControls) {
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    BoardControlsBar(
+                        scale = scale,
+                        showZoomControls = true,
+                        isZoomedOrPanned = abs(scale - defaultScale) > 0.08f || pan != Offset.Zero,
+                        onZoomIn = { scale = (scale * 1.3f).coerceIn(1f, 8f) },
+                        onZoomOut = {
+                            val next = (scale / 1.3f).coerceIn(1f, 8f)
+                            scale = next
+                            if (next <= 1.02f) pan = Offset.Zero
+                        },
+                        onResetZoom = {
+                            scale = defaultScale
+                            pan = Offset.Zero
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(entry.rulesetName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(
+                            tr(R.string.finished_header_sub, entry.boardSizeLabel, entry.totalTurns),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                    }
+                },
+                actions = {
+                    if (entry.canReplaySameTiles && onReplaySameTiles != null) {
+                        IconButton(
+                            onClick = { onReplaySameTiles(entry) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(AppIcons.Replay, tr(R.string.replay_same_tiles_btn))
+                        }
+                    }
+                    IconButton(onClick = { shareMatchSummary() }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Share, tr(R.string.finished_share_btn))
+                    }
+                    if (entry.turnSummaries.isNotEmpty()) {
+                        TextButton(
+                            onClick = { showTurnLog = !showTurnLog },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (showTurnLog) tr(R.string.finished_hide_log) else tr(R.string.finished_turns_btn))
+                        }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
+            if (metrics.useTwoPaneLayout) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
+                ) {
+                    FinishedBoardArea(Modifier.weight(1.35f).fillMaxHeight())
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 310.dp, max = 440.dp)
+                            .weight(0.85f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(end = 12.dp, top = 8.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(tr(R.string.finished_final_scores), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                        for ((seat, name) in entry.playerNamesBySeat.entries.sortedBy { it.key }) {
+                            val score = displayedScores[seat] ?: 0
+                            val isWinner = score == topScore && isViewingFinalStep
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
+                                )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (isWinner) {
+                                            Icon(AppIcons.EmojiEvents, contentDescription = tr(R.string.label_winner), tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                        Text(name, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(tr(R.string.unit_pts, score), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                        val bestSummary = tr(R.string.finished_best_word, entry.highestWord, entry.highestWordScore)
+                        Text(
+                            if (entry.endReason.isNotBlank()) "$bestSummary\n${entry.endReason}" else bestSummary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (entry.turnSummaries.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text(tr(R.string.finished_turn_log), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                            for (line in entry.turnSummaries) {
+                                Text(line, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val sortedSeats = entry.playerNamesBySeat.entries.sortedBy { it.key }
+                        items(sortedSeats) { (seat, name) ->
+                            val score = displayedScores[seat] ?: 0
+                            val isWinner = score == topScore && isViewingFinalStep
+                            ElevatedCard(
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
+                                )
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (isWinner) {
+                                            Icon(AppIcons.EmojiEvents, contentDescription = tr(R.string.label_winner), tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                        }
+                                        Text(
+                                            text = name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (isWinner) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                    Text(tr(R.string.unit_pts, score), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    FinishedBoardArea(Modifier.weight(1f).fillMaxWidth())
+
+                    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val bestSummary = tr(R.string.finished_best_word, entry.highestWord, entry.highestWordScore)
+                            Text(
+                                if (entry.endReason.isNotBlank()) "$bestSummary • ${entry.endReason}" else bestSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (showTurnLog && entry.turnSummaries.isNotEmpty()) {
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    for (line in entry.turnSummaries) {
+                                        Text(line, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    inspectedTile?.let { inspection ->
+        PlayedTileInspectionDialog(
+            inspection = inspection,
+            highContrast = highContrast,
+            onDismiss = { inspectedTile = null }
+        )
+    }
+}
+

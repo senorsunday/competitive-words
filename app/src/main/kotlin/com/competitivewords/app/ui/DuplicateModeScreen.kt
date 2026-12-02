@@ -1,0 +1,420 @@
+package com.competitivewords.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchShareCardFormatter
+import com.competitivewords.core.model.Axis
+import com.competitivewords.core.model.Coord
+import com.competitivewords.core.model.Tile
+import com.competitivewords.core.tiles.LanguageRegistry
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DuplicateModeScreen(
+    uiState: AppUiState,
+    viewModel: AppViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val session = uiState.duplicateSession
+    val drafts = uiState.duplicateDrafts
+    val preview = uiState.duplicatePreview
+    val dupStats = uiState.duplicateStats
+    val a11y = uiState.accessibilitySettings
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (a11y.themePreference) {
+        ThemePreference.SYSTEM -> systemDark
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+    }
+
+    var cursor by remember(session?.sessionId) {
+        mutableStateOf(session?.board?.startZone?.squares()?.firstOrNull() ?: Coord(7, 7))
+    }
+    var axis by remember(session?.sessionId) { mutableStateOf(Axis.HORIZONTAL) }
+    var scale by remember(session?.sessionId) { mutableStateOf(1f) }
+    var pan by remember(session?.sessionId) { mutableStateOf(Offset.Zero) }
+    var pendingBlank by remember { mutableStateOf<Pair<Coord, Tile>?>(null) }
+    var showRoundLog by remember(session?.sessionId) { mutableStateOf(false) }
+
+    fun shareDuplicateCard() {
+        val s = session ?: return
+        val card = MatchShareCardFormatter.formatDuplicateCard(s)
+        runCatching {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, s.ruleset.name)
+                putExtra(Intent.EXTRA_TEXT, card)
+            }
+            context.startActivity(Intent.createChooser(sendIntent, null))
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (uiState.duplicateSession == null) {
+            val aiTier = uiState.lobbySeats.firstOrNull { it.aiTier != null }?.aiTier ?: 6
+            viewModel.startDuplicateMatch(aiTier)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        tr(R.string.dup_screen_title),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = tr(R.string.action_back))
+                    }
+                },
+                actions = {
+                    if (session != null && session.history.isNotEmpty()) {
+                        IconButton(onClick = { showRoundLog = !showRoundLog }) {
+                            Icon(AppIcons.History, contentDescription = tr(R.string.dup_round_log_title))
+                        }
+                        IconButton(onClick = { shareDuplicateCard() }) {
+                            Icon(Icons.Default.Share, contentDescription = tr(R.string.dup_share_btn))
+                        }
+                    }
+                    IconButton(onClick = {
+                        val tier = session?.aiTier ?: 6
+                        viewModel.startDuplicateMatch(tier)
+                    }) {
+                        Icon(Icons.Default.Refresh, contentDescription = tr(R.string.dup_new_btn))
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        if (session == null) {
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+
+        val draftMap = remember(drafts) { drafts.associateBy { it.coord } }
+        val usedIds = remember(drafts) { drafts.map { it.tile.id }.toSet() }
+        val remainingRack = remember(session.sharedRack, usedIds) {
+            session.sharedRack.filterNot { it.id in usedIds }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Scoreboard, Persistent Personal Best & Round Header
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            tr(R.string.dup_round_label, session.roundNumber),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            tr(R.string.dup_score_line, session.humanTotalScore, session.aiTotalScore, session.efficiencyPercent),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    val lastRound = session.history.lastOrNull()
+                    if (lastRound != null) {
+                        val hWords = lastRound.humanWords.joinToString("+").ifBlank { "—" }
+                        val aWords = lastRound.aiWords.joinToString("+").ifBlank { "—" }
+                        Text(
+                            tr(R.string.dup_round_outcome, lastRound.roundNumber, hWords, lastRound.humanScore, aWords, lastRound.aiScore),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            tr(R.string.dup_banner_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    if (dupStats.matchesCompleted > 0) {
+                        Text(
+                            tr(R.string.dup_stats_line, dupStats.matchesCompleted, dupStats.bestEfficiencyPercent, dupStats.bestHumanScore),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Round-by-Round Comparison Log (when toggled on)
+            if (showRoundLog && session.history.isNotEmpty()) {
+                OutlinedCard(modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            tr(R.string.dup_round_log_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(session.history.asReversed()) { r ->
+                                val hW = r.humanWords.joinToString("+").ifBlank { "—" }
+                                val aW = r.aiWords.joinToString("+").ifBlank { "—" }
+                                Text(
+                                    tr(R.string.dup_round_outcome, r.roundNumber, hW, r.humanScore, aW, r.aiScore),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Shared Board Canvas
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                InteractiveBoardCanvas(
+                    board = session.board,
+                    draftMap = draftMap,
+                    selectedCursor = cursor,
+                    cursorAxis = axis,
+                    isDark = isDark,
+                    highContrast = a11y.highContrast,
+                    scale = scale,
+                    pan = pan,
+                    lastPlayTurn = (session.roundNumber - 1).takeIf { it > 0 },
+                    onTransform = { z, d ->
+                        scale = (scale * z).coerceIn(1f, 5f)
+                        pan = if (scale <= 1.01f) Offset.Zero else pan + d
+                    },
+                    onTapSquare = { coord ->
+                        if (draftMap.containsKey(coord)) {
+                            viewModel.removeDuplicateDraftAt(coord)
+                            cursor = coord
+                        } else if (cursor == coord) {
+                            axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                        } else {
+                            cursor = coord
+                        }
+                    }
+                )
+            }
+
+            if (session.isFinished) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            tr(R.string.dup_finished_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            tr(R.string.dup_score_line, session.humanTotalScore, session.aiTotalScore, session.efficiencyPercent),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(onClick = { shareDuplicateCard() }) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.dup_share_btn))
+                            }
+                            Button(onClick = { viewModel.startDuplicateMatch(session.aiTier) }) {
+                                Text(tr(R.string.dup_new_btn))
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Live Preview Line
+                val previewText = when (preview) {
+                    is MatchEngine.MovePreviewResult.Valid ->
+                        "${preview.formedWords.joinToString(" + ") { it.word }}  (+${preview.totalScore})"
+                    is MatchEngine.MovePreviewResult.Invalid -> preview.reason
+                    else -> ""
+                }
+                if (previewText.isNotEmpty()) {
+                    Text(
+                        previewText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (preview is MatchEngine.MovePreviewResult.Valid) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Shared Rack Tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                ) {
+                    remainingRack.forEach { tile ->
+                        Surface(
+                            color = BoardPalette.tileFaceColor(a11y.tileTheme),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(a11y.tileTheme)),
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clickable {
+                                    var target: Coord? = cursor
+                                    var steps = 0
+                                    while (target != null && (session.board.tileAt(target) != null || draftMap.containsKey(target)) && steps < session.board.width + session.board.height) {
+                                        val nx = if (axis == Axis.HORIZONTAL) target.x + 1 else target.x
+                                        val ny = if (axis == Axis.VERTICAL) target.y + 1 else target.y
+                                        target = session.board.topology.normalize(nx, ny, session.board.width, session.board.height)
+                                        steps++
+                                    }
+                                    if (target != null) {
+                                        if (tile.isBlank) {
+                                            pendingBlank = target to tile
+                                        } else {
+                                            viewModel.placeDuplicateDraft(target, tile, null)
+                                            val nx = if (axis == Axis.HORIZONTAL) target.x + 1 else target.x
+                                            val ny = if (axis == Axis.VERTICAL) target.y + 1 else target.y
+                                            session.board.topology.normalize(nx, ny, session.board.width, session.board.height)?.let { cursor = it }
+                                        }
+                                    }
+                                }
+                        ) {
+                            val tileText = BoardPalette.tileTextColor(a11y.tileTheme)
+                            Box(Modifier.fillMaxSize()) {
+                                Text(
+                                    text = if (tile.isBlank) "?" else tile.symbol,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tileText,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                                Text(
+                                    text = tile.points.toString(),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tileText,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Action Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { viewModel.recallDuplicateDrafts() },
+                        enabled = drafts.isNotEmpty() && !uiState.duplicateLoading,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.submitDuplicateRound(isPass = true) },
+                        enabled = !uiState.duplicateLoading,
+                        modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(tr(R.string.dup_pass_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(
+                        onClick = { viewModel.submitDuplicateRound(isPass = false) },
+                        enabled = preview is MatchEngine.MovePreviewResult.Valid && !uiState.duplicateLoading,
+                        modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        if (uiState.duplicateLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(tr(R.string.dup_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingBlank?.let { (coord, tile) ->
+        val symbols = remember(session?.ruleset) {
+            session?.let { LanguageRegistry.resolveTileDistribution(it.ruleset).nonBlankSymbols } ?: emptyList()
+        }
+        AlertDialog(
+            onDismissRequest = { pendingBlank = null },
+            title = { Text(tr(R.string.match_blank_picker_title)) },
+            text = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    symbols.forEach { sym ->
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.placeDuplicateDraft(coord, tile, sym)
+                                pendingBlank = null
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(sym, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pendingBlank = null }) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+}

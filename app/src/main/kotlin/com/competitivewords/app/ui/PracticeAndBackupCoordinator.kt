@@ -1,0 +1,89 @@
+package com.competitivewords.app.ui
+
+import android.content.Context
+import android.net.Uri
+import com.competitivewords.app.data.LexiconPackRepository
+import com.competitivewords.app.data.LocalStorageRepository
+import com.competitivewords.core.engine.RackPracticeEngine
+import com.competitivewords.core.engine.WordBankEngine
+import com.competitivewords.core.engine.WordBankEntry
+import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.model.WordOverrideList
+import com.competitivewords.core.tiles.LanguageRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Coordinates offline dictionary lookup, Rack/Anagram training challenges, and single-file JSON
+ * profile backup export/import via Android Storage Access Framework URIs.
+ */
+internal class PracticeAndBackupCoordinator(
+    private val context: Context,
+    private val storage: LocalStorageRepository,
+    private val lexiconRepo: LexiconPackRepository
+) {
+    suspend fun lookupWord(lexiconId: String, rawQuery: String): RackPracticeEngine.LookupResult =
+        withContext(Dispatchers.Default) {
+            val single = lexiconRepo.loadLexicon(lexiconId)
+            val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
+            val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+            RackPracticeEngine.lookupWord(composite, rawQuery, profile)
+        }
+
+    suspend fun generatePracticeChallenge(lexiconId: String): RackPracticeEngine.PracticeChallenge =
+        withContext(Dispatchers.Default) {
+            val single = lexiconRepo.loadLexicon(lexiconId)
+            val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
+            val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+            RackPracticeEngine.generateChallenge(composite, profile.distribution)
+        }
+
+    suspend fun generatePracticeChallengeForWord(
+        lexiconId: String,
+        entry: WordBankEntry,
+        ruleset: Ruleset
+    ): RackPracticeEngine.PracticeChallenge =
+        withContext(Dispatchers.Default) {
+            val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+            val rackSize = maxOf(7, entry.word.length.coerceAtMost(9))
+            val rack = WordBankEngine.buildStudyRack(entry = entry, ruleset = ruleset, rackSize = rackSize)
+            val words = RackPracticeEngine.findAllRackWords(rack, composite)
+            RackPracticeEngine.PracticeChallenge(
+                tiles = rack,
+                validWords = words,
+                bestScore = words.firstOrNull()?.score ?: 0,
+                hasBingo = words.any { it.isBingo }
+            )
+        }
+
+    suspend fun evaluatePracticeGuess(
+        lexiconId: String,
+        challenge: RackPracticeEngine.PracticeChallenge,
+        rawGuess: String
+    ): RackPracticeEngine.GuessEvaluation = withContext(Dispatchers.Default) {
+        val single = lexiconRepo.loadLexicon(lexiconId)
+        val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
+        val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+        RackPracticeEngine.evaluateGuess(challenge, rawGuess, profile, composite)
+    }
+
+    suspend fun exportBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = storage.exportBackupJson()
+            val out = requireNotNull(context.contentResolver.openOutputStream(uri)) {
+                "Unable to open destination file"
+            }
+            out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }
+    }
+
+    suspend fun importBackupFromUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
+                "Unable to open selected backup file"
+            }
+            val raw = input.use { it.readBytes().toString(Charsets.UTF_8) }
+            storage.importBackupJson(raw).getOrThrow()
+        }
+    }
+}

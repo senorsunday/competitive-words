@@ -1,0 +1,222 @@
+package com.competitivewords.core.crypto
+
+import java.math.BigInteger
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * Trustless Mental Poker Tile Bag protocol (ADR-0003).
+ *
+ * Uses commutative exponentiation in the prime-order quadratic-residue subgroup QR_p
+ * of the RFC 2409 1024-bit MODP safe prime (p = 2q + 1, both p and q prime):
+ *   - Every Tile ID m in [0, N) maps deterministically to a unique element M_m in QR_p
+ *     via M_m = (SHA-256("CW-TILE-v1:" + matchId + ":" + m))^2 mod p.
+ *   - Because all M_m reside in the prime-order subgroup QR_p, there is zero quadratic
+ *     residuosity (Jacobi symbol) leakage.
+ *   - Joint Shuffle: each peer applies a secret deck exponent d_p and shuffles the list.
+ *   - Per-Slot Masking: each peer replaces its deck exponent with fresh independent
+ *     per-slot exponents s_{p, j} via exponent (d_p^-1 * s_{p, j}) mod q.
+ *   - Private Draw: to draw slot j for Player A, every other active peer publishes
+ *     s_{p, j}^-1 mod q; only Player A holds s_{A, j}^-1 and recovers M_m.
+ *   - Verifiable Play: when Player A plays tile m from slot j, Player A reveals
+ *     s_{A, j}^-1 so every peer independently verifies C_j^(prod s^-1) == M_m.
+ *   - Tile Swap: returned slots are re-masked with fresh secret exponents from non-swapping
+ *     peers (revoking the swapper's visibility) and jointly re-shuffled with remaining undrawn slots.
+ *   - Voluntary Resignation: a resigning peer publishes s_{p, j}^-1 for all undrawn slots so
+ *     3-4 Player Matches continue cleanly without them.
+ */
+object MentalPokerGroup {
+    // RFC 2409 Second Oakley Group (1024-bit safe prime p = 2q + 1)
+    val P: BigInteger = BigInteger(
+        "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
+            "29024E088A67CC74020BBEA63B139B22514A08798E3404DD" +
+            "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245" +
+            "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED" +
+            "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381" +
+            "FFFFFFFFFFFFFFFF",
+        16
+    )
+
+    val Q: BigInteger = P.subtract(BigInteger.ONE).shiftRight(1)
+
+    fun mapTileIdToGroupElement(matchId: String, tileId: Int): BigInteger {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("CW-TILE-v1:$matchId:$tileId".toByteArray(Charsets.UTF_8))
+        val h = BigInteger(1, digest).mod(P.subtract(BigInteger.TWO)).add(BigInteger.TWO)
+        // Squaring projects uniformly into the prime-order subgroup QR_p (order Q)
+        return h.multiply(h).mod(P)
+    }
+
+    fun randomExponent(rng: SecureRandom = SecureRandom()): BigInteger {
+        while (true) {
+            val candidate = BigInteger(256, rng)
+            if (candidate >= BigInteger.TWO && candidate < Q) {
+                return candidate
+            }
+        }
+    }
+
+    fun encrypt(element: BigInteger, exponent: BigInteger): BigInteger = element.modPow(exponent, P)
+
+    fun invertExponent(exponent: BigInteger): BigInteger = exponent.modInverse(Q)
+}
+
+/**
+ * Per-peer cryptographic state for one Match's Trustless Mental Poker Tile Bag.
+ */
+class MentalPokerPeer(
+    val peerId: String,
+    val matchId: String,
+    val totalTiles: Int,
+    private val rng: SecureRandom = SecureRandom()
+) {
+    private val tileIdToElement: Map<Int, BigInteger> =
+        (0 until totalTiles).associateWith { MentalPokerGroup.mapTileIdToGroupElement(matchId, it) }
+    private val elementToTileId: Map<BigInteger, Int> =
+        tileIdToElement.entries.associate { (id, elem) -> elem to id }
+
+    private var activeDeckExponent: BigInteger? = null
+    private val perSlotExponents: MutableMap<Int, BigInteger> = HashMap()
+
+    fun initialPlaintextDeck(): List<BigInteger> = (0 until totalTiles).map { tileIdToElement.getValue(it) }
+
+    /**
+     * Step 1 (Joint Shuffle): encrypts every element with a fresh secret deck exponent and shuffles uniformly.
+     */
+    fun shuffleAndEncryptDeck(deck: List<BigInteger>): List<BigInteger> {
+        val d = MentalPokerGroup.randomExponent(rng)
+        activeDeckExponent = d
+        val encrypted = deck.map { MentalPokerGroup.encrypt(it, d) }.toMutableList()
+        // Cryptographically strong Fisher-Yates shuffle
+        for (i in encrypted.size - 1 downTo 1) {
+            val j = rng.nextInt(i + 1)
+            val tmp = encrypted[i]
+            encrypted[i] = encrypted[j]
+            encrypted[j] = tmp
+        }
+        return encrypted
+    }
+
+    /**
+     * Step 2 (Per-Slot Locking): atomically strips this peer's deck exponent and applies
+     * independent fresh per-slot exponents to each slot index.
+     */
+    fun applyPerSlotKeys(deck: List<BigInteger>, slotIndices: List<Int> = deck.indices.toList()): List<BigInteger> {
+        val d = requireNotNull(activeDeckExponent) { "Must call shuffleAndEncryptDeck before applyPerSlotKeys" }
+        val dInv = MentalPokerGroup.invertExponent(d)
+        activeDeckExponent = null
+        return deck.mapIndexed { idx, ciphertext ->
+            val slotId = slotIndices[idx]
+            val s = MentalPokerGroup.randomExponent(rng)
+            perSlotExponents[slotId] = s
+            val combinedExp = dInv.multiply(s).mod(MentalPokerGroup.Q)
+            MentalPokerGroup.encrypt(ciphertext, combinedExp)
+        }
+    }
+
+    /**
+     * Releases this peer's decryption exponent (s^-1 mod Q) for a single slot so another peer can draw it,
+     * OR to prove ownership of a played Tile on the Board.
+     */
+    fun releaseDecryptionKeyForSlot(slotId: Int): BigInteger {
+        val s = requireNotNull(perSlotExponents[slotId]) { "No key held for slot $slotId" }
+        return MentalPokerGroup.invertExponent(s)
+    }
+
+    /**
+     * Releases decryption keys for all requested undrawn slots (used on Voluntary Resignation).
+     */
+    fun releaseAllUndrawnKeys(undrawnSlotIds: Collection<Int>): Map<Int, BigInteger> =
+        undrawnSlotIds.associateWith { releaseDecryptionKeyForSlot(it) }
+
+    /**
+     * Decrypts a drawn slot using all other peers' released decryption keys plus this peer's private slot key.
+     * Returns the recovered plaintext Tile ID.
+     */
+    fun decryptOwnDrawnSlot(
+        slotId: Int,
+        lockedCiphertext: BigInteger,
+        otherPeersKeys: Collection<BigInteger>
+    ): Int {
+        val ownInv = releaseDecryptionKeyForSlot(slotId)
+        var combinedInv = ownInv
+        for (k in otherPeersKeys) {
+            combinedInv = combinedInv.multiply(k).mod(MentalPokerGroup.Q)
+        }
+        val plaintextElement = MentalPokerGroup.encrypt(lockedCiphertext, combinedInv)
+        return requireNotNull(elementToTileId[plaintextElement]) {
+            "Decryption failed for slot $slotId: invalid or tampered key share"
+        }
+    }
+
+    /**
+     * Public verification performed by EVERY peer when a Tile is played on the Board:
+     * verifies that the locked ciphertext at slotId decrypts to the claimed tileId
+     * using all peers' revealed inverse keys (including the player's own revealed key).
+     */
+    fun verifyPlayedTileOwnership(
+        lockedCiphertext: BigInteger,
+        allPeersRevealedKeys: Collection<BigInteger>,
+        claimedTileId: Int
+    ): Boolean {
+        val expected = tileIdToElement[claimedTileId] ?: return false
+        var combinedInv = BigInteger.ONE
+        for (k in allPeersRevealedKeys) {
+            combinedInv = combinedInv.multiply(k).mod(MentalPokerGroup.Q)
+        }
+        val recovered = MentalPokerGroup.encrypt(lockedCiphertext, combinedInv)
+        return recovered == expected
+    }
+
+    /**
+     * Pass 1 of a secure Tile Swap re-shuffle: atomically strips this peer's old per-slot key
+     * and applies a brand-new deck key in a single modular exponentiation (s_old^-1 * d_new mod Q)
+     * so NO tile is ever exposed in plaintext during a Tile Swap.
+     * Callers run this pass across all peers (non-swapping peers first), then run a joint
+     * shuffleAndEncryptDeck + applyPerSlotKeys round on the resulting pool.
+     */
+    fun remaskSlotsToFreshDeckKey(slotCiphertexts: List<Pair<Int, BigInteger>>): List<BigInteger> {
+        val dNew = MentalPokerGroup.randomExponent(rng)
+        activeDeckExponent = dNew
+        return slotCiphertexts.map { (slotId, ciphertext) ->
+            val oldS = perSlotExponents.remove(slotId)
+            val exp = if (oldS != null) {
+                MentalPokerGroup.invertExponent(oldS).multiply(dNew).mod(MentalPokerGroup.Q)
+            } else {
+                dNew
+            }
+            MentalPokerGroup.encrypt(ciphertext, exp)
+        }
+    }
+
+    /**
+     * Pass 2 of a Tile Swap re-shuffle: folds a fresh shuffle exponent into activeDeckExponent
+     * and Fisher-Yates shuffles the re-masked pool so no peer can track returned Tiles.
+     */
+    fun shuffleRemaskedDeck(deck: List<BigInteger>): List<BigInteger> {
+        val prevD = requireNotNull(activeDeckExponent) { "Must call remaskSlotsToFreshDeckKey before shuffleRemaskedDeck" }
+        val extra = MentalPokerGroup.randomExponent(rng)
+        activeDeckExponent = prevD.multiply(extra).mod(MentalPokerGroup.Q)
+        val encrypted = deck.map { MentalPokerGroup.encrypt(it, extra) }.toMutableList()
+        for (i in encrypted.size - 1 downTo 1) {
+            val j = rng.nextInt(i + 1)
+            val tmp = encrypted[i]
+            encrypted[i] = encrypted[j]
+            encrypted[j] = tmp
+        }
+        return encrypted
+    }
+}
+
+/**
+ * Coordinates the shared public Mental Poker ledger observed identically by every peer.
+ */
+data class LockedTileBagState(
+    val slotCiphertexts: Map<Int, BigInteger>, // slotId -> fully locked ciphertext
+    val undrawnSlotQueue: List<Int>,           // ordered queue of remaining undrawn slotIds
+    val releasedKeys: Map<Int, Map<String, BigInteger>>, // slotId -> (peerId -> inverseKey)
+    val slotOwners: Map<Int, String>,          // slotId -> peerId who drew it
+    val resignedPeerIds: Set<String> = emptySet()
+) {
+    val remainingCount: Int get() = undrawnSlotQueue.size
+}

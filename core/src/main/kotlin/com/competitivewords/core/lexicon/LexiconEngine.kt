@@ -1,0 +1,440 @@
+package com.competitivewords.core.lexicon
+
+import com.competitivewords.core.model.LexiconRef
+import com.competitivewords.core.model.WordOverrideList
+import com.competitivewords.core.tiles.LanguageProfile
+import com.competitivewords.core.tiles.LanguageRegistry
+import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.security.MessageDigest
+
+/**
+ * Compact prefix trie / DAWG-compatible Lexicon supporting:
+ * - Fast O(1) multi-language union validation across 170,000+ word lexicons
+ * - Lazy trie construction (built only when an AI Player searches the board)
+ * - Word Overrides (Added Words / Banned Words)
+ * - Familiarity rank metadata for 12-level AI vocabulary scaling
+ * - SHA-256 Lexicon Pack checksums
+ * - Plaintext (.txt) and compact binary (.dawg / .cwlx) import/export
+ */
+class TrieNode {
+    // Small initial capacity keeps memory footprint low across 170K+ word lexicons
+    val children: MutableMap<String, TrieNode> = HashMap(2)
+    var isTerminal: Boolean = false
+    var frequencyRank: Int = Int.MAX_VALUE // Lower = more familiar word (used by easier AI levels)
+    /** Lowest (most familiar) rank of any word in this node's subtree; lets easy AI levels prune whole branches. */
+    var minSubtreeRank: Int = Int.MAX_VALUE
+}
+
+class SingleLexicon(
+    val ref: LexiconRef,
+    val language: LanguageProfile,
+    val words: Set<String>,
+    val wordRanks: Map<String, Int>
+) {
+    @Volatile
+    private var cachedSingleCharTrie: TrieNode? = null
+
+    @Volatile
+    private var cachedDigraphTrie: TrieNode? = null
+
+    /**
+     * True when words carry real familiarity ranks (more than one distinct rank value).
+     * Plain word lists without ranks give every word the same rank, so AI vocabulary limits are skipped for them.
+     */
+    val hasFamiliarityRanks: Boolean by lazy {
+        var first: Int? = null
+        var distinct = false
+        for (r in wordRanks.values) {
+            if (first == null) first = r else if (r != first) { distinct = true; break }
+        }
+        distinct
+    }
+
+    fun contains(normalizedWord: String): Boolean = normalizedWord in words
+    fun rankOf(normalizedWord: String): Int = wordRanks[normalizedWord] ?: Int.MAX_VALUE
+
+    internal fun getOrBuildDefaultTrie(useDigraphs: Boolean): TrieNode {
+        if (useDigraphs && language.digraphs.isNotEmpty()) {
+            return cachedDigraphTrie ?: synchronized(this) {
+                cachedDigraphTrie ?: buildSingleTrie(useDigraphs = true).also { cachedDigraphTrie = it }
+            }
+        }
+        return cachedSingleCharTrie ?: synchronized(this) {
+            cachedSingleCharTrie ?: buildSingleTrie(useDigraphs = false).also { cachedSingleCharTrie = it }
+        }
+    }
+
+    private fun buildSingleTrie(useDigraphs: Boolean): TrieNode {
+        val newRoot = TrieNode()
+        for ((word, rank) in wordRanks) {
+            var node = newRoot
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+            if (useDigraphs && language.digraphs.isNotEmpty()) {
+                for (token in language.tokenize(word, useDigraphs = true)) {
+                    node = node.children.getOrPut(token) { TrieNode() }
+                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+                }
+            } else {
+                for (i in 0 until word.length) {
+                    val key = word.substring(i, i + 1)
+                    node = node.children.getOrPut(key) { TrieNode() }
+                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+                }
+            }
+            node.isTerminal = true
+            if (rank < node.frequencyRank) {
+                node.frequencyRank = rank
+            }
+        }
+        return newRoot
+    }
+}
+
+class CompositeLexicon(
+    val lexicons: List<SingleLexicon>,
+    private val splitDigraphs: Boolean,
+    initialOverrides: WordOverrideList = WordOverrideList("default", "Default")
+) {
+    private val addedWords: MutableSet<String> = mutableSetOf()
+    private val bannedWords: MutableSet<String> = mutableSetOf()
+    private val activeDigraphLanguages: List<LanguageProfile> = lexicons.map { it.language }
+
+    @Volatile
+    private var cachedRoot: TrieNode? = null
+
+    /**
+     * Lazily built prefix trie for AI move generation.
+     * Reuses the cached [SingleLexicon] trie in O(1) when running with a single lexicon and no overrides.
+     */
+    val root: TrieNode
+        get() = cachedRoot ?: synchronized(this) {
+            cachedRoot ?: resolveOrBuildTrie().also { cachedRoot = it }
+        }
+
+    private fun resolveOrBuildTrie(): TrieNode {
+        if (lexicons.size == 1 && addedWords.isEmpty() && bannedWords.isEmpty()) {
+            val useDigraphs = !splitDigraphs && activeDigraphLanguages.first().digraphs.isNotEmpty()
+            return lexicons.first().getOrBuildDefaultTrie(useDigraphs)
+        }
+        return buildTrie()
+    }
+
+    init {
+        applyOverrides(initialOverrides)
+    }
+
+    fun applyOverrides(overrides: WordOverrideList) {
+        addedWords.clear()
+        bannedWords.clear()
+        for (w in overrides.addedWords) {
+            val norm = normalizeForAnyLanguage(w)
+            if (norm.length >= 2) addedWords.add(norm)
+        }
+        for (w in overrides.bannedWords) {
+            val norm = normalizeForAnyLanguage(w)
+            if (norm.isNotEmpty()) bannedWords.add(norm)
+        }
+        cachedRoot = null
+    }
+
+    fun currentOverrides(id: String, name: String): WordOverrideList = WordOverrideList(
+        id = id,
+        name = name,
+        addedWords = addedWords.toSet(),
+        bannedWords = bannedWords.toSet()
+    )
+
+    fun isValidWord(word: String): Boolean {
+        val norm = word.uppercase()
+        if (norm.length < 2) return false
+        if (norm in bannedWords) return false
+        if (norm in addedWords) return true
+        return lexicons.any { it.contains(norm) }
+    }
+
+    fun isBannedWord(word: String): Boolean = word.uppercase() in bannedWords
+
+    fun wordRank(word: String): Int {
+        val norm = word.uppercase()
+        if (norm in addedWords) return 1
+        var best = Int.MAX_VALUE
+        for (lex in lexicons) {
+            val r = lex.rankOf(norm)
+            if (r < best) best = r
+        }
+        return best
+    }
+
+    /** True when at least one active lexicon carries real word-familiarity ranks (see [SingleLexicon.hasFamiliarityRanks]). */
+    val hasFamiliarityRanks: Boolean get() = lexicons.any { it.hasFamiliarityRanks }
+
+    fun totalWordCount(): Int {
+        if (lexicons.size == 1 && addedWords.isEmpty() && bannedWords.isEmpty()) {
+            return lexicons.first().words.size
+        }
+        val union = HashSet<String>(lexicons.sumOf { it.words.size })
+        for (lex in lexicons) union.addAll(lex.words)
+        union.addAll(addedWords)
+        union.removeAll(bannedWords)
+        return union.size
+    }
+
+    fun tokenizeForTrie(word: String): List<String> {
+        val useDigraphs = !splitDigraphs && activeDigraphLanguages.size == 1 && activeDigraphLanguages.first().digraphs.isNotEmpty()
+        return if (useDigraphs) {
+            activeDigraphLanguages.first().tokenize(word, useDigraphs = true)
+        } else {
+            word.map { it.toString() }
+        }
+    }
+
+    private fun normalizeForAnyLanguage(raw: String): String {
+        val primary = lexicons.firstOrNull()?.language ?: LanguageRegistry.ENGLISH
+        return primary.normalizeWord(raw)
+    }
+
+    private fun buildTrie(): TrieNode {
+        val newRoot = TrieNode()
+        val useDigraphs = !splitDigraphs && activeDigraphLanguages.size == 1 && activeDigraphLanguages.first().digraphs.isNotEmpty()
+        val singleLang = activeDigraphLanguages.firstOrNull()
+
+        fun insertWord(word: String, rank: Int) {
+            var node = newRoot
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+            if (useDigraphs && singleLang != null) {
+                for (token in singleLang.tokenize(word, useDigraphs = true)) {
+                    node = node.children.getOrPut(token) { TrieNode() }
+                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+                }
+            } else {
+                for (i in 0 until word.length) {
+                    val key = word.substring(i, i + 1)
+                    node = node.children.getOrPut(key) { TrieNode() }
+                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+                }
+            }
+            node.isTerminal = true
+            if (rank < node.frequencyRank) {
+                node.frequencyRank = rank
+            }
+        }
+
+        for (lex in lexicons) {
+            for ((word, rank) in lex.wordRanks) {
+                if (word !in bannedWords) {
+                    insertWord(word, rank)
+                }
+            }
+        }
+        for (added in addedWords) {
+            if (added !in bannedWords) {
+                insertWord(added, 1)
+            }
+        }
+        return newRoot
+    }
+}
+
+object LexiconLoader {
+    private const val BINARY_MAGIC = 0x43574C58 // "CWLX"
+
+    fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun computeCanonicalSha256(sortedWords: List<String>): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val nl = byteArrayOf('\n'.code.toByte())
+        for (i in sortedWords.indices) {
+            if (i > 0) md.update(nl)
+            md.update(sortedWords[i].toByteArray(Charsets.UTF_8))
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Loads a plaintext word list (one word per line; optional "WORD rank" format).
+     * Uses zero-regex parsing and streaming SHA-256 so 170K+ word lists load quickly on mobile.
+     */
+    fun loadFromText(
+        id: String,
+        languageCode: String,
+        displayName: String,
+        text: String,
+        isUserImported: Boolean = false
+    ): SingleLexicon {
+        return loadFromLines(id, languageCode, displayName, text.lineSequence(), isUserImported)
+    }
+
+    private fun loadFromLines(
+        id: String,
+        languageCode: String,
+        displayName: String,
+        lines: Sequence<String>,
+        isUserImported: Boolean
+    ): SingleLexicon {
+        val profile = LanguageRegistry.get(languageCode)
+        val isAsciiEnglish = profile.code == "en"
+        val wordRanks = HashMap<String, Int>(16_384)
+        val insertedOrder = ArrayList<String>(16_384)
+        var unrankedSeq = 0
+        var maxExplicitRank = 0
+        var hasExplicitRank = false
+        var isAlreadySorted = true
+        var prevWord = ""
+
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty() || trimmed[0] == '#') continue
+            val sep = trimmed.indexOfFirst { it == ' ' || it == '\t' }
+            val rawWord = if (sep < 0) trimmed else trimmed.substring(0, sep)
+            val word = if (isAsciiEnglish && isPlainAsciiLetters(rawWord)) {
+                rawWord.uppercase()
+            } else {
+                profile.normalizeWord(rawWord)
+            }
+            if (word.length < 2) continue
+
+            val explicitRank = if (sep >= 0) trimmed.substring(sep + 1).trim().toIntOrNull() else null
+            val storedRank = if (explicitRank != null && explicitRank > 0) {
+                hasExplicitRank = true
+                if (explicitRank > maxExplicitRank) maxExplicitRank = explicitRank
+                explicitRank
+            } else {
+                unrankedSeq++
+                -unrankedSeq // Negative sentinel resolved after loop
+            }
+
+            val prev = wordRanks[word]
+            if (prev == null) {
+                wordRanks[word] = storedRank
+                insertedOrder.add(word)
+                if (prevWord.isNotEmpty() && word < prevWord) {
+                    isAlreadySorted = false
+                }
+                prevWord = word
+            } else if (storedRank > 0 && (prev < 0 || storedRank < prev)) {
+                wordRanks[word] = storedRank
+            }
+        }
+
+        // Resolve negative sentinels: every unranked word shares ONE tail rank (after explicit ranks if any).
+        // (Sequential ranks would silently rank unranked words alphabetically, so easier AI levels
+        // would only "know" words near the start of the alphabet.)
+        val unrankedOffset = if (hasExplicitRank) maxExplicitRank else 0
+        val sharedTailRank = unrankedOffset + unrankedSeq
+        val iter = wordRanks.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            if (entry.value < 0) {
+                entry.setValue(sharedTailRank)
+            }
+        }
+
+        val sortedWords = if (isAlreadySorted) {
+            insertedOrder
+        } else {
+            insertedOrder.apply { sort() }
+        }
+        val ref = LexiconRef(
+            id = id,
+            languageCode = profile.code,
+            displayName = displayName,
+            sha256 = computeCanonicalSha256(sortedWords),
+            isUserImported = isUserImported
+        )
+        return SingleLexicon(ref = ref, language = profile, words = wordRanks.keys, wordRanks = wordRanks)
+    }
+
+    private fun isPlainAsciiLetters(s: String): Boolean {
+        for (i in 0 until s.length) {
+            val c = s[i]
+            if (c !in 'A'..'Z' && c !in 'a'..'z') return false
+        }
+        return true
+    }
+
+    /**
+     * Exports a SingleLexicon to a compact prefix-compressed binary (.dawg/.cwlx) representation.
+     */
+    fun exportBinary(lexicon: SingleLexicon): ByteArray {
+        val sorted = lexicon.words.sorted()
+        val baos = ByteArrayOutputStream()
+        val dos = DataOutputStream(baos)
+        dos.writeInt(BINARY_MAGIC)
+        dos.writeShort(1) // format version
+        dos.writeUTF(lexicon.language.code)
+        dos.writeInt(sorted.size)
+        var prev = ""
+        for (word in sorted) {
+            var prefixLen = 0
+            val maxPrefix = minOf(prev.length, word.length, 255)
+            while (prefixLen < maxPrefix && prev[prefixLen] == word[prefixLen]) {
+                prefixLen++
+            }
+            dos.writeByte(prefixLen)
+            dos.writeUTF(word.substring(prefixLen))
+            dos.writeInt(lexicon.rankOf(word))
+            prev = word
+        }
+        dos.flush()
+        return baos.toByteArray()
+    }
+
+    /**
+     * Loads a compact prefix-compressed binary lexicon (.dawg / .cwlx) or plaintext stream.
+     */
+    fun loadFromStream(
+        id: String,
+        languageCode: String,
+        displayName: String,
+        input: InputStream,
+        isUserImported: Boolean = false
+    ): SingleLexicon {
+        val bytes = input.readBytes()
+        if (bytes.size >= 4) {
+            val magic = ((bytes[0].toInt() and 0xFF) shl 24) or
+                ((bytes[1].toInt() and 0xFF) shl 16) or
+                ((bytes[2].toInt() and 0xFF) shl 8) or
+                (bytes[3].toInt() and 0xFF)
+            if (magic == BINARY_MAGIC) {
+                val dis = DataInputStream(bytes.inputStream())
+                dis.readInt() // magic
+                val version = dis.readUnsignedShort()
+                require(version == 1) { "Unsupported binary lexicon version $version" }
+                val langCode = dis.readUTF()
+                val count = dis.readInt()
+                val profile = LanguageRegistry.get(langCode.ifEmpty { languageCode })
+                val ranks = HashMap<String, Int>(count * 4 / 3 + 16)
+                val sortedWords = ArrayList<String>(count)
+                var prev = ""
+                repeat(count) {
+                    val prefixLen = dis.readUnsignedByte()
+                    val suffix = dis.readUTF()
+                    val rank = dis.readInt()
+                    val word = prev.substring(0, prefixLen) + suffix
+                    ranks[word] = rank
+                    sortedWords.add(word)
+                    prev = word
+                }
+                val ref = LexiconRef(
+                    id = id,
+                    languageCode = profile.code,
+                    displayName = displayName,
+                    sha256 = computeCanonicalSha256(sortedWords),
+                    isUserImported = isUserImported
+                )
+                return SingleLexicon(ref = ref, language = profile, words = ranks.keys, wordRanks = ranks)
+            }
+        }
+        BufferedReader(InputStreamReader(bytes.inputStream(), Charsets.UTF_8)).use { reader ->
+            return loadFromLines(id, languageCode, displayName, reader.lineSequence(), isUserImported)
+        }
+    }
+}

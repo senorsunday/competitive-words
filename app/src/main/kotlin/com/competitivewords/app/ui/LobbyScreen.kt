@@ -1,0 +1,612 @@
+package com.competitivewords.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.model.AiStyle
+import com.competitivewords.core.model.BonusLayoutKind
+import com.competitivewords.core.model.MatchClockMode
+import com.competitivewords.core.model.MatchStatus
+import com.competitivewords.core.model.PlayerKind
+import com.competitivewords.core.model.PlayerSeat
+import com.competitivewords.core.model.Ruleset
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun LobbyScreen(
+    uiState: AppUiState,
+    viewModel: AppViewModel,
+    onBack: () -> Unit,
+    onMatchStarted: () -> Unit
+) {
+    val res = LocalAppResources.current
+    var joinCodeInput by remember { mutableStateOf("") }
+    var zeroServerTokenInput by remember { mutableStateOf("") }
+    var showManualInviteFallback by remember { mutableStateOf(false) }
+    var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
+    var showCapacityWarning by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(tr(R.string.lobby_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
+            CenteredReadableColumn {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ElevatedCard(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(uiState.activeRuleset.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    tr(R.string.lobby_board_summary, uiState.activeRuleset.boardWidth, uiState.activeRuleset.boardHeight),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!uiState.activeRuleset.isBuiltIn) {
+                                TextButton(
+                                    onClick = { viewModel.saveRuleset(uiState.activeRuleset) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.lobby_save_rules)) }
+                            }
+                        }
+                    }
+
+                    Text(tr(R.string.lobby_how_to_play), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (mode in ConnectionMode.values()) {
+                            FilterChip(
+                                selected = uiState.connectionMode == mode,
+                                onClick = { viewModel.setConnectionMode(mode) },
+                                label = { Text(AppLocalization.connectionModeLabel(res, mode)) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        AppLocalization.connectionModeDesc(res, uiState.connectionMode),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    when (uiState.connectionMode) {
+                        ConnectionMode.LOCAL_WEB_HOST -> {
+                            ElevatedCard(
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = if (uiState.webHostRunning) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            AppIcons.Language,
+                                            contentDescription = null,
+                                            tint = if (uiState.webHostRunning) MaterialTheme.colorScheme.onSecondaryContainer
+                                            else MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            if (uiState.webHostRunning) tr(R.string.web_server_running)
+                                            else tr(R.string.web_server_host_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    if (!uiState.webHostRunning) {
+                                        Text(
+                                            tr(R.string.web_server_start_desc),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Button(
+                                            onClick = { viewModel.startLocalWebHost() },
+                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp)
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(tr(R.string.web_server_start_btn))
+                                        }
+                                    } else {
+                                        val primaryUrl = uiState.webHostUrls.firstOrNull() ?: "http://localhost:8080"
+                                        Text(
+                                            tr(R.string.web_server_open_prompt),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        QrCodeCard(
+                                            url = primaryUrl,
+                                            caption = tr(R.string.web_server_scan_qr),
+                                            qrSize = 180.dp
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                for (url in uiState.webHostUrls) {
+                                                    Text(
+                                                        text = url,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val webJoinedCount = uiState.lobbySeats.count { it.playerId.startsWith("web-") }
+                                        Text(
+                                            if (webJoinedCount == 0) tr(R.string.web_server_waiting)
+                                            else tr(R.string.web_server_joined_count, webJoinedCount),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { clipboard.setText(AnnotatedString(primaryUrl)) },
+                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                            ) {
+                                                Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(tr(R.string.action_copy_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, res.getString(R.string.web_server_share_text, primaryUrl))
+                                                    }
+                                                    context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.web_server_share_chooser)))
+                                                },
+                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.stopLocalWebHost() },
+                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Icon(AppIcons.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(tr(R.string.web_server_stop_btn))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ConnectionMode.NEARBY_OFFLINE -> {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { viewModel.startNearbyHost() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.nearby_host_room)) }
+                                OutlinedButton(onClick = { viewModel.startNearbyDiscover() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.nearby_find_game)) }
+                            }
+                            for ((id, name) in uiState.discoveredLocalLobbies) {
+                                OutlinedButton(onClick = { viewModel.joinNearbyEndpoint(id) }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.nearby_join_room, name)) }
+                            }
+                        }
+                        ConnectionMode.LAN_WIFI -> {
+                            Button(onClick = { viewModel.startLanHost() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.lan_host_game)) }
+                        }
+                        ConnectionMode.INTERNET_WEBRTC -> {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { viewModel.startInternetRoomCodeHost() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.online_create_code)) }
+                                uiState.roomCode?.let {
+                                    Text(
+                                        tr(R.string.online_share_code, it),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 10.dp)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = joinCodeInput,
+                                    onValueChange = { joinCodeInput = it.uppercase().take(6) },
+                                    label = { Text(tr(R.string.online_enter_code)) },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true
+                                )
+                                Button(onClick = { viewModel.joinInternetRoomCode(joinCodeInput) }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.action_join)) }
+                            }
+
+                            // Progressive disclosure: hide technical manual invite codes unless expanded
+                            TextButton(
+                                onClick = { showManualInviteFallback = !showManualInviteFallback },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    if (showManualInviteFallback) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                                    contentDescription = null
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(tr(R.string.online_manual_toggle))
+                            }
+                            if (showManualInviteFallback) {
+                                OutlinedButton(onClick = { viewModel.createZeroServerOffer() }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(tr(R.string.online_create_invite)) }
+                                uiState.zeroServerInviteToken?.let {
+                                    OutlinedTextField(value = it, onValueChange = {}, label = { Text(tr(R.string.online_copy_invite)) }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                                }
+                                OutlinedTextField(
+                                    value = zeroServerTokenInput,
+                                    onValueChange = { zeroServerTokenInput = it },
+                                    label = { Text(tr(R.string.online_paste_invite)) },
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { viewModel.acceptZeroServerOffer(zeroServerTokenInput) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(tr(R.string.online_accept_invite)) }
+                                    OutlinedButton(onClick = { viewModel.completeZeroServerAnswer(zeroServerTokenInput) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(tr(R.string.online_apply_reply)) }
+                                }
+                                uiState.zeroServerAnswerToken?.let {
+                                    OutlinedTextField(value = it, onValueChange = {}, label = { Text(tr(R.string.online_send_reply)) }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                        ConnectionMode.PASS_AND_PLAY -> Unit
+                    }
+
+                    HorizontalDivider()
+
+                    Text(tr(R.string.lobby_players_count, uiState.lobbySeats.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    for (seat in uiState.lobbySeats) {
+                        val isAi = seat.kind == PlayerKind.AI
+                        val isWeb = seat.playerId.startsWith("web-")
+                        OutlinedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isAi) Modifier.clickable { editingAiSeat = seat } else Modifier)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(tr(R.string.lobby_seat_title, seat.seatIndex + 1, seat.displayName), fontWeight = FontWeight.Bold)
+                                    if (isAi) {
+                                        val styleTag = if (seat.aiStyle != AiStyle.BALANCED) {
+                                            " • ${AppLocalization.aiStyleName(res, seat.aiStyle)}"
+                                        } else ""
+                                        val levelTag = "${AppLocalization.aiLevelLabel(res, seat.aiTier ?: 5)}$styleTag"
+                                        Text(
+                                            tr(R.string.lobby_ai_customize_hint, levelTag),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else if (isWeb) {
+                                        Text(
+                                            tr(R.string.lobby_joined_web),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    } else if (seat.seatIndex == 0) {
+                                        Text(
+                                            tr(R.string.lobby_host_device),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isAi) {
+                                        IconButton(onClick = { editingAiSeat = seat }, modifier = Modifier.size(48.dp)) {
+                                            Icon(Icons.Default.Edit, tr(R.string.lobby_a11y_edit_ai, seat.displayName))
+                                        }
+                                    }
+                                    if (seat.seatIndex >= 1) {
+                                        IconButton(onClick = { viewModel.removeSeat(seat.seatIndex) }, modifier = Modifier.size(48.dp)) {
+                                            Icon(Icons.Default.Delete, tr(R.string.lobby_a11y_remove_player, seat.seatIndex + 1))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (uiState.lobbySeats.size < 4) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val idx = uiState.lobbySeats.size
+                                    viewModel.updateLobbySeats(
+                                        uiState.lobbySeats + PlayerSeat(
+                                            idx,
+                                            "local-human-$idx",
+                                            res.getString(R.string.label_player_number, idx + 1),
+                                            PlayerKind.HUMAN
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                            ) {
+                                Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.lobby_add_person))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val idx = uiState.lobbySeats.size
+                                    val tier = (idx * 3 + 2).coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+                                    viewModel.updateLobbySeats(
+                                        uiState.lobbySeats + PlayerSeat(
+                                            idx,
+                                            "ai-$idx",
+                                            AppLocalization.computerSeatName(res, tier),
+                                            PlayerKind.AI,
+                                            aiTier = tier,
+                                            aiRunnerPeerId = uiState.profile.publicKeyHex
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                            ) {
+                                Icon(AppIcons.SmartToy, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.lobby_add_computer))
+                            }
+                        }
+                    }
+
+                    if (uiState.lobbySeats.size < 2) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text(
+                                tr(R.string.lobby_min_players_warning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    uiState.statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+
+                    Button(
+                        onClick = {
+                            if (viewModel.isAtSavedMatchCapacity()) {
+                                showCapacityWarning = true
+                            } else {
+                                viewModel.startLocalMatch()
+                                onMatchStarted()
+                            }
+                        },
+                        enabled = uiState.lobbySeats.size in 2..4,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.lobby_start_game))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCapacityWarning) {
+        SavedGamesFullDialog(
+            savedMatches = uiState.savedMatches,
+            localPlayerId = uiState.profile.publicKeyHex,
+            onEvictAndContinue = { evictId ->
+                viewModel.abandonSavedMatch(evictId)
+                showCapacityWarning = false
+                viewModel.startLocalMatch()
+                onMatchStarted()
+            },
+            onDismiss = { showCapacityWarning = false }
+        )
+    }
+
+    // Edit Computer Player Dialog (with tactile − / + steppers and playstyle buttons)
+    editingAiSeat?.let { seat ->
+        var tier by remember(seat.seatIndex) { mutableIntStateOf(seat.aiTier ?: 5) }
+        var style by remember(seat.seatIndex) { mutableStateOf(seat.aiStyle) }
+        var aiName by remember(seat.seatIndex) { mutableStateOf(seat.displayName) }
+        var customNameEdited by remember(seat.seatIndex) { mutableStateOf(false) }
+
+        fun applyTier(nextTier: Int) {
+            val clamped = nextTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+            tier = clamped
+            if (!customNameEdited) {
+                aiName = AppLocalization.computerSeatName(res, clamped)
+            }
+        }
+
+        val currentLabel = AppLocalization.aiLevelLabel(res, tier)
+        val currentSummary = AppLocalization.aiLevelSummary(res, tier)
+
+        AlertDialog(
+            onDismissRequest = { editingAiSeat = null },
+            title = { Text(tr(R.string.ai_dialog_title, seat.seatIndex + 1)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = aiName,
+                        onValueChange = { raw ->
+                            val clean = raw.replace("\r", "").replace("\n", "")
+                            aiName = clean
+                            customNameEdited = clean.isNotBlank()
+                        },
+                        label = { Text(tr(R.string.ai_dialog_name_label)) },
+                        singleLine = true,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(tr(R.string.ai_dialog_difficulty_heading), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = { applyTier(tier - 1) },
+                            enabled = tier > AiDifficulty.MIN_LEVEL,
+                            modifier = Modifier.size(48.dp)
+                        ) { Icon(AppIcons.Remove, tr(R.string.ai_dialog_make_easier)) }
+                        Text(
+                            currentLabel,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        )
+                        FilledTonalIconButton(
+                            onClick = { applyTier(tier + 1) },
+                            enabled = tier < AiDifficulty.MAX_LEVEL,
+                            modifier = Modifier.size(48.dp)
+                        ) { Icon(Icons.Default.Add, tr(R.string.ai_dialog_make_harder)) }
+                    }
+                    Slider(
+                        value = tier.toFloat(),
+                        onValueChange = { applyTier(it.roundToInt()) },
+                        valueRange = AiDifficulty.MIN_LEVEL.toFloat()..AiDifficulty.MAX_LEVEL.toFloat(),
+                        steps = AiDifficulty.MAX_LEVEL - AiDifficulty.MIN_LEVEL - 1
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            currentSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Text(tr(R.string.ai_dialog_playstyle_heading), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    val styleRows = listOf(
+                        listOf(AiStyle.BALANCED, AiStyle.AGGRESSIVE),
+                        listOf(AiStyle.DEFENSIVE, AiStyle.WORDSMITH)
+                    )
+                    for (row in styleRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (option in row) {
+                                val selected = style == option
+                                val optionLabel = AppLocalization.aiStyleName(res, option)
+                                if (selected) {
+                                    FilledTonalButton(
+                                        onClick = { style = option },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(optionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { style = option },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Text(optionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        AppLocalization.aiStyleSummary(res, style),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateAiSeat(seat.seatIndex, aiName, tier, style)
+                        editingAiSeat = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) { Text(tr(R.string.action_save)) }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { editingAiSeat = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+}
+

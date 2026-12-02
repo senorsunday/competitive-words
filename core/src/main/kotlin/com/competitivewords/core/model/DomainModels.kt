@@ -1,0 +1,473 @@
+package com.competitivewords.core.model
+
+/**
+ * Canonical domain models for Competitive Words.
+ * Naming follows GLOSSARY.md strictly.
+ */
+
+data class Coord(val x: Int, val y: Int) : Comparable<Coord> {
+    override fun compareTo(other: Coord): Int {
+        val yc = y.compareTo(other.y)
+        return if (yc != 0) yc else x.compareTo(other.x)
+    }
+}
+
+enum class Axis { HORIZONTAL, VERTICAL }
+
+data class BoardTopology(
+    val wrapHorizontal: Boolean = false,
+    val wrapVertical: Boolean = false
+) {
+    val label: String
+        get() = when {
+            wrapHorizontal && wrapVertical -> "Torus"
+            wrapHorizontal -> "Horizontal Wrap"
+            wrapVertical -> "Vertical Wrap"
+            else -> "Flat"
+        }
+
+    fun normalize(x: Int, y: Int, width: Int, height: Int): Coord? {
+        val nx = if (wrapHorizontal) Math.floorMod(x, width) else if (x in 0 until width) x else return null
+        val ny = if (wrapVertical) Math.floorMod(y, height) else if (y in 0 until height) y else return null
+        return Coord(nx, ny)
+    }
+
+    fun step(coord: Coord, axis: Axis, delta: Int, width: Int, height: Int): Coord? {
+        val tx = if (axis == Axis.HORIZONTAL) coord.x + delta else coord.x
+        val ty = if (axis == Axis.VERTICAL) coord.y + delta else coord.y
+        return normalize(tx, ty, width, height)
+    }
+}
+
+data class StartZone(val xRange: IntRange, val yRange: IntRange) {
+    fun contains(coord: Coord): Boolean = coord.x in xRange && coord.y in yRange
+
+    fun squares(): List<Coord> = buildList {
+        for (y in yRange) {
+            for (x in xRange) {
+                add(Coord(x, y))
+            }
+        }
+    }
+
+    companion object {
+        fun forDimensions(width: Int, height: Int): StartZone {
+            val xr = if (width % 2 == 1) (width / 2)..(width / 2) else (width / 2 - 1)..(width / 2)
+            val yr = if (height % 2 == 1) (height / 2)..(height / 2) else (height / 2 - 1)..(height / 2)
+            return StartZone(xr, yr)
+        }
+    }
+}
+
+enum class BonusSquareType(
+    val code: String,
+    val letterMultiplier: Int,
+    val wordMultiplier: Int
+) {
+    NONE("", 1, 1),
+    DOUBLE_LETTER("2L", 2, 1),
+    TRIPLE_LETTER("3L", 3, 1),
+    DOUBLE_WORD("2W", 1, 2),
+    TRIPLE_WORD("3W", 1, 3)
+}
+
+enum class BonusLayoutKind {
+    SCALED_CLASSIC,
+    REPEATING_GEOMETRIC,
+    SYMMETRIC_RANDOM,
+    FULLY_RANDOM,
+    CUSTOM
+}
+
+enum class GeometricPattern {
+    RINGS,
+    GRID,
+    DIAGONALS,
+    CHECKERBOARD
+}
+
+data class BonusDensityConfig(
+    val doubleLetterRatio: Double = 0.107,  // Classic 24/225
+    val tripleLetterRatio: Double = 0.053,  // Classic 12/225
+    val doubleWordRatio: Double = 0.076,    // Classic 17/225
+    val tripleWordRatio: Double = 0.036     // Classic 8/225
+) {
+    init {
+        require(doubleLetterRatio >= 0.0 && tripleLetterRatio >= 0.0 && doubleWordRatio >= 0.0 && tripleWordRatio >= 0.0) {
+            "Bonus densities must be non-negative"
+        }
+        require(doubleLetterRatio + tripleLetterRatio + doubleWordRatio + tripleWordRatio <= 1.0) {
+            "Sum of bonus densities must not exceed 1.0"
+        }
+    }
+}
+
+data class BonusLayoutSpec(
+    val kind: BonusLayoutKind = BonusLayoutKind.SCALED_CLASSIC,
+    val geometricPattern: GeometricPattern = GeometricPattern.RINGS,
+    val density: BonusDensityConfig = BonusDensityConfig(),
+    val seed: Long = 42L,
+    val customOverrides: Map<Coord, BonusSquareType> = emptyMap()
+)
+
+data class TileSpec(
+    val symbol: String, // Empty string "" represents a Blank
+    val count: Int,
+    val points: Int,
+    val isBlank: Boolean = false
+) {
+    init {
+        require(count >= 0) { "Tile count must be non-negative" }
+        require(points >= 0) { "Tile points must be non-negative" }
+        if (isBlank) {
+            require(points == 0) { "Blank tiles must be worth 0 points" }
+        } else {
+            require(symbol.isNotEmpty()) { "Non-blank tiles must have a Symbol" }
+        }
+    }
+}
+
+data class TileDistribution(
+    val specs: List<TileSpec>
+) {
+    val totalTiles: Int get() = specs.sumOf { it.count }
+    val nonBlankSymbols: List<String> get() = specs.filter { !it.isBlank && it.count > 0 }.map { it.symbol }
+
+    fun expandToBagTiles(): List<Tile> {
+        var nextId = 0
+        return buildList {
+            for (spec in specs) {
+                repeat(spec.count) {
+                    add(
+                        Tile(
+                            id = nextId++,
+                            symbol = if (spec.isBlank) "" else spec.symbol,
+                            points = spec.points,
+                            isBlank = spec.isBlank
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+data class Tile(
+    val id: Int,
+    val symbol: String,
+    val points: Int,
+    val isBlank: Boolean = false,
+    val assignedBlankSymbol: String? = null
+) {
+    val effectiveSymbol: String
+        get() = if (isBlank) (assignedBlankSymbol ?: "") else symbol
+
+    fun withBlankAssignment(chosenSymbol: String): Tile {
+        require(isBlank) { "Only Blank tiles can be assigned a Symbol" }
+        require(chosenSymbol.isNotEmpty()) { "Assigned Symbol must not be empty" }
+        return copy(assignedBlankSymbol = chosenSymbol)
+    }
+}
+
+data class PlacedTile(
+    val coord: Coord,
+    val tile: Tile,
+    val placedOnTurn: Int
+)
+
+data class Board(
+    val width: Int,
+    val height: Int,
+    val topology: BoardTopology,
+    val startZone: StartZone,
+    val bonusSquares: Map<Coord, BonusSquareType>,
+    val placedTiles: Map<Coord, PlacedTile> = emptyMap()
+) {
+    init {
+        require(width in 4..100) { "Board width must be in 4..100, got $width" }
+        require(height in 4..100) { "Board height must be in 4..100, got $height" }
+    }
+
+    fun isEmpty(): Boolean = placedTiles.isEmpty()
+    fun tileAt(coord: Coord): PlacedTile? = placedTiles[coord]
+    fun bonusAt(coord: Coord): BonusSquareType = bonusSquares[coord] ?: BonusSquareType.NONE
+
+    fun withPlacements(placements: List<PlacedTile>): Board {
+        val updated = placedTiles.toMutableMap()
+        for (p in placements) {
+            updated[p.coord] = p
+        }
+        return copy(placedTiles = updated)
+    }
+
+    fun withoutPlacements(coords: Collection<Coord>): Board {
+        val updated = placedTiles.toMutableMap()
+        for (c in coords) {
+            updated.remove(c)
+        }
+        return copy(placedTiles = updated)
+    }
+}
+
+enum class MatchClockMode {
+    NONE,
+    PER_TURN,
+    CHESS_CLOCK
+}
+
+enum class ChessOvertimePolicy {
+    POINT_PENALTY_PER_MINUTE,
+    FORFEIT_ON_EXPIRY
+}
+
+/**
+ * Optional tournament word-challenge policy (Issue #17).
+ * - [NONE]: strict automatic dictionary check (or Honor Rules when `freePlayHonorRules` is true).
+ * - [DOUBLE_CHALLENGE]: unverified plays are placed provisionally; valid challenge retracts the play,
+ *   while an unsuccessful challenge costs the challenger their turn.
+ * - [FIVE_POINT_PENALTY]: valid challenge retracts the play; unsuccessful challenge awards +5 pts
+ *   to the mover and lets the challenger still take their turn.
+ */
+enum class ChallengePolicy {
+    NONE,
+    DOUBLE_CHALLENGE,
+    FIVE_POINT_PENALTY
+}
+
+data class MatchClockConfig(
+    val mode: MatchClockMode = MatchClockMode.NONE,
+    val perTurnSeconds: Int = 60,
+    val chessTotalSeconds: Int = 1500, // 25 minutes
+    val overtimePolicy: ChessOvertimePolicy = ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE,
+    val overtimePenaltyPerMinute: Int = 10
+)
+
+data class WordOverrideList(
+    val id: String,
+    val name: String,
+    val addedWords: Set<String> = emptySet(),
+    val bannedWords: Set<String> = emptySet()
+)
+
+data class LexiconRef(
+    val id: String,
+    val languageCode: String,
+    val displayName: String,
+    val sha256: String,
+    val isUserImported: Boolean = false
+)
+
+data class Ruleset(
+    val id: String,
+    val name: String,
+    val boardWidth: Int = 15,
+    val boardHeight: Int = 15,
+    val topology: BoardTopology = BoardTopology(),
+    val bonusLayout: BonusLayoutSpec = BonusLayoutSpec(),
+    val languageCodes: List<String> = listOf("en"),
+    val lexiconRefs: List<LexiconRef> = emptyList(),
+    val splitDigraphsInMixedLanguage: Boolean = true,
+    val autoScaleTileBag: Boolean = true,
+    val targetTileBagSize: Int? = null, // null = auto-scale (~0.44 * W * H, clamped 20..2500)
+    val customTileDistribution: TileDistribution? = null,
+    val rackSize: Int = 7,
+    val fullRackBonus: Int = 50,
+    val minBagSizeForSwap: Int = 7,
+    val scorelessTurnsMultiplier: Int = 2, // 2 * playerCount consecutive scoreless turns
+    val matchClock: MatchClockConfig = MatchClockConfig(),
+    val wordOverrides: WordOverrideList = WordOverrideList(id = "default", name = "Default"),
+    val overrideLock: Boolean = false,
+    val freePlayHonorRules: Boolean = false,
+    val challengePolicy: ChallengePolicy = ChallengePolicy.NONE
+) {
+    val isBuiltIn: Boolean get() = id == CLASSIC_ID
+
+    init {
+        require(name.isNotBlank()) { "Ruleset name must not be blank" }
+        require('\n' !in name && '\r' !in name) { "Ruleset name must not contain line breaks" }
+        require(boardWidth in 4..100) { "Board width must be in 4..100" }
+        require(boardHeight in 4..100) { "Board height must be in 4..100" }
+        require(rackSize in 3..12) { "Rack size must be in 3..12" }
+        require(fullRackBonus >= 0) { "Full-Rack Bonus must be non-negative" }
+        require(minBagSizeForSwap >= 1) { "Minimum bag size for Tile Swap must be >= 1" }
+        require(languageCodes.isNotEmpty()) { "At least one language must be selected" }
+        if (targetTileBagSize != null) {
+            require(targetTileBagSize in 12..10_000) { "Target Tile Bag size must be in 12..10000" }
+        }
+    }
+
+    companion object {
+        const val CLASSIC_ID = "classic-15x15"
+
+        fun sanitizeName(raw: String): String =
+            raw.replace("\r", "").replace("\n", " ").trim()
+
+        fun autoGeneratedName(
+            width: Int,
+            height: Int,
+            topology: BoardTopology,
+            bonusKind: BonusLayoutKind,
+            languageCodes: List<String>
+        ): String {
+            val bonusLabel = when (bonusKind) {
+                BonusLayoutKind.SCALED_CLASSIC -> "Classic"
+                BonusLayoutKind.REPEATING_GEOMETRIC -> "Geometric"
+                BonusLayoutKind.SYMMETRIC_RANDOM -> "Sym-Random"
+                BonusLayoutKind.FULLY_RANDOM -> "Random"
+                BonusLayoutKind.CUSTOM -> "Custom"
+            }
+            val langs = languageCodes.distinct().joinToString("+") { it.uppercase() }.ifEmpty { "EN" }
+            return "${width}×${height} ${topology.label} $bonusLabel ($langs)"
+        }
+
+        fun defaultRackSizeFor(width: Int, height: Int): Int {
+            val maxDim = maxOf(width, height)
+            return minOf(7, maxDim).coerceIn(3, 12)
+        }
+
+        fun autoScaledBagSize(width: Int, height: Int): Int {
+            val raw = Math.round(width * height * 0.44).toInt()
+            return raw.coerceIn(20, 2500)
+        }
+
+        fun classic(lexiconRefs: List<LexiconRef> = emptyList()): Ruleset = Ruleset(
+            id = CLASSIC_ID,
+            name = "Classic 15×15",
+            boardWidth = 15,
+            boardHeight = 15,
+            lexiconRefs = lexiconRefs
+        )
+    }
+}
+
+data class PlayerProfile(
+    val displayName: String,
+    val avatarColorHex: Long,
+    val publicKeyHex: String,
+    val privateKeyHex: String
+)
+
+enum class PlayerKind { HUMAN, AI }
+
+/**
+ * Personality layered on top of an AI Player's difficulty level.
+ * It nudges move preferences without changing raw strength much.
+ */
+enum class AiStyle {
+    /** Plays the best all-round move. */
+    BALANCED,
+    /** Opens the board, keeps bingo-friendly letters and chases big plays (shown as "Bold"). */
+    AGGRESSIVE,
+    /** Closes bonus squares, avoids giving hooks, protects a lead (shown as "Careful"). */
+    DEFENSIVE,
+    /** Prefers long and unusual words. */
+    WORDSMITH
+}
+
+data class PlayerSeat(
+    val seatIndex: Int,
+    val playerId: String, // Public key hex for humans, deterministic ID for AI
+    val displayName: String,
+    val kind: PlayerKind,
+    val aiTier: Int? = null, // AI difficulty level 1..MAX_AI_LEVEL when kind == AI
+    val aiRunnerPeerId: String? = null, // Transparently indicates which peer hosts an AI seat in P2P
+    val aiStyle: AiStyle = AiStyle.BALANCED
+) {
+    init {
+        if (kind == PlayerKind.AI) {
+            require(aiTier != null && aiTier in 1..MAX_AI_LEVEL) { "AI Player must have level in 1..$MAX_AI_LEVEL" }
+        }
+    }
+
+    companion object {
+        /** Highest AI difficulty level (Level 12 — Grandmaster). */
+        const val MAX_AI_LEVEL = 12
+    }
+}
+
+data class TilePlacementInput(
+    val coord: Coord,
+    val tileId: Int,
+    val assignedBlankSymbol: String? = null
+)
+
+sealed class TurnAction {
+    data class PlayWords(
+        val placements: List<TilePlacementInput>,
+        val chosenLoopStarts: Map<String, Int> = emptyMap() // Optional disambiguation for closed-loop wrapped words
+    ) : TurnAction()
+
+    data class TileSwap(val tileIds: List<Int>) : TurnAction()
+    object Pass : TurnAction()
+    object Resign : TurnAction()
+}
+
+data class FormedWord(
+    val word: String,
+    val axis: Axis,
+    val coords: List<Coord>,
+    val score: Int,
+    val isClosedLoop: Boolean = false
+)
+
+data class TurnRecord(
+    val turnNumber: Int,
+    val seatIndex: Int,
+    val playerId: String,
+    val action: TurnAction,
+    val formedWords: List<FormedWord>,
+    val scoreDelta: Int,
+    val timestampEpochMs: Long,
+    val signatureHex: String = ""
+)
+
+enum class MatchStatus {
+    IN_PROGRESS,
+    PAUSED_DISCONNECTED,
+    FINISHED,
+    ABORTED
+}
+
+enum class MatchEndCode {
+    PLAYER_EMPTIED_RACK,
+    CONSECUTIVE_SCORELESS_TURNS,
+    ALL_OPPONENTS_RESIGNED,
+    CLOCK_EXPIRED,
+    FINISHED
+}
+
+data class PendingChallenge(
+    val turnNumber: Int,
+    val moverSeatIndex: Int,
+    val placedCoords: List<Coord>,
+    val playedTiles: List<Tile>,
+    val drawnReplacementTiles: List<Tile>,
+    val scoreDelta: Int,
+    val formedWords: List<String>,
+    val unverifiedWords: List<String>
+)
+
+data class MatchState(
+    val matchId: String,
+    val ruleset: Ruleset,
+    val board: Board,
+    val seats: List<PlayerSeat>,
+    val scores: Map<Int, Int>,
+    val racks: Map<Int, List<Tile>>, // In P2P, remote opponents' racks remain empty/concealed locally until revealed
+    val rackCounts: Map<Int, Int>,
+    val remainingBagCount: Int,
+    val activeSeatIndex: Int,
+    val turnNumber: Int,
+    val consecutiveScorelessTurns: Int,
+    val resignedSeats: Set<Int> = emptySet(),
+    val turnHistory: List<TurnRecord> = emptyList(),
+    val activeOverrides: WordOverrideList = ruleset.wordOverrides,
+    val remainingClockMillis: Map<Int, Long> = emptyMap(),
+    val status: MatchStatus = MatchStatus.IN_PROGRESS,
+    val endReason: String? = null,
+    val endCode: MatchEndCode? = null,
+    val endActorName: String? = null,
+    val pendingChallenge: PendingChallenge? = null
+) {
+    val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
+}

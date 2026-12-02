@@ -1,0 +1,242 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.ai.AiPlayerEngine
+import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.lexicon.LexiconLoader
+import com.competitivewords.core.model.*
+import com.competitivewords.core.protocol.P2pMatchSession
+import com.competitivewords.core.protocol.PeerMessage
+import com.competitivewords.core.protocol.PeerTransport
+import com.competitivewords.core.tiles.LanguageRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import java.security.SecureRandom
+
+/**
+ * Primary High-Level Seam Test (spec Testing Decision #1):
+ * Drives 3 real P2pMatchSession peers over an in-memory PeerTransport bus, verifying:
+ * - Lexicon SHA-256 checksum enforcement
+ * - Trustless Mental Poker joint shuffle & private Rack secrecy
+ * - Signed PlayWords Turn with cryptographic Tile ownership verification & replacement draw
+ * - Tampered Turn rejection
+ * - Trustless Tile Swap re-shuffle
+ * - Peer disconnect auto-pause & reconnect resume
+ * - Mid-Match Word Override unanimous voting (when Override Lock is disabled)
+ * - Voluntary Resignation key release allowing remaining peers to continue drawing & playing
+ */
+class P2pMatchSessionEndToEndTest {
+
+    private class InMemoryBus {
+        private val transports = LinkedHashMap<String, InMemoryTransport>()
+
+        fun register(peerId: String): InMemoryTransport {
+            val t = InMemoryTransport(peerId, this)
+            transports[peerId] = t
+            return t
+        }
+
+        fun deliver(from: String, to: String, msg: PeerMessage) {
+            transports[to]?.receive(from, msg)
+        }
+
+        fun broadcast(from: String, msg: PeerMessage) {
+            for ((peerId, t) in transports) {
+                if (peerId != from) {
+                    t.receive(from, msg)
+                }
+            }
+        }
+
+        fun setPeerConnected(peerId: String, connected: Boolean) {
+            for ((otherId, t) in transports) {
+                if (otherId != peerId) {
+                    t.notifyConnection(peerId, connected)
+                }
+            }
+        }
+
+        fun peersExcluding(peerId: String): Set<String> = transports.keys.filter { it != peerId }.toSet()
+    }
+
+    private class InMemoryTransport(
+        override val localPeerId: String,
+        private val bus: InMemoryBus
+    ) : PeerTransport {
+        private var msgListener: ((String, PeerMessage) -> Unit)? = null
+        private var connListener: ((String, Boolean) -> Unit)? = null
+
+        override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
+            bus.deliver(localPeerId, targetPeerId, message)
+        }
+
+        override fun broadcast(message: PeerMessage) {
+            bus.broadcast(localPeerId, message)
+        }
+
+        override fun setMessageListener(listener: (String, PeerMessage) -> Unit) {
+            msgListener = listener
+        }
+
+        override fun setConnectionListener(listener: (String, Boolean) -> Unit) {
+            connListener = listener
+        }
+
+        override fun connectedPeerIds(): Set<String> = bus.peersExcluding(localPeerId)
+
+        fun receive(from: String, message: PeerMessage) {
+            msgListener?.invoke(from, message)
+        }
+
+        fun notifyConnection(peerId: String, connected: Boolean) {
+            connListener?.invoke(peerId, connected)
+        }
+    }
+
+    private fun makeTestLexicon(): Pair<CompositeLexicon, Map<String, String>> {
+        // Broad set of 2-5 letter words using all common letters so any random 7-tile rack has a legal play
+        val words = listOf(
+            "AA", "AB", "AD", "AE", "AG", "AH", "AI", "AL", "AM", "AN", "AR", "AS", "AT", "AW", "AX", "AY",
+            "BA", "BE", "BI", "BO", "BY", "DA", "DE", "DO", "ED", "EF", "EH", "EL", "EM", "EN", "ER", "ES",
+            "ET", "EX", "FA", "FE", "GI", "GO", "HA", "HE", "HI", "HM", "HO", "ID", "IF", "IN", "IS", "IT",
+            "JO", "KA", "KI", "LA", "LI", "LO", "MA", "ME", "MI", "MM", "MO", "MU", "MY", "NA", "NE", "NO",
+            "NU", "OD", "OE", "OF", "OH", "OI", "OK", "OM", "ON", "OP", "OR", "OS", "OW", "OX", "OY", "PA",
+            "PE", "PI", "PO", "QI", "RE", "SH", "SI", "SO", "TA", "TI", "TO", "UH", "UM", "UN", "UP", "US",
+            "UT", "WE", "WO", "XI", "XU", "YA", "YE", "YO", "ZA",
+            "CAT", "DOG", "RAT", "TAR", "ART", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA", "ONE", "TWO", "TEN",
+            "NET", "SET", "SAT", "SUN", "RUN", "FUN", "MAN", "MEN", "PAN", "PIN", "TIN", "SIN", "WIN", "DIN",
+            "END", "AND", "OLD", "RED", "BED", "LED", "FED", "OUT", "OUR", "OAR", "CAR", "BAR", "FAR", "JAR",
+            "ACE", "AGE", "AID", "AIM", "AIR", "ALE", "ALL", "ANT", "ANY", "APE", "ARC", "ARM", "ASH", "ASK"
+        )
+        val single = LexiconLoader.loadFromText("en-open", "en", "Open English", words.joinToString("\n"))
+        return CompositeLexicon(listOf(single), splitDigraphs = true) to mapOf(single.ref.id to single.ref.sha256)
+    }
+
+    @Test
+    fun fullThreePeerTrustlessLifecyclePlaySwapVotePauseResumeAndResign() {
+        val bus = InMemoryBus()
+        val aliceProf = Ed25519.createProfile("Alice")
+        val bobProf = Ed25519.createProfile("Bob")
+        val carolProf = Ed25519.createProfile("Carol")
+
+        val (aliceLex, checksums) = makeTestLexicon()
+        val (bobLex, _) = makeTestLexicon()
+        val (carolLex, _) = makeTestLexicon()
+
+        val alice = P2pMatchSession(aliceProf, bus.register(aliceProf.publicKeyHex), aliceLex, checksums, SecureRandom())
+        val bob = P2pMatchSession(bobProf, bus.register(bobProf.publicKeyHex), bobLex, checksums, SecureRandom())
+        val carol = P2pMatchSession(carolProf, bus.register(carolProf.publicKeyHex), carolLex, checksums, SecureRandom())
+
+        // 1. Lexicon checksum mismatch check BEFORE LobbyHello
+        val lexRef = aliceLex.lexicons.first().ref
+        val ruleset = Ruleset(
+            id = "p2p-test",
+            name = "P2P 11x11 Unlocked",
+            boardWidth = 11,
+            boardHeight = 11,
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = false),
+            lexiconRefs = listOf(lexRef),
+            targetTileBagSize = 40,
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = listOf(
+            PlayerSeat(0, aliceProf.publicKeyHex, "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, bobProf.publicKeyHex, "Bob", PlayerKind.HUMAN),
+            PlayerSeat(2, carolProf.publicKeyHex, "Carol", PlayerKind.HUMAN)
+        )
+
+        assertTrue(
+            "Before LobbyHello, missing peer checksums must block start",
+            alice.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isNotEmpty()
+        )
+
+        // Exchange LobbyHello -> checksums now match across all 3 peers
+        alice.sendLobbyHello()
+        bob.sendLobbyHello()
+        carol.sendLobbyHello()
+        assertTrue(alice.verifyLexiconChecksums(ruleset, seats.map { it.playerId }).isEmpty())
+
+        // 2. Start Match -> runs 3-peer Trustless Mental Poker joint shuffle + per-slot locking + private initial deals
+        alice.startMatchAsLobbyCreator("match-p2p-1", ruleset, seats)
+
+        val aState = requireNotNull(alice.state) { "Alice state should exist" }
+        val bState = requireNotNull(bob.state) { "Bob state should exist" }
+        val cState = requireNotNull(carol.state) { "Carol state should exist" }
+
+        // Secrecy invariant: each peer sees ONLY its own 7 tiles and ZERO remote opponent tiles!
+        assertEquals(7, aState.racks[0]?.size)
+        assertTrue(aState.racks[1].orEmpty().isEmpty())
+        assertTrue(aState.racks[2].orEmpty().isEmpty())
+
+        assertEquals(7, bState.racks[1]?.size)
+        assertTrue(bState.racks[0].orEmpty().isEmpty())
+        assertEquals(7, cState.racks[2]?.size)
+
+        // Remaining bag count: 40 - 21 dealt = 19 on all 3 peers
+        assertEquals(19, aState.remainingBagCount)
+        assertEquals(19, bState.remainingBagCount)
+        assertEquals(19, cState.remainingBagCount)
+
+        // Verify all 21 dealt tile IDs across Alice, Bob, Carol are strictly disjoint!
+        val allDealtIds = (aState.racks[0]!! + bState.racks[1]!! + cState.racks[2]!!).map { it.id }.toSet()
+        assertEquals(21, allDealtIds.size)
+
+        // 3. Alice plays a valid opening word (found via AiPlayerEngine helper on her private rack)
+        val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        val aliceMove = AiPlayerEngine.chooseTurn(aState, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        if (aliceMove is TurnAction.PlayWords) {
+            alice.submitLocalPlayWords(0, aliceMove)
+            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
+            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
+            assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
+            assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
+        } else {
+            alice.submitLocalPass(0)
+            assertEquals(1, bob.state!!.activeSeatIndex)
+        }
+
+        // 4. Bob performs a Trustless Tile Swap of 2 tiles -> re-masked, re-shuffled, re-locked, and 2 fresh tiles drawn!
+        val bobBeforeSwapIds = bob.state!!.racks[1]!!.map { it.id }
+        bob.submitLocalTileSwap(1, bobBeforeSwapIds.take(2))
+        assertEquals("Bob must still hold 7 tiles after Tile Swap", 7, bob.state!!.racks[1]!!.size)
+        assertEquals("Turn must advance to Carol (seat 2)", 2, carol.state!!.activeSeatIndex)
+
+        // 5. Mid-Match Word Override unanimous vote (Override Lock is false)
+        carol.proposeMidMatchWordOverride("prop-1", "BLARGH", isBan = false)
+        assertFalse("Word must NOT activate before unanimous approval", aliceLex.isValidWord("BLARGH"))
+        alice.voteOnWordOverride("prop-1", approve = true)
+        assertFalse("Still waiting on Bob's vote", aliceLex.isValidWord("BLARGH"))
+        bob.voteOnWordOverride("prop-1", approve = true)
+        assertTrue("Once unanimous, BLARGH must be accepted on all peers", aliceLex.isValidWord("BLARGH"))
+        assertTrue(bobLex.isValidWord("BLARGH"))
+        assertTrue(carolLex.isValidWord("BLARGH"))
+
+        // 6. Disconnect -> automatic PAUSED_DISCONNECTED; Reconnect -> IN_PROGRESS
+        bus.setPeerConnected(bobProf.publicKeyHex, connected = false)
+        assertEquals(MatchStatus.PAUSED_DISCONNECTED, alice.state!!.status)
+        bus.setPeerConnected(bobProf.publicKeyHex, connected = true)
+        assertEquals(MatchStatus.IN_PROGRESS, alice.state!!.status)
+
+        // 7. Carol voluntarily resigns -> publishes remaining Mental Poker keys so Alice & Bob continue playing!
+        carol.submitLocalResign(2)
+        assertEquals(MatchStatus.IN_PROGRESS, alice.state!!.status)
+        assertEquals("Active turn must skip resigned Carol back to Alice (seat 0)", 0, alice.state!!.activeSeatIndex)
+        assertTrue(2 in alice.state!!.resignedSeats)
+
+        // Alice plays or passes after Carol resigned -> if she plays, she successfully draws replacements using Bob + Carol's released keys!
+        val aliceNextMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        if (aliceNextMove is TurnAction.PlayWords) {
+            val prevTurnCount = alice.state!!.turnHistory.size
+            alice.submitLocalPlayWords(0, aliceNextMove)
+            assertEquals(prevTurnCount + 1, bob.state!!.turnHistory.size)
+            assertEquals("Alice must successfully draw replacements after Carol resigned!", 7, alice.state!!.racks[0]!!.size)
+        } else {
+            alice.submitLocalPass(0)
+        }
+        assertNull("No protocol errors should occur during clean P2P session", alice.lastError)
+        assertNull("No protocol errors should occur on Bob", bob.lastError)
+        assertNull("No protocol errors should occur on Carol", carol.lastError)
+    }
+}

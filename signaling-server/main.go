@@ -1,0 +1,57 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	sigServer := NewSignalingServer(DefaultRoomTTL)
+	httpServer := &http.Server{
+		Addr:              ":" + port,
+		Handler:           sigServer.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	stopCleanup := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(1 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if n := sigServer.CleanupExpiredRooms(); n > 0 {
+					log.Printf("cleaned up %d expired signaling rooms", n)
+				}
+			case <-stopCleanup:
+				return
+			}
+		}
+	}()
+
+	go func() {
+		log.Printf("Competitive Words WebRTC signaling server listening on :%s", port)
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	<-sigCh
+	close(stopCleanup)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = httpServer.Shutdown(ctx)
+}

@@ -1,0 +1,217 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.engine.AchievementCategory
+import com.competitivewords.core.engine.AchievementEngine
+import com.competitivewords.core.engine.AchievementId
+import com.competitivewords.core.engine.AchievementStatsSnapshot
+import com.competitivewords.core.engine.BadgeTier
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.model.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class AchievementEngineTest {
+
+    @Test
+    fun definitionsCoverAllIdsAndCategoriesWithPositiveTargets() {
+        val definedIds = AchievementEngine.DEFINITIONS.map { it.id }.toSet()
+        assertEquals(AchievementId.values().toSet(), definedIds)
+        assertEquals(AchievementCategory.values().toSet(), AchievementEngine.DEFINITIONS.map { it.category }.toSet())
+        assertEquals(BadgeTier.values().toSet(), AchievementEngine.DEFINITIONS.map { it.tier }.toSet())
+        assertTrue(AchievementEngine.DEFINITIONS.all { it.targetValue > 0 })
+    }
+
+    @Test
+    fun partialProgressComputesClampedValuesAndFractions() {
+        val stats = AchievementStatsSnapshot(
+            matchesPlayed = 5,
+            matchesWon = 3,
+            totalWordsPlayed = 25,
+            totalPointsScored = 1250,
+            maxSingleWordScore = 30,
+            fullRackBingos = 0,
+            maxAiTierBeaten = 5,
+            dailyChallengesCompleted = 4,
+            bestSolitaireScore = 100,
+            wrappedBoardMatches = 1,
+            customRulesetsCreated = 2,
+            languagesPlayed = setOf("en", "uk")
+        )
+
+        val result = AchievementEngine.evaluate(stats, existingUnlocks = emptyMap(), nowEpochMs = 1_000L)
+
+        // FIRST_VICTORY (target 1) unlocked because matchesWon = 3
+        val firstVictory = result.items.first { it.id == AchievementId.FIRST_VICTORY }
+        assertTrue(firstVictory.isUnlocked)
+        assertEquals(1, firstVictory.clampedCurrent)
+        assertEquals(1f, firstVictory.progressFraction, 0.0001f)
+        assertEquals(100, firstVictory.progressPercent)
+        assertFalse(firstVictory.isInProgress)
+        assertEquals(listOf(AchievementId.FIRST_VICTORY), result.newlyUnlocked.map { it.id })
+
+        // RISING_CHAMPION (3 / 10 = 30%)
+        val rising = result.items.first { it.id == AchievementId.RISING_CHAMPION }
+        assertFalse(rising.isUnlocked)
+        assertTrue(rising.isInProgress)
+        assertEquals(3, rising.clampedCurrent)
+        assertEquals(0.3f, rising.progressFraction, 0.0001f)
+        assertEquals(30, rising.progressPercent)
+
+        // POINT_HARVESTER (1250 / 2500 = 50%)
+        val harvester = result.items.first { it.id == AchievementId.POINT_HARVESTER }
+        assertEquals(0.5f, harvester.progressFraction, 0.0001f)
+        assertEquals(50, harvester.progressPercent)
+
+        // WORD_COLLECTOR (25 / 50 = 50%)
+        val collector = result.items.first { it.id == AchievementId.WORD_COLLECTOR }
+        assertEquals(25, collector.clampedCurrent)
+        assertEquals(50, collector.progressPercent)
+
+        // FIRST_BINGO (0 / 1 -> not in progress yet)
+        val firstBingo = result.items.first { it.id == AchievementId.FIRST_BINGO }
+        assertFalse(firstBingo.isUnlocked)
+        assertFalse(firstBingo.isInProgress)
+        assertEquals(0f, firstBingo.progressFraction, 0.0001f)
+
+        // POLYGLOT (2 / 3)
+        val polyglot = result.items.first { it.id == AchievementId.POLYGLOT }
+        assertEquals(2, polyglot.clampedCurrent)
+        assertEquals(66, polyglot.progressPercent)
+    }
+
+    @Test
+    fun permanentUnlocksNeverRevertAndNewlyUnlockedDetectsOnlyDelta() {
+        val initial = AchievementEngine.evaluate(
+            stats = AchievementStatsSnapshot(dailyChallengesCompleted = 7, customRulesetsCreated = 3),
+            existingUnlocks = emptyMap(),
+            nowEpochMs = 5_000L
+        )
+        assertEquals(
+            setOf(AchievementId.DAILY_CHALLENGES_7, AchievementId.ARCHITECT),
+            initial.newlyUnlocked.map { it.id }.toSet()
+        )
+
+        // Even if current metrics drop later, unlocked badges stay permanently earned and are not re-reported as newlyUnlocked
+        val subsequent = AchievementEngine.evaluate(
+            stats = AchievementStatsSnapshot(dailyChallengesCompleted = 1, customRulesetsCreated = 0, matchesWon = 1),
+            existingUnlocks = initial.updatedUnlockMap,
+            nowEpochMs = 9_000L
+        )
+        assertEquals(listOf(AchievementId.FIRST_VICTORY), subsequent.newlyUnlocked.map { it.id })
+        val daily = subsequent.items.first { it.id == AchievementId.DAILY_CHALLENGES_7 }
+        assertTrue(daily.isUnlocked)
+        assertEquals(5_000L, daily.unlockedAtEpochMs)
+        assertEquals(7, daily.clampedCurrent)
+        assertEquals(1f, daily.progressFraction, 0.0001f)
+    }
+
+    @Test
+    fun extractMatchContributionTracksWordsBingosAiLevelWrapAndLanguages() {
+        val localId = "player-local"
+        val ruleset = Ruleset.classic().copy(
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = true),
+            languageCodes = listOf("zh-pinyin", "yue-jyutping", "en"),
+            rackSize = 7,
+            fullRackBonus = 50
+        )
+        val board = MatchEngine.createBoard(ruleset)
+        val sevenPlacements = (0 until 7).map { i ->
+            TilePlacementInput(coord = Coord(4 + i, 7), tileId = i + 1)
+        }
+        val state = MatchState(
+            matchId = "match-1",
+            ruleset = ruleset,
+            board = board,
+            seats = listOf(
+                PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+                PlayerSeat(1, "ai-tier-12", "Grandmaster", PlayerKind.AI, aiTier = 12)
+            ),
+            scores = mapOf(0 to 412, 1 to 350),
+            racks = emptyMap(),
+            rackCounts = mapOf(0 to 0, 1 to 3),
+            remainingBagCount = 0,
+            activeSeatIndex = 0,
+            turnNumber = 10,
+            consecutiveScorelessTurns = 0,
+            turnHistory = listOf(
+                TurnRecord(
+                    turnNumber = 1,
+                    seatIndex = 0,
+                    playerId = localId,
+                    action = TurnAction.PlayWords(sevenPlacements),
+                    formedWords = listOf(
+                        FormedWord("QUARTZY", Axis.HORIZONTAL, sevenPlacements.map { it.coord }, score = 92)
+                    ),
+                    scoreDelta = 142,
+                    timestampEpochMs = 100L
+                ),
+                TurnRecord(
+                    turnNumber = 2,
+                    seatIndex = 1,
+                    playerId = "ai-tier-12",
+                    action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 8), 99))),
+                    formedWords = listOf(
+                        FormedWord("ZAP", Axis.VERTICAL, listOf(Coord(7, 8)), score = 120)
+                    ),
+                    scoreDelta = 120,
+                    timestampEpochMs = 200L
+                )
+            ),
+            status = MatchStatus.FINISHED
+        )
+
+        val contrib = AchievementEngine.extractMatchContribution(state, localId)
+        assertTrue(contrib.participated)
+        assertTrue(contrib.wonCompetitiveMatch)
+        assertEquals(1, contrib.wordsPlayed)
+        assertEquals(412, contrib.pointsScored)
+        assertEquals(92, contrib.bestSingleWordScore) // ignores opponent's 120-pt word
+        assertEquals(1, contrib.fullRackBingos)
+        assertEquals(12, contrib.highestAiTierBeaten)
+        assertTrue(contrib.isWrappedBoard)
+        assertEquals(0, contrib.solitaireScore)
+        assertEquals(setOf("zh", "yue", "en"), contrib.languages)
+
+        val updated = AchievementEngine.applyMatchContribution(AchievementStatsSnapshot(), contrib)
+        val eval = AchievementEngine.evaluate(updated, nowEpochMs = 42L)
+        val unlockedIds = eval.newlyUnlocked.map { it.id }.toSet()
+        assertTrue(AchievementId.FIRST_VICTORY in unlockedIds)
+        assertTrue(AchievementId.BIG_WORD_40 in unlockedIds)
+        assertTrue(AchievementId.MONSTER_WORD_80 in unlockedIds)
+        assertTrue(AchievementId.FIRST_BINGO in unlockedIds)
+        assertTrue(AchievementId.BEAT_HARD_AI in unlockedIds)
+        assertTrue(AchievementId.GRANDMASTER_SLAYER in unlockedIds)
+        assertTrue(AchievementId.POLYGLOT in unlockedIds)
+    }
+
+    @Test
+    fun solitaireMatchDoesNotCountAsCompetitiveWin() {
+        val localId = "player-local"
+        val ruleset = Ruleset.classic()
+        val state = MatchState(
+            matchId = "solo-1",
+            ruleset = ruleset,
+            board = MatchEngine.createBoard(ruleset),
+            seats = listOf(PlayerSeat(0, localId, "You", PlayerKind.HUMAN)),
+            scores = mapOf(0 to 275),
+            racks = emptyMap(),
+            rackCounts = mapOf(0 to 0),
+            remainingBagCount = 0,
+            activeSeatIndex = 0,
+            turnNumber = 15,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.FINISHED
+        )
+
+        val contrib = AchievementEngine.extractMatchContribution(state, localId)
+        assertTrue(contrib.participated)
+        assertFalse(contrib.wonCompetitiveMatch)
+        assertEquals(275, contrib.solitaireScore)
+
+        val updated = AchievementEngine.applyMatchContribution(AchievementStatsSnapshot(), contrib)
+        val eval = AchievementEngine.evaluate(updated, nowEpochMs = 99L)
+        val unlockedIds = eval.newlyUnlocked.map { it.id }.toSet()
+        assertFalse(AchievementId.FIRST_VICTORY in unlockedIds)
+        assertTrue(AchievementId.SOLITAIRE_250 in unlockedIds)
+    }
+}

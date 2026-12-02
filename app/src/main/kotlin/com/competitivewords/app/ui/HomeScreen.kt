@@ -1,0 +1,1726 @@
+package com.competitivewords.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.data.ActiveMatchSnapshot
+import com.competitivewords.app.data.LocalStorageRepository
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.engine.RulesetPresets
+import com.competitivewords.core.model.AiStyle
+import com.competitivewords.core.model.BonusLayoutKind
+import com.competitivewords.core.model.MatchClockMode
+import com.competitivewords.core.model.MatchStatus
+import com.competitivewords.core.model.PlayerKind
+import com.competitivewords.core.model.PlayerSeat
+import com.competitivewords.core.model.Ruleset
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun HomeScreen(
+    uiState: AppUiState,
+    viewModel: AppViewModel,
+    onStartQuickPlay: () -> Unit,
+    onQuickPlayVsComputer: (aiTier: Int) -> Unit,
+    onOpenLobby: () -> Unit,
+    onOpenRulesetEditor: () -> Unit,
+    onResumeMatch: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenAchievements: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenPractice: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenDuplicate: () -> Unit,
+    onOpenFinishedMatch: (matchId: String) -> Unit,
+    onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
+    onOpenLexicons: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val res = LocalAppResources.current
+    var pendingDeleteRuleset by remember { mutableStateOf<Ruleset?>(null) }
+    var showQuickDisplayDialog by remember { mutableStateOf(false) }
+    var showQuickPlayCustomizeDialog by remember { mutableStateOf(false) }
+    var pendingAbandonMatch by remember { mutableStateOf<ActiveMatchSnapshot?>(null) }
+    var pendingCapacityAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showAllSavedMatches by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0=Play, 1=Compete, 2=Progress, 3=Tools
+    val savedMatches = uiState.savedMatches
+    val localPlayerId = uiState.profile.publicKeyHex
+    val currentAiTier = uiState.quickPlaySettings.aiTier
+    val highContrast = uiState.accessibilitySettings.highContrast
+    val tileTheme = uiState.accessibilitySettings.tileTheme
+
+    fun launchNewGame(action: () -> Unit) {
+        if (viewModel.isAtSavedMatchCapacity()) {
+            pendingCapacityAction = action
+        } else {
+            action()
+        }
+    }
+
+    @Composable
+    fun HeroPlaySection() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Multi-Slot In-Progress Games Discovery Section (Issue #56 — Human multiplayer pinned first)
+            if (savedMatches.isNotEmpty()) {
+                val humanCount = savedMatches.count { it.hasHumanOpponent(localPlayerId) }
+                val visibleMatches = if (showAllSavedMatches || savedMatches.size <= 3) {
+                    savedMatches
+                } else {
+                    savedMatches.take(maxOf(3, humanCount))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                AppIcons.PlayCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                tr(R.string.saved_games_section_title, savedMatches.size),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                        }
+                        Surface(
+                            color = if (savedMatches.size >= LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                "${savedMatches.size}/${LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (savedMatches.size >= LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    visibleMatches.forEach { snap ->
+                        val isHumanGame = snap.hasHumanOpponent(localPlayerId)
+                        val isYourTurn = snap.isLocalPlayersTurn(localPlayerId)
+                        val scoresLine = snap.state.seats.joinToString(" • ") { s ->
+                            "${s.displayName}: ${snap.state.scores[s.seatIndex] ?: 0}"
+                        }
+                        val langBadge = snap.state.ruleset.languageCodes.joinToString("/") { it.uppercase() }
+                        val connMode = runCatching { ConnectionMode.valueOf(snap.connectionModeName) }.getOrNull()
+                        ElevatedCard(
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = if (isHumanGame) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val onContainer = if (isHumanGame) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Surface(
+                                            color = if (isHumanGame) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isHumanGame) tr(R.string.saved_games_human_badge) else tr(R.string.saved_games_bot_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isHumanGame) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondary,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            color = if (isYourTurn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isYourTurn) tr(R.string.saved_games_your_turn) else tr(R.string.saved_games_waiting_turn),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isYourTurn) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        if (isHumanGame && connMode != null) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = AppLocalization.connectionModeLabel(res, connMode),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { pendingAbandonMatch = snap },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = tr(R.string.saved_games_abandon_cd),
+                                            tint = onContainer.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "${snap.state.ruleset.name} ($langBadge) • ${tr(R.string.saved_games_turn_label, snap.state.turnNumber)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = onContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    scoresLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = onContainer
+                                )
+                                Button(
+                                    onClick = {
+                                        if (viewModel.resumeSavedMatch(snap.state.matchId)) {
+                                            onResumeMatch()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.home_continue_game))
+                                }
+                            }
+                        }
+                    }
+
+                    if (savedMatches.size > maxOf(3, humanCount)) {
+                        TextButton(
+                            onClick = { showAllSavedMatches = !showAllSavedMatches },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (showAllSavedMatches) tr(R.string.saved_games_show_fewer)
+                                else tr(R.string.saved_games_show_all, savedMatches.size)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Hero Quick-Play Card with tactile letter tiles
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Warm crossword-tile emblem + greeting
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                tr(R.string.home_welcome, uiState.profile.displayName),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                tr(R.string.home_rules_prefix, uiState.activeRuleset.name),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        // Decorative letter tile emblem ("PLAY") reflecting selected TileTheme (Issue #55)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val emblemTiles = listOf("P" to 3, "L" to 1, "A" to 1, "Y" to 4)
+                            val emblemFace = BoardPalette.tileFaceColor(tileTheme)
+                            val emblemText = BoardPalette.tileTextColor(tileTheme)
+                            val emblemBorder = BoardPalette.tileBorderColor(tileTheme)
+                            for ((sym, pts) in emblemTiles) {
+                                Surface(
+                                    color = emblemFace,
+                                    shape = RoundedCornerShape(6.dp),
+                                    shadowElevation = 2.dp,
+                                    border = BorderStroke(1.5.dp, emblemBorder),
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        Text(
+                                            text = sym,
+                                            color = emblemText,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                        Text(
+                                            text = pts.toString(),
+                                            color = emblemText,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 8.sp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(end = 2.dp, bottom = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // One-tap Primary CTA + Quick Play Customize button (Issue #53)
+                    val activeBand = AiDifficulty.Band.of(currentAiTier)
+                    val activeBandLabel = AppLocalization.aiBandLabel(res, activeBand)
+                    val activeLevelLabel = AppLocalization.aiLevelLabel(res, currentAiTier)
+                    val activeLevelSummary = AppLocalization.aiLevelSummary(res, currentAiTier)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { launchNewGame { onStartQuickPlay() } },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 58.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    tr(R.string.home_quick_play_cta, activeBandLabel),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = { showQuickPlayCustomizeDialog = true },
+                                modifier = Modifier.size(58.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.Tune,
+                                    contentDescription = tr(R.string.quick_play_customize_btn)
+                                )
+                            }
+                        }
+                        Text(
+                            text = quickPlaySummaryText(uiState, viewModel),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Spacious 2x2 Computer Skill selector covering all 12 levels in 4 clear bands
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            tr(R.string.home_computer_skill_heading, activeLevelLabel),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val bandRows = listOf(
+                            listOf(AiDifficulty.Band.EASY, AiDifficulty.Band.MEDIUM),
+                            listOf(AiDifficulty.Band.HARD, AiDifficulty.Band.EXPERT)
+                        )
+                        for (row in bandRows) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (band in row) {
+                                    val selected = activeBand == band
+                                    val bandLabel = AppLocalization.aiBandLabel(res, band)
+                                    if (selected) {
+                                        FilledTonalButton(
+                                            onClick = { viewModel.setQuickAiDifficulty(band.presetLevel) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(bandLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { viewModel.setQuickAiDifficulty(band.presetLevel) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Text(bandLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            activeLevelSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Balanced 2-column Quick Mode Action Cards (full-width, matched height)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeActionTile(
+                    icon = AppIcons.Groups,
+                    title = tr(R.string.home_play_friends_title),
+                    subtitle = tr(R.string.home_play_friends_sub),
+                    highContrast = highContrast,
+                    onClick = onOpenLobby,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                HomeActionTile(
+                    icon = AppIcons.Tune,
+                    title = tr(R.string.home_custom_rules_title),
+                    subtitle = tr(R.string.home_custom_rules_sub),
+                    highContrast = highContrast,
+                    onClick = {
+                        viewModel.selectRuleset(uiState.activeRuleset)
+                        onOpenRulesetEditor()
+                    },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+
+            // Curated 1-Tap Featured Game Presets Strip (Issue #40)
+            val featuredPresets = remember(uiState.installedLexicons) {
+                RulesetPresets.allPresets(uiState.installedLexicons)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    tr(R.string.preset_gallery_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(featuredPresets, key = { it.id.name }) { preset ->
+                        val isActive = uiState.activeRuleset.id == preset.ruleset.id
+                        OutlinedCard(
+                            border = BorderStroke(
+                                width = if (isActive) 2.dp else 1.dp,
+                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.width(220.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = AppLocalization.presetTitle(res, preset.id),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    RuleSpecPill(tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight))
+                                    RuleSpecPill(AppLocalization.topologyLabel(res, preset.ruleset.topology))
+                                }
+                                FilledTonalButton(
+                                    onClick = { viewModel.applyRulesetPreset(preset) },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)
+                                ) {
+                                    Text(
+                                        text = if (isActive) tr(R.string.home_active_badge) else tr(R.string.preset_apply_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun CompeteDailySection() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Daily Seeded Solo Challenge, 1-Player Solitaire & Duplicate Mode Card
+            val todayIso = remember { java.time.LocalDate.now().toString() }
+            val dailyDoneToday = uiState.dailyProgress.isDateCompleted(todayIso)
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            AppIcons.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            tr(R.string.home_daily_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                    Text(
+                        tr(
+                            R.string.home_daily_meta,
+                            todayIso,
+                            uiState.dailyProgress.totalCompleted,
+                            uiState.dailyProgress.bestDailyScore
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    if (uiState.dailyProgress.solitaireBestScore > 0) {
+                        Text(
+                            tr(R.string.home_solitaire_best, uiState.dailyProgress.solitaireBestScore),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                    if (uiState.duplicateStats.matchesCompleted > 0) {
+                        Text(
+                            tr(
+                                R.string.dup_stats_line,
+                                uiState.duplicateStats.matchesCompleted,
+                                uiState.duplicateStats.bestEfficiencyPercent,
+                                uiState.duplicateStats.bestHumanScore
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                launchNewGame {
+                                    viewModel.startDailyChallenge(todayIso)
+                                    onResumeMatch()
+                                }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                if (dailyDoneToday) tr(R.string.home_daily_done_btn) else tr(R.string.home_daily_play_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                launchNewGame {
+                                    viewModel.startSolitaireMatch()
+                                    onResumeMatch()
+                                }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                tr(R.string.home_solitaire_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.startDuplicateMatch(currentAiTier)
+                                onOpenDuplicate()
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                tr(R.string.dup_home_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun CompeteLadderSection() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // AI Ladder (1-12) & Best-of-3 Series Progression Card (Issue #34)
+            val ladder = uiState.aiLadder
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                tr(R.string.ladder_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                if (ladder.isAllCleared) tr(R.string.ladder_all_cleared)
+                                else tr(R.string.ladder_progress, ladder.clearedCount, ladder.totalLevels),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { ladder.completionFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                    // 12 compact level badges (1..12)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        for (lvl in 1..12) {
+                            val beaten = lvl in ladder.beatenLevels
+                            Surface(
+                                color = if (beaten) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(6.dp),
+                                border = if (lvl == ladder.nextTargetLevel && !ladder.isAllCleared) {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                } else null,
+                                modifier = Modifier.clickable {
+                                    launchNewGame { onQuickPlayVsComputer(lvl) }
+                                }
+                            ) {
+                                Text(
+                                    text = if (beaten) "✓$lvl" else "$lvl",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (beaten || lvl == ladder.nextTargetLevel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (beaten) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { launchNewGame { onQuickPlayVsComputer(ladder.nextTargetLevel) } },
+                            modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                tr(R.string.ladder_challenge_next, ladder.nextTargetLevel),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                launchNewGame {
+                                    viewModel.startBestOf3Series(currentAiTier)
+                                    onResumeMatch()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                tr(R.string.series_best_of_3_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun StatsSection() {
+        val stats = uiState.stats
+        val achievements = uiState.achievements
+        val unlockedCount = achievements.count { it.isUnlocked }
+        val totalBadges = achievements.size
+        val overallFraction = if (totalBadges == 0) 0f else unlockedCount.toFloat() / totalBadges.toFloat()
+        val spotlightBadges = remember(achievements) {
+            val inProgress = achievements.filter { it.isInProgress }
+                .sortedByDescending { it.progressFraction }
+            if (inProgress.isNotEmpty()) {
+                inProgress.take(2)
+            } else {
+                achievements.filter { !it.isUnlocked }.take(2)
+                    .ifEmpty { achievements.take(2) }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ElevatedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenStats() }
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                tr(R.string.home_your_stats),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                tr(R.string.home_elo_estimate, uiState.analytics.currentElo),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = onOpenStats,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(tr(R.string.stats_view_details)) }
+                            if (uiState.matchHistory.isNotEmpty()) {
+                                TextButton(
+                                    onClick = onOpenHistory,
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.home_past_games)) }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatMetricTile(
+                            label = tr(R.string.home_stat_games),
+                            value = stats.matchesPlayed.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatMetricTile(
+                            label = tr(R.string.home_stat_wins),
+                            value = stats.wins.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatMetricTile(
+                            label = tr(R.string.home_stat_avg_score),
+                            value = if (stats.matchesPlayed > 0) tr(R.string.unit_pts, stats.averageScore) else "—",
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatMetricTile(
+                            label = tr(R.string.home_stat_best_word),
+                            value = if (stats.highestWordScore > 0) "${stats.highestScoringWord} (${stats.highestWordScore})" else "—",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            if (totalBadges > 0) {
+                ElevatedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAchievements() }
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = tr(R.string.ach_home_card_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                    Text(
+                                        text = tr(R.string.ach_earned_summary, unlockedCount, totalBadges),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = onOpenAchievements,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(tr(R.string.ach_home_view_all)) }
+                        }
+
+                        LinearProgressIndicator(
+                            progress = { overallFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+
+                        if (spotlightBadges.isNotEmpty()) {
+                            Text(
+                                text = tr(R.string.ach_home_next_up),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            spotlightBadges.forEach { badge ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    BadgeMedallion(progress = badge, size = 38.dp)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = AppLocalization.achievementTitle(res, badge.id),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        AchievementProgressBarRow(progress = badge)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun RulesetsSection() {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    tr(R.string.home_game_rules),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                FilledTonalButton(
+                    onClick = {
+                        viewModel.selectRuleset(Ruleset.classic(uiState.installedLexicons.take(1)))
+                        onOpenRulesetEditor()
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tr(R.string.home_new_rules))
+                }
+            }
+
+            for (r in uiState.savedRulesets) {
+                val isSelected = uiState.activeRuleset.id == r.id
+                val bonusLabel = AppLocalization.bonusLayoutPillLabel(res, r.bonusLayout.kind)
+                OutlinedCard(
+                    border = BorderStroke(
+                        width = if (isSelected) 2.5.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.selectRuleset(r) }
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    r.name,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (r.isBuiltIn) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            tr(R.string.home_standard_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (isSelected) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        tr(R.string.home_active_badge),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+
+                        // Visual spec pills
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RuleSpecPill(tr(R.string.home_spec_board, r.boardWidth, r.boardHeight))
+                            RuleSpecPill(AppLocalization.topologyLabel(res, r.topology))
+                            RuleSpecPill(tr(R.string.home_spec_tiles, r.rackSize))
+                            RuleSpecPill(bonusLabel)
+                            if (r.matchClock.mode != MatchClockMode.NONE) {
+                                RuleSpecPill(
+                                    if (r.matchClock.mode == MatchClockMode.PER_TURN) tr(R.string.home_spec_per_turn, r.matchClock.perTurnSeconds)
+                                    else tr(R.string.home_spec_chess_clock, r.matchClock.chessTotalSeconds / 60)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (r.isBuiltIn) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.selectRuleset(r)
+                                        onOpenRulesetEditor()
+                                    },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.home_copy_customize))
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.selectRuleset(r)
+                                        onOpenRulesetEditor()
+                                    },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.action_edit))
+                                }
+                                OutlinedButton(
+                                    onClick = { pendingDeleteRuleset = r },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.action_delete))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun RecentHistorySection() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (uiState.matchHistory.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        tr(R.string.home_recent_games, uiState.matchHistory.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    TextButton(
+                        onClick = onOpenHistory,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text(tr(R.string.home_see_all)) }
+                }
+                for (entry in uiState.matchHistory.take(5)) {
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenFinishedMatch(entry.matchId) }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(entry.rulesetName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    entry.boardSizeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            val scoreLine = entry.playerNamesBySeat.entries
+                                .sortedBy { it.key }
+                                .joinToString("  •  ") { (seat, name) -> "$name: ${entry.finalScores[seat] ?: 0}" }
+                            Text(scoreLine, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    tr(R.string.home_best_word_inline, entry.highestWord, entry.highestWordScore),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(
+                                        AppIcons.Visibility,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        tr(R.string.home_view_board),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (entry.canReplaySameTiles) {
+                                FilledTonalButton(
+                                    onClick = { launchNewGame { onReplaySameTiles(entry) } },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 42.dp)
+                                ) {
+                                    Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.replay_same_tiles_btn))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Friendly quick-start tips when no finished games yet
+            if (uiState.matchHistory.isEmpty()) {
+                OutlinedCard(
+                    border = BorderStroke(if (highContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            tr(R.string.home_quick_tips),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        HomeTipRow(
+                            icon = AppIcons.TouchApp,
+                            text = tr(R.string.home_tip_1)
+                        )
+                        HomeTipRow(
+                            icon = Icons.Default.Info,
+                            text = tr(R.string.home_tip_2)
+                        )
+                        HomeTipRow(
+                            icon = AppIcons.SwapHoriz,
+                            text = tr(R.string.home_tip_3)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ToolsSection() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeActionTile(
+                    icon = Icons.Default.Search,
+                    title = tr(R.string.practice_home_btn),
+                    subtitle = if (uiState.wordBank.isNotEmpty()) {
+                        tr(R.string.wordbank_count, uiState.wordBank.size)
+                    } else {
+                        tr(R.string.practice_tab_drill)
+                    },
+                    highContrast = highContrast,
+                    onClick = onOpenPractice,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                HomeActionTile(
+                    icon = AppIcons.HelpOutline,
+                    title = tr(R.string.guide_home_btn),
+                    subtitle = tr(R.string.guide_screen_title),
+                    highContrast = highContrast,
+                    onClick = onOpenGuide,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeActionTile(
+                    icon = AppIcons.MenuBook,
+                    title = tr(R.string.home_dictionaries_title),
+                    subtitle = tr(R.string.home_dictionaries_sub, uiState.installedLexicons.size),
+                    highContrast = highContrast,
+                    onClick = onOpenLexicons,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                HomeActionTile(
+                    icon = AppIcons.TextFields,
+                    title = tr(R.string.home_display_size_title),
+                    subtitle = if (uiState.accessibilitySettings.isEasyReadActive) tr(R.string.home_easy_read_on) else tr(R.string.home_text_size_contrast),
+                    highContrast = highContrast,
+                    onClick = { showQuickDisplayDialog = true },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+
+            HomeActionTile(
+                icon = Icons.Default.Settings,
+                title = tr(R.string.home_settings),
+                subtitle = "${uiState.profile.displayName} • ${tr(R.string.pgs_section_title)}",
+                highContrast = highContrast,
+                onClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    val navItems = listOf(
+        Triple(0, tr(R.string.nav_tab_play), Icons.Default.PlayArrow),
+        Triple(1, tr(R.string.nav_tab_compete), AppIcons.EmojiEvents),
+        Triple(2, tr(R.string.nav_tab_progress), AppIcons.TrendingUp),
+        Triple(3, tr(R.string.nav_tab_tools), Icons.Default.Build)
+    )
+
+    AdaptiveScreenContainer { metrics ->
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(tr(R.string.app_name), fontWeight = FontWeight.Bold) },
+                    actions = {
+                        // Quick one-tap Display & Text Size dialog right on Home for low-vision users
+                        TextButton(
+                            onClick = { showQuickDisplayDialog = true },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.TextFields, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr(R.string.home_display_btn))
+                        }
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Settings, tr(R.string.home_settings))
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                if (!metrics.useTwoPaneLayout) {
+                    NavigationBar {
+                        navItems.forEach { (index, label, icon) ->
+                            NavigationBarItem(
+                                selected = selectedTab == index,
+                                onClick = { selectedTab = index },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { padding ->
+            if (metrics.useTwoPaneLayout) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    NavigationRail {
+                        Spacer(Modifier.height(12.dp))
+                        navItems.forEach { (index, label, icon) ->
+                            NavigationRailItem(
+                                selected = selectedTab == index,
+                                onClick = { selectedTab = index },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
+                    ) {
+                        when (selectedTab) {
+                            0 -> {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1.05f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { HeroPlaySection() }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { RulesetsSection() }
+                            }
+                            1 -> {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { CompeteDailySection() }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { CompeteLadderSection() }
+                            }
+                            2 -> {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { StatsSection() }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { RecentHistorySection() }
+                            }
+                            else -> {
+                                CenteredReadableColumn {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) { ToolsSection() }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                CenteredReadableColumn(modifier = Modifier.padding(padding)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        when (selectedTab) {
+                            0 -> {
+                                HeroPlaySection()
+                                RulesetsSection()
+                            }
+                            1 -> {
+                                CompeteDailySection()
+                                CompeteLadderSection()
+                            }
+                            2 -> {
+                                StatsSection()
+                                RecentHistorySection()
+                            }
+                            else -> {
+                                ToolsSection()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // First-Time Skippable Onboarding Dialog (Issue #42)
+    if (uiState.showOnboarding) {
+        FirstTimeOnboardingDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { viewModel.completeOnboarding() }
+        )
+    }
+
+    // Customizable Quick Play Dialog (Issue #53)
+    if (showQuickPlayCustomizeDialog) {
+        QuickPlayCustomizeDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showQuickPlayCustomizeDialog = false }
+        )
+    }
+
+    // Capacity Warning Dialog before starting a new game when slots are full (Issue #56)
+    pendingCapacityAction?.let { proceedAction ->
+        SavedGamesFullDialog(
+            savedMatches = savedMatches,
+            localPlayerId = localPlayerId,
+            onEvictAndContinue = { evictMatchId ->
+                viewModel.abandonSavedMatch(evictMatchId)
+                pendingCapacityAction = null
+                proceedAction()
+            },
+            onDismiss = { pendingCapacityAction = null }
+        )
+    }
+
+    // Confirm Abandoning an In-Progress Game (Issue #56)
+    pendingAbandonMatch?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingAbandonMatch = null },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(tr(R.string.saved_games_abandon_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    tr(
+                        R.string.saved_games_abandon_body,
+                        target.state.ruleset.name,
+                        target.state.turnNumber
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.abandonSavedMatch(target.state.matchId)
+                        pendingAbandonMatch = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.saved_games_remove_btn)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingAbandonMatch = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+
+    // Quick Display & Easy-Read Dialog accessible right from Home
+    if (showQuickDisplayDialog) {
+        val a11y = uiState.accessibilitySettings
+        AlertDialog(
+            onDismissRequest = { showQuickDisplayDialog = false },
+            title = { Text(tr(R.string.home_dialog_display_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.isEasyReadActive,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateAccessibilitySettings(a11y.withEasyReadEnabled(enabled))
+                            }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.home_easy_read_mode), fontWeight = FontWeight.Bold)
+                            Text(tr(R.string.home_easy_read_short_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(tr(R.string.home_text_tile_size), style = MaterialTheme.typography.labelLarge)
+                    val scaleOptions = listOf(
+                        1.0f to tr(R.string.home_size_normal),
+                        1.25f to tr(R.string.home_size_large),
+                        1.5f to tr(R.string.home_size_extra_large),
+                        1.8f to tr(R.string.home_size_huge)
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((mult, label) in scaleOptions) {
+                            FilterChip(
+                                selected = kotlin.math.abs(a11y.fontScaleMultiplier - mult) < 0.05f,
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.copy(fontScaleMultiplier = mult)) },
+                                label = { Text(label) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.highContrast,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(highContrast = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(tr(R.string.home_high_contrast), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showQuickDisplayDialog = false },
+                    modifier = Modifier.defaultMinSize(minWidth = 100.dp, minHeight = 52.dp)
+                ) { Text(tr(R.string.action_done)) }
+            }
+        )
+    }
+
+    pendingDeleteRuleset?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRuleset = null },
+            title = { Text(tr(R.string.home_delete_rules_title)) },
+            text = { Text(tr(R.string.home_delete_rules_body, toDelete.name)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteRuleset(toDelete.id)
+                        pendingDeleteRuleset = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) { Text(tr(R.string.action_delete)) }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingDeleteRuleset = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeActionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    highContrast: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(
+        border = BorderStroke(
+            width = if (highContrast) 2.dp else 1.dp,
+            color = MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+            .defaultMinSize(minHeight = 96.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatMetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RuleSpecPill(label: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun HomeTipRow(
+    icon: ImageVector,
+    text: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(18.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+

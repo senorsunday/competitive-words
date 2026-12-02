@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Google Play Games Services v2 Resource IDs.
+Before publishing on Google Play, replace these placeholder values with the XML
+exported from Google Play Console (Play Games Services -> Setup and management ->
+Achievements / Leaderboards -> "Get resources").
+See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configuration table.
+-->
+<resources>
+    <!-- Numeric Play Games Services Project ID (e.g., 123456789012) -->
+    <string name="game_services_project_id" translatable="false">000000000000</string>
+
+    <!-- Achievements (18 badges mapped 1:1 with core AchievementId) -->
+    <string name="achievement_first_victory" translatable="false">TODO_REPLACE_FIRST_VICTORY</string>
+    <string name="achievement_rising_champion" translatable="false">TODO_REPLACE_RISING_CHAMPION</string>
+    <string name="achievement_veteran_player" translatable="false">TODO_REPLACE_VETERAN_PLAYER</string>
+    <string name="achievement_point_harvester" translatable="false">TODO_REPLACE_POINT_HARVESTER</string>
+    <string name="achievement_score_titan" translatable="false">TODO_REPLACE_SCORE_TITAN</string>
+    <string name="achievement_word_collector" translatable="false">TODO_REPLACE_WORD_COLLECTOR</string>
+    <string name="achievement_lexicon_legend" translatable="false">TODO_REPLACE_LEXICON_LEGEND</string>
+    <string name="achievement_big_word_40" translatable="false">TODO_REPLACE_BIG_WORD_40</string>
+    <string name="achievement_monster_word_80" translatable="false">TODO_REPLACE_MONSTER_WORD_80</string>
+    <string name="achievement_first_bingo" translatable="false">TODO_REPLACE_FIRST_BINGO</string>
+    <string name="achievement_bingo_master" translatable="false">TODO_REPLACE_BINGO_MASTER</string>
+    <string name="achievement_beat_hard_ai" translatable="false">TODO_REPLACE_BEAT_HARD_AI</string>
+    <string name="achievement_grandmaster_slayer" translatable="false">TODO_REPLACE_GRANDMASTER_SLAYER</string>
+    <string name="achievement_daily_challenges_7" translatable="false">TODO_REPLACE_DAILY_CHALLENGES_7</string>
+    <string name="achievement_solitaire_250" translatable="false">TODO_REPLACE_SOLITAIRE_250</string>
+    <string name="achievement_wrap_navigator" translatable="false">TODO_REPLACE_WRAP_NAVIGATOR</string>
+    <string name="achievement_architect" translatable="false">TODO_REPLACE_ARCHITECT</string>
+    <string name="achievement_polyglot" translatable="false">TODO_REPLACE_POLYGLOT</string>
+
+    <!-- Leaderboards (5 competitive scoreboards) -->
+    <string name="leaderboard_elo_rating" translatable="false">TODO_REPLACE_ELO_RATING</string>
+    <string name="leaderboard_highest_word" translatable="false">TODO_REPLACE_HIGHEST_WORD</string>
+    <string name="leaderboard_solitaire_high_score" translatable="false">TODO_REPLACE_SOLITAIRE_HIGH_SCORE</string>
+    <string name="leaderboard_daily_high_score" translatable="false">TODO_REPLACE_DAILY_HIGH_SCORE</string>
+    <string name="leaderboard_ai_ladder_cleared" translatable="false">TODO_REPLACE_AI_LADDER_CLEARED</string>
+</resources>

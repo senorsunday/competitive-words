@@ -1,0 +1,183 @@
+package com.competitivewords.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.BoardPalette
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HowToPlayScreen(
+    onBack: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        tr(R.string.guide_screen_title),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = tr(R.string.action_back))
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Section 1: Forming Words & Scoring
+            GuideSectionCard(
+                title = tr(R.string.guide_sec_basics_title),
+                body = tr(R.string.guide_sec_basics_body)
+            )
+
+            // Section 2: Bonus Squares & Full-Rack Bingo (with visual legend)
+            GuideSectionCard(
+                title = tr(R.string.guide_sec_bonus_title),
+                body = tr(R.string.guide_sec_bonus_body)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BonusLegendBadge("2L", BoardPalette.DoubleLetterBg, Modifier.weight(1f))
+                    BonusLegendBadge("3L", BoardPalette.TripleLetterBg, Modifier.weight(1f))
+                    BonusLegendBadge("2W", BoardPalette.DoubleWordBg, Modifier.weight(1f))
+                    BonusLegendBadge("3W", BoardPalette.TripleWordBg, Modifier.weight(1f))
+                }
+            }
+
+            // Section 3: Wrapped Boards (Cylinder & Torus) with mini Canvas illustration
+            GuideSectionCard(
+                title = tr(R.string.guide_sec_wrap_title),
+                body = tr(R.string.guide_sec_wrap_body)
+            ) {
+                WrapTopologyMiniDiagram(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                )
+            }
+
+            // Section 4: Challenges & Honor Rules
+            GuideSectionCard(
+                title = tr(R.string.guide_sec_challenge_title),
+                body = tr(R.string.guide_sec_challenge_body)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideSectionCard(
+    title: String,
+    body: String,
+    visual: (@Composable () -> Unit)? = null
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (visual != null) {
+                visual()
+            }
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BonusLegendBadge(code: String, bg: Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.height(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                code,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun WrapTopologyMiniDiagram(modifier: Modifier = Modifier) {
+    val surfaceBg = MaterialTheme.colorScheme.surfaceVariant
+    val gridColor = MaterialTheme.colorScheme.outline
+    Canvas(modifier = modifier) {
+        val cols = 7
+        val cell = minOf(size.width / cols, size.height)
+        val totalW = cell * cols
+        val startX = (size.width - totalW) / 2f
+        val topY = (size.height - cell) / 2f
+
+        val letters = listOf("T", "A", "", "", "", "C", "A")
+        val isGhost = listOf(true, false, false, false, false, false, true)
+        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+
+        for (i in 0 until cols) {
+            val x = startX + i * cell
+            val alpha = if (isGhost[i]) 0.35f else 1f
+            drawRect(surfaceBg.copy(alpha = alpha), Offset(x, topY), Size(cell, cell))
+            drawRect(gridColor.copy(alpha = alpha), Offset(x, topY), Size(cell, cell), style = Stroke(2f))
+            if (letters[i].isNotEmpty()) {
+                drawRect(
+                    BoardPalette.TileFaceDraft.copy(alpha = alpha),
+                    Offset(x + 4f, topY + 4f),
+                    Size(cell - 8f, cell - 8f)
+                )
+            }
+        }
+        // Green wrap seams between ghost cols and live board
+        val seamLeft = startX + cell
+        val seamRight = startX + (cols - 1) * cell
+        drawLine(BoardPalette.WrapSeamLine, Offset(seamLeft, topY - 4f), Offset(seamLeft, topY + cell + 4f), 6f, pathEffect = dash)
+        drawLine(BoardPalette.WrapSeamLine, Offset(seamRight, topY - 4f), Offset(seamRight, topY + cell + 4f), 6f, pathEffect = dash)
+    }
+}

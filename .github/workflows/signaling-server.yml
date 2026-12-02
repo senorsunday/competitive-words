@@ -1,0 +1,67 @@
+name: Signaling Server CI & Deploy
+
+on:
+  push:
+    branches: [ main, 'feat/**' ]
+    paths:
+      - 'signaling-server/**'
+      - '.github/workflows/signaling-server.yml'
+  pull_request:
+    paths:
+      - 'signaling-server/**'
+      - '.github/workflows/signaling-server.yml'
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Run Go race & WebSocket integration tests
+        working-directory: signaling-server
+        run: go test -race -v ./...
+
+      - name: Build static Linux binary
+        working-directory: signaling-server
+        run: CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o signaling-server .
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: signaling-server
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/competitive-words-signaling:latest
+            ghcr.io/${{ github.repository_owner }}/competitive-words-signaling:${{ github.sha }}
+
+      - name: Deploy to Fly.io (when FLY_API_TOKEN secret is configured)
+        if: github.ref == 'refs/heads/main'
+        working-directory: signaling-server
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "FLY_API_TOKEN secret not configured; skipping Fly.io deploy."
+            exit 0
+          fi
+          curl -L https://fly.io/install.sh | sh
+          export PATH="$HOME/.fly/bin:$PATH"
+          flyctl deploy --remote-only

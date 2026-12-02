@@ -1,0 +1,121 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.engine.*
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.lexicon.LexiconLoader
+import com.competitivewords.core.model.*
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.random.Random
+
+class ShareDuplicateLadderTest {
+
+    @Test
+    fun shareCardFormatterGeneratesCompactEmojiGridAndDailyHeader() {
+        val ruleset = Ruleset.classic()
+        val board = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(
+                PlacedTile(Coord(7, 7), Tile(1, "Q", 10), 1),
+                PlacedTile(Coord(8, 7), Tile(2, "I", 1), 1)
+            )
+        )
+        val card = MatchShareCardFormatter.format(
+            MatchShareCardFormatter.ShareCardInput(
+                rulesetName = ruleset.name,
+                boardWidth = 15,
+                boardHeight = 15,
+                topologyLabel = "Flat",
+                rankedScores = listOf("You" to 380, "Grandmaster" to 340),
+                highestWordScore = 64,
+                totalTurns = 22,
+                board = board,
+                dailyIsoDate = "2026-11-27"
+            )
+        )
+        assertTrue(card.contains("2026-11-27"))
+        assertFalse("Share card must not include streak flame", card.contains("🔥"))
+        assertTrue(card.contains("🥇 You: 380 pts"))
+        assertTrue(card.contains("64 pts"))
+        assertTrue(card.contains("🟨"))
+        assertTrue(card.contains("⬜"))
+    }
+
+    @Test
+    fun rackSorterSortsAlphabeticallyHighPointsAndVowelsFirst() {
+        val rack = listOf(
+            Tile(1, "Z", 10),
+            Tile(2, "A", 1),
+            Tile(3, "", 0, isBlank = true),
+            Tile(4, "C", 3),
+            Tile(5, "E", 1)
+        )
+        val alpha = RackSorter.sort(rack, RackSortMode.ALPHABETICAL)
+        assertEquals(listOf("A", "C", "E", "Z", ""), alpha.map { it.symbol })
+
+        val highPts = RackSorter.sort(rack, RackSortMode.HIGH_POINTS)
+        assertEquals(listOf("Z", "C", "A", "E", ""), highPts.map { it.symbol })
+
+        val vowels = RackSorter.sort(rack, RackSortMode.VOWELS_FIRST)
+        assertEquals(listOf("A", "E", "C", "Z", ""), vowels.map { it.symbol })
+    }
+
+    @Test
+    fun duplicateModeResolvesSharedRackRoundAndAdvancesBoard() {
+        val words = "CAT\nCATS\nACT\nACTS\nCAST\nAT\nTA\nSAT\n"
+        val single = LexiconLoader.loadFromStream("dup", "en", "Dup", words.byteInputStream())
+        val lex = CompositeLexicon(listOf(single), splitDigraphs = true)
+        val ruleset = Ruleset.classic()
+        val rack = listOf(
+            Tile(1, "C", 3), Tile(2, "A", 1), Tile(3, "T", 1), Tile(4, "S", 1),
+            Tile(5, "E", 1), Tile(6, "R", 1), Tile(7, "N", 1)
+        )
+        val session = DuplicateMatchEngine.DuplicateSession(
+            sessionId = "dup-1",
+            ruleset = ruleset,
+            aiTier = 6,
+            board = MatchEngine.createBoard(ruleset),
+            sharedRack = rack,
+            remainingBag = listOf(Tile(8, "O", 1), Tile(9, "D", 2), Tile(10, "L", 1), Tile(11, "I", 1))
+        )
+        // Human plays "CAT" across center (7,7)-(9,7)
+        val humanPlay = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1),
+                TilePlacementInput(Coord(8, 7), 2),
+                TilePlacementInput(Coord(9, 7), 3)
+            )
+        )
+        val (nextSession, outcome) = DuplicateMatchEngine.resolveRound(session, humanPlay, lex, Random(1))
+        assertEquals(1, outcome.roundNumber)
+        assertTrue(outcome.humanScore > 0)
+        assertTrue(outcome.aiScore >= outcome.humanScore) // AI finds CATS/CAST (4 letters) >= CAT (3 letters)
+        assertEquals(2, nextSession.roundNumber)
+        assertTrue(nextSession.board.placedTiles.size >= 3)
+        assertEquals(outcome.humanScore, nextSession.humanTotalScore)
+        assertEquals(outcome.aiScore, nextSession.aiTotalScore)
+        assertEquals(7, nextSession.sharedRack.size)
+    }
+
+    @Test
+    fun ladderAndBestOfSeriesTrackCompletionIdempotently() {
+        var ladder = AiLadderProgress()
+        assertEquals(1, ladder.nextTargetLevel)
+        ladder = ladder.withLevelBeaten(1).withLevelBeaten(2).withLevelBeaten(5)
+        assertEquals(3, ladder.clearedCount)
+        assertEquals(3, ladder.nextTargetLevel)
+        assertFalse(ladder.isAllCleared)
+
+        var series = BestOfSeriesState(opponentLabel = "AI L5", aiTier = 5, targetWins = 2)
+        assertEquals(3, series.bestOfTotal)
+        series = series.recordOutcome("m1", humanWon = true, isDraw = false)
+        series = series.recordOutcome("m1", humanWon = true, isDraw = false) // idempotent!
+        assertEquals(1, series.humanWins)
+        assertFalse(series.isComplete)
+        series = series.recordOutcome("m2", humanWon = false, isDraw = false)
+        series = series.recordOutcome("m3", humanWon = true, isDraw = false)
+        assertTrue(series.isComplete)
+        assertTrue(series.humanWonSeries)
+        assertEquals(2, series.humanWins)
+        assertEquals(1, series.opponentWins)
+    }
+}

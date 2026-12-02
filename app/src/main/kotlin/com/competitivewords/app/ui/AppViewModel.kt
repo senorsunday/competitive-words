@@ -1,0 +1,2698 @@
+package com.competitivewords.app.ui
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.content.res.Resources
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.competitivewords.app.R
+import com.competitivewords.app.data.*
+import com.competitivewords.app.network.LanSocketTransport
+import com.competitivewords.app.network.LocalWebHostServer
+import com.competitivewords.app.network.LocalWebHostService
+import com.competitivewords.app.network.NearbyConnectionsTransport
+import com.competitivewords.app.network.NetworkSettings
+import com.competitivewords.app.network.WebActionResult
+import com.competitivewords.app.network.WebHostBridge
+import com.competitivewords.app.network.WebJoinResult
+import com.competitivewords.app.network.WebLobbySnapshot
+import com.competitivewords.app.network.WebRtcTransport
+import com.competitivewords.app.playgames.PlayGamesCoordinator
+import com.competitivewords.app.playgames.PlayGamesStatus
+import com.competitivewords.core.ai.AiCommentaryEngine
+import com.competitivewords.core.ai.AiCommentaryMessage
+import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.ai.AiPlayerEngine
+import com.competitivewords.core.ai.MatchCoach
+import com.competitivewords.core.board.BoardGeometry
+import com.competitivewords.core.engine.AchievementProgress
+import com.competitivewords.core.engine.AiLadderProgress
+import com.competitivewords.core.engine.BestOfSeriesState
+import com.competitivewords.core.engine.DailyChallengeGenerator
+import com.competitivewords.core.engine.DeterministicBagReplay
+import com.competitivewords.core.engine.DuplicateMatchEngine
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.PlayerAnalyticsEngine
+import com.competitivewords.core.engine.RackPracticeEngine
+import com.competitivewords.core.engine.RackSortMode
+import com.competitivewords.core.engine.RackSorter
+import com.competitivewords.core.engine.RulesetPresets
+import com.competitivewords.core.engine.TileInspector
+import com.competitivewords.core.engine.WordBankEngine
+import com.competitivewords.core.engine.WordBankEntry
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.model.*
+import com.competitivewords.core.protocol.P2pMatchSession
+import com.competitivewords.core.tiles.LanguageRegistry
+import com.competitivewords.core.util.RulesetCodec
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
+
+enum class ConnectionMode { PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, INTERNET_WEBRTC }
+
+data class DraftPlacement(
+    val coord: Coord,
+    val tile: Tile,
+    val assignedBlankSymbol: String? = null
+)
+
+data class SoloHintSuggestion(
+    val words: List<String>,
+    val score: Int,
+    val placements: List<TilePlacementInput>,
+    val isSwapOrPass: Boolean = false
+)
+
+data class AppUiState(
+    val profile: PlayerProfile,
+    val savedRulesets: List<Ruleset>,
+    val activeRuleset: Ruleset,
+    val installedLexicons: List<LexiconRef>,
+    val remoteCatalog: List<DownloadablePackDescriptor> = emptyList(),
+    val matchHistory: List<MatchHistoryEntry> = emptyList(),
+    val stats: PlayerStatsSummary = PlayerStatsSummary(),
+    val networkSettings: NetworkSettings = NetworkSettings(),
+    val connectionMode: ConnectionMode = ConnectionMode.PASS_AND_PLAY,
+    val roomCode: String? = null,
+    val zeroServerInviteToken: String? = null,
+    val zeroServerAnswerToken: String? = null,
+    val discoveredLocalLobbies: List<Pair<String, String>> = emptyList(),
+    val webHostRunning: Boolean = false,
+    val webHostUrls: List<String> = emptyList(),
+    val lobbySeats: List<PlayerSeat> = emptyList(),
+    val activeMatch: MatchState? = null,
+    val draftPlacements: List<DraftPlacement> = emptyList(),
+    val livePreview: MatchEngine.MovePreviewResult? = null,
+    val selectedCursor: Coord? = null,
+    val cursorAxis: Axis = Axis.HORIZONTAL,
+    val pendingBlankCoord: Pair<Coord, Tile>? = null,
+    val pendingAmbiguousLoop: MatchEngine.MovePreviewResult.AmbiguousCyclicLoop? = null,
+    val pendingOverrideProposals: List<MatchEngine.OverrideProposal> = emptyList(),
+    val handoffSeatName: String? = null,
+    val statusMessage: String? = null,
+    val inspectedTile: PlayedTileInspection? = null,
+    val aiCommentary: AiCommentaryMessage? = null,
+    val hintLoading: Boolean = false,
+    val activeHint: SoloHintSuggestion? = null,
+    val coachingLoading: Boolean = false,
+    val missedPlayCoaching: MatchCoach.MissedPlayHighlight? = null,
+    val coachingEvaluatedMatchId: String? = null,
+    val dailyProgress: DailyChallengeProgress = DailyChallengeProgress(),
+    val achievements: List<AchievementProgress> = emptyList(),
+    val newlyUnlockedBadges: List<AchievementProgress> = emptyList(),
+    val newlyUnlockedMatchId: String? = null,
+    val analytics: PlayerAnalyticsEngine.AnalyticsReport = PlayerAnalyticsEngine.AnalyticsReport(),
+    val aiLadder: AiLadderProgress = AiLadderProgress(),
+    val activeSeries: BestOfSeriesState? = null,
+    val rackSortMode: RackSortMode = RackSortMode.SHUFFLE,
+    val duplicateSession: DuplicateMatchEngine.DuplicateSession? = null,
+    val duplicateDrafts: List<DraftPlacement> = emptyList(),
+    val duplicatePreview: MatchEngine.MovePreviewResult? = null,
+    val duplicateLoading: Boolean = false,
+    val duplicateStats: DuplicateMatchEngine.DuplicateStatsSummary = DuplicateMatchEngine.DuplicateStatsSummary(),
+    val wordBank: List<WordBankEntry> = emptyList(),
+    val showOnboarding: Boolean = false,
+    val isReplayingSameTiles: Boolean = false,
+    val savedMatches: List<ActiveMatchSnapshot> = emptyList(),
+    val quickPlaySettings: QuickPlaySettings = QuickPlaySettings(),
+    val playGamesStatus: PlayGamesStatus = PlayGamesStatus(),
+    val accessibilitySettings: com.competitivewords.app.ui.theme.AccessibilitySettings = com.competitivewords.app.ui.theme.AccessibilitySettings()
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val storage = LocalStorageRepository(application)
+    private val lexiconRepo = LexiconPackRepository(application)
+    private val webHostCoordinator = WebHostLifecycleCoordinator(application)
+    private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
+    private val duplicateCoordinator = DuplicateModeCoordinator(storage, lexiconRepo)
+    private val playGamesCoordinator: PlayGamesCoordinator = PlayGamesCoordinator(
+        appContext = application,
+        scope = viewModelScope,
+        onStatusChanged = { next ->
+            _uiState.value = _uiState.value.copy(playGamesStatus = next)
+        }
+    )
+
+    private val initialAccessibility = storage.loadAccessibilitySettings()
+    private val initialQuickPlay = storage.loadQuickPlaySettings()
+    private val initialResources = AppLocalization.localizedResourcesFor(application, initialAccessibility.appLanguageCode)
+    private val initialProfile = storage.loadOrCreateProfile(initialResources.getString(R.string.label_player_default))
+    private val initialLexicons = lexiconRepo.listInstalledPacks()
+    private val initialRulesets = storage.loadRulesets()
+    private val defaultRuleset = initialRulesets.first().let {
+        if (it.lexiconRefs.isEmpty()) it.copy(lexiconRefs = listOf(initialLexicons.first())) else it
+    }
+    private val initialSavedMatches = storage.loadInProgressMatches(initialProfile.publicKeyHex)
+
+    private val _uiState: MutableStateFlow<AppUiState> = MutableStateFlow(
+        AppUiState(
+            profile = initialProfile,
+            savedRulesets = initialRulesets,
+            activeRuleset = defaultRuleset,
+            installedLexicons = initialLexicons,
+            matchHistory = storage.loadHistory(),
+            stats = storage.computeStats(initialProfile.publicKeyHex),
+            networkSettings = storage.loadNetworkSettings(),
+            lobbySeats = defaultLobbySeats(initialProfile, initialResources, initialQuickPlay.aiTier, initialQuickPlay.aiStyle),
+            dailyProgress = storage.loadDailyProgress(),
+            achievements = storage.loadAchievements(initialProfile.publicKeyHex).items,
+            analytics = storage.computeAnalytics(initialProfile.publicKeyHex),
+            aiLadder = storage.computeAiLadderProgress(initialProfile.publicKeyHex),
+            duplicateStats = storage.loadDuplicateStats(),
+            wordBank = storage.loadWordBank(),
+            showOnboarding = !storage.hasCompletedOnboarding(),
+            savedMatches = initialSavedMatches,
+            quickPlaySettings = initialQuickPlay,
+            playGamesStatus = playGamesCoordinator.initialStatus(),
+            accessibilitySettings = initialAccessibility
+        )
+    )
+    val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
+
+    private var activeLexicon: CompositeLexicon? = null
+    private var localBagTiles: ArrayDeque<Tile> = ArrayDeque()
+    private var currentMatchInitialBag: List<Tile> = emptyList()
+    private val recentCommentaryIds: ArrayDeque<String> = ArrayDeque()
+    private val soloHumanTurnSnapshots: MutableList<MatchCoach.HumanTurnSnapshot> = mutableListOf()
+    private var activeDailyIsoDate: String? = null
+    private val hostStateLock = Any()
+    private val webTokenToPlayerId = ConcurrentHashMap<String, String>()
+    @Volatile private var latestWebCommentary: AiCommentaryMessage? = null
+    private var p2pSession: P2pMatchSession? = null
+    private var nearbyTransport: NearbyConnectionsTransport? = null
+    private var lanTransport: LanSocketTransport? = null
+    private var webRtcTransport: WebRtcTransport? = null
+    private var clockTickerJob: Job? = null
+
+    init {
+        restoreSavedMatchIfAvailable()
+    }
+
+    private fun refreshSavedMatchesList() {
+        val pk = _uiState.value.profile.publicKeyHex
+        _uiState.value = _uiState.value.copy(
+            savedMatches = storage.loadInProgressMatches(pk)
+        )
+    }
+
+    private fun persistCurrentMatch(state: MatchState) {
+        storage.saveActiveMatch(
+            state = state,
+            remainingBagTiles = localBagTiles.toList(),
+            initialBagTiles = currentMatchInitialBag,
+            isReplay = _uiState.value.isReplayingSameTiles,
+            connectionModeName = _uiState.value.connectionMode.name,
+            dailyIsoDate = activeDailyIsoDate
+        )
+        refreshSavedMatchesList()
+    }
+
+    private fun removeSavedMatchSlot(matchId: String) {
+        storage.deleteInProgressMatch(matchId)
+        refreshSavedMatchesList()
+    }
+
+    fun isAtSavedMatchCapacity(): Boolean = storage.isAtSavedMatchCapacity()
+
+    fun resumeSavedMatch(matchId: String): Boolean {
+        val snap = storage.loadInProgressMatch(matchId) ?: return false
+        if (snap.state.status != MatchStatus.IN_PROGRESS && snap.state.status != MatchStatus.PAUSED_DISCONNECTED) {
+            removeSavedMatchSlot(matchId)
+            return false
+        }
+        // Save currently active match if it's a different in-progress game
+        val current = _uiState.value.activeMatch
+        if (current != null && current.matchId != matchId &&
+            (current.status == MatchStatus.IN_PROGRESS || current.status == MatchStatus.PAUSED_DISCONNECTED)
+        ) {
+            persistCurrentMatch(current)
+        }
+        loadSnapshotIntoActiveState(snap)
+        return true
+    }
+
+    fun abandonSavedMatch(matchId: String) {
+        synchronized(hostStateLock) {
+            storage.deleteInProgressMatch(matchId)
+            val remaining = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+            val wasActive = _uiState.value.activeMatch?.matchId == matchId
+            if (wasActive) {
+                clockTickerJob?.cancel()
+                clockTickerJob = null
+                activeDailyIsoDate = null
+            }
+            _uiState.value = _uiState.value.copy(
+                activeMatch = if (wasActive) null else _uiState.value.activeMatch,
+                draftPlacements = if (wasActive) emptyList() else _uiState.value.draftPlacements,
+                livePreview = if (wasActive) null else _uiState.value.livePreview,
+                savedMatches = remaining
+            )
+            bumpWebStateVersion()
+        }
+    }
+
+    private fun loadSnapshotIntoActiveState(snap: ActiveMatchSnapshot) {
+        val ruleset = snap.state.ruleset
+        val installed = _uiState.value.installedLexicons
+        val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
+            ruleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
+            }.ifEmpty { installed.take(1).map { it.id } }
+        }
+        val lex = lexiconRepo.buildCompositeLexicon(
+            lexiconIds = resolvedLexIds,
+            splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+            overrides = snap.state.activeOverrides
+        )
+        val restoredMode = runCatching { ConnectionMode.valueOf(snap.connectionModeName) }
+            .getOrDefault(ConnectionMode.PASS_AND_PLAY)
+        synchronized(hostStateLock) {
+            activeLexicon = lex
+            localBagTiles = ArrayDeque(snap.remainingBagTiles)
+            currentMatchInitialBag = snap.initialBagTiles
+            activeDailyIsoDate = snap.dailyIsoDate
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+            _uiState.value = _uiState.value.copy(
+                connectionMode = restoredMode,
+                activeRuleset = ruleset,
+                activeMatch = snap.state,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                pendingBlankCoord = null,
+                pendingAmbiguousLoop = null,
+                handoffSeatName = null,
+                inspectedTile = null,
+                aiCommentary = null,
+                activeHint = null,
+                hintLoading = false,
+                isReplayingSameTiles = snap.isReplay,
+                selectedCursor = snap.state.board.startZone.squares().first(),
+                savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+            )
+            bumpWebStateVersion()
+        }
+        if (snap.state.seats.any { it.kind == PlayerKind.AI }) {
+            viewModelScope.launch(Dispatchers.Default) { lex.root }
+        }
+        ensureClockTickerRunning()
+        maybeTriggerAiTurn()
+    }
+
+    private fun restoreSavedMatchIfAvailable() {
+        val snap = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex).firstOrNull() ?: return
+        if (snap.state.status != MatchStatus.IN_PROGRESS && snap.state.status != MatchStatus.PAUSED_DISCONNECTED) {
+            removeSavedMatchSlot(snap.state.matchId)
+            return
+        }
+        loadSnapshotIntoActiveState(snap)
+    }
+
+    private fun res(): Resources = AppLocalization.localizedResourcesFor(
+        getApplication(),
+        _uiState.value.accessibilitySettings.appLanguageCode
+    )
+
+    private fun activeLangCode(): String = AppLocalization.resolveLanguageCode(
+        getApplication(),
+        _uiState.value.accessibilitySettings.appLanguageCode
+    )
+
+    private fun defaultLobbySeats(
+        profile: PlayerProfile,
+        resources: Resources = res(),
+        aiTier: Int = 5,
+        aiStyle: AiStyle = AiStyle.BALANCED
+    ): List<PlayerSeat> {
+        val clamped = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+        return listOf(
+            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+            PlayerSeat(
+                1,
+                "ai-tier-$clamped",
+                AppLocalization.computerSeatName(resources, clamped),
+                PlayerKind.AI,
+                aiTier = clamped,
+                aiRunnerPeerId = profile.publicKeyHex,
+                aiStyle = aiStyle
+            )
+        )
+    }
+
+    fun updateProfile(displayName: String, avatarColorHex: Long) {
+        val cleanName = displayName.trim().ifEmpty { res().getString(R.string.label_player_default) }
+        val updated = _uiState.value.profile.copy(
+            displayName = cleanName,
+            avatarColorHex = avatarColorHex
+        )
+        storage.saveProfile(updated)
+        val updatedSeats = _uiState.value.lobbySeats.map { seat ->
+            if (seat.playerId == updated.publicKeyHex) seat.copy(displayName = cleanName) else seat
+        }
+        _uiState.value = _uiState.value.copy(profile = updated, lobbySeats = updatedSeats)
+    }
+
+    fun updateAccessibilitySettings(settings: com.competitivewords.app.ui.theme.AccessibilitySettings) {
+        val prev = _uiState.value.accessibilitySettings
+        val prevLang = prev.appLanguageCode
+        storage.saveAccessibilitySettings(settings)
+        var nextSeats = _uiState.value.lobbySeats
+        if (prevLang != settings.appLanguageCode) {
+            val oldRes = AppLocalization.localizedResourcesFor(getApplication(), prevLang)
+            val newRes = AppLocalization.localizedResourcesFor(getApplication(), settings.appLanguageCode)
+            nextSeats = nextSeats.map { seat ->
+                if (seat.kind == PlayerKind.AI) {
+                    val tier = seat.aiTier ?: 5
+                    if (seat.displayName == AppLocalization.computerSeatName(oldRes, tier)) {
+                        seat.copy(displayName = AppLocalization.computerSeatName(newRes, tier))
+                    } else seat
+                } else seat
+            }
+            bumpWebStateVersion()
+        }
+        if (prevLang != settings.appLanguageCode || prev.boardTheme != settings.boardTheme || prev.tileTheme != settings.tileTheme) {
+            bumpWebStateVersion()
+        }
+        _uiState.value = _uiState.value.copy(
+            accessibilitySettings = settings,
+            lobbySeats = nextSeats,
+            aiCommentary = if (settings.enableAiMessages) _uiState.value.aiCommentary else null
+        )
+    }
+
+    fun updateNetworkSettings(settings: NetworkSettings) {
+        storage.saveNetworkSettings(settings)
+        _uiState.value = _uiState.value.copy(networkSettings = settings)
+    }
+
+    fun selectRuleset(ruleset: Ruleset) {
+        _uiState.value = _uiState.value.copy(activeRuleset = ruleset)
+        bumpWebStateVersion()
+    }
+
+    fun saveRuleset(ruleset: Ruleset) {
+        val target = if (ruleset.isBuiltIn) {
+            ruleset.copy(
+                id = UUID.randomUUID().toString(),
+                name = Ruleset.autoGeneratedName(
+                    ruleset.boardWidth,
+                    ruleset.boardHeight,
+                    ruleset.topology,
+                    ruleset.bonusLayout.kind,
+                    ruleset.languageCodes
+                )
+            )
+        } else {
+            ruleset.copy(name = Ruleset.sanitizeName(ruleset.name))
+        }
+        storage.saveRuleset(target)
+        val refreshedRulesets = storage.loadRulesets()
+        val eval = storage.syncCustomRulesetAchievements(
+            localPlayerId = _uiState.value.profile.publicKeyHex,
+            customRulesetCount = refreshedRulesets.count { !it.isBuiltIn }
+        )
+        _uiState.value = _uiState.value.copy(
+            activeRuleset = target,
+            savedRulesets = refreshedRulesets,
+            achievements = eval.items,
+            statusMessage = res().getString(R.string.status_saved_ruleset, target.name)
+        )
+        bumpWebStateVersion()
+    }
+
+    fun deleteRuleset(rulesetId: String) {
+        if (rulesetId == Ruleset.CLASSIC_ID) {
+            postStatus(res().getString(R.string.status_classic_undeletable))
+            return
+        }
+        storage.deleteRuleset(rulesetId)
+        val refreshed = storage.loadRulesets()
+        val nextActive = if (_uiState.value.activeRuleset.id == rulesetId) refreshed.first() else _uiState.value.activeRuleset
+        _uiState.value = _uiState.value.copy(
+            savedRulesets = refreshed,
+            activeRuleset = nextActive,
+            statusMessage = res().getString(R.string.status_deleted_ruleset)
+        )
+        bumpWebStateVersion()
+    }
+
+    fun setConnectionMode(mode: ConnectionMode) {
+        _uiState.value = _uiState.value.copy(connectionMode = mode)
+    }
+
+    fun updateLobbySeats(seats: List<PlayerSeat>) {
+        synchronized(hostStateLock) {
+            _uiState.value = _uiState.value.copy(lobbySeats = seats)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun updateAiSeat(seatIndex: Int, displayName: String, aiTier: Int, aiStyle: AiStyle = AiStyle.BALANCED) {
+        synchronized(hostStateLock) {
+            val clampedTier = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+            val cleanName = Ruleset.sanitizeName(displayName).ifBlank {
+                AppLocalization.computerSeatName(res(), clampedTier)
+            }
+            val updated = _uiState.value.lobbySeats.map { seat ->
+                if (seat.seatIndex == seatIndex && seat.kind == PlayerKind.AI) {
+                    seat.copy(displayName = cleanName, aiTier = clampedTier, aiStyle = aiStyle)
+                } else {
+                    seat
+                }
+            }
+            _uiState.value = _uiState.value.copy(lobbySeats = updated)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun removeSeat(seatIndex: Int) {
+        if (seatIndex == 0) return // Keep local host Seat 1
+        synchronized(hostStateLock) {
+            val remaining = _uiState.value.lobbySeats
+                .filterNot { it.seatIndex == seatIndex }
+                .mapIndexed { idx, seat -> seat.copy(seatIndex = idx) }
+            _uiState.value = _uiState.value.copy(lobbySeats = remaining)
+            bumpWebStateVersion()
+        }
+    }
+
+    // ---- Local Embedded Web Host (Zero-Install Browser Players on Wi-Fi) ----
+
+    private fun bumpWebStateVersion() {
+        webHostCoordinator.bumpStateVersion()
+    }
+
+    fun startLocalWebHost() {
+        webHostCoordinator.start(
+            bridge = createWebHostBridge(),
+            onStopRequested = { stopLocalWebHost() },
+            onLive = { urls, alreadyRunning ->
+                val url = urls.firstOrNull().orEmpty()
+                _uiState.value = _uiState.value.copy(
+                    webHostRunning = true,
+                    webHostUrls = urls,
+                    statusMessage = res().getString(
+                        if (alreadyRunning) R.string.status_web_live else R.string.status_web_running,
+                        url
+                    )
+                )
+            },
+            onError = { err ->
+                _uiState.value = _uiState.value.copy(
+                    webHostRunning = false,
+                    webHostUrls = emptyList(),
+                    statusMessage = res().getString(R.string.status_web_error, err)
+                )
+            }
+        )
+    }
+
+    fun stopLocalWebHost() {
+        webHostCoordinator.stop()
+        _uiState.value = _uiState.value.copy(
+            webHostRunning = false,
+            webHostUrls = emptyList(),
+            statusMessage = res().getString(R.string.status_web_stopped)
+        )
+    }
+
+    private fun createWebHostBridge(): WebHostBridge = object : WebHostBridge {
+        override fun currentStateVersion(): Long = webHostCoordinator.currentVersion
+
+        override fun currentLobbySnapshot(): WebLobbySnapshot {
+            val s = _uiState.value
+            return WebLobbySnapshot(
+                hostDisplayName = s.profile.displayName,
+                rulesetName = s.activeRuleset.name,
+                boardWidth = s.activeRuleset.boardWidth,
+                boardHeight = s.activeRuleset.boardHeight,
+                topologyLabel = AppLocalization.topologyLabel(res(), s.activeRuleset.topology),
+                seats = s.lobbySeats,
+                hostLanguageCode = activeLangCode(),
+                hostBoardTheme = s.accessibilitySettings.boardTheme.name,
+                hostTileTheme = s.accessibilitySettings.tileTheme.name
+            )
+        }
+
+        override fun currentMatchState(): MatchState? = _uiState.value.activeMatch
+
+        override fun currentAiCommentary(): AiCommentaryMessage? = latestWebCommentary
+
+        override fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult {
+            synchronized(hostStateLock) {
+                val cleanName = Ruleset.sanitizeName(displayName).take(24).ifBlank { "Guest" }
+                val match = _uiState.value.activeMatch
+
+                // 1. Reconnect existing browser token if still in match or lobby
+                if (!existingToken.isNullOrBlank()) {
+                    val existingPid = webTokenToPlayerId[existingToken]
+                    if (existingPid != null) {
+                        val inMatch = match?.seats?.firstOrNull { it.playerId == existingPid }
+                        if (inMatch != null) {
+                            return WebJoinResult(true, token = existingToken, seatIndex = inMatch.seatIndex, displayName = inMatch.displayName)
+                        }
+                        val inLobby = _uiState.value.lobbySeats.firstOrNull { it.playerId == existingPid }
+                        if (inLobby != null) {
+                            val renamed = _uiState.value.lobbySeats.map {
+                                if (it.playerId == existingPid) it.copy(displayName = cleanName) else it
+                            }
+                            _uiState.value = _uiState.value.copy(lobbySeats = renamed)
+                            bumpWebStateVersion()
+                            return WebJoinResult(true, token = existingToken, seatIndex = inLobby.seatIndex, displayName = cleanName)
+                        }
+                    }
+                }
+
+                // 2. If match is already in progress, allow rejoining an existing web seat by matching display name
+                if (match != null && match.status != MatchStatus.FINISHED) {
+                    val matchByName = match.seats.firstOrNull {
+                        it.playerId.startsWith("web-") && it.displayName.equals(cleanName, ignoreCase = true)
+                    }
+                    if (matchByName != null) {
+                        val newToken = UUID.randomUUID().toString()
+                        webTokenToPlayerId[newToken] = matchByName.playerId
+                        return WebJoinResult(true, token = newToken, seatIndex = matchByName.seatIndex, displayName = matchByName.displayName)
+                    }
+                    return WebJoinResult(false, error = "A match is already in progress. Ask the host to start a new game in the Lobby.")
+                }
+
+                // 3. Join open lobby slot (up to 4 seats total; if lobby only has Host + default AI and is full, still cap at 4)
+                val seats = _uiState.value.lobbySeats
+                if (seats.size >= 4) {
+                    return WebJoinResult(false, error = "Lobby is full (4/4 players). Ask the host to free a seat.")
+                }
+                val newToken = UUID.randomUUID().toString()
+                val playerId = "web-${newToken.take(8)}"
+                webTokenToPlayerId[newToken] = playerId
+                val newSeat = PlayerSeat(
+                    seatIndex = seats.size,
+                    playerId = playerId,
+                    displayName = cleanName,
+                    kind = PlayerKind.HUMAN
+                )
+                _uiState.value = _uiState.value.copy(
+                    lobbySeats = seats + newSeat,
+                    statusMessage = res().getString(R.string.status_web_player_joined, cleanName)
+                )
+                bumpWebStateVersion()
+                return WebJoinResult(true, token = newToken, seatIndex = newSeat.seatIndex, displayName = cleanName)
+            }
+        }
+
+        override fun resolveSeatForToken(token: String): Pair<Int, String>? {
+            val pid = webTokenToPlayerId[token] ?: return null
+            val matchSeat = _uiState.value.activeMatch?.seats?.firstOrNull { it.playerId == pid }
+            if (matchSeat != null) return matchSeat.seatIndex to matchSeat.displayName
+            val lobbySeat = _uiState.value.lobbySeats.firstOrNull { it.playerId == pid }
+            if (lobbySeat != null) return lobbySeat.seatIndex to lobbySeat.displayName
+            return null
+        }
+
+        override fun previewBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>
+        ): MatchEngine.MovePreviewResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch
+                    ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
+                val lex = activeLexicon
+                    ?: return MatchEngine.MovePreviewResult.Invalid("Dictionary not loaded")
+                val seat = resolveSeatForToken(token)?.first
+                    ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
+                return MatchEngine.previewPlay(
+                    state = match,
+                    seatIndex = seat,
+                    action = TurnAction.PlayWords(placements, chosenLoopStarts),
+                    lexicon = lex
+                )
+            }
+        }
+
+        override fun submitBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>
+        ): WebActionResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
+                val lex = activeLexicon ?: return WebActionResult(false, error = "Dictionary not loaded")
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                val action = TurnAction.PlayWords(placements, chosenLoopStarts)
+                val preview = MatchEngine.previewPlay(match, seat, action, lex)
+                if (preview !is MatchEngine.MovePreviewResult.Valid) {
+                    val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
+                    return WebActionResult(
+                        ok = false,
+                        error = if (invalid != null) AppLocalization.invalidMoveMessage(res(), invalid) else res().getString(R.string.match_preview_loop),
+                        invalidCode = invalid?.code,
+                        invalidWords = invalid?.invalidWords.orEmpty()
+                    )
+                }
+                val drawn = drawFromLocalBag(placements.size)
+                val updated = MatchEngine.applyPlayWords(match, seat, action, lex, drawn)
+                onLocalMatchUpdated(updated)
+                return WebActionResult(
+                    ok = true,
+                    scoreDelta = preview.totalScore,
+                    formedWords = preview.formedWords.map { it.word }
+                )
+            }
+        }
+
+        override fun submitBrowserSwap(token: String, tileIds: List<Int>): WebActionResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                if (tileIds.isEmpty()) return WebActionResult(false, error = "Pick at least one tile to swap")
+                if (localBagTiles.size < match.ruleset.minBagSizeForSwap) {
+                    return WebActionResult(false, error = res().getString(R.string.status_min_bag_for_swap, match.ruleset.minBagSizeForSwap))
+                }
+                val rack = match.racks[seat].orEmpty()
+                val returned = rack.filter { it.id in tileIds }
+                val pool = (localBagTiles.toList() + returned).shuffled(Random.Default)
+                localBagTiles = ArrayDeque(pool)
+                val replacements = drawFromLocalBag(returned.size)
+                val updated = MatchEngine.applyTileSwap(match, seat, tileIds, replacements)
+                onLocalMatchUpdated(updated)
+                return WebActionResult(ok = true)
+            }
+        }
+
+        override fun submitBrowserPass(token: String): WebActionResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                val updated = MatchEngine.applyPass(match, seat)
+                onLocalMatchUpdated(updated)
+                return WebActionResult(ok = true)
+            }
+        }
+
+        override fun submitBrowserResign(token: String): WebActionResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
+                if (match.status != MatchStatus.IN_PROGRESS) return WebActionResult(false, error = "Match is already finished")
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                if (seat in match.resignedSeats) return WebActionResult(false, error = "Already resigned")
+                val updated = MatchEngine.applyResign(match, seat)
+                onLocalMatchUpdated(updated)
+                return WebActionResult(ok = true)
+            }
+        }
+
+        override fun submitBrowserChallenge(token: String): WebActionResult {
+            synchronized(hostStateLock) {
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                val (ok, msg) = resolveChallengeInternal(seat)
+                return WebActionResult(ok = ok, error = if (ok) null else msg)
+            }
+        }
+
+        override fun submitBrowserOverride(token: String, word: String, isBan: Boolean): WebActionResult {
+            synchronized(hostStateLock) {
+                val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
+                val lex = activeLexicon ?: return WebActionResult(false, error = "Dictionary not loaded")
+                if (match.ruleset.overrideLock) return WebActionResult(false, error = res().getString(R.string.status_override_locked))
+                val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                if (word.length < 2) return WebActionResult(false, error = "Word must be at least 2 letters")
+                val humanIds = match.seats.filter { it.kind == PlayerKind.HUMAN }.map { it.playerId }.toSet()
+                val proposal = MatchEngine.OverrideProposal(
+                    proposalId = UUID.randomUUID().toString(),
+                    word = word,
+                    isBan = isBan,
+                    proposedByPlayerId = match.seats[seat].playerId,
+                    approvals = humanIds
+                )
+                val updated = MatchEngine.applyApprovedWordOverride(match, proposal, lex)
+                _uiState.value = _uiState.value.copy(
+                    activeMatch = updated,
+                    statusMessage = if (isBan) res().getString(R.string.status_word_banned, word)
+                    else res().getString(R.string.status_word_added, word)
+                )
+                persistCurrentMatch(updated)
+                bumpWebStateVersion()
+                return WebActionResult(ok = true)
+            }
+        }
+
+        override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? {
+            val match = _uiState.value.activeMatch ?: return null
+            return TileInspector.inspectPlayedTile(match, coord)
+        }
+    }
+
+    // ---- P2P Connection Controls ----
+
+    fun startNearbyHost() {
+        val profile = _uiState.value.profile
+        val transport = NearbyConnectionsTransport(getApplication(), profile.publicKeyHex, profile.displayName)
+        nearbyTransport = transport
+        attachP2pSession(transport)
+        transport.startAdvertising { err -> postStatus(err) }
+        postStatus(res().getString(R.string.status_nearby_advertising))
+    }
+
+    fun startNearbyDiscover() {
+        val profile = _uiState.value.profile
+        val transport = NearbyConnectionsTransport(getApplication(), profile.publicKeyHex, profile.displayName)
+        nearbyTransport = transport
+        attachP2pSession(transport)
+        transport.startDiscovery(
+            onEndpointFound = { id, name ->
+                val list = (_uiState.value.discoveredLocalLobbies + (id to name)).distinctBy { it.first }
+                _uiState.value = _uiState.value.copy(discoveredLocalLobbies = list)
+            },
+            onError = { postStatus(it) }
+        )
+        postStatus(res().getString(R.string.status_nearby_scanning))
+    }
+
+    fun joinNearbyEndpoint(endpointId: String) {
+        nearbyTransport?.requestConnection(endpointId) { postStatus(it) }
+    }
+
+    fun startLanHost() {
+        val profile = _uiState.value.profile
+        val transport = LanSocketTransport(getApplication(), profile.publicKeyHex, profile.displayName)
+        lanTransport = transport
+        attachP2pSession(transport)
+        transport.startHosting(
+            onStarted = { port -> postStatus(res().getString(R.string.status_lan_hosting, port)) },
+            onError = { postStatus(it) }
+        )
+    }
+
+    fun startInternetRoomCodeHost() {
+        val profile = _uiState.value.profile
+        val transport = WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings)
+        webRtcTransport = transport
+        attachP2pSession(transport)
+        transport.createRoomViaSignaling(
+            onRoomCreated = { code ->
+                _uiState.value = _uiState.value.copy(roomCode = code, statusMessage = res().getString(R.string.status_room_code, code))
+            },
+            onError = { postStatus(it) }
+        )
+    }
+
+    fun joinInternetRoomCode(code: String) {
+        val profile = _uiState.value.profile
+        val transport = WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings)
+        webRtcTransport = transport
+        attachP2pSession(transport)
+        transport.joinRoomViaSignaling(
+            roomCode = code,
+            onJoined = { joinedCode, peers ->
+                _uiState.value = _uiState.value.copy(
+                    roomCode = joinedCode,
+                    statusMessage = res().getString(R.string.status_joined_room, joinedCode, peers.size)
+                )
+            },
+            onError = { postStatus(it) }
+        )
+    }
+
+    fun createZeroServerOffer() {
+        val profile = _uiState.value.profile
+        val transport = webRtcTransport ?: WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings).also {
+            webRtcTransport = it
+            attachP2pSession(it)
+        }
+        transport.createZeroServerOfferToken("guest-1") { token ->
+            _uiState.value = _uiState.value.copy(
+                zeroServerInviteToken = token,
+                statusMessage = res().getString(R.string.status_zero_invite_ready)
+            )
+        }
+    }
+
+    fun acceptZeroServerOffer(inviteToken: String) {
+        val profile = _uiState.value.profile
+        val transport = webRtcTransport ?: WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings).also {
+            webRtcTransport = it
+            attachP2pSession(it)
+        }
+        runCatching {
+            transport.acceptZeroServerOfferAndCreateAnswerToken(inviteToken) { answerToken, _ ->
+                _uiState.value = _uiState.value.copy(
+                    zeroServerAnswerToken = answerToken,
+                    statusMessage = res().getString(R.string.status_zero_reply_ready)
+                )
+            }
+        }.onFailure { postStatus(res().getString(R.string.status_invalid_invite, it.message.orEmpty())) }
+    }
+
+    fun completeZeroServerAnswer(answerToken: String) {
+        runCatching {
+            webRtcTransport?.completeZeroServerHandshake("guest-1", answerToken)
+            postStatus(res().getString(R.string.status_connecting_webrtc))
+        }.onFailure { postStatus(res().getString(R.string.status_invalid_reply, it.message.orEmpty())) }
+    }
+
+    private fun attachP2pSession(transport: com.competitivewords.core.protocol.PeerTransport) {
+        val ruleset = _uiState.value.activeRuleset
+        val lex = lexiconRepo.buildCompositeLexicon(
+            ruleset.lexiconRefs.map { it.id },
+            ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+            ruleset.wordOverrides
+        )
+        activeLexicon = lex
+        val session = P2pMatchSession(
+            profile = _uiState.value.profile,
+            transport = transport,
+            lexicon = lex,
+            localLexiconChecksums = lexiconRepo.installedChecksums()
+        )
+        session.addStateListener { updated ->
+            val prev = _uiState.value.activeMatch
+            val nextCommentary = maybeGenerateAiCommentary(prev, updated)
+                ?: if (updated.status == MatchStatus.FINISHED) null else _uiState.value.aiCommentary
+            _uiState.value = _uiState.value.copy(
+                activeMatch = updated,
+                pendingOverrideProposals = session.activeOverrideProposals.values.toList(),
+                aiCommentary = nextCommentary
+            )
+            if (updated.status == MatchStatus.FINISHED) {
+                storage.recordCompletedMatch(updated)
+                refreshHistoryAndStats()
+                recordMatchAchievements(updated)
+            }
+        }
+        p2pSession = session
+    }
+
+    // ---- Customizable Quick Play Defaults (Issue #53) ----
+
+    fun updateQuickPlaySettings(settings: QuickPlaySettings) {
+        val sanitized = settings.copy(
+            aiTier = settings.aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL),
+            opponentCount = settings.opponentCount.coerceIn(1, 3)
+        )
+        storage.saveQuickPlaySettings(sanitized)
+        val profile = _uiState.value.profile
+        val label = AppLocalization.computerSeatName(res(), sanitized.aiTier)
+        val existing = _uiState.value.lobbySeats
+        val updatedSeats = if (existing.any { it.kind == PlayerKind.AI }) {
+            existing.map { seat ->
+                if (seat.kind == PlayerKind.AI) {
+                    seat.copy(
+                        playerId = "ai-tier-${sanitized.aiTier}",
+                        displayName = label,
+                        aiTier = sanitized.aiTier,
+                        aiStyle = sanitized.aiStyle
+                    )
+                } else seat
+            }
+        } else {
+            defaultLobbySeats(profile, res(), sanitized.aiTier, sanitized.aiStyle)
+        }
+        _uiState.value = _uiState.value.copy(
+            quickPlaySettings = sanitized,
+            lobbySeats = updatedSeats
+        )
+    }
+
+    fun resetQuickPlaySettings() {
+        val defaults = storage.resetQuickPlaySettings()
+        updateQuickPlaySettings(defaults)
+    }
+
+    fun resolveQuickPlayRuleset(settings: QuickPlaySettings = _uiState.value.quickPlaySettings): Ruleset {
+        val state = _uiState.value
+        val installed = state.installedLexicons
+        val presets = RulesetPresets.allPresets(installed).map { it.ruleset }
+        val base = state.savedRulesets.firstOrNull { it.id == settings.rulesetId }
+            ?: presets.firstOrNull { it.id == settings.rulesetId }
+            ?: state.activeRuleset
+
+        var resolved = base
+        if (settings.languageCode.isNotBlank()) {
+            val matchedLex = installed.filter { it.languageCode.equals(settings.languageCode, ignoreCase = true) }
+            if (matchedLex.isNotEmpty()) {
+                resolved = resolved.copy(
+                    languageCodes = listOf(matchedLex.first().languageCode),
+                    lexiconRefs = listOf(matchedLex.first())
+                )
+            }
+        } else if (resolved.lexiconRefs.isEmpty() && installed.isNotEmpty()) {
+            val matched = resolved.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+            }.ifEmpty { installed.take(1) }
+            resolved = resolved.copy(lexiconRefs = matched)
+        }
+
+        if (settings.boardSizeOverride in 4..100) {
+            resolved = resolved.copy(
+                boardWidth = settings.boardSizeOverride,
+                boardHeight = settings.boardSizeOverride
+            )
+        }
+
+        settings.clockModeOverride?.let { mode ->
+            val secs = settings.clockSecondsOverride
+            resolved = resolved.copy(
+                matchClock = when (mode) {
+                    MatchClockMode.NONE -> MatchClockConfig(mode = MatchClockMode.NONE)
+                    MatchClockMode.PER_TURN -> MatchClockConfig(
+                        mode = MatchClockMode.PER_TURN,
+                        perTurnSeconds = if (secs > 0) secs else 60
+                    )
+                    MatchClockMode.CHESS_CLOCK -> MatchClockConfig(
+                        mode = MatchClockMode.CHESS_CLOCK,
+                        chessTotalSeconds = if (secs > 0) secs else 600
+                    )
+                }
+            )
+        }
+        return resolved
+    }
+
+    // ---- Starting Local or P2P Match ----
+
+    fun setQuickAiDifficulty(aiTier: Int) {
+        val clamped = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+        val nextQuick = _uiState.value.quickPlaySettings.copy(aiTier = clamped)
+        updateQuickPlaySettings(nextQuick)
+    }
+
+    fun startCustomizedQuickPlay(clearSeries: Boolean = true) {
+        val qp = _uiState.value.quickPlaySettings
+        val clampedTier = qp.aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+        val oppCount = qp.opponentCount.coerceIn(1, 3)
+        val profile = _uiState.value.profile
+        val resolvedRuleset = resolveQuickPlayRuleset(qp)
+        val baseLabel = AppLocalization.computerSeatName(res(), clampedTier)
+        val quickSeats = buildList {
+            add(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
+            for (i in 1..oppCount) {
+                val seatName = if (oppCount == 1) baseLabel else "$baseLabel #$i"
+                val botId = if (i == 1) "ai-tier-$clampedTier" else "ai-tier-$clampedTier-$i"
+                add(
+                    PlayerSeat(
+                        seatIndex = i,
+                        playerId = botId,
+                        displayName = seatName,
+                        kind = PlayerKind.AI,
+                        aiTier = clampedTier,
+                        aiRunnerPeerId = profile.publicKeyHex,
+                        aiStyle = qp.aiStyle
+                    )
+                )
+            }
+        }
+        _uiState.value = _uiState.value.copy(
+            connectionMode = ConnectionMode.PASS_AND_PLAY,
+            activeRuleset = resolvedRuleset,
+            lobbySeats = quickSeats,
+            activeSeries = if (clearSeries) null else _uiState.value.activeSeries
+        )
+        startLocalMatch()
+    }
+
+    fun startQuickMatchVsAi(aiTier: Int, clearSeries: Boolean = true) {
+        val clamped = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+        val existingStyle = _uiState.value.quickPlaySettings.aiStyle
+        val label = AppLocalization.computerSeatName(res(), clamped)
+        val profile = _uiState.value.profile
+        val quickSeats = listOf(
+            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-$clamped", label, PlayerKind.AI, aiTier = clamped, aiRunnerPeerId = profile.publicKeyHex, aiStyle = existingStyle)
+        )
+        _uiState.value = _uiState.value.copy(
+            connectionMode = ConnectionMode.PASS_AND_PLAY,
+            lobbySeats = quickSeats,
+            activeSeries = if (clearSeries) null else _uiState.value.activeSeries
+        )
+        startLocalMatch()
+    }
+
+    fun startBestOf3Series(aiTier: Int) {
+        val clamped = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+        val label = AppLocalization.computerSeatName(res(), clamped)
+        _uiState.value = _uiState.value.copy(
+            activeSeries = BestOfSeriesState(opponentLabel = label, aiTier = clamped, targetWins = 2)
+        )
+        startQuickMatchVsAi(clamped, clearSeries = false)
+    }
+
+    fun startDailyChallenge(isoDate: String = LocalDate.now().toString()) {
+        synchronized(hostStateLock) {
+            val profile = _uiState.value.profile
+            val isDailyReplay = _uiState.value.dailyProgress.isDateCompleted(isoDate)
+            val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+            val matchingRefs = _uiState.value.installedLexicons.filter { it.languageCode == langCode }
+                .ifEmpty { _uiState.value.installedLexicons.take(1) }
+            val spec = DailyChallengeGenerator.buildDailySpec(
+                isoDate = isoDate,
+                languageCode = matchingRefs.firstOrNull()?.languageCode ?: "en",
+                lexiconRefs = matchingRefs
+            )
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = spec.ruleset.lexiconRefs.map { it.id },
+                splitDigraphs = false,
+                overrides = spec.ruleset.wordOverrides
+            )
+            activeLexicon = lex
+            activeDailyIsoDate = spec.isoDate
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+
+            localBagTiles = ArrayDeque(spec.shuffledBag)
+            currentMatchInitialBag = spec.shuffledBag.toList()
+            val aiName = AppLocalization.computerSeatName(res(), spec.aiTier)
+            val seats = listOf(
+                PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+                PlayerSeat(1, "daily-ai-${spec.isoDate}", aiName, PlayerKind.AI, aiTier = spec.aiTier, aiRunnerPeerId = profile.publicKeyHex, aiStyle = spec.aiStyle)
+            )
+            val racks = mutableMapOf<Int, List<Tile>>()
+            val counts = mutableMapOf<Int, Int>()
+            for (seat in seats) {
+                val drawn = drawFromLocalBag(spec.ruleset.rackSize)
+                racks[seat.seatIndex] = drawn
+                counts[seat.seatIndex] = drawn.size
+            }
+            val state = MatchEngine.createInitialState(
+                matchId = "daily-${spec.isoDate}-${UUID.randomUUID().toString().take(8)}",
+                ruleset = spec.ruleset,
+                seats = seats,
+                initialRacks = racks,
+                initialRackCounts = counts,
+                remainingBagCount = localBagTiles.size
+            )
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.PASS_AND_PLAY,
+                activeMatch = state,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                selectedCursor = state.board.startZone.squares().first(),
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                coachingEvaluatedMatchId = null,
+                newlyUnlockedBadges = emptyList(),
+                newlyUnlockedMatchId = null,
+                isReplayingSameTiles = isDailyReplay,
+                statusMessage = res().getString(R.string.status_daily_started, spec.isoDate)
+            )
+            persistCurrentMatch(state)
+            bumpWebStateVersion()
+        }
+        ensureClockTickerRunning()
+        val lexToWarm = activeLexicon
+        if (lexToWarm != null) {
+            viewModelScope.launch(Dispatchers.Default) { lexToWarm.root }
+        }
+    }
+
+    fun startSolitaireMatch() {
+        synchronized(hostStateLock) {
+            val ruleset = _uiState.value.activeRuleset
+            val profile = _uiState.value.profile
+            val seats = listOf(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = ruleset.lexiconRefs.map { it.id },
+                splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+                overrides = ruleset.wordOverrides
+            )
+            activeLexicon = lex
+            activeDailyIsoDate = null
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+
+            val dist = LanguageRegistry.resolveTileDistribution(ruleset)
+            val shuffled = dist.expandToBagTiles().shuffled(Random.Default)
+            localBagTiles = ArrayDeque(shuffled)
+            currentMatchInitialBag = shuffled
+            val drawn = drawFromLocalBag(ruleset.rackSize)
+            val state = MatchEngine.createInitialState(
+                matchId = "solitaire-${UUID.randomUUID().toString().take(12)}",
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = mapOf(0 to drawn),
+                initialRackCounts = mapOf(0 to drawn.size),
+                remainingBagCount = localBagTiles.size
+            )
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.PASS_AND_PLAY,
+                activeMatch = state,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                selectedCursor = state.board.startZone.squares().first(),
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                coachingEvaluatedMatchId = null,
+                newlyUnlockedBadges = emptyList(),
+                newlyUnlockedMatchId = null,
+                isReplayingSameTiles = false,
+                statusMessage = res().getString(R.string.status_solitaire_started)
+            )
+            persistCurrentMatch(state)
+            bumpWebStateVersion()
+        }
+        ensureClockTickerRunning()
+    }
+
+    fun challengeLastPlay() {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (!isLocalHumansTurn(match)) return
+            val (_, msg) = resolveChallengeInternal(match.activeSeatIndex)
+            postStatus(msg)
+        }
+    }
+
+    private fun resolveChallengeInternal(challengerSeat: Int): Pair<Boolean, String> {
+        val match = _uiState.value.activeMatch ?: return false to "No active match"
+        val lex = activeLexicon ?: return false to "Dictionary not loaded"
+        val pending = match.pendingChallenge ?: return false to "No play to challenge"
+        if (challengerSeat != match.activeSeatIndex || challengerSeat == pending.moverSeatIndex) {
+            return false to "Cannot challenge right now"
+        }
+        val moverName = match.seats.getOrNull(pending.moverSeatIndex)?.displayName ?: "Player"
+        val outcome = MatchEngine.applyChallenge(match, challengerSeat, lex)
+        if (outcome.returnedDrawnTilesToBag.isNotEmpty()) {
+            val pool = (localBagTiles.toList() + outcome.returnedDrawnTilesToBag).shuffled(Random.Default)
+            localBagTiles = ArrayDeque(pool)
+        }
+        val msg = when {
+            outcome.upheld -> {
+                if (sfxEnabled()) GameSoundEffects.playWordScored(false)
+                res().getString(R.string.status_challenge_upheld, outcome.invalidWords.joinToString(", "))
+            }
+            match.ruleset.challengePolicy == ChallengePolicy.FIVE_POINT_PENALTY -> {
+                if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+                res().getString(R.string.status_challenge_failed_pts, moverName)
+            }
+            else -> {
+                if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+                res().getString(R.string.status_challenge_failed_turn)
+            }
+        }
+        onLocalMatchUpdated(outcome.newState)
+        postStatus(msg)
+        return true to msg
+    }
+
+    fun startLocalMatch() {
+        synchronized(hostStateLock) {
+            val ruleset = _uiState.value.activeRuleset
+            val seats = _uiState.value.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(_uiState.value.profile)
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = ruleset.lexiconRefs.map { it.id },
+                splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+                overrides = ruleset.wordOverrides
+            )
+            activeLexicon = lex
+            activeDailyIsoDate = null
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+
+            val dist = LanguageRegistry.resolveTileDistribution(ruleset)
+            val shuffledTiles = dist.expandToBagTiles().shuffled(Random.Default)
+            localBagTiles = ArrayDeque(shuffledTiles)
+            currentMatchInitialBag = shuffledTiles
+
+            val racks = mutableMapOf<Int, List<Tile>>()
+            val counts = mutableMapOf<Int, Int>()
+            for (seat in seats) {
+                val drawn = drawFromLocalBag(ruleset.rackSize)
+                racks[seat.seatIndex] = drawn
+                counts[seat.seatIndex] = drawn.size
+            }
+
+            val state = MatchEngine.createInitialState(
+                matchId = UUID.randomUUID().toString(),
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = racks,
+                initialRackCounts = counts,
+                remainingBagCount = localBagTiles.size
+            )
+            val topo = AppLocalization.topologyLabel(res(), ruleset.topology)
+            _uiState.value = _uiState.value.copy(
+                activeMatch = state,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                selectedCursor = state.board.startZone.squares().first(),
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                coachingEvaluatedMatchId = null,
+                newlyUnlockedBadges = emptyList(),
+                newlyUnlockedMatchId = null,
+                isReplayingSameTiles = false,
+                statusMessage = res().getString(R.string.status_match_started, ruleset.boardWidth, ruleset.boardHeight, topo)
+            )
+            persistCurrentMatch(state)
+            bumpWebStateVersion()
+        }
+        ensureClockTickerRunning()
+        val lexToWarm = activeLexicon
+        val hasAiSeat = _uiState.value.activeMatch?.seats?.any { it.kind == PlayerKind.AI } == true
+        if (lexToWarm != null && hasAiSeat) {
+            viewModelScope.launch(Dispatchers.Default) { lexToWarm.root }
+        }
+        maybeTriggerAiTurn()
+    }
+
+    fun canRematch(match: MatchState): Boolean = p2pSession?.state == null && match.seats.size in 2..4
+
+    fun canReplayCurrentMatchWithSameTiles(): Boolean =
+        p2pSession?.state == null &&
+            currentMatchInitialBag.isNotEmpty() &&
+            _uiState.value.activeMatch != null
+
+    /**
+     * Immediately starts a fresh match with the exact same ruleset and seats (preserving all
+     * connected Local Wi-Fi browser player tokens so browsers seamlessly transition to the rematch).
+     */
+    fun rematchCurrentMatch() {
+        val finished = _uiState.value.activeMatch ?: return
+        if (!canRematch(finished)) return
+        val dist = LanguageRegistry.resolveTileDistribution(finished.ruleset)
+        val shuffledTiles = dist.expandToBagTiles().shuffled(Random.Default)
+        startMatchFromOrderedBag(
+            ruleset = finished.ruleset,
+            seats = finished.seats,
+            orderedBag = shuffledTiles,
+            isSameTilesReplay = false,
+            statusMsg = res().getString(R.string.status_rematch_started)
+        )
+    }
+
+    /**
+     * Replays the currently finished match using the exact same initial shuffled tile draw order (Issue #43).
+     */
+    fun replayCurrentMatchWithSameTiles(): Boolean {
+        val finished = _uiState.value.activeMatch ?: return false
+        if (!canReplayCurrentMatchWithSameTiles()) return false
+        return startMatchFromOrderedBag(
+            ruleset = finished.ruleset,
+            seats = finished.seats,
+            orderedBag = currentMatchInitialBag,
+            isSameTilesReplay = true,
+            statusMsg = res().getString(R.string.replay_same_tiles_started)
+        )
+    }
+
+    /**
+     * Replays any previously completed match from Match History with the exact same tile draw order (Issue #43).
+     */
+    fun replayHistoryMatchWithSameTiles(entry: MatchHistoryEntry): Boolean {
+        val ruleset = entry.rulesetSnapshot ?: return false
+        val seats = entry.seatsSnapshot
+        if (!entry.canReplaySameTiles) return false
+        val installed = _uiState.value.installedLexicons
+        val resolvedLexRefs = ruleset.lexiconRefs.ifEmpty {
+            ruleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+            }.ifEmpty { installed.take(1) }
+        }
+        return startMatchFromOrderedBag(
+            ruleset = ruleset.copy(lexiconRefs = resolvedLexRefs),
+            seats = seats,
+            orderedBag = entry.initialBagTiles,
+            isSameTilesReplay = true,
+            statusMsg = res().getString(R.string.replay_same_tiles_started)
+        )
+    }
+
+    private fun startMatchFromOrderedBag(
+        ruleset: Ruleset,
+        seats: List<PlayerSeat>,
+        orderedBag: List<Tile>,
+        isSameTilesReplay: Boolean,
+        statusMsg: String
+    ): Boolean {
+        if (!DeterministicBagReplay.canReplay(orderedBag, ruleset, seats.size)) return false
+        synchronized(hostStateLock) {
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = ruleset.lexiconRefs.map { it.id },
+                splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+                overrides = ruleset.wordOverrides
+            )
+            activeLexicon = lex
+            activeDailyIsoDate = null
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+
+            val deal = DeterministicBagReplay.createMatchFromOrderedBag(
+                matchId = UUID.randomUUID().toString(),
+                ruleset = ruleset,
+                seats = seats,
+                orderedBag = orderedBag
+            )
+            localBagTiles = ArrayDeque(deal.remainingBag)
+            currentMatchInitialBag = orderedBag.toList()
+            val state = deal.state
+
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.PASS_AND_PLAY,
+                activeRuleset = ruleset,
+                lobbySeats = seats,
+                activeMatch = state,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                selectedCursor = state.board.startZone.squares().first(),
+                pendingBlankCoord = null,
+                pendingAmbiguousLoop = null,
+                handoffSeatName = null,
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                coachingEvaluatedMatchId = null,
+                newlyUnlockedBadges = emptyList(),
+                newlyUnlockedMatchId = null,
+                isReplayingSameTiles = isSameTilesReplay,
+                statusMessage = statusMsg
+            )
+            persistCurrentMatch(state)
+            bumpWebStateVersion()
+        }
+        ensureClockTickerRunning()
+        val lexToWarm = activeLexicon
+        if (lexToWarm != null && seats.any { it.kind == PlayerKind.AI }) {
+            viewModelScope.launch(Dispatchers.Default) { lexToWarm.root }
+        }
+        maybeTriggerAiTurn()
+        return true
+    }
+
+    // ---- Solo Hint & Post-Game Coaching (Issue #11 — strictly solo human-vs-AI only) ----
+
+    fun isSoloVsAiMatch(match: MatchState): Boolean =
+        p2pSession?.state == null &&
+            match.seats.count { it.kind == PlayerKind.HUMAN } == 1 &&
+            !match.seats.any { it.playerId.startsWith("web-") }
+
+    fun canUseSoloHint(match: MatchState): Boolean =
+        isSoloVsAiMatch(match) && isLocalHumansTurn(match)
+
+    fun requestSoloHint() {
+        val match = _uiState.value.activeMatch ?: return
+        val lex = activeLexicon ?: return
+        if (!canUseSoloHint(match) || _uiState.value.hintLoading) return
+        val targetMatchId = match.matchId
+        val targetTurn = match.turnNumber
+        val targetSeat = match.activeSeatIndex
+        _uiState.value = _uiState.value.copy(hintLoading = true, activeHint = null)
+        viewModelScope.launch {
+            val activeSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
+            val decision = withContext(Dispatchers.Default) {
+                AiPlayerEngine.decide(
+                    state = match,
+                    seatIndex = targetSeat,
+                    lexicon = lex,
+                    tier = 10,
+                    activeSymbols = activeSymbols,
+                    budgetMs = 1_400L
+                )
+            }
+            val current = _uiState.value.activeMatch
+            if (current == null || current.matchId != targetMatchId || current.turnNumber != targetTurn) {
+                _uiState.value = _uiState.value.copy(hintLoading = false)
+                return@launch
+            }
+            val suggestion = if (decision.action is TurnAction.PlayWords && decision.chosen != null) {
+                SoloHintSuggestion(
+                    words = decision.chosen!!.words,
+                    score = decision.chosen!!.rawScore,
+                    placements = (decision.action as TurnAction.PlayWords).placements,
+                    isSwapOrPass = false
+                )
+            } else {
+                SoloHintSuggestion(
+                    words = emptyList(),
+                    score = 0,
+                    placements = emptyList(),
+                    isSwapOrPass = true
+                )
+            }
+            _uiState.value = _uiState.value.copy(hintLoading = false, activeHint = suggestion)
+        }
+    }
+
+    fun applySoloHintToDraft() {
+        val match = _uiState.value.activeMatch ?: return
+        val hint = _uiState.value.activeHint ?: return
+        if (!canUseSoloHint(match) || hint.isSwapOrPass || hint.placements.isEmpty()) return
+        val rackById = match.racks[match.activeSeatIndex].orEmpty().associateBy { it.id }
+        val drafts = hint.placements.mapNotNull { p ->
+            val tile = rackById[p.tileId] ?: return@mapNotNull null
+            DraftPlacement(coord = p.coord, tile = tile, assignedBlankSymbol = p.assignedBlankSymbol)
+        }
+        if (drafts.isEmpty()) return
+        val preview = computePreview(match, drafts)
+        _uiState.value = _uiState.value.copy(
+            draftPlacements = drafts,
+            livePreview = preview,
+            activeHint = null,
+            selectedCursor = drafts.first().coord,
+            statusMessage = null
+        )
+        if (_uiState.value.accessibilitySettings.enableSoundEffects) {
+            GameSoundEffects.playTileTap()
+        }
+    }
+
+    fun dismissSoloHint() {
+        _uiState.value = _uiState.value.copy(activeHint = null)
+    }
+
+    // ---- Interactive Board Placement ----
+
+    fun tapBoardSquare(coord: Coord) {
+        // Item #11: tapping a square that holds a draft letter recalls that single letter back to the Rack
+        if (_uiState.value.draftPlacements.any { it.coord == coord }) {
+            recallSingleDraftTile(coord)
+            return
+        }
+
+        // Tapping a committed (played) tile shows who played words with that letter & how each word scored
+        val match = _uiState.value.activeMatch
+        if (match != null && match.board.tileAt(coord) != null) {
+            val inspection = TileInspector.inspectPlayedTile(match, coord)
+            if (inspection != null) {
+                _uiState.value = _uiState.value.copy(inspectedTile = inspection, statusMessage = null)
+            }
+            return
+        }
+
+        val drafts = _uiState.value.draftPlacements
+        val lockedAxis = lockedDraftAxis(drafts)
+        val prev = _uiState.value.selectedCursor
+        val nextAxis = when {
+            lockedAxis != null -> lockedAxis
+            drafts.size == 1 && coord.y == drafts.first().coord.y && coord.x != drafts.first().coord.x -> Axis.HORIZONTAL
+            drafts.size == 1 && coord.x == drafts.first().coord.x && coord.y != drafts.first().coord.y -> Axis.VERTICAL
+            prev == coord -> if (_uiState.value.cursorAxis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+            else -> _uiState.value.cursorAxis
+        }
+        _uiState.value = _uiState.value.copy(selectedCursor = coord, cursorAxis = nextAxis, statusMessage = null)
+    }
+
+    fun dismissTileInspection() {
+        _uiState.value = _uiState.value.copy(inspectedTile = null)
+    }
+
+    fun dismissAiCommentary() {
+        _uiState.value = _uiState.value.copy(aiCommentary = null)
+    }
+
+    fun toggleCursorDirection() {
+        val drafts = _uiState.value.draftPlacements
+        if (lockedDraftAxis(drafts) != null) {
+            postStatus(res().getString(R.string.status_undo_before_direction))
+            return
+        }
+        val nextAxis = if (_uiState.value.cursorAxis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+        _uiState.value = _uiState.value.copy(cursorAxis = nextAxis, statusMessage = null)
+    }
+
+    fun recallSingleDraftTile(coord: Coord) {
+        val match = _uiState.value.activeMatch ?: return
+        val remaining = _uiState.value.draftPlacements.filterNot { it.coord == coord }
+        val preview = computePreview(match, remaining)
+        _uiState.value = _uiState.value.copy(
+            draftPlacements = remaining,
+            selectedCursor = coord,
+            livePreview = preview,
+            pendingAmbiguousLoop = null,
+            statusMessage = null
+        )
+    }
+
+    /** Hardware keyboard support (Issue #15): recalls the most recently placed draft tile. */
+    fun recallLastDraftTile(): Boolean {
+        val last = _uiState.value.draftPlacements.lastOrNull() ?: return false
+        recallSingleDraftTile(last.coord)
+        return true
+    }
+
+    /** Hardware keyboard support (Issue #15): moves the board cursor by (dx, dy), respecting board wrapping. */
+    fun moveCursorBy(dx: Int, dy: Int) {
+        val match = _uiState.value.activeMatch ?: return
+        val board = match.board
+        val cur = _uiState.value.selectedCursor ?: board.startZone.squares().firstOrNull() ?: Coord(0, 0)
+        val nx = if (board.topology.wrapHorizontal) {
+            Math.floorMod(cur.x + dx, board.width)
+        } else {
+            (cur.x + dx).coerceIn(0, board.width - 1)
+        }
+        val ny = if (board.topology.wrapVertical) {
+            Math.floorMod(cur.y + dy, board.height)
+        } else {
+            (cur.y + dy).coerceIn(0, board.height - 1)
+        }
+        val nextCoord = Coord(nx, ny)
+        val drafts = _uiState.value.draftPlacements
+        val locked = lockedDraftAxis(drafts)
+        val nextAxis = when {
+            locked != null -> locked
+            dx != 0 && drafts.isEmpty() -> Axis.HORIZONTAL
+            dy != 0 && drafts.isEmpty() -> Axis.VERTICAL
+            else -> _uiState.value.cursorAxis
+        }
+        _uiState.value = _uiState.value.copy(
+            selectedCursor = nextCoord,
+            cursorAxis = nextAxis,
+            statusMessage = null
+        )
+    }
+
+    /**
+     * Hardware keyboard support (Issue #15): types a symbol from the local player's rack onto the cursor square.
+     * Matches an unused regular tile first; falls back to an unused Blank tile if [rawSymbol] is valid in the language.
+     */
+    fun typeSymbolFromKeyboard(rawSymbol: String): Boolean {
+        val match = _uiState.value.activeMatch ?: return false
+        if (!isLocalHumansTurn(match)) return false
+        val sym = rawSymbol.trim().uppercase()
+        if (sym.isEmpty()) return false
+        val seat = visibleLocalSeatIndex(match)
+        val draftIds = _uiState.value.draftPlacements.map { it.tile.id }.toSet()
+        val available = match.racks[seat].orEmpty().filterNot { it.id in draftIds }
+        val cursor = _uiState.value.selectedCursor ?: match.board.startZone.squares().firstOrNull() ?: Coord(0, 0)
+        if (!canDropTileAt(cursor)) {
+            postStatus(res().getString(R.string.status_single_line_only))
+            return true
+        }
+        val directTile = available.firstOrNull { !it.isBlank && it.symbol.equals(sym, ignoreCase = true) }
+        if (directTile != null) {
+            addDraftPlacement(DraftPlacement(cursor, directTile), advanceCursor = true)
+            return true
+        }
+        val blankTile = available.firstOrNull { it.isBlank }
+        if (blankTile != null) {
+            val validSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
+            val matchedSymbol = validSymbols.firstOrNull { it.equals(sym, ignoreCase = true) }
+            if (matchedSymbol != null) {
+                addDraftPlacement(DraftPlacement(cursor, blankTile, assignedBlankSymbol = matchedSymbol), advanceCursor = true)
+                return true
+            }
+        }
+        return false
+    }
+
+    fun placeRackTileAtCursor(tile: Tile) {
+        val match = _uiState.value.activeMatch ?: return
+        val cursor = _uiState.value.selectedCursor ?: match.board.startZone.squares().first()
+        placeRackTileAtCoord(tile, cursor, advanceCursor = true)
+    }
+
+    fun visibleLocalSeatIndex(match: MatchState): Int {
+        val active = match.activePlayerSeat
+        if (active.kind == PlayerKind.HUMAN && !active.playerId.startsWith("web-")) {
+            return active.seatIndex
+        }
+        return match.seats.firstOrNull { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }?.seatIndex
+            ?: match.activeSeatIndex
+    }
+
+    fun isLocalHumansTurn(match: MatchState): Boolean =
+        match.status == MatchStatus.IN_PROGRESS &&
+            match.activePlayerSeat.kind == PlayerKind.HUMAN &&
+            !match.activePlayerSeat.playerId.startsWith("web-")
+
+    fun canDropTileAt(coord: Coord): Boolean {
+        val match = _uiState.value.activeMatch ?: return false
+        if (!isLocalHumansTurn(match)) return false
+        if (match.board.tileAt(coord) != null) return false
+        val currentDrafts = _uiState.value.draftPlacements
+        if (currentDrafts.any { it.coord == coord }) return false
+        return isCollinearWithDrafts(currentDrafts, coord)
+    }
+
+    fun placeRackTileAtCoord(tile: Tile, coord: Coord, advanceCursor: Boolean = false) {
+        val match = _uiState.value.activeMatch ?: return
+        if (!isLocalHumansTurn(match)) {
+            postStatus(res().getString(R.string.status_wait_for_turn, match.activePlayerSeat.displayName))
+            return
+        }
+        if (match.board.tileAt(coord) != null) return
+        val currentDrafts = _uiState.value.draftPlacements
+        if (currentDrafts.any { it.coord == coord || it.tile.id == tile.id }) return
+
+        // Item #12: Disallow playing letters in two directions (must stay on a single row or single column)
+        if (!isCollinearWithDrafts(currentDrafts, coord)) {
+            postStatus(res().getString(R.string.status_single_line_only))
+            return
+        }
+
+        if (tile.isBlank) {
+            _uiState.value = _uiState.value.copy(pendingBlankCoord = coord to tile)
+            return
+        }
+        addDraftPlacement(DraftPlacement(coord, tile), advanceCursor)
+    }
+
+    fun assignPendingBlankSymbol(symbol: String) {
+        val (coord, tile) = _uiState.value.pendingBlankCoord ?: return
+        _uiState.value = _uiState.value.copy(pendingBlankCoord = null)
+        addDraftPlacement(DraftPlacement(coord, tile, assignedBlankSymbol = symbol), advanceCursor = true)
+    }
+
+    fun recallDraftTiles() {
+        val match = _uiState.value.activeMatch
+        val drafts = _uiState.value.draftPlacements
+        val startCoord = if (drafts.isEmpty()) {
+            _uiState.value.selectedCursor
+        } else if (drafts.size == 1 || match == null) {
+            drafts.first().coord
+        } else {
+            val axis = lockedDraftAxis(drafts) ?: _uiState.value.cursorAxis
+            val wraps = if (axis == Axis.HORIZONTAL) match.board.topology.wrapHorizontal else match.board.topology.wrapVertical
+            if (wraps) {
+                drafts.first().coord
+            } else if (axis == Axis.HORIZONTAL) {
+                drafts.minBy { it.coord.x }.coord
+            } else {
+                drafts.minBy { it.coord.y }.coord
+            }
+        }
+        _uiState.value = _uiState.value.copy(
+            draftPlacements = emptyList(),
+            selectedCursor = startCoord,
+            livePreview = null,
+            pendingAmbiguousLoop = null,
+            statusMessage = null
+        )
+    }
+
+    /**
+     * Moves [draggedTileId] to the slot occupied by [targetTileId] in the local player's Rack.
+     */
+    fun reorderActiveRackTile(draggedTileId: Int, targetTileId: Int) {
+        if (draggedTileId == targetTileId) return
+        val match = _uiState.value.activeMatch ?: return
+        val seat = visibleLocalSeatIndex(match)
+        val rack = match.racks[seat]?.toMutableList() ?: return
+        val fromIdx = rack.indexOfFirst { it.id == draggedTileId }
+        val toIdx = rack.indexOfFirst { it.id == targetTileId }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return
+        val moved = rack.removeAt(fromIdx)
+        rack.add(toIdx, moved)
+        val updatedRacks = match.racks.toMutableMap().apply { put(seat, rack) }
+        _uiState.value = _uiState.value.copy(
+            activeMatch = match.copy(racks = updatedRacks)
+        )
+    }
+
+    /**
+     * Randomly shuffles the local player's Rack display order (cosmetic only; tiles unchanged).
+     */
+    fun shuffleActiveRack() {
+        val match = _uiState.value.activeMatch ?: return
+        val seat = visibleLocalSeatIndex(match)
+        val rack = match.racks[seat] ?: return
+        if (rack.size <= 1) return
+        val shuffled = rack.shuffled(Random.Default)
+        val updatedRacks = match.racks.toMutableMap().apply { put(seat, shuffled) }
+        _uiState.value = _uiState.value.copy(
+            activeMatch = match.copy(racks = updatedRacks),
+            rackSortMode = RackSortMode.SHUFFLE
+        )
+    }
+
+    /**
+     * Cycles rack sort modes (Shuffle -> A-Z -> High Points -> Vowels First) for the local player's rack.
+     */
+    fun cycleRackSort() {
+        val match = _uiState.value.activeMatch ?: return
+        val seat = visibleLocalSeatIndex(match)
+        val rack = match.racks[seat] ?: return
+        if (rack.size <= 1) return
+        val nextMode = _uiState.value.rackSortMode.next()
+        val sorted = RackSorter.sort(rack, nextMode, Random.Default)
+        val updatedRacks = match.racks.toMutableMap().apply { put(seat, sorted) }
+        _uiState.value = _uiState.value.copy(
+            activeMatch = match.copy(racks = updatedRacks),
+            rackSortMode = nextMode
+        )
+    }
+
+    private fun isCollinearWithDrafts(drafts: List<DraftPlacement>, candidate: Coord): Boolean {
+        if (drafts.isEmpty()) return true
+        val first = drafts.first().coord
+        if (drafts.size == 1) {
+            return candidate.x == first.x || candidate.y == first.y
+        }
+        val allSameRow = drafts.all { it.coord.y == first.y }
+        return if (allSameRow) candidate.y == first.y else candidate.x == first.x
+    }
+
+    private fun lockedDraftAxis(drafts: List<DraftPlacement>): Axis? {
+        if (drafts.size < 2) return null
+        val first = drafts.first().coord
+        return if (drafts.all { it.coord.y == first.y }) Axis.HORIZONTAL else Axis.VERTICAL
+    }
+
+    private fun sfxEnabled(): Boolean = _uiState.value.accessibilitySettings.enableSoundEffects
+
+    private fun addDraftPlacement(draft: DraftPlacement, advanceCursor: Boolean) {
+        val match = _uiState.value.activeMatch ?: return
+        val updatedDrafts = _uiState.value.draftPlacements + draft
+        val effectiveAxis = lockedDraftAxis(updatedDrafts) ?: _uiState.value.cursorAxis
+        val nextCursor = if (advanceCursor) {
+            findNextEmptyCursor(match.board, updatedDrafts, draft.coord, effectiveAxis)
+        } else {
+            _uiState.value.selectedCursor
+        }
+        val preview = computePreview(match, updatedDrafts)
+        _uiState.value = _uiState.value.copy(
+            draftPlacements = updatedDrafts,
+            selectedCursor = nextCursor,
+            cursorAxis = effectiveAxis,
+            livePreview = preview,
+            statusMessage = null
+        )
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+    }
+
+    private fun findNextEmptyCursor(board: Board, drafts: List<DraftPlacement>, from: Coord, axis: Axis): Coord? {
+        val draftCoords = drafts.map { it.coord }.toSet()
+        var probe: Coord? = from
+        repeat(if (axis == Axis.HORIZONTAL) board.width else board.height) {
+            probe = board.topology.step(probe ?: return null, axis, 1, board.width, board.height)
+            if (probe != null && board.tileAt(probe!!) == null && probe !in draftCoords) {
+                return probe
+            }
+        }
+        return from
+    }
+
+    private fun computePreview(
+        match: MatchState,
+        drafts: List<DraftPlacement>,
+        loopChoices: Map<String, Int> = emptyMap()
+    ): MatchEngine.MovePreviewResult? {
+        val lex = activeLexicon ?: return null
+        if (drafts.isEmpty()) return null
+        val action = TurnAction.PlayWords(
+            placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
+            chosenLoopStarts = loopChoices
+        )
+        return MatchEngine.previewPlay(match, match.activeSeatIndex, action, lex)
+    }
+
+    fun submitDraftPlay(chosenLoopStarts: Map<String, Int> = emptyMap()) {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (!isLocalHumansTurn(match)) return
+            val lex = activeLexicon ?: return
+            val drafts = _uiState.value.draftPlacements
+            if (drafts.isEmpty()) return
+
+            val action = TurnAction.PlayWords(
+                placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
+                chosenLoopStarts = chosenLoopStarts
+            )
+            val preview = MatchEngine.previewPlay(match, match.activeSeatIndex, action, lex)
+            when (preview) {
+                is MatchEngine.MovePreviewResult.AmbiguousCyclicLoop -> {
+                    _uiState.value = _uiState.value.copy(pendingAmbiguousLoop = preview)
+                    return
+                }
+                is MatchEngine.MovePreviewResult.Invalid -> {
+                    if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+                    postStatus(AppLocalization.invalidMoveMessage(res(), preview))
+                    return
+                }
+                is MatchEngine.MovePreviewResult.Valid -> {
+                    if (sfxEnabled()) {
+                        if (preview.fullRackBonusAwarded > 0) {
+                            GameSoundEffects.playBingoFanfare()
+                        } else {
+                            GameSoundEffects.playWordScored(preview.totalScore >= 30)
+                        }
+                    }
+                    if (p2pSession?.state != null) {
+                        p2pSession?.submitLocalPlayWords(match.activeSeatIndex, action)
+                        _uiState.value = _uiState.value.copy(draftPlacements = emptyList(), livePreview = null, pendingAmbiguousLoop = null)
+                        return
+                    }
+                    if (isSoloVsAiMatch(match)) {
+                        soloHumanTurnSnapshots.add(
+                            MatchCoach.HumanTurnSnapshot(
+                                turnNumber = match.turnNumber,
+                                stateBeforeTurn = match,
+                                humanSeatIndex = match.activeSeatIndex,
+                                actualScore = preview.totalScore,
+                                actualWords = preview.formedWords.map { it.word }
+                            )
+                        )
+                    }
+                    val drawn = drawFromLocalBag(drafts.size)
+                    val updated = MatchEngine.applyPlayWords(match, match.activeSeatIndex, action, lex, drawn)
+                    onLocalMatchUpdated(updated)
+                }
+            }
+        }
+    }
+
+    fun passTurn() {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (!isLocalHumansTurn(match)) return
+            if (p2pSession?.state != null) {
+                p2pSession?.submitLocalPass(match.activeSeatIndex)
+                return
+            }
+            if (isSoloVsAiMatch(match)) {
+                soloHumanTurnSnapshots.add(
+                    MatchCoach.HumanTurnSnapshot(
+                        turnNumber = match.turnNumber,
+                        stateBeforeTurn = match,
+                        humanSeatIndex = match.activeSeatIndex,
+                        actualScore = 0,
+                        actualWords = emptyList()
+                    )
+                )
+            }
+            onLocalMatchUpdated(MatchEngine.applyPass(match, match.activeSeatIndex))
+        }
+    }
+
+    fun swapAllOrSelectedTiles(tileIds: List<Int>) {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (!isLocalHumansTurn(match)) return
+            if (tileIds.isEmpty()) return
+            if (p2pSession?.state != null) {
+                p2pSession?.submitLocalTileSwap(match.activeSeatIndex, tileIds)
+                return
+            }
+            if (localBagTiles.size < match.ruleset.minBagSizeForSwap) {
+                if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+                postStatus(res().getString(R.string.status_min_bag_for_swap, match.ruleset.minBagSizeForSwap))
+                return
+            }
+            if (isSoloVsAiMatch(match)) {
+                soloHumanTurnSnapshots.add(
+                    MatchCoach.HumanTurnSnapshot(
+                        turnNumber = match.turnNumber,
+                        stateBeforeTurn = match,
+                        humanSeatIndex = match.activeSeatIndex,
+                        actualScore = 0,
+                        actualWords = emptyList()
+                    )
+                )
+            }
+            val rack = match.racks[match.activeSeatIndex].orEmpty()
+            val returned = rack.filter { it.id in tileIds }
+            val pool = (localBagTiles.toList() + returned).shuffled(Random.Default)
+            localBagTiles = ArrayDeque(pool)
+            val replacements = drawFromLocalBag(returned.size)
+            onLocalMatchUpdated(MatchEngine.applyTileSwap(match, match.activeSeatIndex, tileIds, replacements))
+        }
+    }
+
+    fun resignActiveSeat() {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (p2pSession?.state != null) {
+                p2pSession?.submitLocalResign(match.activeSeatIndex)
+                return
+            }
+            onLocalMatchUpdated(MatchEngine.applyResign(match, match.activeSeatIndex))
+        }
+    }
+
+    fun proposeMidMatchOverride(word: String, isBan: Boolean) {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            val lex = activeLexicon ?: return
+            if (match.ruleset.overrideLock) {
+                postStatus(res().getString(R.string.status_override_locked))
+                return
+            }
+            if (p2pSession?.state != null) {
+                p2pSession?.proposeMidMatchWordOverride(UUID.randomUUID().toString(), word, isBan)
+                return
+            }
+            // In local mode, unanimous approval applies immediately
+            val humanIds = match.seats.filter { it.kind == PlayerKind.HUMAN }.map { it.playerId }.toSet()
+            val proposal = MatchEngine.OverrideProposal(
+                proposalId = UUID.randomUUID().toString(),
+                word = word,
+                isBan = isBan,
+                proposedByPlayerId = _uiState.value.profile.publicKeyHex,
+                approvals = humanIds
+            )
+            val updated = MatchEngine.applyApprovedWordOverride(match, proposal, lex)
+            _uiState.value = _uiState.value.copy(
+                activeMatch = updated,
+                statusMessage = if (isBan) res().getString(R.string.status_word_banned, word)
+                else res().getString(R.string.status_word_added, word)
+            )
+            persistCurrentMatch(updated)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun dismissHandoffScreen() {
+        _uiState.value = _uiState.value.copy(handoffSeatName = null)
+    }
+
+    private fun onLocalMatchUpdated(updated: MatchState) {
+        val prev = _uiState.value.activeMatch
+        val freshCommentary = maybeGenerateAiCommentary(prev, updated)
+        if (freshCommentary != null) {
+            latestWebCommentary = freshCommentary
+        } else if (updated.status == MatchStatus.FINISHED) {
+            latestWebCommentary = null
+        }
+        val nextCommentary = when {
+            !_uiState.value.accessibilitySettings.enableAiMessages -> null
+            freshCommentary != null -> freshCommentary
+            updated.status == MatchStatus.FINISHED -> null
+            else -> _uiState.value.aiCommentary
+        }
+        val localHumans = updated.seats.count { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }
+        val showHandoff = updated.status == MatchStatus.IN_PROGRESS &&
+            updated.activePlayerSeat.kind == PlayerKind.HUMAN &&
+            !updated.activePlayerSeat.playerId.startsWith("web-") &&
+            localHumans > 1
+        _uiState.value = _uiState.value.copy(
+            activeMatch = updated,
+            draftPlacements = emptyList(),
+            livePreview = null,
+            pendingAmbiguousLoop = null,
+            activeHint = null,
+            hintLoading = false,
+            aiCommentary = nextCommentary,
+            handoffSeatName = if (showHandoff) updated.activePlayerSeat.displayName else null
+        )
+        bumpWebStateVersion()
+        if (updated.status == MatchStatus.FINISHED) {
+            clockTickerJob?.cancel()
+            clockTickerJob = null
+            removeSavedMatchSlot(updated.matchId)
+            storage.recordCompletedMatch(
+                state = updated,
+                initialBagTiles = currentMatchInitialBag,
+                isReplay = _uiState.value.isReplayingSameTiles
+            )
+            val dailyIso = activeDailyIsoDate
+            if (dailyIso != null) {
+                val humanScore = updated.scores[0] ?: 0
+                val nextProgress = storage.recordDailyCompletion(dailyIso, humanScore)
+                activeDailyIsoDate = null
+                _uiState.value = _uiState.value.copy(dailyProgress = nextProgress)
+            } else if (updated.seats.size == 1) {
+                val soloScore = updated.scores[0] ?: 0
+                val nextProgress = storage.recordSolitaireScore(soloScore)
+                _uiState.value = _uiState.value.copy(dailyProgress = nextProgress)
+            }
+            refreshHistoryAndStats()
+            recordMatchAchievements(updated)
+            launchPostGameCoaching(updated)
+        } else {
+            if (prev != null && prev.activeSeatIndex != updated.activeSeatIndex && isLocalHumansTurn(updated) && sfxEnabled()) {
+                GameSoundEffects.playTurnReady()
+            }
+            persistCurrentMatch(updated)
+            ensureClockTickerRunning()
+            maybeTriggerAiTurn()
+        }
+    }
+
+    private fun launchPostGameCoaching(finished: MatchState) {
+        if (!isSoloVsAiMatch(finished) || soloHumanTurnSnapshots.isEmpty()) return
+        val lex = activeLexicon ?: return
+        val snapshotsCopy = soloHumanTurnSnapshots.toList()
+        val matchId = finished.matchId
+        val activeSymbols = LanguageRegistry.resolveTileDistribution(finished.ruleset).nonBlankSymbols
+        _uiState.value = _uiState.value.copy(
+            coachingLoading = true,
+            missedPlayCoaching = null,
+            coachingEvaluatedMatchId = null
+        )
+        viewModelScope.launch {
+            val highlight = withContext(Dispatchers.Default) {
+                MatchCoach.findBestMissedPlay(
+                    snapshots = snapshotsCopy,
+                    lexicon = lex,
+                    activeSymbols = activeSymbols
+                )
+            }
+            if (_uiState.value.activeMatch?.matchId == matchId) {
+                _uiState.value = _uiState.value.copy(
+                    coachingLoading = false,
+                    missedPlayCoaching = highlight,
+                    coachingEvaluatedMatchId = matchId
+                )
+            }
+        }
+    }
+
+    private fun ensureClockTickerRunning() {
+        val match = _uiState.value.activeMatch
+        if (match == null || match.status != MatchStatus.IN_PROGRESS || match.ruleset.matchClock.mode == MatchClockMode.NONE) {
+            clockTickerJob?.cancel()
+            clockTickerJob = null
+            return
+        }
+        if (clockTickerJob?.isActive == true) return
+        clockTickerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                var shouldTriggerAi = false
+                var stopTicker = false
+                synchronized(hostStateLock) {
+                    if (p2pSession?.state != null) return@synchronized
+                    val state = _uiState.value
+                    val current = state.activeMatch
+                    if (current == null || current.status != MatchStatus.IN_PROGRESS || current.ruleset.matchClock.mode == MatchClockMode.NONE) {
+                        stopTicker = true
+                        return@synchronized
+                    }
+                    // Pause clock during pass-and-play privacy handoff or AI thinking
+                    if (state.handoffSeatName != null || current.activePlayerSeat.kind == PlayerKind.AI) {
+                        return@synchronized
+                    }
+                    val prevSeat = current.activePlayerSeat
+                    val ticked = MatchEngine.tickClock(current, 1_000L)
+                    if (ticked === current) return@synchronized
+
+                    val turnAdvanced = ticked.status == MatchStatus.IN_PROGRESS && ticked.turnNumber > current.turnNumber
+                    val seatForfeited = prevSeat.seatIndex in ticked.resignedSeats && prevSeat.seatIndex !in current.resignedSeats
+                    val matchForfeited = ticked.status == MatchStatus.FINISHED && ticked.endCode == MatchEndCode.CLOCK_EXPIRED
+                    val clockStatusMsg = when {
+                        matchForfeited || seatForfeited -> res().getString(R.string.status_clock_forfeit, prevSeat.displayName)
+                        turnAdvanced -> res().getString(R.string.status_clock_turn_expired, prevSeat.displayName)
+                        else -> state.statusMessage
+                    }
+                    val localHumans = ticked.seats.count { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }
+                    val showHandoff = turnAdvanced &&
+                        ticked.activePlayerSeat.kind == PlayerKind.HUMAN &&
+                        !ticked.activePlayerSeat.playerId.startsWith("web-") &&
+                        localHumans > 1
+
+                    _uiState.value = state.copy(
+                        activeMatch = ticked,
+                        draftPlacements = if (turnAdvanced || ticked.status == MatchStatus.FINISHED) emptyList() else state.draftPlacements,
+                        livePreview = if (turnAdvanced || ticked.status == MatchStatus.FINISHED) null else state.livePreview,
+                        pendingAmbiguousLoop = if (turnAdvanced || ticked.status == MatchStatus.FINISHED) null else state.pendingAmbiguousLoop,
+                        handoffSeatName = if (showHandoff) ticked.activePlayerSeat.displayName else state.handoffSeatName,
+                        statusMessage = clockStatusMsg
+                    )
+                    bumpWebStateVersion()
+
+                    if (ticked.status == MatchStatus.FINISHED) {
+                        removeSavedMatchSlot(ticked.matchId)
+                        storage.recordCompletedMatch(
+                            state = ticked,
+                            initialBagTiles = currentMatchInitialBag,
+                            isReplay = state.isReplayingSameTiles
+                        )
+                        refreshHistoryAndStats()
+                        recordMatchAchievements(ticked)
+                        stopTicker = true
+                    } else if (turnAdvanced) {
+                        persistCurrentMatch(ticked)
+                        shouldTriggerAi = ticked.activePlayerSeat.kind == PlayerKind.AI
+                    } else if (ticked.remainingClockMillis[prevSeat.seatIndex]?.let { (it / 1000L) % 10L == 0L } == true) {
+                        persistCurrentMatch(ticked)
+                    }
+                }
+                if (stopTicker) break
+                if (shouldTriggerAi) {
+                    maybeTriggerAiTurn()
+                }
+            }
+        }
+    }
+
+    private fun maybeGenerateAiCommentary(prev: MatchState?, updated: MatchState): AiCommentaryMessage? {
+        val webHostActive = _uiState.value.webHostRunning
+        if (!_uiState.value.accessibilitySettings.enableAiMessages && !webHostActive) return null
+        if (prev == null || updated.turnHistory.size <= prev.turnHistory.size) return null
+        val lex = activeLexicon ?: return null
+        val latest = updated.turnHistory.lastOrNull() ?: return null
+        val actorSeat = updated.seats.firstOrNull { it.seatIndex == latest.seatIndex } ?: return null
+        if (actorSeat.kind != PlayerKind.HUMAN) return null
+
+        // Pick the next AI opponent clockwise from the human seat (so multi-AI games share the mic)
+        val n = updated.seats.size
+        val aiSeat = (1 until n)
+            .map { offset -> updated.seats[(latest.seatIndex + offset) % n] }
+            .firstOrNull { it.kind == PlayerKind.AI && it.seatIndex !in updated.resignedSeats }
+            ?: return null
+
+        val message = AiCommentaryEngine.reactToHumanTurn(
+            prevBoard = prev.board,
+            afterBoard = updated.board,
+            scoresBefore = prev.scores,
+            scoresAfter = updated.scores,
+            ruleset = updated.ruleset,
+            aiSeat = aiSeat,
+            turnRecord = latest,
+            lexicon = lex,
+            recentTemplateIds = recentCommentaryIds,
+            languageCode = activeLangCode()
+        ) ?: return null
+
+        recentCommentaryIds.addLast(message.templateId)
+        while (recentCommentaryIds.size > AiCommentaryEngine.DEFAULT_RECENT_HISTORY_LIMIT) {
+            recentCommentaryIds.removeFirst()
+        }
+        return message
+    }
+
+    private fun maybeTriggerAiTurn() {
+        val match = _uiState.value.activeMatch ?: return
+        val lex = activeLexicon ?: return
+        if (match.status != MatchStatus.IN_PROGRESS) return
+        val activeSeat = match.activePlayerSeat
+        if (activeSeat.kind != PlayerKind.AI) return
+
+        viewModelScope.launch {
+            val activeSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
+            val action = withContext(Dispatchers.Default) {
+                AiPlayerEngine.chooseTurn(
+                    state = match,
+                    seatIndex = activeSeat.seatIndex,
+                    lexicon = lex,
+                    tier = activeSeat.aiTier ?: 5,
+                    activeSymbols = activeSymbols,
+                    budgetMs = 1_800L,
+                    style = activeSeat.aiStyle
+                )
+            }
+            synchronized(hostStateLock) {
+                val current = _uiState.value.activeMatch ?: return@launch
+                if (current.activeSeatIndex != activeSeat.seatIndex || current.status != MatchStatus.IN_PROGRESS) return@launch
+                val next = when (action) {
+                    is TurnAction.PlayWords -> {
+                        val drawn = drawFromLocalBag(action.placements.size)
+                        MatchEngine.applyPlayWords(current, activeSeat.seatIndex, action, lex, drawn)
+                    }
+                    is TurnAction.TileSwap -> {
+                        val rack = current.racks[activeSeat.seatIndex].orEmpty()
+                        val returned = rack.filter { it.id in action.tileIds }
+                        localBagTiles = ArrayDeque((localBagTiles.toList() + returned).shuffled(Random.Default))
+                        val repl = drawFromLocalBag(returned.size)
+                        MatchEngine.applyTileSwap(current, activeSeat.seatIndex, action.tileIds, repl)
+                    }
+                    else -> MatchEngine.applyPass(current, activeSeat.seatIndex)
+                }
+                onLocalMatchUpdated(next)
+            }
+        }
+    }
+
+    // ---- Lexicon Pack Management ----
+
+    fun refreshRemoteLexiconCatalog() {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { lexiconRepo.fetchRemoteCatalog() } }
+                .onSuccess { catalog ->
+                    _uiState.value = _uiState.value.copy(
+                        remoteCatalog = catalog,
+                        statusMessage = res().getString(R.string.status_loaded_catalog, catalog.size)
+                    )
+                }
+                .onFailure { postStatus(res().getString(R.string.status_catalog_error, it.message.orEmpty())) }
+        }
+    }
+
+    fun downloadLexiconPack(pack: DownloadablePackDescriptor) {
+        viewModelScope.launch {
+            postStatus(res().getString(R.string.status_downloading_pack, pack.displayName))
+            runCatching { withContext(Dispatchers.IO) { lexiconRepo.downloadOpenPack(pack) } }
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(
+                        installedLexicons = lexiconRepo.listInstalledPacks(),
+                        statusMessage = res().getString(R.string.status_installed_pack, pack.displayName)
+                    )
+                }
+                .onFailure { postStatus(res().getString(R.string.status_download_failed, it.message.orEmpty())) }
+        }
+    }
+
+    fun importLocalLexicon(uri: Uri, languageCode: String, displayName: String) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { lexiconRepo.importLocalWordList(uri, languageCode, displayName) } }
+                .onSuccess { ref ->
+                    _uiState.value = _uiState.value.copy(
+                        installedLexicons = lexiconRepo.listInstalledPacks(),
+                        statusMessage = res().getString(R.string.status_imported_lexicon, ref.displayName, ref.sha256.take(10))
+                    )
+                }
+                .onFailure { postStatus(res().getString(R.string.status_import_failed, it.message.orEmpty())) }
+        }
+    }
+
+    private fun drawFromLocalBag(count: Int): List<Tile> = buildList {
+        repeat(minOf(count, localBagTiles.size)) {
+            add(localBagTiles.removeFirst())
+        }
+    }
+
+    suspend fun lookupWordInLexicon(lexiconId: String, rawQuery: String): RackPracticeEngine.LookupResult =
+        practiceAndBackup.lookupWord(lexiconId, rawQuery)
+
+    suspend fun generatePracticeChallenge(lexiconId: String): RackPracticeEngine.PracticeChallenge =
+        practiceAndBackup.generatePracticeChallenge(lexiconId)
+
+    suspend fun generatePracticeChallengeForWord(
+        lexiconId: String,
+        entry: WordBankEntry
+    ): RackPracticeEngine.PracticeChallenge =
+        practiceAndBackup.generatePracticeChallengeForWord(lexiconId, entry, _uiState.value.activeRuleset)
+
+    suspend fun evaluatePracticeGuess(
+        lexiconId: String,
+        challenge: RackPracticeEngine.PracticeChallenge,
+        rawGuess: String
+    ): RackPracticeEngine.GuessEvaluation =
+        practiceAndBackup.evaluatePracticeGuess(lexiconId, challenge, rawGuess)
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = practiceAndBackup.exportBackupToUri(uri)
+            result.onSuccess {
+                postStatus(res().getString(R.string.backup_export_ok))
+            }.onFailure { err ->
+                postStatus(res().getString(R.string.backup_error, err.message ?: "IO"))
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = practiceAndBackup.importBackupFromUri(uri)
+            result.onSuccess { sections ->
+                val acc = storage.loadAccessibilitySettings()
+                val newRes = AppLocalization.localizedResourcesFor(getApplication(), acc.appLanguageCode)
+                val prof = storage.loadOrCreateProfile(newRes.getString(R.string.label_player_default))
+                val rulesets = storage.loadRulesets()
+                val active = rulesets.first().let { r ->
+                    if (r.lexiconRefs.isEmpty()) r.copy(lexiconRefs = _uiState.value.installedLexicons.take(1)) else r
+                }
+                _uiState.value = _uiState.value.copy(
+                    profile = prof,
+                    savedRulesets = rulesets,
+                    activeRuleset = active,
+                    matchHistory = storage.loadHistory(),
+                    stats = storage.computeStats(prof.publicKeyHex),
+                    analytics = storage.computeAnalytics(prof.publicKeyHex),
+                    aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
+                    dailyProgress = storage.loadDailyProgress(),
+                    achievements = storage.loadAchievements(prof.publicKeyHex).items,
+                    duplicateStats = storage.loadDuplicateStats(),
+                    wordBank = storage.loadWordBank(),
+                    networkSettings = storage.loadNetworkSettings(),
+                    accessibilitySettings = acc,
+                    quickPlaySettings = storage.loadQuickPlaySettings(),
+                    savedMatches = storage.loadInProgressMatches(prof.publicKeyHex),
+                    lobbySeats = defaultLobbySeats(prof, newRes),
+                    statusMessage = newRes.getString(R.string.backup_import_ok, sections)
+                )
+                bumpWebStateVersion()
+            }.onFailure { err ->
+                postStatus(res().getString(R.string.backup_error, err.message ?: "Invalid file"))
+            }
+        }
+    }
+
+    // ---- Deep-Link Ruleset Import & Curated Presets (Issues #35, #40) ----
+
+    fun importRulesetFromDeepLink(encodedData: String): Boolean {
+        val decoded = runCatching { RulesetCodec.decode(encodedData) }.getOrNull() ?: return false
+        val installed = _uiState.value.installedLexicons
+        val matchedLexicons = decoded.languageCodes.mapNotNull { lang ->
+            installed.firstOrNull { it.languageCode == lang }
+        }.ifEmpty { installed.take(1) }
+        val resolved = decoded.copy(lexiconRefs = matchedLexicons)
+        saveRuleset(resolved)
+        postStatus(res().getString(R.string.ruleset_deeplink_imported, resolved.name))
+        return true
+    }
+
+    fun applyRulesetPreset(preset: RulesetPresets.PresetDescriptor) {
+        if (preset.ruleset.isBuiltIn) {
+            selectRuleset(preset.ruleset)
+        } else {
+            saveRuleset(preset.ruleset)
+        }
+    }
+
+    // ---- Personal Word Bank (Issue #41) ----
+
+    fun isWordBookmarked(word: String): Boolean =
+        WordBankEngine.contains(_uiState.value.wordBank, word)
+
+    fun bookmarkWord(word: String, languageCode: String? = null, bestScore: Int = 0, note: String = "") {
+        val lang = languageCode
+            ?: _uiState.value.activeMatch?.ruleset?.languageCodes?.firstOrNull()
+            ?: _uiState.value.activeRuleset.languageCodes.firstOrNull()
+            ?: "en"
+        val updated = WordBankEngine.addOrUpdate(
+            entries = _uiState.value.wordBank,
+            word = word,
+            languageCode = lang,
+            bestScore = bestScore,
+            note = note
+        )
+        storage.saveWordBank(updated)
+        _uiState.value = _uiState.value.copy(wordBank = updated)
+    }
+
+    fun removeBookmarkedWord(word: String) {
+        val updated = WordBankEngine.remove(_uiState.value.wordBank, word)
+        storage.saveWordBank(updated)
+        _uiState.value = _uiState.value.copy(wordBank = updated)
+    }
+
+    // ---- First-Time Onboarding (Issue #42) ----
+
+    fun completeOnboarding() {
+        storage.markOnboardingCompleted()
+        _uiState.value = _uiState.value.copy(showOnboarding = false)
+    }
+
+    // ---- Duplicate Mode (Zero-Luck Tournament Variant, Issues #33, #39, #44) ----
+
+    fun startDuplicateMatch(aiTier: Int = 6) {
+        val started = duplicateCoordinator.startSession(_uiState.value.activeRuleset, aiTier)
+        _uiState.value = _uiState.value.copy(
+            duplicateSession = started.session,
+            duplicateDrafts = emptyList(),
+            duplicatePreview = null,
+            duplicateLoading = false
+        )
+        viewModelScope.launch(Dispatchers.Default) { started.lexiconToWarm.root }
+    }
+
+    fun placeDuplicateDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
+        val session = _uiState.value.duplicateSession ?: return
+        val (nextDrafts, preview) = duplicateCoordinator.placeDraft(
+            session = session,
+            currentDrafts = _uiState.value.duplicateDrafts,
+            coord = coord,
+            tile = tile,
+            assignedBlankSymbol = assignedBlankSymbol
+        ) ?: return
+        _uiState.value = _uiState.value.copy(
+            duplicateDrafts = nextDrafts,
+            duplicatePreview = preview
+        )
+    }
+
+    fun removeDuplicateDraftAt(coord: Coord) {
+        val session = _uiState.value.duplicateSession ?: return
+        val (nextDrafts, preview) = duplicateCoordinator.removeDraftAt(
+            session = session,
+            currentDrafts = _uiState.value.duplicateDrafts,
+            coord = coord
+        ) ?: return
+        _uiState.value = _uiState.value.copy(
+            duplicateDrafts = nextDrafts,
+            duplicatePreview = preview
+        )
+    }
+
+    fun recallDuplicateDrafts() {
+        _uiState.value = _uiState.value.copy(
+            duplicateDrafts = emptyList(),
+            duplicatePreview = null
+        )
+    }
+
+    fun submitDuplicateRound(isPass: Boolean) {
+        val session = _uiState.value.duplicateSession ?: return
+        if (session.isFinished || _uiState.value.duplicateLoading) return
+        val draftsSnapshot = _uiState.value.duplicateDrafts
+        _uiState.value = _uiState.value.copy(duplicateLoading = true)
+        viewModelScope.launch {
+            val result = duplicateCoordinator.resolveRound(session, draftsSnapshot, isPass)
+            if (result == null) {
+                _uiState.value = _uiState.value.copy(duplicateLoading = false)
+                return@launch
+            }
+            if (sfxEnabled() && result.outcome.humanScore > 0) {
+                GameSoundEffects.playWordScored(result.outcome.humanScore >= 30)
+            }
+            _uiState.value = _uiState.value.copy(
+                duplicateSession = result.nextSession,
+                duplicateDrafts = emptyList(),
+                duplicatePreview = null,
+                duplicateLoading = false,
+                duplicateStats = result.updatedStats ?: _uiState.value.duplicateStats
+            )
+        }
+    }
+
+    // ---- Google Play Games Services v2 ----
+
+    fun attachPlayGamesActivity(activity: Activity) {
+        playGamesCoordinator.attachActivity(activity) {
+            syncPlayGamesProgress()
+        }
+    }
+
+    fun detachPlayGamesActivity(activity: Activity) {
+        playGamesCoordinator.detachActivity(activity)
+    }
+
+    fun signInToPlayGames() {
+        if (!_uiState.value.playGamesStatus.isConfigured) {
+            postStatus(res().getString(R.string.pgs_not_ready_msg))
+            return
+        }
+        playGamesCoordinator.signIn { ok, err ->
+            if (ok) {
+                syncPlayGamesProgress()
+            } else if (!err.isNullOrBlank()) {
+                postStatus(res().getString(R.string.pgs_error, err))
+            }
+        }
+    }
+
+    fun syncPlayGamesProgress() {
+        val state = _uiState.value
+        if (!state.playGamesStatus.isConfigured || !state.playGamesStatus.isSignedIn) return
+        playGamesCoordinator.syncAchievements(state.achievements)
+        playGamesCoordinator.syncLeaderboards(
+            eloRating = if (state.analytics.competitiveMatches > 0) state.analytics.peakElo else 0,
+            bestWordScore = state.stats.highestWordScore,
+            bestSolitaireScore = state.dailyProgress.solitaireBestScore,
+            bestDailyScore = state.dailyProgress.bestDailyScore,
+            aiLadderCleared = state.aiLadder.clearedCount
+        )
+    }
+
+    fun openPlayGamesAchievements(onLaunchIntent: (Intent) -> Unit) {
+        val status = _uiState.value.playGamesStatus
+        if (!status.isConfigured) {
+            postStatus(res().getString(R.string.pgs_not_ready_msg))
+            return
+        }
+        if (!status.isSignedIn) {
+            signInToPlayGames()
+            return
+        }
+        playGamesCoordinator.fetchAchievementsIntent(
+            onIntent = onLaunchIntent,
+            onUnavailable = { err ->
+                if (!err.isNullOrBlank()) postStatus(res().getString(R.string.pgs_error, err))
+            }
+        )
+    }
+
+    fun openPlayGamesLeaderboards(onLaunchIntent: (Intent) -> Unit) {
+        val status = _uiState.value.playGamesStatus
+        if (!status.isConfigured) {
+            postStatus(res().getString(R.string.pgs_not_ready_msg))
+            return
+        }
+        if (!status.isSignedIn) {
+            signInToPlayGames()
+            return
+        }
+        playGamesCoordinator.fetchLeaderboardsIntent(
+            onIntent = onLaunchIntent,
+            onUnavailable = { err ->
+                if (!err.isNullOrBlank()) postStatus(res().getString(R.string.pgs_error, err))
+            }
+        )
+    }
+
+    fun saveBackupToPlayGamesCloud() {
+        val status = _uiState.value.playGamesStatus
+        if (!status.isConfigured) {
+            postStatus(res().getString(R.string.pgs_not_ready_msg))
+            return
+        }
+        if (!status.isSignedIn) {
+            signInToPlayGames()
+            return
+        }
+        viewModelScope.launch {
+            val json = withContext(Dispatchers.IO) { storage.exportBackupJson() }
+            val state = _uiState.value
+            val desc = "${state.profile.displayName} • ${state.stats.wins}W • ${state.achievements.count { it.isUnlocked }} badges"
+            playGamesCoordinator.saveCloudBackup(json, desc) { ok, err ->
+                if (ok) {
+                    postStatus(res().getString(R.string.pgs_cloud_save_ok))
+                } else {
+                    postStatus(res().getString(R.string.pgs_error, err ?: "Sync failed"))
+                }
+            }
+        }
+    }
+
+    fun restoreBackupFromPlayGamesCloud() {
+        val status = _uiState.value.playGamesStatus
+        if (!status.isConfigured) {
+            postStatus(res().getString(R.string.pgs_not_ready_msg))
+            return
+        }
+        if (!status.isSignedIn) {
+            signInToPlayGames()
+            return
+        }
+        playGamesCoordinator.loadCloudBackup(
+            onLoaded = { rawJson ->
+                if (rawJson.isNullOrBlank()) {
+                    postStatus(res().getString(R.string.pgs_cloud_empty))
+                    return@loadCloudBackup
+                }
+                viewModelScope.launch {
+                    val result = withContext(Dispatchers.IO) { storage.importBackupJson(rawJson) }
+                    result.onSuccess { sections ->
+                        val acc = storage.loadAccessibilitySettings()
+                        val newRes = AppLocalization.localizedResourcesFor(getApplication(), acc.appLanguageCode)
+                        val prof = storage.loadOrCreateProfile(newRes.getString(R.string.label_player_default))
+                        val rulesets = storage.loadRulesets()
+                        val active = rulesets.first().let { r ->
+                            if (r.lexiconRefs.isEmpty()) r.copy(lexiconRefs = _uiState.value.installedLexicons.take(1)) else r
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            profile = prof,
+                            savedRulesets = rulesets,
+                            activeRuleset = active,
+                            matchHistory = storage.loadHistory(),
+                            stats = storage.computeStats(prof.publicKeyHex),
+                            analytics = storage.computeAnalytics(prof.publicKeyHex),
+                            aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
+                            dailyProgress = storage.loadDailyProgress(),
+                            achievements = storage.loadAchievements(prof.publicKeyHex).items,
+                            duplicateStats = storage.loadDuplicateStats(),
+                            wordBank = storage.loadWordBank(),
+                            networkSettings = storage.loadNetworkSettings(),
+                            accessibilitySettings = acc,
+                            quickPlaySettings = storage.loadQuickPlaySettings(),
+                            savedMatches = storage.loadInProgressMatches(prof.publicKeyHex),
+                            lobbySeats = defaultLobbySeats(prof, newRes),
+                            statusMessage = newRes.getString(R.string.pgs_cloud_restore_ok, sections)
+                        )
+                        bumpWebStateVersion()
+                        syncPlayGamesProgress()
+                    }.onFailure { err ->
+                        postStatus(res().getString(R.string.pgs_error, err.message ?: "Invalid snapshot"))
+                    }
+                }
+            },
+            onError = { err ->
+                postStatus(res().getString(R.string.pgs_error, err ?: "Restore failed"))
+            }
+        )
+    }
+
+    private fun refreshHistoryAndStats() {
+        val pk = _uiState.value.profile.publicKeyHex
+        _uiState.value = _uiState.value.copy(
+            matchHistory = storage.loadHistory(),
+            stats = storage.computeStats(pk),
+            analytics = storage.computeAnalytics(pk),
+            aiLadder = storage.computeAiLadderProgress(pk)
+        )
+    }
+
+    private fun recordMatchAchievements(finished: MatchState) {
+        val state = _uiState.value
+        val eval = storage.recordMatchForAchievements(
+            state = finished,
+            localPlayerId = state.profile.publicKeyHex,
+            dailyProgress = state.dailyProgress,
+            customRulesetCount = state.savedRulesets.count { !it.isBuiltIn }
+        )
+        if (eval.newlyUnlocked.isNotEmpty() && sfxEnabled()) {
+            GameSoundEffects.playBadgeUnlocked()
+        }
+        // Update Best-of-3 series state if active
+        val updatedSeries = state.activeSeries?.let { series ->
+            val mySeat = finished.seats.firstOrNull { it.playerId == state.profile.publicKeyHex }
+            if (mySeat != null && finished.seats.size > 1) {
+                val myScore = finished.scores[mySeat.seatIndex] ?: 0
+                val oppScore = finished.scores.filterKeys { it != mySeat.seatIndex }.values.maxOrNull() ?: 0
+                series.recordOutcome(
+                    matchId = finished.matchId,
+                    humanWon = myScore > oppScore && mySeat.seatIndex !in finished.resignedSeats,
+                    isDraw = myScore == oppScore
+                )
+            } else {
+                series
+            }
+        }
+        _uiState.value = _uiState.value.copy(
+            achievements = eval.items,
+            newlyUnlockedBadges = eval.newlyUnlocked,
+            newlyUnlockedMatchId = if (eval.newlyUnlocked.isNotEmpty()) finished.matchId else null,
+            activeSeries = updatedSeries
+        )
+        syncPlayGamesProgress()
+    }
+
+    private fun postStatus(msg: String) {
+        _uiState.value = _uiState.value.copy(statusMessage = msg)
+    }
+
+    override fun onCleared() {
+        clockTickerJob?.cancel()
+        webHostCoordinator.stop()
+        nearbyTransport?.stopAll()
+        lanTransport?.stopAll()
+        webRtcTransport?.closeAll()
+    }
+}

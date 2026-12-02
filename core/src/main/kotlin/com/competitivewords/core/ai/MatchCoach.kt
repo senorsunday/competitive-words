@@ -1,0 +1,82 @@
+package com.competitivewords.core.ai
+
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.model.MatchState
+import com.competitivewords.core.model.TurnAction
+import kotlin.random.Random
+
+/**
+ * Post-game coaching analyzer for solo human-vs-AI matches (Issue #11).
+ * Evaluates snapshots of human turns from a completed match using [AiPlayerEngine]
+ * to highlight the single biggest missed scoring opportunity.
+ */
+object MatchCoach {
+
+    data class HumanTurnSnapshot(
+        val turnNumber: Int,
+        val stateBeforeTurn: MatchState,
+        val humanSeatIndex: Int,
+        val actualScore: Int,
+        val actualWords: List<String>
+    )
+
+    data class MissedPlayHighlight(
+        val turnNumber: Int,
+        val actualScore: Int,
+        val actualWords: List<String>,
+        val bestWords: List<String>,
+        val bestScore: Int,
+        val pointsMissed: Int
+    )
+
+    /**
+     * Finds the single turn with the highest missed point delta (`bestScore - actualScore >= minGain`).
+     * Evaluates up to [maxTurnsToAnalyze] candidate turns within a bounded per-turn budget so
+     * post-game coaching finishes quickly on mobile CPUs.
+     */
+    fun findBestMissedPlay(
+        snapshots: List<HumanTurnSnapshot>,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
+        minGain: Int = 8,
+        maxTurnsToAnalyze: Int = 6,
+        perTurnBudgetMs: Long = 280L
+    ): MissedPlayHighlight? {
+        if (snapshots.isEmpty()) return null
+        // Prioritize turns where the human had a full-ish rack and scored comparatively low
+        val prioritized = snapshots
+            .filter { (it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0) >= 2 }
+            .sortedWith(
+                compareBy<HumanTurnSnapshot> { it.actualScore }
+                    .thenByDescending { it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0 }
+            )
+            .take(maxTurnsToAnalyze)
+
+        var bestHighlight: MissedPlayHighlight? = null
+        for (snap in prioritized) {
+            val decision = AiPlayerEngine.decide(
+                state = snap.stateBeforeTurn,
+                seatIndex = snap.humanSeatIndex,
+                lexicon = lexicon,
+                tier = 11,
+                activeSymbols = activeSymbols,
+                budgetMs = perTurnBudgetMs,
+                rng = Random(snap.turnNumber.toLong() * 31L + 7L)
+            )
+            val chosen = decision.chosen ?: continue
+            if (decision.action !is TurnAction.PlayWords) continue
+            val gain = chosen.rawScore - snap.actualScore
+            if (gain >= minGain && (bestHighlight == null || gain > bestHighlight.pointsMissed)) {
+                bestHighlight = MissedPlayHighlight(
+                    turnNumber = snap.turnNumber,
+                    actualScore = snap.actualScore,
+                    actualWords = snap.actualWords,
+                    bestWords = chosen.words,
+                    bestScore = chosen.rawScore,
+                    pointsMissed = gain
+                )
+            }
+        }
+        return bestHighlight
+    }
+}

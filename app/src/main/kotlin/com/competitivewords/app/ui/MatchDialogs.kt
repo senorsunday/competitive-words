@@ -1,0 +1,865 @@
+package com.competitivewords.app.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import android.content.Intent
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.ai.AiCommentaryMessage
+import com.competitivewords.core.ai.MatchCoach
+import com.competitivewords.core.engine.AchievementProgress
+import com.competitivewords.core.engine.BestOfSeriesState
+import com.competitivewords.core.engine.LetterScorePart
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.engine.MatchShareCardFormatter
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.TileBagTracker
+import com.competitivewords.core.engine.TileInspector
+import com.competitivewords.core.engine.WordScoreBreakdown
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * Compact floating tap-to-dismiss AI commentary banner.
+ * Floats over the top of the board without changing board size or zoom.
+ */
+@Composable
+internal fun AiCommentaryBanner(
+    message: AiCommentaryMessage,
+    highContrast: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dismissDesc = tr(R.string.match_ai_a11y_dismiss, message.text)
+    val dismissActionLabel = tr(R.string.match_ai_a11y_dismiss_action)
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 6.dp,
+        border = BorderStroke(
+            width = if (highContrast) 2.5.dp else 1.5.dp,
+            color = MaterialTheme.colorScheme.secondary
+        ),
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClick = onDismiss)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = dismissDesc
+                onClick(label = dismissActionLabel) {
+                    onDismiss()
+                    true
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = tr(R.string.match_ai_dismiss),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Large-print dialog showing who placed a tapped tile, every word formed using that letter,
+ * and the exact letter-by-letter + bonus multiplier score breakdown for each word.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PlayedTileInspectionDialog(
+    inspection: PlayedTileInspection,
+    highContrast: Boolean,
+    isWordBookmarked: ((String) -> Boolean)? = null,
+    onBookmarkWord: ((word: String, score: Int) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Miniature tile badge
+                Surface(
+                    color = BoardPalette.TileFaceLight,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(if (highContrast) 3.dp else 2.dp, Color(0xFF1F1A12)),
+                    modifier = Modifier.size(50.dp)
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Text(
+                            text = inspection.symbol,
+                            color = BoardPalette.TileText,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        Text(
+                            text = inspection.points.toString(),
+                            color = BoardPalette.TileText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (inspection.isBlank) tr(R.string.inspect_blank_title, inspection.symbol)
+                        else tr(R.string.inspect_tile_title, inspection.symbol, inspection.points),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (inspection.placedOnTurn > 0) {
+                            tr(R.string.inspect_placed_by, inspection.placedByName, inspection.placedOnTurn)
+                        } else {
+                            tr(R.string.inspect_row_col, inspection.coord.y + 1, inspection.coord.x + 1)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (inspection.words.isEmpty()) {
+                    Text(
+                        text = tr(R.string.inspect_no_history),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = if (inspection.words.size == 1) tr(R.string.inspect_word_single)
+                        else tr(R.string.inspect_words_plural, inspection.words.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    for (word in inspection.words) {
+                        WordBreakdownCard(
+                            breakdown = word,
+                            tappedCoord = inspection.coord,
+                            highContrast = highContrast,
+                            bookmarked = isWordBookmarked?.invoke(word.word) == true,
+                            onBookmark = onBookmarkWord?.let { cb -> { cb(word.word, word.totalWordScore) } }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minWidth = 110.dp, minHeight = 52.dp)
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WordBreakdownCard(
+    breakdown: WordScoreBreakdown,
+    tappedCoord: Coord,
+    highContrast: Boolean,
+    bookmarked: Boolean = false,
+    onBookmark: (() -> Unit)? = null
+) {
+    val directionLabel = if (breakdown.axis == Axis.HORIZONTAL) tr(R.string.label_across) else tr(R.string.label_down)
+    OutlinedCard(
+        border = BorderStroke(
+            width = if (highContrast) 2.5.dp else 1.5.dp,
+            color = MaterialTheme.colorScheme.outline
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = breakdown.word,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = tr(R.string.inspect_word_meta, breakdown.playerName, breakdown.turnNumber, directionLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (onBookmark != null) {
+                        IconButton(onClick = onBookmark, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = if (bookmarked) AppIcons.Bookmark else AppIcons.BookmarkBorder,
+                                contentDescription = tr(if (bookmarked) R.string.wordbank_saved_badge else R.string.wordbank_save_btn),
+                                tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.unit_pts_plus, breakdown.totalWordScore),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // Visual letter chips showing active letter/word multipliers on that turn
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (part in breakdown.letterParts) {
+                    BreakdownLetterChip(
+                        part = part,
+                        isTappedLetter = part.coord == tappedCoord,
+                        highContrast = highContrast
+                    )
+                }
+            }
+
+            // Clear score math equation
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = breakdown.formulaText(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (breakdown.turnFullRackBonus > 0) {
+                        Text(
+                            text = tr(R.string.inspect_full_rack_bonus, breakdown.turnFullRackBonus, breakdown.turnTotalScore),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (breakdown.turnTotalScore > breakdown.totalWordScore) {
+                        Text(
+                            text = tr(R.string.inspect_turn_total_cross, breakdown.turnTotalScore),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BreakdownLetterChip(
+    part: LetterScorePart,
+    isTappedLetter: Boolean,
+    highContrast: Boolean
+) {
+    val bonusTag: Pair<String, Color>? = when {
+        part.letterMultiplier == 3 -> "3L" to Color(if (highContrast) BoardPalette.HC_TRIPLE_LETTER_HEX else BoardPalette.TRIPLE_LETTER_HEX)
+        part.letterMultiplier == 2 -> "2L" to Color(if (highContrast) BoardPalette.HC_DOUBLE_LETTER_HEX else BoardPalette.DOUBLE_LETTER_HEX)
+        part.wordMultiplierOnSquare == 3 -> "3W" to Color(if (highContrast) BoardPalette.HC_TRIPLE_WORD_HEX else BoardPalette.TRIPLE_WORD_HEX)
+        part.wordMultiplierOnSquare == 2 -> "2W" to Color(if (highContrast) BoardPalette.HC_DOUBLE_WORD_HEX else BoardPalette.DOUBLE_WORD_HEX)
+        else -> null
+    }
+    val tileTheme = LocalAccessibilitySettings.current.tileTheme
+    val chipInk = if (isTappedLetter) BoardPalette.TileText else BoardPalette.tileTextColor(tileTheme)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Surface(
+            color = if (isTappedLetter) BoardPalette.TileFaceDraft else BoardPalette.tileFaceColor(tileTheme),
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(
+                width = if (isTappedLetter) 2.5.dp else 1.5.dp,
+                color = if (isTappedLetter) BoardPalette.CursorOuterRing else BoardPalette.tileBorderColor(tileTheme)
+            ),
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Text(
+                    text = part.symbol,
+                    color = chipInk,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                Text(
+                    text = part.effectivePoints.toString(),
+                    color = chipInk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 2.dp, bottom = 1.dp)
+                )
+            }
+        }
+        if (bonusTag != null) {
+            Surface(
+                color = bonusTag.second,
+                shape = RoundedCornerShape(4.dp)
+            ) {
+                Text(
+                    text = bonusTag.first,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+        } else if (part.isBlank) {
+            Text(
+                text = tr(R.string.label_blank_lower),
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BagAndHistoryDialog(
+    match: MatchState,
+    viewerSeatIndex: Int,
+    onDismiss: () -> Unit
+) {
+    val res = LocalAppResources.current
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val unseen = remember(match.board.placedTiles, match.racks, match.status, viewerSeatIndex) {
+        TileBagTracker.computeUnseenTiles(match, viewerSeatIndex)
+    }
+    val namesBySeat = remember(match.seats) { match.seats.associate { it.seatIndex to it.displayName } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(R.string.match_bag_history_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        label = { Text(tr(R.string.match_tab_tile_bag, unseen.totalUnseen)) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    )
+                    FilterChip(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        label = { Text(tr(R.string.match_tab_turn_history, match.turnHistory.size)) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (selectedTab == 0) {
+                        Text(
+                            text = if (match.status == MatchStatus.FINISHED) {
+                                tr(R.string.match_unseen_finished_summary, unseen.totalUnseen)
+                            } else {
+                                tr(R.string.match_unseen_summary, unseen.totalUnseen, unseen.bagCount, unseen.opponentRackCount)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val bagTileTheme = LocalAccessibilitySettings.current.tileTheme
+                            for (entry in unseen.entries) {
+                                val empty = entry.remainingCount == 0
+                                Surface(
+                                    color = if (empty) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    else BoardPalette.tileFaceColor(bagTileTheme),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (empty) MaterialTheme.colorScheme.outlineVariant else BoardPalette.tileBorderColor(bagTileTheme)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.symbol,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                        Text(
+                                            text = "×${entry.remainingCount}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme).copy(alpha = 0.8f),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (match.turnHistory.isEmpty()) {
+                            Text(
+                                tr(R.string.match_history_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            for (rec in match.turnHistory.asReversed()) {
+                                val actor = namesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+                                val summaryText = when (val act = rec.action) {
+                                    is TurnAction.PlayWords -> {
+                                        val words = rec.formedWords.joinToString(" + ") { it.word }
+                                        res.getString(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
+                                    }
+                                    is TurnAction.TileSwap ->
+                                        res.getString(R.string.match_history_swap, rec.turnNumber, actor, act.tileIds.size)
+                                    is TurnAction.Pass ->
+                                        res.getString(R.string.match_history_pass, rec.turnNumber, actor)
+                                    is TurnAction.Resign ->
+                                        res.getString(R.string.match_history_resign, rec.turnNumber, actor)
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = summaryText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minWidth = 100.dp, minHeight = 52.dp)
+            ) { Text(tr(R.string.action_close)) }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MatchSummaryDialog(
+    match: MatchState,
+    canRematch: Boolean,
+    isSoloVsAi: Boolean = false,
+    coachingLoading: Boolean = false,
+    missedPlay: MatchCoach.MissedPlayHighlight? = null,
+    coachingEvaluated: Boolean = false,
+    newlyUnlockedBadges: List<AchievementProgress> = emptyList(),
+    activeSeries: BestOfSeriesState? = null,
+    isReplay: Boolean = false,
+    canReplaySameTiles: Boolean = false,
+    onReplaySameTiles: (() -> Unit)? = null,
+    onRematch: () -> Unit,
+    onInspectBoard: () -> Unit,
+    onExitToHome: () -> Unit
+) {
+    val res = LocalAppResources.current
+    val context = LocalContext.current
+    val rankedSeats = remember(match.seats, match.scores) {
+        match.seats.sortedByDescending { match.scores[it.seatIndex] ?: 0 }
+    }
+    val topScore = rankedSeats.firstOrNull()?.let { match.scores[it.seatIndex] ?: 0 } ?: 0
+    val winners = rankedSeats.filter { (match.scores[it.seatIndex] ?: 0) == topScore }
+    val headline = if (winners.size > 1) {
+        tr(R.string.match_summary_tie, winners.joinToString(" & ") { it.displayName })
+    } else {
+        tr(R.string.match_summary_winner, winners.firstOrNull()?.displayName.orEmpty())
+    }
+    val namesBySeat = remember(match.seats) { match.seats.associate { it.seatIndex to it.displayName } }
+    val bestPlay = remember(match.turnHistory) {
+        match.turnHistory
+            .flatMap { rec -> rec.formedWords.map { fw -> fw to (namesBySeat[rec.seatIndex] ?: "") } }
+            .maxByOrNull { it.first.score }
+    }
+    val dailyIsoDate = remember(match.matchId) {
+        if (match.matchId.startsWith("daily-")) {
+            val rest = match.matchId.removePrefix("daily-")
+            if (rest.length >= 10) rest.take(10) else null
+        } else null
+    }
+
+    AlertDialog(
+        onDismissRequest = onInspectBoard,
+        icon = {
+            Icon(
+                AppIcons.EmojiEvents,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(36.dp)
+            )
+        },
+        title = { Text(tr(R.string.match_summary_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = AppLocalization.matchEndReason(res, match),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (isReplay) {
+                            Text(
+                                text = tr(R.string.history_unrated_replay_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                if (activeSeries != null) {
+                    Surface(
+                        color = if (activeSeries.isComplete && activeSeries.humanWonSeries) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val seriesText = when {
+                            activeSeries.isComplete && activeSeries.humanWonSeries ->
+                                tr(R.string.series_won_banner, activeSeries.humanWins, activeSeries.opponentWins)
+                            activeSeries.isComplete ->
+                                tr(R.string.series_lost_banner, activeSeries.humanWins, activeSeries.opponentWins)
+                            else ->
+                                tr(R.string.series_scoreboard, activeSeries.bestOfTotal, activeSeries.humanWins, activeSeries.opponentWins)
+                        }
+                        Text(
+                            text = seriesText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    tr(R.string.match_summary_standings),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                rankedSeats.forEachIndexed { idx, seat ->
+                    val score = match.scores[seat.seatIndex] ?: 0
+                    val isWinner = score == topScore
+                    Surface(
+                        color = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${idx + 1}  ${seat.displayName}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isWinner) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.unit_pts, score),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+                if (bestPlay != null) {
+                    Text(
+                        text = tr(
+                            R.string.match_summary_best_word,
+                            bestPlay.first.word,
+                            bestPlay.first.score,
+                            bestPlay.second
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = tr(R.string.match_summary_total_turns, match.turnHistory.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (newlyUnlockedBadges.isNotEmpty()) {
+                    NewlyUnlockedBadgesBanner(newlyUnlocked = newlyUnlockedBadges)
+                }
+
+                // Post-Game Coaching Tip (Solo Human-vs-AI matches)
+                if (isSoloVsAi && (coachingLoading || coachingEvaluated)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                AppIcons.Lightbulb,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = when {
+                                    coachingLoading -> tr(R.string.match_coach_analyzing)
+                                    missedPlay != null -> tr(
+                                        R.string.match_coach_missed_play,
+                                        missedPlay.turnNumber,
+                                        missedPlay.bestWords.joinToString(" + "),
+                                        missedPlay.bestScore,
+                                        missedPlay.pointsMissed
+                                    )
+                                    else -> tr(R.string.match_coach_great_game)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val card = MatchShareCardFormatter.format(
+                            MatchShareCardFormatter.fromMatchState(
+                                state = match,
+                                dailyIsoDate = dailyIsoDate
+                            )
+                        )
+                        runCatching {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, match.ruleset.name)
+                                putExtra(Intent.EXTRA_TEXT, card)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, null))
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.action_share_result))
+                }
+                if (canReplaySameTiles && onReplaySameTiles != null) {
+                    OutlinedButton(
+                        onClick = onReplaySameTiles,
+                        modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(tr(R.string.replay_same_tiles_btn))
+                    }
+                }
+                if (canRematch) {
+                    Button(
+                        onClick = onRematch,
+                        modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(tr(R.string.match_btn_rematch))
+                    }
+                }
+                FilledTonalButton(
+                    onClick = onInspectBoard,
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                ) { Text(tr(R.string.match_summary_inspect_board)) }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onExitToHome,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) { Text(tr(R.string.match_return_home)) }
+        }
+    )
+}
+
+

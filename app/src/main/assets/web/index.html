@@ -1,0 +1,4092 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Competitive Words — Local Web Player</title>
+  <style>
+    :root {
+      --bg: #11161c;
+      --surface: #1a222b;
+      --surface-2: #24303d;
+      --border: #3a4a5c;
+      --text: #f5f7fa;
+      --muted: #b5c2d0;
+      --primary: #8cc8ff;
+      --primary-ink: #082036;
+      --accent: #7ee29a;
+      --accent-bg: #1e4228;
+      --danger: #ff7b72;
+      --danger-bg: #5c1818;
+      --warn-bg: #6b4600;
+      --board-bg: #0e1114;
+      --cell-empty: #242b33;
+      --cell-grid: #3d4854;
+      --tile-bg: #fff8e7;
+      --tile-draft: #ffe066;
+      --tile-ink: #111111;
+      --tw: #9a2b00;
+      --dw: #7a1f5c;
+      --tl: #004c8c;
+      --dl: #005a66;
+      --cursor-outer: #000000;
+      --cursor-inner: #ffea00;
+      --font-scale: 1;
+    }
+    body.light {
+      --bg: #f4f1ea;
+      --surface: #ffffff;
+      --surface-2: #ebe6da;
+      --border: #b8b0a0;
+      --text: #14181d;
+      --muted: #4b5563;
+      --primary: #0b57d0;
+      --primary-ink: #ffffff;
+      --accent: #0f6b2e;
+      --accent-bg: #d9f3e0;
+      --danger: #b91c1c;
+      --danger-bg: #991b1b;
+      --warn-bg: #8a5600;
+      --board-bg: #dad5c9;
+      --cell-empty: #efe9dc;
+      --cell-grid: #a59d8e;
+    }
+    body.hc {
+      --tw: #7f1d00;
+      --dw: #5e0d47;
+      --tl: #003566;
+      --dl: #00444d;
+      --border: #ffffff;
+    }
+    body.light.hc {
+      --border: #000000;
+      --cell-grid: #000000;
+    }
+    body[data-board-theme="TOURNAMENT_EMERALD"] {
+      --cell-empty: #133024;
+      --cell-grid: #2e6b52;
+    }
+    body.light[data-board-theme="TOURNAMENT_EMERALD"] {
+      --cell-empty: #d5e9dc;
+      --cell-grid: #5a8a70;
+    }
+    body[data-board-theme="WARM_WALNUT"] {
+      --cell-empty: #2d2118;
+      --cell-grid: #6b503b;
+    }
+    body.light[data-board-theme="WARM_WALNUT"] {
+      --cell-empty: #e7d8c4;
+      --cell-grid: #8a6b52;
+    }
+    body[data-board-theme="MIDNIGHT_OBSIDIAN"] {
+      --cell-empty: #141824;
+      --cell-grid: #3e4a6b;
+    }
+    body[data-board-theme="ROYAL_SLATE"] {
+      --cell-empty: #1d2238;
+      --cell-grid: #4f5a88;
+    }
+    body.light[data-board-theme="ROYAL_SLATE"] {
+      --cell-empty: #dfe3f0;
+      --cell-grid: #6a739c;
+    }
+    body[data-tile-theme="CLASSIC_IVORY"] {
+      --tile-bg: #fff8e7;
+      --tile-fg: #111111;
+    }
+    body[data-tile-theme="WARM_WOOD"] {
+      --tile-bg: #f4d59b;
+      --tile-fg: #1a1108;
+    }
+    body[data-tile-theme="HIGH_CONTRAST_PURE"] {
+      --tile-bg: #ffffff;
+      --tile-fg: #000000;
+    }
+    body[data-tile-theme="SLATE_DARK"] {
+      --tile-bg: #1f2736;
+      --tile-fg: #f7f9fc;
+    }
+    body[data-tile-theme="OCEAN_PORCELAIN"] {
+      --tile-bg: #e6f3ff;
+      --tile-fg: #0a1f38;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: calc(16px * var(--font-scale));
+      line-height: 1.35;
+    }
+    .app {
+      display: flex; flex-direction: column;
+      height: 100dvh; max-width: 1100px; margin: 0 auto;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 10px 12px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .topbar-title { font-weight: 800; font-size: 1.1em; }
+    .topbar-sub { font-size: 0.78em; color: var(--muted); }
+    .topbar-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    button {
+      font: inherit; font-weight: 700; cursor: pointer;
+      border-radius: 12px; border: 1.5px solid var(--border);
+      background: var(--surface-2); color: var(--text);
+      min-height: 44px; padding: 8px 14px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform 0.08s ease, opacity 0.12s ease;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    button.primary {
+      background: var(--primary); color: var(--primary-ink);
+      border-color: var(--primary);
+    }
+    button.tonal {
+      background: var(--accent-bg); color: var(--text); border-color: var(--accent);
+    }
+    button.icon-btn { min-width: 44px; padding: 8px 10px; }
+    input[type="text"], select {
+      font: inherit; width: 100%; padding: 12px 14px;
+      border-radius: 12px; border: 2px solid var(--border);
+      background: var(--surface-2); color: var(--text);
+      min-height: 50px;
+    }
+    .card {
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 16px; padding: 18px;
+    }
+    /* Join & Lobby */
+    .center-wrap {
+      flex: 1; overflow-y: auto; padding: 18px 14px;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      gap: 14px;
+    }
+    .join-box { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; }
+    .tile-logo { display: flex; gap: 6px; margin-bottom: 4px; }
+    .mini-tile {
+      width: 34px; height: 34px; border-radius: 7px;
+      background: var(--tile-bg); color: var(--tile-ink);
+      border: 2px solid #2b2318; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 16px;
+    }
+    .mini-tile sub {
+      position: absolute; right: 3px; bottom: 1px;
+      font-size: 9px; font-weight: 800; line-height: 1;
+    }
+    .seat-list { display: flex; flex-direction: column; gap: 8px; }
+    .seat-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.75em; font-weight: 800;
+      background: var(--primary); color: var(--primary-ink);
+    }
+    /* Match layout */
+    .scores-bar {
+      display: flex; gap: 8px; padding: 8px 10px;
+      overflow-x: auto; flex-shrink: 0;
+      background: var(--bg);
+    }
+    .score-card {
+      flex: 1 0 auto; min-width: 120px; padding: 8px 12px;
+      border-radius: 12px; background: var(--surface);
+      border: 1.5px solid var(--border);
+    }
+    .score-card.active {
+      border: 2.5px solid var(--primary);
+      background: var(--surface-2);
+    }
+    .score-name { font-size: 0.85em; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .score-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+    .score-pts { font-size: 1.2em; font-weight: 900; }
+    .clock-pill {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 7px; border-radius: 6px;
+      font-size: 0.8em; font-weight: 800; font-variant-numeric: tabular-nums;
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    }
+    .clock-pill.low {
+      background: var(--danger-bg); color: #fff; border-color: #fff;
+    }
+    .board-viewport {
+      flex: 1; min-height: 0; position: relative;
+      background: var(--board-bg); overflow: auto;
+      display: flex; align-items: flex-start; justify-content: center;
+      padding: 8px;
+    }
+    .board-grid {
+      display: grid; gap: 1px; background: var(--cell-grid);
+      border: 2px solid var(--cell-grid);
+      touch-action: manipulation; user-select: none;
+      margin: auto;
+    }
+    .cell {
+      position: relative; background: var(--cell-empty);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; cursor: pointer;
+    }
+    .cell.tw { background: var(--tw); color: #fff; }
+    .cell.dw { background: var(--dw); color: #fff; }
+    .cell.tl { background: var(--tl); color: #fff; }
+    .cell.dl { background: var(--dl); color: #fff; }
+    .cell.start::after {
+      content: "★"; font-size: 1.05em; opacity: 0.9;
+    }
+    .cell .bcode { font-size: 0.62em; letter-spacing: -0.02em; pointer-events: none; }
+    .cell.selected {
+      outline: 3px solid var(--cursor-outer);
+      box-shadow: inset 0 0 0 3px var(--cursor-inner);
+      z-index: 3;
+    }
+    .cell.selected .dir-pill {
+      position: absolute; top: 1px; right: 1px;
+      background: var(--cursor-outer); color: var(--cursor-inner);
+      border-radius: 4px; padding: 0 3px; font-size: 0.58em; line-height: 1.2;
+      pointer-events: none;
+    }
+    .cell.drop-valid { box-shadow: inset 0 0 0 3px #00e676; z-index: 4; }
+    .cell.drop-invalid { box-shadow: inset 0 0 0 3px #ff5252; z-index: 4; }
+    .board-tile {
+      position: absolute; inset: 1px; border-radius: 4px;
+      background: var(--tile-bg); color: var(--tile-ink);
+      border: 1.5px solid #2b2318;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; pointer-events: none;
+    }
+    .board-tile.draft {
+      background: var(--tile-draft); border: 2px solid #000;
+    }
+    .board-tile.last-move {
+      background: #ddf2ff; border: 2px solid #005b8f;
+    }
+    .tab-row { display: flex; gap: 8px; }
+    .tab-row button { flex: 1; }
+    .bag-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .bag-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 8px; border-radius: 8px; font-weight: 800; font-size: 0.9em;
+      background: var(--tile-bg); color: var(--tile-ink); border: 1.5px solid #4e4332;
+    }
+    .bag-chip.empty {
+      background: var(--surface-2); color: var(--muted); border-color: var(--border); opacity: 0.55;
+    }
+    .bag-chip .cnt { color: #00527a; }
+    .bag-chip.empty .cnt { color: var(--muted); }
+    .history-row {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px; font-size: 0.92em; font-weight: 600;
+    }
+    .standing-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 10px;
+      background: var(--surface-2); border: 1px solid var(--border); font-weight: 700;
+    }
+    .standing-row.winner {
+      background: var(--accent-bg); border: 2px solid var(--accent);
+    }
+    .board-tile .pts {
+      position: absolute; right: 2px; bottom: 1px;
+      font-size: 0.48em; font-weight: 800; line-height: 1;
+    }
+    /* Floating overlays inside board viewport (NEVER change board size/zoom) */
+    .floating-ai {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      top: 126px; width: min(92vw, 560px); z-index: 20;
+      background: var(--accent-bg); color: var(--text);
+      border: 2px solid var(--accent); border-radius: 14px;
+      padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.42);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      cursor: pointer; font-weight: 600;
+    }
+    .floating-status {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: 215px; max-width: min(92vw, 600px); z-index: 18;
+      padding: 8px 14px; border-radius: 14px; color: #fff;
+      font-weight: 700; font-size: 0.9em;
+      border: 1.5px solid #fff; box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+      pointer-events: none; text-align: center;
+    }
+    .floating-status.valid { background: #146c2e; }
+    .floating-status.invalid { background: var(--danger-bg); }
+    .floating-status.warn { background: var(--warn-bg); }
+    /* Bottom tray */
+    .tray-panel {
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 8px;
+      flex-shrink: 0;
+    }
+    .controls-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; flex-wrap: wrap;
+    }
+    .zoom-group { display: flex; align-items: center; gap: 6px; }
+    .rack-row {
+      display: flex; align-items: center; justify-content: center;
+      gap: 6px; flex-wrap: wrap; min-height: 54px;
+    }
+    .rack-tile {
+      width: clamp(42px, 12.2vw, 58px); height: clamp(46px, 12.8vw, 60px);
+      border-radius: 10px; background: var(--tile-bg); color: var(--tile-ink);
+      border: 2.5px solid #1f1a12; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.35em; font-weight: 900; cursor: grab; user-select: none;
+      touch-action: none;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.28);
+    }
+    .rack-tile.swap-sel {
+      background: var(--accent-bg); color: var(--text); border-color: var(--accent);
+    }
+    .rack-tile.dragging { opacity: 0.25; }
+    .rack-tile.reorder-target { outline: 3px solid var(--primary); }
+    .rack-tile .pts {
+      position: absolute; right: 4px; bottom: 2px;
+      font-size: 0.55em; font-weight: 800; line-height: 1;
+    }
+    .touch-drag-ghost {
+      position: fixed; z-index: 60; pointer-events: none;
+      width: 56px; height: 56px; border-radius: 12px;
+      background: var(--tile-draft); color: var(--tile-ink);
+      border: 3px solid var(--primary);
+      box-shadow: 0 10px 24px rgba(0,0,0,0.48);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.45em; font-weight: 900;
+      transform: translate(-50%, -50%);
+    }
+    .touch-drag-ghost .pts {
+      position: absolute; right: 4px; bottom: 2px;
+      font-size: 0.45em; font-weight: 800; line-height: 1;
+    }
+    .web-minimap {
+      position: fixed; top: 126px; right: 12px;
+      width: 108px; height: 108px; z-index: 19;
+      border-radius: 10px; border: 2px solid var(--border);
+      background: rgba(15, 20, 26, 0.92);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+      cursor: pointer;
+    }
+    .blank-group-title {
+      font-weight: 800; font-size: 0.88em; color: var(--primary);
+      margin: 8px 0 4px;
+    }
+    .actions-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    }
+    .play-btn { width: 100%; min-height: 52px; font-size: 1.05em; }
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; z-index: 40;
+    }
+    .modal {
+      width: 100%; max-width: 480px; max-height: 86dvh; overflow-y: auto;
+      background: var(--surface); border: 2px solid var(--border);
+      border-radius: 18px; padding: 18px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-title { font-size: 1.15em; font-weight: 800; }
+    .blank-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+      gap: 8px;
+    }
+    .word-card {
+      background: var(--surface-2); border: 1.5px solid var(--border);
+      border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .letter-strip { display: flex; flex-wrap: wrap; gap: 5px; }
+    .letter-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .letter-chip .box {
+      width: 34px; height: 34px; border-radius: 6px;
+      background: var(--tile-bg); color: var(--tile-ink);
+      border: 1.5px solid #4e4332; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 15px;
+    }
+    .letter-chip.tapped .box { background: var(--tile-draft); border: 2.5px solid #000; }
+    .letter-chip .box sub { position: absolute; right: 2px; bottom: 1px; font-size: 9px; }
+    .letter-chip .tag {
+      font-size: 10px; font-weight: 800; color: #fff;
+      padding: 1px 4px; border-radius: 4px;
+    }
+    .formula-box {
+      background: var(--bg); padding: 8px 10px; border-radius: 8px;
+      font-size: 0.88em; font-weight: 700;
+    }
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 8px 0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div>
+      <div class="topbar-title" id="topTitle">Competitive Words</div>
+      <div class="topbar-sub" id="topSub" data-i18n="localWebSub">Local Wi-Fi Browser Player</div>
+    </div>
+    <div class="topbar-actions">
+      <button id="minimapBtn" class="hidden" onclick="toggleMinimap()" data-i18n="minimap">Map</button>
+      <button id="bagLogBtn" class="hidden" onclick="openBagHistoryModal(0)" data-i18n="bagLog">Bag & Log</button>
+      <button id="wordsBtn" class="hidden" onclick="openOverrideModal()" data-i18n="words">Words</button>
+      <button onclick="openSettingsModal()" data-i18n="display">Display</button>
+    </div>
+  </header>
+
+  <!-- JOIN / LOBBY VIEW -->
+  <main id="lobbyView" class="center-wrap">
+    <div class="card join-box" id="joinCard">
+      <div class="tile-logo" aria-hidden="true">
+        <div class="mini-tile">P<sub>3</sub></div>
+        <div class="mini-tile">L<sub>1</sub></div>
+        <div class="mini-tile">A<sub>1</sub></div>
+        <div class="mini-tile">Y<sub>4</sub></div>
+      </div>
+      <div class="modal-title" data-i18n="joinTitle">Join Local Game</div>
+      <div id="lobbyMeta" style="color:var(--muted)" data-i18n="connectingHost">Connecting to host on Wi-Fi…</div>
+      <label for="nameInput" style="font-weight:700" data-i18n="yourName">Your Name</label>
+      <input id="nameInput" type="text" maxlength="24" placeholder="Enter your name" data-i18n-placeholder="enterName" autocomplete="name" />
+      <button class="primary play-btn" onclick="joinGame()" data-i18n="joinBtn">Join Game</button>
+      <button class="tonal" onclick="enterSpectatorMode()" data-i18n="spectateBtn">Watch as Spectator (TV)</button>
+      <div id="joinError" style="color:var(--danger);font-weight:700" class="hidden"></div>
+    </div>
+
+    <div class="card join-box hidden" id="waitingCard">
+      <div class="modal-title" id="waitingHeading" data-i18n="waitingHost">Waiting for Host to Start…</div>
+      <div id="waitingRules" style="color:var(--muted)"></div>
+      <div class="seat-list" id="lobbySeats"></div>
+      <div style="font-size:0.9em;color:var(--muted)" data-i18n="keepTabOpen">Keep this tab open — the board will appear automatically when the host taps Start Game.</div>
+      <button id="waitingJoinBtn" class="tonal hidden" onclick="exitSpectatorMode()" data-i18n="spectateJoinBtn">Join as Player</button>
+    </div>
+  </main>
+
+  <!-- MATCH VIEW -->
+  <section id="matchView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+    <div class="scores-bar" id="scoresBar"></div>
+
+    <div id="challengeBanner" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--accent-bg);border-bottom:1.5px solid var(--accent)">
+      <span id="challengeBannerText" style="font-weight:800;font-size:0.9em"></span>
+      <button class="primary" style="min-height:38px;padding:6px 12px" onclick="submitChallenge()" data-i18n="challengeBtn">Challenge</button>
+    </div>
+
+    <div id="aiBanner" class="floating-ai hidden" role="status" aria-live="polite" onclick="dismissAiBanner()">
+      <span id="aiBannerText"></span>
+      <span style="font-size:1.2em;font-weight:900" data-i18n-aria="dismiss" aria-label="Dismiss">✕</span>
+    </div>
+
+    <div id="statusPill" class="floating-status hidden" role="status" aria-live="polite"></div>
+
+    <canvas id="webMinimap" class="web-minimap hidden" width="110" height="110" onclick="onMinimapClick(event)"></canvas>
+
+    <div class="board-viewport" id="boardViewport">
+      <div class="board-grid" id="boardGrid"></div>
+    </div>
+
+    <div class="tray-panel" id="trayPanel">
+      <div class="controls-row">
+        <div class="zoom-group">
+          <button class="icon-btn" onclick="adjustZoom(-0.25)" data-i18n-aria="zoomOut" aria-label="Zoom out">−</button>
+          <span id="zoomLabel" style="font-weight:800;min-width:48px;text-align:center">100%</span>
+          <button class="icon-btn" onclick="adjustZoom(0.25)" data-i18n-aria="zoomIn" aria-label="Zoom in">+</button>
+          <button id="resetZoomBtn" class="hidden" onclick="resetZoom()" data-i18n="reset">Reset</button>
+        </div>
+        <div class="zoom-group" id="playerControlsGroup">
+          <button id="shuffleBtn" class="icon-btn" onclick="shuffleRack()" data-i18n="shuffle">Shuffle</button>
+          <button id="dirBtn" class="tonal" onclick="toggleAxis()">→ Across</button>
+        </div>
+      </div>
+
+      <div id="turnNotice" style="text-align:center;font-weight:700;color:var(--muted);font-size:0.92em"></div>
+      <div class="rack-row" id="rackRow"></div>
+
+      <div id="spectatorBanner" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 2px">
+        <span class="badge" data-i18n="spectateBadge">Spectator</span>
+        <span style="flex:1;font-size:0.9em;color:var(--muted)" data-i18n="spectateNotice">Spectator view — watching live on Wi-Fi</span>
+        <button class="tonal" onclick="exitSpectatorMode()" data-i18n="spectateJoinBtn">Join as Player</button>
+      </div>
+
+      <div id="normalActions">
+        <div class="actions-row" style="margin-bottom:8px">
+          <button id="undoBtn" onclick="undoDrafts()" data-i18n="undo">Undo</button>
+          <button id="swapBtn" onclick="enterSwapMode()" data-i18n="swap">Swap</button>
+          <button id="passBtn" onclick="confirmPass()" data-i18n="pass">Pass</button>
+          <button id="resignBtn" onclick="confirmResign()" data-i18n="resign">Resign</button>
+        </div>
+        <button id="playBtn" class="primary play-btn" onclick="submitPlay()" data-i18n="playWord">Play Word</button>
+      </div>
+
+      <div id="swapActions" class="hidden" style="display:flex;gap:8px">
+        <button style="flex:1" onclick="cancelSwapMode()" data-i18n="cancel">Cancel</button>
+        <button id="confirmSwapBtn" class="primary" style="flex:1.4" onclick="submitSwap()" data-i18n="swapSelected">Swap Selected</button>
+      </div>
+
+      <div id="finishedBanner" class="hidden" style="text-align:center;padding:8px">
+        <div style="font-size:1.15em;font-weight:900" data-i18n="gameFinished">Game Finished</div>
+        <div id="finishedReason" style="color:var(--muted);margin-top:4px"></div>
+        <button style="margin-top:8px" class="tonal" onclick="openMatchSummaryModal()" data-i18n="viewSummary">View Summary</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- TOUCH DRAG FLOATING TILE BADGE -->
+<div id="touchGhost" class="touch-drag-ghost hidden"></div>
+
+<!-- MODAL CONTAINER -->
+<div id="modalBackdrop" class="modal-backdrop hidden" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script>
+const LANG_NAMES = {
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  de: "Deutsch",
+  it: "Italiano",
+  pt: "Português",
+  nl: "Nederlands",
+  pl: "Polski",
+  sv: "Svenska",
+  ru: "Русский",
+  el: "Ελληνικά",
+  uk: "Українська",
+  zh: "中文 (普通话)",
+  yue: "粵語 (廣東話)"
+};
+
+const I18N = {
+  en: {
+    pageTitle: "Competitive Words — Local Web Player",
+    appName: "Competitive Words",
+    localWebSub: "Local Wi-Fi Browser Player",
+    localWifiHost: "Local Wi-Fi Host",
+    words: "Words",
+    display: "Display",
+    joinTitle: "Join Local Game",
+    connectingHost: "Connecting to host on Wi-Fi…",
+    readyToJoin: "Ready to join",
+    yourName: "Your Name",
+    enterName: "Enter your name",
+    guest: "Guest",
+    joinBtn: "Join Game",
+    joinErr: "Could not join game",
+    connLost: "Lost connection to host. Check Wi-Fi and try again.",
+    waitingHost: "Waiting for Host to Start…",
+    keepTabOpen: "Keep this tab open — the board will appear automatically when the host taps Start Game.",
+    hostedByTop: "{0} • Hosted by {1}",
+    hostedByMeta: "Hosted by {0} • {1} ({2}×{3})",
+    joinedAs: "Joined as {0}",
+    seatLabel: "Seat {0}: {1}",
+    computerTag: "Computer ({0})",
+    youBrowser: "You (Browser)",
+    browserTag: "Browser",
+    hostApp: "Host App",
+    runningRejoin: "A match is currently running. Enter your name if you are rejoining.",
+    tilesLeftTurn: "{0} tiles left in bag • Turn #{1}",
+    youSuffix: " (You)",
+    turnBadge: "TURN",
+    pts: "{0} pts",
+    ptsPlus: "+{0} pts",
+    dismiss: "Dismiss",
+    zoomOut: "Zoom out",
+    zoomIn: "Zoom in",
+    reset: "Reset",
+    shuffle: "Shuffle",
+    across: "Across",
+    down: "Down",
+    undo: "Undo",
+    swap: "Swap",
+    swapCount: "Swap ({0})",
+    swapSelected: "Swap Selected",
+    pass: "Pass",
+    playWord: "Play Word",
+    playWordPts: "Play Word (+{0} pts)",
+    cancel: "Cancel",
+    close: "Close",
+    done: "Done",
+    gameFinished: "Game Finished",
+    previewValid: "{0} (+{1} pts) — Tap Play Word",
+    previewInvalid: "{0} • Tap a yellow tile to pick it up",
+    previewLoop: "Wrapped loop: tap Play Word to pick the reading",
+    swapHint: "Tap the letters you want to trade, then tap Swap Selected.",
+    yourTurnLast: "Your turn • Last: {0}",
+    yourTurnHint: "Your turn — tap a square then tap letters, or drag onto the board.",
+    waitingTurn: "Waiting for {0}'s turn… (You can still rearrange your tray or inspect tiles!)",
+    opponent: "Opponent",
+    undoFirstDir: "Undo tiles first to switch between Across and Down",
+    singleLineOnly: "Place letters on open squares in a single row or column",
+    blankPickerTitle: "Pick a Letter for Your Blank Tile",
+    loopTitle: "Choose Which Word You Meant",
+    moveNotValid: "Move not valid",
+    swapFailed: "Swap failed",
+    passTitle: "Skip Your Turn?",
+    passBody: "You won't score points this turn, and play will move to the next player.",
+    keepPlaying: "Keep Playing",
+    yesPass: "Yes, Pass",
+    passFailed: "Could not pass",
+    blankTileTitle: "Blank Tile \"{0}\" (0 pts)",
+    tileTitle: "Tile \"{0}\" ({1} pts)",
+    placedByTurn: "Placed by {0} • Turn #{1}",
+    wordMeta: "{0} • Turn #{1} • {2}",
+    blankLower: "blank",
+    fullRackBonus: "+{0} pts Full-Rack Bonus (Turn total: +{1} pts)",
+    noBreakdown: "No word breakdown available.",
+    overrideTitle: "Add or Ban a Word",
+    overrideBody: "Allow a house-rule word or ban a word for the rest of this game.",
+    typeWord: "Type word here",
+    banWord: "Ban Word",
+    allowWord: "Allow Word",
+    bannedWord: "Banned \"{0}\"",
+    addedWord: "Added \"{0}\"",
+    overrideFailed: "Override failed",
+    prefsTitle: "Display & Preferences",
+    languageLabel: "Language",
+    langAuto: "Browser Default",
+    lightBg: "Light Background",
+    light: "Light",
+    dark: "Dark",
+    highContrast: "High Contrast",
+    on: "ON",
+    off: "OFF",
+    textSize: "Text Size",
+    aiComments: "AI Comments",
+    errMoveNotInProgress: "This game is not active",
+    errMoveNotYourTurn: "It is not your turn right now",
+    errMoveNoTiles: "Place at least one tile on the board",
+    errMoveBlankNeedsSymbol: "Pick a letter for your blank tile",
+    errMoveSquareOccupied: "That square already has a tile",
+    errMoveNotSingleLine: "Place all tiles in a single row or column",
+    errMoveFirstStartZone: "First word must cover the center star (★)",
+    errMoveFirstMinTwo: "First word must be at least 2 tiles long",
+    errMoveMustConnect: "New tiles must connect to an existing word",
+    errMoveMustContiguous: "Tiles must form one connected line without gaps",
+    errMoveNoWords: "Play must form at least one word of 2+ tiles",
+    errMoveWordsInvalid: "Not in dictionary: {0}",
+    errMoveWordsBanned: "Banned word: {0}",
+    endReasonEmptiedRack: "{0} emptied their tray with an empty tile bag",
+    endReasonScoreless: "Ended after {0} consecutive scoreless turns",
+    endReasonResigned: "{0} resigned",
+    endReasonClock: "{0} ran out of time",
+    endReasonFinished: "Game finished",
+    bagLog: "Bag & Log",
+    bagHistoryTitle: "Tile Bag & Turn History",
+    tabTileBag: "Tile Bag ({0})",
+    tabTurnHistory: "Turns ({0})",
+    unseenSummary: "{0} unseen tiles ({1} in bag, {2} on opponent trays)",
+    unseenFinishedSummary: "{0} tiles remained in the bag",
+    historyEmpty: "No turns played yet",
+    historyPlay: "#{0} {1}: {2} (+{3} pts)",
+    historySwap: "#{0} {1} swapped {2} tile(s)",
+    historyPass: "#{0} {1} passed",
+    historyResign: "#{0} {1} resigned",
+    summaryTitle: "Match Summary",
+    summaryWinner: "Winner: {0}!",
+    summaryTie: "Tie Game: {0}!",
+    summaryStandings: "Final Standings",
+    summaryBestWord: "Best Word: {0} (+{1} pts) by {2}",
+    summaryTotalTurns: "Total Turns: {0}",
+    viewSummary: "View Summary",
+    inspectBoard: "Inspect Board",
+    blankSearchHint: "Search symbol or points (e.g. 3)",
+    blankGroupPts: "{0} pt tiles",
+    minimap: "Map",
+    turnChime: "Turn Chime",
+    spectateBtn: "Watch as Spectator (TV)",
+    spectateBadge: "Spectator",
+    spectateNotice: "Spectator view — watching live on Wi-Fi",
+    spectateJoinBtn: "Join as Player",
+    resign: "Resign",
+    resignTitle: "Resign Match?",
+    resignBody: "You will forfeit this game. Are you sure?",
+    yesResign: "Yes, Resign",
+    resignFailed: "Resign failed",
+    challengeBanner: "{0} played {1} (+{2} pts)",
+    challengeBtn: "Challenge"
+  },
+  es: {
+    pageTitle: "Competitive Words — Jugador Web Local",
+    appName: "Competitive Words",
+    localWebSub: "Jugador en Navegador Wi-Fi Local",
+    localWifiHost: "Anfitrión Wi-Fi Local",
+    words: "Palabras",
+    display: "Pantalla",
+    joinTitle: "Unirse a Partida Local",
+    connectingHost: "Conectando con el anfitrión por Wi-Fi…",
+    readyToJoin: "Listo para unirse",
+    yourName: "Tu Nombre",
+    enterName: "Escribe tu nombre",
+    guest: "Invitado",
+    joinBtn: "Unirse a la Partida",
+    joinErr: "No se pudo unir a la partida",
+    connLost: "Se perdió la conexión con el anfitrión. Comprueba el Wi-Fi e inténtalo de nuevo.",
+    waitingHost: "Esperando a que el anfitrión inicie…",
+    keepTabOpen: "Mantén esta pestaña abierta — el tablero aparecerá automáticamente cuando el anfitrión pulse Iniciar Partida.",
+    hostedByTop: "{0} • Anfitrión: {1}",
+    hostedByMeta: "Anfitrión: {0} • {1} ({2}×{3})",
+    joinedAs: "Unido como {0}",
+    seatLabel: "Jugador {0}: {1}",
+    computerTag: "Ordenador ({0})",
+    youBrowser: "Tú (Navegador)",
+    browserTag: "Navegador",
+    hostApp: "App Anfitrión",
+    runningRejoin: "Hay una partida en curso. Escribe tu nombre si te estás reconectando.",
+    tilesLeftTurn: "{0} fichas en la bolsa • Turno n.º {1}",
+    youSuffix: " (Tú)",
+    turnBadge: "TURNO",
+    pts: "{0} pts",
+    ptsPlus: "+{0} pts",
+    dismiss: "Cerrar",
+    zoomOut: "Alejar",
+    zoomIn: "Acercar",
+    reset: "Restablecer",
+    shuffle: "Barajar",
+    across: "Horizontal",
+    down: "Vertical",
+    undo: "Deshacer",
+    swap: "Cambiar",
+    swapCount: "Cambiar ({0})",
+    swapSelected: "Cambiar Seleccionadas",
+    pass: "Pasar",
+    playWord: "Jugar Palabra",
+    playWordPts: "Jugar Palabra (+{0} pts)",
+    cancel: "Cancelar",
+    close: "Cerrar",
+    done: "Listo",
+    gameFinished: "Partida Terminada",
+    previewValid: "{0} (+{1} pts) — Toca Jugar Palabra",
+    previewInvalid: "{0} • Toca una ficha amarilla para recogerla",
+    previewLoop: "Bucle cerrado: toca Jugar Palabra para elegir la lectura",
+    swapHint: "Toca las letras que quieres cambiar y luego toca Cambiar Seleccionadas.",
+    yourTurnLast: "Tu turno • Último: {0}",
+    yourTurnHint: "Tu turno — toca una casilla y luego letras, o arrastra al tablero.",
+    waitingTurn: "Esperando el turno de {0}… (Puedes reordenar tus fichas o inspeccionar el tablero.)",
+    opponent: "Oponente",
+    undoFirstDir: "Deshaz las fichas primero para cambiar entre Horizontal y Vertical",
+    singleLineOnly: "Coloca las letras en casillas libres de una sola fila o columna",
+    blankPickerTitle: "Elige una Letra para tu Comodín",
+    loopTitle: "Elige Qué Palabra Querías Formar",
+    moveNotValid: "Jugada no válida",
+    swapFailed: "No se pudo cambiar",
+    passTitle: "¿Pasar tu Turno?",
+    passBody: "No sumarás puntos este turno y jugará el siguiente jugador.",
+    keepPlaying: "Seguir Jugando",
+    yesPass: "Sí, Pasar",
+    passFailed: "No se pudo pasar",
+    blankTileTitle: "Comodín «{0}» (0 pts)",
+    tileTitle: "Ficha «{0}» ({1} pts)",
+    placedByTurn: "Colocada por {0} • Turno n.º {1}",
+    wordMeta: "{0} • Turno n.º {1} • {2}",
+    blankLower: "comodín",
+    fullRackBonus: "+{0} pts de bonificación de atril completo (Total: +{1} pts)",
+    noBreakdown: "No hay desglose disponible.",
+    overrideTitle: "Añadir o Prohibir Palabra",
+    overrideBody: "Permite una palabra casera o prohíbe una palabra para el resto de la partida.",
+    typeWord: "Escribe la palabra aquí",
+    banWord: "Prohibir",
+    allowWord: "Permitir",
+    bannedWord: "Prohibida «{0}»",
+    addedWord: "Añadida «{0}»",
+    overrideFailed: "Error al actualizar palabra",
+    prefsTitle: "Pantalla y Preferencias",
+    languageLabel: "Idioma",
+    langAuto: "Idioma del Navegador",
+    lightBg: "Fondo Claro",
+    light: "Claro",
+    dark: "Oscuro",
+    highContrast: "Alto Contraste",
+    on: "SÍ",
+    off: "NO",
+    textSize: "Tamaño de Texto",
+    aiComments: "Comentarios de la IA",
+    errMoveNotInProgress: "Esta partida no está activa",
+    errMoveNotYourTurn: "Ahora no es tu turno",
+    errMoveNoTiles: "Coloca al menos una ficha en el tablero",
+    errMoveBlankNeedsSymbol: "Elige una letra para tu ficha comodín",
+    errMoveSquareOccupied: "Esa casilla ya tiene una ficha",
+    errMoveNotSingleLine: "Coloca todas las fichas en una sola fila o columna",
+    errMoveFirstStartZone: "La primera palabra debe cubrir la estrella central (★)",
+    errMoveFirstMinTwo: "La primera palabra debe tener al menos 2 fichas",
+    errMoveMustConnect: "Las fichas nuevas deben conectarse con una palabra existente",
+    errMoveMustContiguous: "Las fichas deben formar una línea continua sin huecos",
+    errMoveNoWords: "La jugada debe formar al menos una palabra de 2+ fichas",
+    errMoveWordsInvalid: "No está en el diccionario: {0}",
+    errMoveWordsBanned: "Palabra prohibida: {0}",
+    endReasonEmptiedRack: "{0} vació su atril con la bolsa vacía",
+    endReasonScoreless: "Finalizó tras {0} turnos seguidos sin puntos",
+    endReasonResigned: "{0} se rindió",
+    endReasonClock: "{0} se quedó sin tiempo",
+    endReasonFinished: "Partida terminada",
+    bagLog: "Bolsa e Hist.",
+    bagHistoryTitle: "Bolsa de Fichas e Historial",
+    tabTileBag: "Bolsa ({0})",
+    tabTurnHistory: "Turnos ({0})",
+    unseenSummary: "{0} fichas sin ver ({1} en bolsa, {2} en atriles rivales)",
+    unseenFinishedSummary: "Quedaron {0} fichas en la bolsa",
+    historyEmpty: "Aún no se ha jugado ningún turno",
+    historyPlay: "#{0} {1}: {2} (+{3} pts)",
+    historySwap: "#{0} {1} cambió {2} ficha(s)",
+    historyPass: "#{0} {1} pasó",
+    historyResign: "#{0} {1} se rindió",
+    summaryTitle: "Resumen de la Partida",
+    summaryWinner: "¡Ganador: {0}!",
+    summaryTie: "¡Empate: {0}!",
+    summaryStandings: "Clasificación Final",
+    summaryBestWord: "Mejor palabra: {0} (+{1} pts) de {2}",
+    summaryTotalTurns: "Turnos totales: {0}",
+    viewSummary: "Ver Resumen",
+    inspectBoard: "Ver Tablero",
+    blankSearchHint: "Buscar símbolo o puntos (ej. 3)",
+    blankGroupPts: "Fichas de {0} pt",
+    minimap: "Mapa",
+    turnChime: "Aviso de Turno",
+    spectateBtn: "Ver como Espectador (TV)",
+    spectateBadge: "Espectador",
+    spectateNotice: "Vista de espectador — viendo en vivo por Wi-Fi",
+    spectateJoinBtn: "Unirse como Jugador",
+    resign: "Rendirse",
+    resignTitle: "¿Rendirse en la partida?",
+    resignBody: "Perderás esta partida por abandono. ¿Seguro?",
+    yesResign: "Sí, Rendirse",
+    resignFailed: "Error al rendirse",
+    challengeBanner: "{0} jugó {1} (+{2} pts)",
+    challengeBtn: "Impugnar"
+  },
+  fr: {
+    pageTitle: "Competitive Words — Joueur Web Local",
+    appName: "Competitive Words",
+    localWebSub: "Joueur Navigateur Wi-Fi Local",
+    localWifiHost: "Hôte Wi-Fi Local",
+    words: "Mots",
+    display: "Affichage",
+    joinTitle: "Rejoindre la Partie Locale",
+    connectingHost: "Connexion à l'hôte en Wi-Fi…",
+    readyToJoin: "Prêt à rejoindre",
+    yourName: "Votre Nom",
+    enterName: "Saisissez votre nom",
+    guest: "Invité",
+    joinBtn: "Rejoindre la Partie",
+    joinErr: "Impossible de rejoindre la partie",
+    connLost: "Connexion perdue avec l'hôte. Vérifiez le Wi-Fi et réessayez.",
+    waitingHost: "En attente du lancement par l'hôte…",
+    keepTabOpen: "Gardez cet onglet ouvert — le plateau apparaîtra dès que l'hôte lancera la partie.",
+    hostedByTop: "{0} • Hébergé par {1}",
+    hostedByMeta: "Hébergé par {0} • {1} ({2}×{3})",
+    joinedAs: "Connecté en tant que {0}",
+    seatLabel: "Joueur {0} : {1}",
+    computerTag: "Ordinateur ({0})",
+    youBrowser: "Vous (Navigateur)",
+    browserTag: "Navigateur",
+    hostApp: "App Hôte",
+    runningRejoin: "Une partie est en cours. Entrez votre nom si vous vous reconnectez.",
+    tilesLeftTurn: "{0} lettres dans le sac • Tour n°{1}",
+    youSuffix: " (Vous)",
+    turnBadge: "TOUR",
+    pts: "{0} pts",
+    ptsPlus: "+{0} pts",
+    dismiss: "Fermer",
+    zoomOut: "Dézoomer",
+    zoomIn: "Zoomer",
+    reset: "Réinitialiser",
+    shuffle: "Mélanger",
+    across: "Horizontal",
+    down: "Vertical",
+    undo: "Annuler",
+    swap: "Échanger",
+    swapCount: "Échanger ({0})",
+    swapSelected: "Échanger la Sélection",
+    pass: "Passer",
+    playWord: "Jouer le Mot",
+    playWordPts: "Jouer le Mot (+{0} pts)",
+    cancel: "Annuler",
+    close: "Fermer",
+    done: "Terminé",
+    gameFinished: "Partie Terminée",
+    previewValid: "{0} (+{1} pts) — Touchez Jouer le Mot",
+    previewInvalid: "{0} • Touchez une lettre jaune pour la reprendre",
+    previewLoop: "Boucle fermée : touchez Jouer le Mot pour choisir la lecture",
+    swapHint: "Touchez les lettres à échanger puis touchez Échanger la Sélection.",
+    yourTurnLast: "Votre tour • Dernier : {0}",
+    yourTurnHint: "Votre tour — touchez une case puis vos lettres, ou glissez-les sur le plateau.",
+    waitingTurn: "En attente du tour de {0}… (Vous pouvez réorganiser votre chevalet ou inspecter le plateau.)",
+    opponent: "Adversaire",
+    undoFirstDir: "Annulez d'abord les lettres pour basculer entre Horizontal et Vertical",
+    singleLineOnly: "Placez les lettres sur des cases libres d'une même ligne ou colonne",
+    blankPickerTitle: "Choisissez une Lettre pour le Joker",
+    loopTitle: "Choisissez le Mot Voulu",
+    moveNotValid: "Coup non valide",
+    swapFailed: "Échec de l'échange",
+    passTitle: "Passer Votre Tour ?",
+    passBody: "Vous ne marquerez aucun point ce tour et ce sera au joueur suivant.",
+    keepPlaying: "Continuer",
+    yesPass: "Oui, Passer",
+    passFailed: "Impossible de passer",
+    blankTileTitle: "Joker « {0} » (0 pt)",
+    tileTitle: "Lettre « {0} » ({1} pts)",
+    placedByTurn: "Posée par {0} • Tour n°{1}",
+    wordMeta: "{0} • Tour n°{1} • {2}",
+    blankLower: "joker",
+    fullRackBonus: "+{0} pts bonus chevalet vide (Total tour : +{1} pts)",
+    noBreakdown: "Aucun détail disponible.",
+    overrideTitle: "Ajouter ou Interdire un Mot",
+    overrideBody: "Autorisez un mot maison ou interdisez un mot pour le reste de la partie.",
+    typeWord: "Tapez le mot ici",
+    banWord: "Interdire",
+    allowWord: "Autoriser",
+    bannedWord: "« {0} » interdit",
+    addedWord: "« {0} » autorisé",
+    overrideFailed: "Échec de la mise à jour",
+    prefsTitle: "Affichage et Préférences",
+    languageLabel: "Langue",
+    langAuto: "Langue du Navigateur",
+    lightBg: "Fond Clair",
+    light: "Clair",
+    dark: "Sombre",
+    highContrast: "Contraste Élevé",
+    on: "OUI",
+    off: "NON",
+    textSize: "Taille du Texte",
+    aiComments: "Commentaires de l'IA",
+    errMoveNotInProgress: "Cette partie n'est pas en cours",
+    errMoveNotYourTurn: "Ce n'est pas votre tour",
+    errMoveNoTiles: "Placez au moins une tuile sur le plateau",
+    errMoveBlankNeedsSymbol: "Choisissez une lettre pour votre joker",
+    errMoveSquareOccupied: "Cette case contient déjà une tuile",
+    errMoveNotSingleLine: "Placez toutes les tuiles sur une même ligne ou colonne",
+    errMoveFirstStartZone: "Le premier mot doit couvrir l'étoile centrale (★)",
+    errMoveFirstMinTwo: "Le premier mot doit compter au moins 2 tuiles",
+    errMoveMustConnect: "Les nouvelles tuiles doivent toucher un mot existant",
+    errMoveMustContiguous: "Les tuiles doivent former une ligne continue sans trou",
+    errMoveNoWords: "Le coup doit former au moins un mot de 2+ tuiles",
+    errMoveWordsInvalid: "Absent du dictionnaire : {0}",
+    errMoveWordsBanned: "Mot interdit : {0}",
+    endReasonEmptiedRack: "{0} a vidé son chevalet avec le sac vide",
+    endReasonScoreless: "Terminée après {0} tours consécutifs sans point",
+    endReasonResigned: "{0} a abandonné",
+    endReasonClock: "{0} n'a plus de temps",
+    endReasonFinished: "Partie terminée",
+    bagLog: "Sac & Tours",
+    bagHistoryTitle: "Sac de Tuiles et Historique",
+    tabTileBag: "Sac ({0})",
+    tabTurnHistory: "Tours ({0})",
+    unseenSummary: "{0} tuiles non vues ({1} dans le sac, {2} chez les adversaires)",
+    unseenFinishedSummary: "{0} tuiles sont restées dans le sac",
+    historyEmpty: "Aucun tour joué pour l'instant",
+    historyPlay: "#{0} {1} : {2} (+{3} pts)",
+    historySwap: "#{0} {1} a échangé {2} tuile(s)",
+    historyPass: "#{0} {1} a passé",
+    historyResign: "#{0} {1} a abandonné",
+    summaryTitle: "Résumé de la Partie",
+    summaryWinner: "Vainqueur : {0} !",
+    summaryTie: "Égalité : {0} !",
+    summaryStandings: "Classement Final",
+    summaryBestWord: "Meilleur mot : {0} (+{1} pts) par {2}",
+    summaryTotalTurns: "Nombre de tours : {0}",
+    viewSummary: "Voir Résumé",
+    inspectBoard: "Voir le Plateau",
+    blankSearchHint: "Chercher un symbole ou des points (ex. 3)",
+    blankGroupPts: "Tuiles à {0} pt",
+    minimap: "Carte",
+    turnChime: "Son de Tour",
+    spectateBtn: "Regarder en Spectateur (TV)",
+    spectateBadge: "Spectateur",
+    spectateNotice: "Mode spectateur — diffusion en direct en Wi-Fi",
+    spectateJoinBtn: "Rejoindre comme Joueur",
+    resign: "Abandonner",
+    resignTitle: "Abandonner la partie ?",
+    resignBody: "Vous déclarerez forfait pour cette partie. Continuer ?",
+    yesResign: "Oui, Abandonner",
+    resignFailed: "Échec de l’abandon",
+    challengeBanner: "{0} a joué {1} (+{2} pts)",
+    challengeBtn: "Contester"
+  },
+  de: {
+    pageTitle: "Competitive Words — Lokaler Web-Spieler",
+    appName: "Competitive Words",
+    localWebSub: "Lokaler WLAN-Browser-Spieler",
+    localWifiHost: "Lokaler WLAN-Host",
+    words: "Wörter",
+    display: "Anzeige",
+    joinTitle: "Lokalem Spiel Beitreten",
+    connectingHost: "Verbinde mit Host im WLAN…",
+    readyToJoin: "Bereit zum Beitreten",
+    yourName: "Dein Name",
+    enterName: "Namen eingeben",
+    guest: "Gast",
+    joinBtn: "Spiel Beitreten",
+    joinErr: "Beitritt nicht möglich",
+    connLost: "Verbindung zum Host verloren. Prüfe das WLAN und versuche es erneut.",
+    waitingHost: "Warte auf Spielstart durch den Host…",
+    keepTabOpen: "Lass diesen Tab offen — das Brett erscheint automatisch, sobald der Host startet.",
+    hostedByTop: "{0} • Host: {1}",
+    hostedByMeta: "Host: {0} • {1} ({2}×{3})",
+    joinedAs: "Beigetreten als {0}",
+    seatLabel: "Platz {0}: {1}",
+    computerTag: "Computer ({0})",
+    youBrowser: "Du (Browser)",
+    browserTag: "Browser",
+    hostApp: "Host-App",
+    runningRejoin: "Ein Spiel läuft bereits. Gib deinen Namen ein, um wieder beizutreten.",
+    tilesLeftTurn: "{0} Steine im Beutel • Zug Nr. {1}",
+    youSuffix: " (Du)",
+    turnBadge: "ZUG",
+    pts: "{0} Pkt.",
+    ptsPlus: "+{0} Pkt.",
+    dismiss: "Schließen",
+    zoomOut: "Verkleinern",
+    zoomIn: "Vergrößern",
+    reset: "Zurücksetzen",
+    shuffle: "Mischen",
+    across: "Waagerecht",
+    down: "Senkrecht",
+    undo: "Rückgängig",
+    swap: "Tauschen",
+    swapCount: "Tauschen ({0})",
+    swapSelected: "Auswahl Tauschen",
+    pass: "Passen",
+    playWord: "Wort Legen",
+    playWordPts: "Wort Legen (+{0} Pkt.)",
+    cancel: "Abbrechen",
+    close: "Schließen",
+    done: "Fertig",
+    gameFinished: "Spiel Beendet",
+    previewValid: "{0} (+{1} Pkt.) — Tippe auf Wort Legen",
+    previewInvalid: "{0} • Tippe auf einen gelben Stein zum Aufnehmen",
+    previewLoop: "Geschlossene Schleife: tippe auf Wort Legen zur Auswahl",
+    swapHint: "Tippe die Buchstaben zum Tauschen an und dann auf Auswahl Tauschen.",
+    yourTurnLast: "Dein Zug • Zuletzt: {0}",
+    yourTurnHint: "Dein Zug — tippe auf ein Feld und dann auf Buchstaben oder ziehe sie aufs Brett.",
+    waitingTurn: "Warte auf {0}s Zug… (Du kannst deine Steine ordnen oder gespielte Steine prüfen.)",
+    opponent: "Gegner",
+    undoFirstDir: "Nimm erst alle Steine zurück, um die Richtung zu wechseln",
+    singleLineOnly: "Lege Buchstaben nur auf freie Felder in einer Zeile oder Spalte",
+    blankPickerTitle: "Buchstabe für den Joker Wählen",
+    loopTitle: "Gewünschtes Wort Wählen",
+    moveNotValid: "Ungültiger Zug",
+    swapFailed: "Tausch fehlgeschlagen",
+    passTitle: "Zug Aussetzen?",
+    passBody: "Du erhältst in diesem Zug keine Punkte und der nächste Spieler ist dran.",
+    keepPlaying: "Weiterspielen",
+    yesPass: "Ja, Passen",
+    passFailed: "Passen fehlgeschlagen",
+    blankTileTitle: "Joker „{0}“ (0 Pkt.)",
+    tileTitle: "Stein „{0}“ ({1} Pkt.)",
+    placedByTurn: "Gelegt von {0} • Zug Nr. {1}",
+    wordMeta: "{0} • Zug Nr. {1} • {2}",
+    blankLower: "Joker",
+    fullRackBonus: "+{0} Pkt. Bonus für alle Steine (Zug gesamt: +{1} Pkt.)",
+    noBreakdown: "Keine Wortaufschlüsselung verfügbar.",
+    overrideTitle: "Wort Erlauben oder Sperren",
+    overrideBody: "Erlaube ein eigenes Wort oder sperre ein Wort für den Rest der Partie.",
+    typeWord: "Wort hier eingeben",
+    banWord: "Sperren",
+    allowWord: "Erlauben",
+    bannedWord: "„{0}“ gesperrt",
+    addedWord: "„{0}“ erlaubt",
+    overrideFailed: "Änderung fehlgeschlagen",
+    prefsTitle: "Anzeige & Einstellungen",
+    languageLabel: "Sprache",
+    langAuto: "Browser-Standard",
+    lightBg: "Heller Hintergrund",
+    light: "Hell",
+    dark: "Dunkel",
+    highContrast: "Hoher Kontrast",
+    on: "AN",
+    off: "AUS",
+    textSize: "Textgröße",
+    aiComments: "KI-Kommentare",
+    errMoveNotInProgress: "Diese Partie läuft nicht",
+    errMoveNotYourTurn: "Du bist gerade nicht am Zug",
+    errMoveNoTiles: "Lege mindestens einen Stein auf das Brett",
+    errMoveBlankNeedsSymbol: "Wähle einen Buchstaben für den Joker",
+    errMoveSquareOccupied: "Dieses Feld ist bereits belegt",
+    errMoveNotSingleLine: "Lege alle Steine in einer Reihe oder Spalte",
+    errMoveFirstStartZone: "Das erste Wort muss den mittleren Stern (★) abdecken",
+    errMoveFirstMinTwo: "Das erste Wort muss mindestens 2 Steine lang sein",
+    errMoveMustConnect: "Neue Steine müssen an ein bestehendes Wort anlegen",
+    errMoveMustContiguous: "Steine müssen eine durchgehende Linie ohne Lücken bilden",
+    errMoveNoWords: "Der Zug muss mindestens ein Wort aus 2+ Steinen bilden",
+    errMoveWordsInvalid: "Nicht im Wörterbuch: {0}",
+    errMoveWordsBanned: "Gesperrtes Wort: {0}",
+    endReasonEmptiedRack: "{0} hat die Ablage bei leerem Beutel geleert",
+    endReasonScoreless: "Beendet nach {0} punktlosen Zügen in Folge",
+    endReasonResigned: "{0} hat aufgegeben",
+    endReasonClock: "{0} hat keine Zeit mehr",
+    endReasonFinished: "Partie beendet",
+    bagLog: "Beutel & Verlauf",
+    bagHistoryTitle: "Beutel & Zugverlauf",
+    tabTileBag: "Beutel ({0})",
+    tabTurnHistory: "Züge ({0})",
+    unseenSummary: "{0} ungesehene Steine ({1} im Beutel, {2} bei Gegnern)",
+    unseenFinishedSummary: "{0} Steine verblieben im Beutel",
+    historyEmpty: "Noch keine Züge gespielt",
+    historyPlay: "#{0} {1}: {2} (+{3} Pkt.)",
+    historySwap: "#{0} {1} tauschte {2} Stein(e)",
+    historyPass: "#{0} {1} hat gepasst",
+    historyResign: "#{0} {1} hat aufgegeben",
+    summaryTitle: "Spielübersicht",
+    summaryWinner: "Sieger: {0}!",
+    summaryTie: "Unentschieden: {0}!",
+    summaryStandings: "Endstand",
+    summaryBestWord: "Bestes Wort: {0} (+{1} Pkt.) von {2}",
+    summaryTotalTurns: "Züge insgesamt: {0}",
+    viewSummary: "Übersicht",
+    inspectBoard: "Brett ansehen",
+    blankSearchHint: "Symbol oder Punkte suchen (z. B. 3)",
+    blankGroupPts: "{0}-Pkt.-Steine",
+    minimap: "Karte",
+    turnChime: "Zug-Signalton",
+    spectateBtn: "Als Zuschauer ansehen (TV)",
+    spectateBadge: "Zuschauer",
+    spectateNotice: "Zuschauermodus — live im WLAN",
+    spectateJoinBtn: "Als Spieler beitreten",
+    resign: "Aufgeben",
+    resignTitle: "Partie aufgeben?",
+    resignBody: "Du gibst dieses Spiel verloren. Bist du sicher?",
+    yesResign: "Ja, Aufgeben",
+    resignFailed: "Aufgeben fehlgeschlagen",
+    challengeBanner: "{0} spielte {1} (+{2} Pkt.)",
+    challengeBtn: "Anfechten"
+  },
+  it: {
+    pageTitle: "Competitive Words — Giocatore Web Locale",
+    appName: "Competitive Words",
+    localWebSub: "Giocatore Browser Wi-Fi Locale",
+    localWifiHost: "Host Wi-Fi Locale",
+    words: "Parole",
+    display: "Schermo",
+    joinTitle: "Unisciti alla Partita Locale",
+    connectingHost: "Connessione all'host su Wi-Fi…",
+    readyToJoin: "Pronto a partecipare",
+    yourName: "Il Tuo Nome",
+    enterName: "Inserisci il tuo nome",
+    guest: "Ospite",
+    joinBtn: "Entra in Partita",
+    joinErr: "Impossibile unirsi alla partita",
+    connLost: "Connessione persa con l'host. Controlla il Wi-Fi e riprova.",
+    waitingHost: "In attesa che l'host avvii…",
+    keepTabOpen: "Tieni aperta questa scheda — la plancia apparirà automaticamente all'avvio.",
+    hostedByTop: "{0} • Host: {1}",
+    hostedByMeta: "Host: {0} • {1} ({2}×{3})",
+    joinedAs: "Connesso come {0}",
+    seatLabel: "Posto {0}: {1}",
+    computerTag: "Computer ({0})",
+    youBrowser: "Tu (Browser)",
+    browserTag: "Browser",
+    hostApp: "App Host",
+    runningRejoin: "Una partita è già in corso. Inserisci il tuo nome per rientrare.",
+    tilesLeftTurn: "{0} tessere nel sacchetto • Turno n. {1}",
+    youSuffix: " (Tu)",
+    turnBadge: "TURNO",
+    pts: "{0} pt",
+    ptsPlus: "+{0} pt",
+    dismiss: "Chiudi",
+    zoomOut: "Riduci",
+    zoomIn: "Ingrandisci",
+    reset: "Ripristina",
+    shuffle: "Mescola",
+    across: "Orizzontale",
+    down: "Verticale",
+    undo: "Annulla",
+    swap: "Cambia",
+    swapCount: "Cambia ({0})",
+    swapSelected: "Cambia Selezionate",
+    pass: "Passa",
+    playWord: "Gioca Parola",
+    playWordPts: "Gioca Parola (+{0} pt)",
+    cancel: "Annulla",
+    close: "Chiudi",
+    done: "Fatto",
+    gameFinished: "Partita Terminata",
+    previewValid: "{0} (+{1} pt) — Tocca Gioca Parola",
+    previewInvalid: "{0} • Tocca una tessera gialla per riprenderla",
+    previewLoop: "Anello chiuso: tocca Gioca Parola per scegliere la lettura",
+    swapHint: "Tocca le lettere da cambiare e poi tocca Cambia Selezionate.",
+    yourTurnLast: "Tocca a te • Ultima: {0}",
+    yourTurnHint: "Tocca a te — tocca una casella poi le lettere, o trascinale sulla plancia.",
+    waitingTurn: "In attesa del turno di {0}… (Puoi riordinare il leggio o ispezionare le tessere.)",
+    opponent: "Avversario",
+    undoFirstDir: "Annulla prima le tessere per passare da Orizzontale a Verticale",
+    singleLineOnly: "Posiziona le lettere su caselle libere in una sola riga o colonna",
+    blankPickerTitle: "Scegli una Lettera per il Jolly",
+    loopTitle: "Scegli la Parola Intesa",
+    moveNotValid: "Mossa non valida",
+    swapFailed: "Cambio non riuscito",
+    passTitle: "Passare il Turno?",
+    passBody: "Non farai punti in questo turno e toccherà al prossimo giocatore.",
+    keepPlaying: "Continua",
+    yesPass: "Sì, Passa",
+    passFailed: "Impossibile passare",
+    blankTileTitle: "Jolly «{0}» (0 pt)",
+    tileTitle: "Tessera «{0}» ({1} pt)",
+    placedByTurn: "Piazzata da {0} • Turno n. {1}",
+    wordMeta: "{0} • Turno n. {1} • {2}",
+    blankLower: "jolly",
+    fullRackBonus: "+{0} pt bonus leggio completo (Totale turno: +{1} pt)",
+    noBreakdown: "Nessun dettaglio disponibile.",
+    overrideTitle: "Aggiungi o Vieta Parola",
+    overrideBody: "Consenti una parola personalizzata o vietala per il resto della partita.",
+    typeWord: "Scrivi la parola qui",
+    banWord: "Vieta",
+    allowWord: "Consenti",
+    bannedWord: "«{0}» vietata",
+    addedWord: "«{0}» consentita",
+    overrideFailed: "Aggiornamento non riuscito",
+    prefsTitle: "Schermo e Preferenze",
+    languageLabel: "Lingua",
+    langAuto: "Lingua del Browser",
+    lightBg: "Sfondo Chiaro",
+    light: "Chiaro",
+    dark: "Scuro",
+    highContrast: "Alto Contrasto",
+    on: "SÌ",
+    off: "NO",
+    textSize: "Dimensione Testo",
+    aiComments: "Commenti dell'IA",
+    errMoveNotInProgress: "Questa partita non è attiva",
+    errMoveNotYourTurn: "Non è il tuo turno adesso",
+    errMoveNoTiles: "Posiziona almeno una tessera sul tabellone",
+    errMoveBlankNeedsSymbol: "Scegli una lettera per la tessera jolly",
+    errMoveSquareOccupied: "Quella casella ha già una tessera",
+    errMoveNotSingleLine: "Posiziona tutte le tessere in una sola riga o colonna",
+    errMoveFirstStartZone: "La prima parola deve coprire la stella centrale (★)",
+    errMoveFirstMinTwo: "La prima parola deve avere almeno 2 tessere",
+    errMoveMustConnect: "Le nuove tessere devono collegarsi a una parola esistente",
+    errMoveMustContiguous: "Le tessere devono formare una linea continua senza spazi",
+    errMoveNoWords: "La mossa deve formare almeno una parola di 2+ tessere",
+    errMoveWordsInvalid: "Non presente nel dizionario: {0}",
+    errMoveWordsBanned: "Parola vietata: {0}",
+    endReasonEmptiedRack: "{0} ha svuotato il leggio con il sacchetto vuoto",
+    endReasonScoreless: "Terminata dopo {0} turni consecutivi senza punti",
+    endReasonResigned: "{0} si è arreso",
+    endReasonClock: "{0} ha esaurito il tempo",
+    endReasonFinished: "Partita terminata",
+    bagLog: "Sacchetto",
+    bagHistoryTitle: "Sacchetto e Cronologia Turni",
+    tabTileBag: "Sacchetto ({0})",
+    tabTurnHistory: "Turni ({0})",
+    unseenSummary: "{0} tessere non viste ({1} nel sacchetto, {2} agli avversari)",
+    unseenFinishedSummary: "{0} tessere rimaste nel sacchetto",
+    historyEmpty: "Nessun turno giocato ancora",
+    historyPlay: "#{0} {1}: {2} (+{3} pt)",
+    historySwap: "#{0} {1} ha cambiato {2} tessera/e",
+    historyPass: "#{0} {1} ha passato",
+    historyResign: "#{0} {1} si è arreso",
+    summaryTitle: "Riepilogo Partita",
+    summaryWinner: "Vincitore: {0}!",
+    summaryTie: "Pareggio: {0}!",
+    summaryStandings: "Classifica Finale",
+    summaryBestWord: "Parola migliore: {0} (+{1} pt) di {2}",
+    summaryTotalTurns: "Turni totali: {0}",
+    viewSummary: "Vedi Riepilogo",
+    inspectBoard: "Esamina Plancia",
+    blankSearchHint: "Cerca simbolo o punti (es. 3)",
+    blankGroupPts: "Tessere da {0} pt",
+    minimap: "Mappa",
+    turnChime: "Suono Turno",
+    spectateBtn: "Guarda come Spettatore (TV)",
+    spectateBadge: "Spettatore",
+    spectateNotice: "Vista spettatore — partita in diretta via Wi-Fi",
+    spectateJoinBtn: "Unisciti come Giocatore",
+    resign: "Arrenditi",
+    resignTitle: "Abbandonare la partita?",
+    resignBody: "Perderai questa partita a tavolino. Sei sicuro?",
+    yesResign: "Sì, Arrenditi",
+    resignFailed: "Abbandono non riuscito",
+    challengeBanner: "{0} ha giocato {1} (+{2} pt)",
+    challengeBtn: "Contesta"
+  },
+  pt: {
+    pageTitle: "Competitive Words — Jogador Web Local",
+    appName: "Competitive Words",
+    localWebSub: "Jogador no Navegador Wi-Fi Local",
+    localWifiHost: "Anfitrião Wi-Fi Local",
+    words: "Palavras",
+    display: "Tela",
+    joinTitle: "Entrar na Partida Local",
+    connectingHost: "Conectando ao anfitrião no Wi-Fi…",
+    readyToJoin: "Pronto para entrar",
+    yourName: "Seu Nome",
+    enterName: "Digite seu nome",
+    guest: "Convidado",
+    joinBtn: "Entrar no Jogo",
+    joinErr: "Não foi possível entrar",
+    connLost: "Conexão perdida com o anfitrião. Verifique o Wi-Fi e tente novamente.",
+    waitingHost: "Aguardando o anfitrião iniciar…",
+    keepTabOpen: "Mantenha esta aba aberta — o tabuleiro aparecerá quando o anfitrião tocar em Iniciar.",
+    hostedByTop: "{0} • Anfitrião: {1}",
+    hostedByMeta: "Anfitrião: {0} • {1} ({2}×{3})",
+    joinedAs: "Conectado como {0}",
+    seatLabel: "Jogador {0}: {1}",
+    computerTag: "Computador ({0})",
+    youBrowser: "Você (Navegador)",
+    browserTag: "Navegador",
+    hostApp: "App Anfitrião",
+    runningRejoin: "Uma partida está em andamento. Digite seu nome se estiver voltando.",
+    tilesLeftTurn: "{0} peças no saco • Turno nº {1}",
+    youSuffix: " (Você)",
+    turnBadge: "VEZ",
+    pts: "{0} pts",
+    ptsPlus: "+{0} pts",
+    dismiss: "Dispensar",
+    zoomOut: "Diminuir zoom",
+    zoomIn: "Aumentar zoom",
+    reset: "Redefinir",
+    shuffle: "Embaralhar",
+    across: "Horizontal",
+    down: "Vertical",
+    undo: "Desfazer",
+    swap: "Trocar",
+    swapCount: "Trocar ({0})",
+    swapSelected: "Trocar Selecionadas",
+    pass: "Passar",
+    playWord: "Jogar Palavra",
+    playWordPts: "Jogar Palavra (+{0} pts)",
+    cancel: "Cancelar",
+    close: "Fechar",
+    done: "Concluído",
+    gameFinished: "Partida Encerrada",
+    previewValid: "{0} (+{1} pts) — Toque em Jogar Palavra",
+    previewInvalid: "{0} • Toque em uma peça amarela para recolhê-la",
+    previewLoop: "Ciclo contínuo: toque em Jogar Palavra para escolher a leitura",
+    swapHint: "Toque nas letras que deseja trocar e depois em Trocar Selecionadas.",
+    yourTurnLast: "Sua vez • Última: {0}",
+    yourTurnHint: "Sua vez — toque em uma casa e nas letras, ou arraste para o tabuleiro.",
+    waitingTurn: "Aguardando a vez de {0}… (Você pode reorganizar sua bandeja ou inspecionar peças.)",
+    opponent: "Oponente",
+    undoFirstDir: "Desfaça as peças primeiro para alternar entre Horizontal e Vertical",
+    singleLineOnly: "Coloque letras em casas livres de uma única linha ou coluna",
+    blankPickerTitle: "Escolha uma Letra para o Curinga",
+    loopTitle: "Escolha Qual Palavra Você Quis",
+    moveNotValid: "Jogada inválida",
+    swapFailed: "Falha ao trocar",
+    passTitle: "Passar a Vez?",
+    passBody: "Você não marcará pontos neste turno e a vez passará ao próximo jogador.",
+    keepPlaying: "Continuar Jogando",
+    yesPass: "Sim, Passar",
+    passFailed: "Não foi possível passar",
+    blankTileTitle: "Curinga «{0}» (0 pts)",
+    tileTitle: "Peça «{0}» ({1} pts)",
+    placedByTurn: "Colocada por {0} • Turno nº {1}",
+    wordMeta: "{0} • Turno nº {1} • {2}",
+    blankLower: "curinga",
+    fullRackBonus: "+{0} pts bônus de bandeja completa (Total: +{1} pts)",
+    noBreakdown: "Detalhamento indisponível.",
+    overrideTitle: "Adicionar ou Banir Palavra",
+    overrideBody: "Permita uma palavra da casa ou bana uma palavra até o fim da partida.",
+    typeWord: "Digite a palavra aqui",
+    banWord: "Banir",
+    allowWord: "Permitir",
+    bannedWord: "«{0}» banida",
+    addedWord: "«{0}» adicionada",
+    overrideFailed: "Falha ao atualizar palavra",
+    prefsTitle: "Tela e Preferências",
+    languageLabel: "Idioma",
+    langAuto: "Padrão do Navegador",
+    lightBg: "Fundo Claro",
+    light: "Claro",
+    dark: "Escuro",
+    highContrast: "Alto Contraste",
+    on: "LIG",
+    off: "DESL",
+    textSize: "Tamanho do Texto",
+    aiComments: "Comentários da IA",
+    errMoveNotInProgress: "Esta partida não está ativa",
+    errMoveNotYourTurn: "Não é a sua vez agora",
+    errMoveNoTiles: "Coloque pelo menos uma peça no tabuleiro",
+    errMoveBlankNeedsSymbol: "Escolha uma letra para o curinga",
+    errMoveSquareOccupied: "Esta casa já tem uma peça",
+    errMoveNotSingleLine: "Coloque todas as peças na mesma linha ou coluna",
+    errMoveFirstStartZone: "A primeira palavra deve cobrir a estrela central (★)",
+    errMoveFirstMinTwo: "A primeira palavra deve ter pelo menos 2 peças",
+    errMoveMustConnect: "As novas peças devem conectar-se a uma palavra existente",
+    errMoveMustContiguous: "As peças devem formar uma linha contínua sem espaços",
+    errMoveNoWords: "A jogada deve formar pelo menos uma palavra de 2+ peças",
+    errMoveWordsInvalid: "Não está no dicionário: {0}",
+    errMoveWordsBanned: "Palavra banida: {0}",
+    endReasonEmptiedRack: "{0} esvaziou o suporte com o saco vazio",
+    endReasonScoreless: "Encerrada após {0} turnos seguidos sem pontos",
+    endReasonResigned: "{0} desistiu",
+    endReasonClock: "{0} ficou sem tempo",
+    endReasonFinished: "Partida encerrada",
+    bagLog: "Saco e Hist.",
+    bagHistoryTitle: "Saco de Peças e Histórico",
+    tabTileBag: "Saco ({0})",
+    tabTurnHistory: "Turnos ({0})",
+    unseenSummary: "{0} peças não vistas ({1} no saco, {2} com oponentes)",
+    unseenFinishedSummary: "{0} peças restaram no saco",
+    historyEmpty: "Nenhum turno jogado ainda",
+    historyPlay: "#{0} {1}: {2} (+{3} pts)",
+    historySwap: "#{0} {1} trocou {2} peça(s)",
+    historyPass: "#{0} {1} passou",
+    historyResign: "#{0} {1} desistiu",
+    summaryTitle: "Resumo da Partida",
+    summaryWinner: "Vencedor: {0}!",
+    summaryTie: "Empate: {0}!",
+    summaryStandings: "Classificação Final",
+    summaryBestWord: "Melhor palavra: {0} (+{1} pts) por {2}",
+    summaryTotalTurns: "Total de turnos: {0}",
+    viewSummary: "Ver Resumo",
+    inspectBoard: "Ver Tabuleiro",
+    blankSearchHint: "Buscar símbolo ou pontos (ex. 3)",
+    blankGroupPts: "Peças de {0} pt",
+    minimap: "Mapa",
+    turnChime: "Som de Vez",
+    spectateBtn: "Assistir como Espectador (TV)",
+    spectateBadge: "Espectador",
+    spectateNotice: "Modo espectador — assistindo ao vivo no Wi-Fi",
+    spectateJoinBtn: "Entrar como Jogador",
+    resign: "Desistir",
+    resignTitle: "Desistir da partida?",
+    resignBody: "Você perderá esta partida por desistência. Tem certeza?",
+    yesResign: "Sim, Desistir",
+    resignFailed: "Falha ao desistir",
+    challengeBanner: "{0} jogou {1} (+{2} pts)",
+    challengeBtn: "Contestar"
+  },
+  nl: {
+    pageTitle: "Competitive Words — Lokale Webspeler",
+    appName: "Competitive Words",
+    localWebSub: "Lokale Wi-Fi-browserspeler",
+    localWifiHost: "Lokale Wi-Fi-host",
+    words: "Woorden",
+    display: "Weergave",
+    joinTitle: "Deelnemen aan Lokaal Spel",
+    connectingHost: "Verbinden met host op Wi-Fi…",
+    readyToJoin: "Klaar om mee te doen",
+    yourName: "Jouw Naam",
+    enterName: "Vul je naam in",
+    guest: "Gast",
+    joinBtn: "Meedoen",
+    joinErr: "Kon niet deelnemen",
+    connLost: "Verbinding met host verbroken. Controleer Wi-Fi en probeer opnieuw.",
+    waitingHost: "Wachten tot de host start…",
+    keepTabOpen: "Houd dit tabblad open — het bord verschijnt zodra de host op Spel starten tikt.",
+    hostedByTop: "{0} • Host: {1}",
+    hostedByMeta: "Host: {0} • {1} ({2}×{3})",
+    joinedAs: "Deelgenomen als {0}",
+    seatLabel: "Speler {0}: {1}",
+    computerTag: "Computer ({0})",
+    youBrowser: "Jij (Browser)",
+    browserTag: "Browser",
+    hostApp: "Host-app",
+    runningRejoin: "Er is al een spel bezig. Vul je naam in als je opnieuw verbinding maakt.",
+    tilesLeftTurn: "{0} stenen in de zak • Beurt #{1}",
+    youSuffix: " (Jij)",
+    turnBadge: "BEURT",
+    pts: "{0} ptn",
+    ptsPlus: "+{0} ptn",
+    dismiss: "Sluiten",
+    zoomOut: "Uitzoomen",
+    zoomIn: "Inzoomen",
+    reset: "Herstel",
+    shuffle: "Husselen",
+    across: "Horizontaal",
+    down: "Verticaal",
+    undo: "Ongedaan",
+    swap: "Ruilen",
+    swapCount: "Ruilen ({0})",
+    swapSelected: "Selectie Ruilen",
+    pass: "Passen",
+    playWord: "Woord Spelen",
+    playWordPts: "Woord Spelen (+{0} ptn)",
+    cancel: "Annuleren",
+    close: "Sluiten",
+    done: "Klaar",
+    gameFinished: "Spel Afgelopen",
+    previewValid: "{0} (+{1} ptn) — Tik op Woord Spelen",
+    previewInvalid: "{0} • Tik op een gele steen om hem op te pakken",
+    previewLoop: "Doorlopende lus: tik op Woord Spelen om de lezing te kiezen",
+    swapHint: "Tik op de letters die je wilt ruilen en tik op Selectie Ruilen.",
+    yourTurnLast: "Jouw beurt • Laatst: {0}",
+    yourTurnHint: "Jouw beurt — tik op een vakje en dan op letters, of sleep ze op het bord.",
+    waitingTurn: "Wachten op {0}… (Je kunt wel je rekje ordenen of stenen bekijken.)",
+    opponent: "Tegenstander",
+    undoFirstDir: "Maak eerst stenen ongedaan om van richting te wisselen",
+    singleLineOnly: "Plaats letters op vrije vakjes in één rij of kolom",
+    blankPickerTitle: "Kies een Letter voor je Blanco Steen",
+    loopTitle: "Kies Welk Woord je Bedoelde",
+    moveNotValid: "Ongeldige zet",
+    swapFailed: "Ruilen mislukt",
+    passTitle: "Beurt Overslaan?",
+    passBody: "Je krijgt deze beurt geen punten en de volgende speler is aan de beurt.",
+    keepPlaying: "Doorspelen",
+    yesPass: "Ja, Passen",
+    passFailed: "Passen mislukt",
+    blankTileTitle: "Blanco steen „{0}” (0 ptn)",
+    tileTitle: "Steen „{0}” ({1} ptn)",
+    placedByTurn: "Gelegd door {0} • Beurt #{1}",
+    wordMeta: "{0} • Beurt #{1} • {2}",
+    blankLower: "blanco",
+    fullRackBonus: "+{0} ptn bonus voor vol rekje (Totaal: +{1} ptn)",
+    noBreakdown: "Geen woordberekening beschikbaar.",
+    overrideTitle: "Woord Toevoegen of Verbieden",
+    overrideBody: "Sta een eigen woord toe of verbied een woord voor de rest van dit spel.",
+    typeWord: "Typ woord hier",
+    banWord: "Verbieden",
+    allowWord: "Toestaan",
+    bannedWord: "„{0}” verboden",
+    addedWord: "„{0}” toegestaan",
+    overrideFailed: "Bijwerken mislukt",
+    prefsTitle: "Weergave & Voorkeuren",
+    languageLabel: "Taal",
+    langAuto: "Browserstandaard",
+    lightBg: "Lichte Achtergrond",
+    light: "Licht",
+    dark: "Donker",
+    highContrast: "Hoog Contrast",
+    on: "AAN",
+    off: "UIT",
+    textSize: "Tekstgrootte",
+    aiComments: "AI-opmerkingen",
+    errMoveNotInProgress: "Dit spel is niet actief",
+    errMoveNotYourTurn: "Je bent nu niet aan de beurt",
+    errMoveNoTiles: "Leg minstens één steen op het bord",
+    errMoveBlankNeedsSymbol: "Kies een letter voor je blanco steen",
+    errMoveSquareOccupied: "Dit vakje is al bezet",
+    errMoveNotSingleLine: "Leg alle stenen in één rij of kolom",
+    errMoveFirstStartZone: "Het eerste woord moet de middelste ster (★) bedekken",
+    errMoveFirstMinTwo: "Het eerste woord moet minstens 2 stenen lang zijn",
+    errMoveMustConnect: "Nieuwe stenen moeten aansluiten op een bestaand woord",
+    errMoveMustContiguous: "Stenen moeten één aangesloten lijn zonder gaten vormen",
+    errMoveNoWords: "De zet moet minstens één woord van 2+ stenen vormen",
+    errMoveWordsInvalid: "Niet in woordenboek: {0}",
+    errMoveWordsBanned: "Geblokkeerd woord: {0}",
+    endReasonEmptiedRack: "{0} heeft het rekje leeggespeeld bij een lege zak",
+    endReasonScoreless: "Beëindigd na {0} puntloze beurten op rij",
+    endReasonResigned: "{0} heeft opgegeven",
+    endReasonClock: "{0} is door de tijd heen",
+    endReasonFinished: "Spel afgelopen",
+    bagLog: "Zak & Log",
+    bagHistoryTitle: "Stenen­zak & Beurten­overzicht",
+    tabTileBag: "Stenen­zak ({0})",
+    tabTurnHistory: "Beurten ({0})",
+    unseenSummary: "{0} ongeziene stenen ({1} in zak, {2} op rekjes tegenstanders)",
+    unseenFinishedSummary: "{0} stenen bleven achter in de zak",
+    historyEmpty: "Nog geen beurten gespeeld",
+    historyPlay: "#{0} {1}: {2} (+{3} ptn)",
+    historySwap: "#{0} {1} ruilde {2} steen/stenen",
+    historyPass: "#{0} {1} paste",
+    historyResign: "#{0} {1} gaf op",
+    summaryTitle: "Wedstrijdoverzicht",
+    summaryWinner: "Winnaar: {0}!",
+    summaryTie: "Gelijkspel: {0}!",
+    summaryStandings: "Eindstand",
+    summaryBestWord: "Beste woord: {0} (+{1} ptn) door {2}",
+    summaryTotalTurns: "Totaal aantal beurten: {0}",
+    viewSummary: "Bekijk Overzicht",
+    inspectBoard: "Bord Bekijken",
+    blankSearchHint: "Zoek symbool of punten (bijv. 3)",
+    blankGroupPts: "Stenen van {0} pt",
+    minimap: "Kaart",
+    turnChime: "Beurttoon",
+    spectateBtn: "Kijken als Toeschouwer (TV)",
+    spectateBadge: "Toeschouwer",
+    spectateNotice: "Toeschouwersweergave — live via Wi-Fi",
+    spectateJoinBtn: "Meedoen als Speler",
+    resign: "Opgeven",
+    resignTitle: "Partij opgeven?",
+    resignBody: "Je verliest dit spel door opgave. Weet je het zeker?",
+    yesResign: "Ja, Opgeven",
+    resignFailed: "Opgeven mislukt",
+    challengeBanner: "{0} speelde {1} (+{2} ptn)",
+    challengeBtn: "Uitdagen"
+  },
+  pl: {
+    pageTitle: "Competitive Words — Lokalny Gracz Web",
+    appName: "Competitive Words",
+    localWebSub: "Gracz w Przeglądarce Wi-Fi",
+    localWifiHost: "Lokalny Host Wi-Fi",
+    words: "Słowa",
+    display: "Wygląd",
+    joinTitle: "Dołącz do Gry Lokalnej",
+    connectingHost: "Łączenie z hostem w sieci Wi-Fi…",
+    readyToJoin: "Gotowy do dołączenia",
+    yourName: "Twoje Imię",
+    enterName: "Wpisz swoje imię",
+    guest: "Gość",
+    joinBtn: "Dołącz do Gry",
+    joinErr: "Nie udało się dołączyć",
+    connLost: "Utracono połączenie z hostem. Sprawdź Wi-Fi i spróbuj ponownie.",
+    waitingHost: "Oczekiwanie na start przez hosta…",
+    keepTabOpen: "Zostaw tę kartę otwartą — plansza pojawi się, gdy host rozpocznie grę.",
+    hostedByTop: "{0} • Host: {1}",
+    hostedByMeta: "Host: {0} • {1} ({2}×{3})",
+    joinedAs: "Dołączono jako {0}",
+    seatLabel: "Gracz {0}: {1}",
+    computerTag: "Komputer ({0})",
+    youBrowser: "Ty (Przeglądarka)",
+    browserTag: "Przeglądarka",
+    hostApp: "Aplikacja Hosta",
+    runningRejoin: "Gra już trwa. Wpisz swoje imię, aby wrócić do rozgrywki.",
+    tilesLeftTurn: "Pozostało {0} płytek • Tura nr {1}",
+    youSuffix: " (Ty)",
+    turnBadge: "TURA",
+    pts: "{0} pkt",
+    ptsPlus: "+{0} pkt",
+    dismiss: "Zamknij",
+    zoomOut: "Pomniejsz",
+    zoomIn: "Powiększ",
+    reset: "Resetuj",
+    shuffle: "Pomieszaj",
+    across: "Poziomo",
+    down: "Pionowo",
+    undo: "Cofnij",
+    swap: "Wymień",
+    swapCount: "Wymień ({0})",
+    swapSelected: "Wymień Wybrane",
+    pass: "Pasuj",
+    playWord: "Zagraj Słowo",
+    playWordPts: "Zagraj Słowo (+{0} pkt)",
+    cancel: "Anuluj",
+    close: "Zamknij",
+    done: "Gotowe",
+    gameFinished: "Gra Zakończona",
+    previewValid: "{0} (+{1} pkt) — Dotknij Zagraj Słowo",
+    previewInvalid: "{0} • Dotknij żółtej płytki, aby ją podnieść",
+    previewLoop: "Zamknięta pętla: dotknij Zagraj Słowo, aby wybrać odczyt",
+    swapHint: "Wybierz litery do wymiany, a następnie dotknij Wymień Wybrane.",
+    yourTurnLast: "Twoja tura • Ostatnio: {0}",
+    yourTurnHint: "Twoja tura — wybierz pole i litery lub przeciągnij płytkę na planszę.",
+    waitingTurn: "Oczekiwanie na turę gracza {0}… (Możesz układać stojak lub sprawdzać płytki.)",
+    opponent: "Przeciwnik",
+    undoFirstDir: "Najpierw cofnij płytki, aby zmienić kierunek",
+    singleLineOnly: "Kładź litery na wolnych polach w jednym wierszu lub kolumnie",
+    blankPickerTitle: "Wybierz Literę dla Blanku",
+    loopTitle: "Wybierz Właściwe Słowo",
+    moveNotValid: "Nieprawidłowy ruch",
+    swapFailed: "Wymiana nie powiodła się",
+    passTitle: "Pominąć Turę?",
+    passBody: "Nie zdobędziesz punktów w tej turze i kolejka przejdzie dalej.",
+    keepPlaying: "Graj Dalej",
+    yesPass: "Tak, Pasuj",
+    passFailed: "Nie można spasować",
+    blankTileTitle: "Blank „{0}” (0 pkt)",
+    tileTitle: "Płytka „{0}” ({1} pkt)",
+    placedByTurn: "Położona przez: {0} • Tura nr {1}",
+    wordMeta: "{0} • Tura nr {1} • {2}",
+    blankLower: "blank",
+    fullRackBonus: "+{0} pkt premii za pełny stojak (Suma tury: +{1} pkt)",
+    noBreakdown: "Brak szczegółów punktacji.",
+    overrideTitle: "Dodaj lub Zablokuj Słowo",
+    overrideBody: "Zezwól na własne słowo lub zablokuj je do końca gry.",
+    typeWord: "Wpisz słowo",
+    banWord: "Zablokuj",
+    allowWord: "Zezwól",
+    bannedWord: "Zablokowano „{0}”",
+    addedWord: "Dodano „{0}”",
+    overrideFailed: "Aktualizacja nie powiodła się",
+    prefsTitle: "Wygląd i Ustawienia",
+    languageLabel: "Język",
+    langAuto: "Domyślny Przeglądarki",
+    lightBg: "Jasne Tło",
+    light: "Jasny",
+    dark: "Ciemny",
+    highContrast: "Wysoki Kontrast",
+    on: "WŁ.",
+    off: "WYŁ.",
+    textSize: "Rozmiar Tekstu",
+    aiComments: "Komentarze SI",
+    errMoveNotInProgress: "Ta gra nie jest aktywna",
+    errMoveNotYourTurn: "Teraz nie jest Twoja kolej",
+    errMoveNoTiles: "Połóż co najmniej jedną płytkę na planszy",
+    errMoveBlankNeedsSymbol: "Wybierz literę dla pustej płytki",
+    errMoveSquareOccupied: "To pole jest już zajęte",
+    errMoveNotSingleLine: "Ułóż wszystkie płytki w jednym wierszu lub kolumnie",
+    errMoveFirstStartZone: "Pierwsze słowo musi zakryć środkową gwiazdkę (★)",
+    errMoveFirstMinTwo: "Pierwsze słowo musi mieć co najmniej 2 płytki",
+    errMoveMustConnect: "Nowe płytki muszą łączyć się z istniejącym słowem",
+    errMoveMustContiguous: "Płytki muszą tworzyć jedną ciągłą linię bez przerw",
+    errMoveNoWords: "Ruch musi utworzyć co najmniej jedno słowo z 2+ płytek",
+    errMoveWordsInvalid: "Brak w słowniku: {0}",
+    errMoveWordsBanned: "Zakazane słowo: {0}",
+    endReasonEmptiedRack: "{0} wyłożył(a) wszystkie płytki przy pustym worku",
+    endReasonScoreless: "Zakończono po {0} kolejnych ruchach bez punktów",
+    endReasonResigned: "{0} poddał(a) partię",
+    endReasonClock: "Graczowi {0} skończył się czas",
+    endReasonFinished: "Gra zakończona",
+    bagLog: "Worek i Hist.",
+    bagHistoryTitle: "Worek Płytek i Historia Tur",
+    tabTileBag: "Worek ({0})",
+    tabTurnHistory: "Tury ({0})",
+    unseenSummary: "{0} nieznanych płytek ({1} w worku, {2} u rywali)",
+    unseenFinishedSummary: "W worku pozostało {0} płytek",
+    historyEmpty: "Nie rozegrano jeszcze żadnej tury",
+    historyPlay: "#{0} {1}: {2} (+{3} pkt)",
+    historySwap: "#{0} {1} wymienił(a) {2} płyt.",
+    historyPass: "#{0} {1} spasował(a)",
+    historyResign: "#{0} {1} poddał(a) się",
+    summaryTitle: "Podsumowanie Meczu",
+    summaryWinner: "Zwycięzca: {0}!",
+    summaryTie: "Remis: {0}!",
+    summaryStandings: "Końcowe Wyniki",
+    summaryBestWord: "Najlepsze słowo: {0} (+{1} pkt) — {2}",
+    summaryTotalTurns: "Liczba tur: {0}",
+    viewSummary: "Podsumowanie",
+    inspectBoard: "Obejrzyj Planszę",
+    blankSearchHint: "Szukaj symbolu lub punktów (np. 3)",
+    blankGroupPts: "Płytki za {0} pkt",
+    minimap: "Mapa",
+    turnChime: "Dźwięk Tury",
+    spectateBtn: "Oglądaj jako Widz (TV)",
+    spectateBadge: "Widz",
+    spectateNotice: "Tryb widza — podgląd na żywo przez Wi-Fi",
+    spectateJoinBtn: "Dołącz jako Gracz",
+    resign: "Poddaj się",
+    resignTitle: "Poddać partię?",
+    resignBody: "Przegrasz tę grę walkowerem. Na pewno?",
+    yesResign: "Tak, Poddaję się",
+    resignFailed: "Nie udało się poddać",
+    challengeBanner: "{0} zagrał {1} (+{2} pkt)",
+    challengeBtn: "Zakwestionuj"
+  },
+  sv: {
+    pageTitle: "Competitive Words — Lokal Webbspelare",
+    appName: "Competitive Words",
+    localWebSub: "Lokal Wi-Fi-webbläsarspelare",
+    localWifiHost: "Lokal Wi-Fi-värd",
+    words: "Ord",
+    display: "Skärm",
+    joinTitle: "Gå Med i Lokalt Spel",
+    connectingHost: "Ansluter till värden på Wi-Fi…",
+    readyToJoin: "Redo att gå med",
+    yourName: "Ditt Namn",
+    enterName: "Ange ditt namn",
+    guest: "Gäst",
+    joinBtn: "Gå Med",
+    joinErr: "Kunde inte gå med i spelet",
+    connLost: "Tappade anslutningen till värden. Kontrollera Wi-Fi och försök igen.",
+    waitingHost: "Väntar på att värden ska starta…",
+    keepTabOpen: "Håll fliken öppen — spelbrädet visas automatiskt när värden startar.",
+    hostedByTop: "{0} • Värd: {1}",
+    hostedByMeta: "Värd: {0} • {1} ({2}×{3})",
+    joinedAs: "Ansluten som {0}",
+    seatLabel: "Plats {0}: {1}",
+    computerTag: "Dator ({0})",
+    youBrowser: "Du (Webbläsare)",
+    browserTag: "Webbläsare",
+    hostApp: "Värdapp",
+    runningRejoin: "En match pågår redan. Ange ditt namn om du återansluter.",
+    tilesLeftTurn: "{0} brickor kvar i påsen • Tur nr {1}",
+    youSuffix: " (Du)",
+    turnBadge: "TUR",
+    pts: "{0} p",
+    ptsPlus: "+{0} p",
+    dismiss: "Stäng",
+    zoomOut: "Zooma ut",
+    zoomIn: "Zooma in",
+    reset: "Återställ",
+    shuffle: "Blanda",
+    across: "Vågrätt",
+    down: "Lodrätt",
+    undo: "Ångra",
+    swap: "Byt",
+    swapCount: "Byt ({0})",
+    swapSelected: "Byt Valda",
+    pass: "Passa",
+    playWord: "Lägg Ord",
+    playWordPts: "Lägg Ord (+{0} p)",
+    cancel: "Avbryt",
+    close: "Stäng",
+    done: "Klar",
+    gameFinished: "Spelet Avslutat",
+    previewValid: "{0} (+{1} p) — Tryck på Lägg Ord",
+    previewInvalid: "{0} • Tryck på en gul bricka för att plocka upp den",
+    previewLoop: "Sluten slinga: tryck på Lägg Ord för att välja ord",
+    swapHint: "Tryck på bokstäverna du vill byta och sedan på Byt Valda.",
+    yourTurnLast: "Din tur • Senast: {0}",
+    yourTurnHint: "Din tur — tryck på en ruta och på bokstäver, eller dra till brädet.",
+    waitingTurn: "Väntar på {0}s tur… (Du kan ordna ditt ställ eller inspektera brickor.)",
+    opponent: "Motståndare",
+    undoFirstDir: "Ångra brickor först för att byta mellan Vågrätt och Lodrätt",
+    singleLineOnly: "Lägg bokstäver på lediga rutor i en enda rad eller kolumn",
+    blankPickerTitle: "Välj Bokstav för din Blanka Bricka",
+    loopTitle: "Välj Vilket Ord du Menade",
+    moveNotValid: "Ogiltigt drag",
+    swapFailed: "Bytet misslyckades",
+    passTitle: "Hoppa Över din Tur?",
+    passBody: "Du får inga poäng denna runda och turen går vidare.",
+    keepPlaying: "Fortsätt Spela",
+    yesPass: "Ja, Passa",
+    passFailed: "Kunde inte passa",
+    blankTileTitle: "Blank bricka ”{0}” (0 p)",
+    tileTitle: "Bricka ”{0}” ({1} p)",
+    placedByTurn: "Lagd av {0} • Tur nr {1}",
+    wordMeta: "{0} • Tur nr {1} • {2}",
+    blankLower: "blank",
+    fullRackBonus: "+{0} p bonus för fullt ställ (Totalt: +{1} p)",
+    noBreakdown: "Ingen ordberäkning tillgänglig.",
+    overrideTitle: "Tillåt eller Förbjud Ord",
+    overrideBody: "Tillåt ett eget ord eller förbjud ett ord resten av matchen.",
+    typeWord: "Skriv ord här",
+    banWord: "Förbjud",
+    allowWord: "Tillåt",
+    bannedWord: "Förbjöd ”{0}”",
+    addedWord: "Lade till ”{0}”",
+    overrideFailed: "Uppdatering misslyckades",
+    prefsTitle: "Skärm och Inställningar",
+    languageLabel: "Språk",
+    langAuto: "Webbläsarens Standard",
+    lightBg: "Ljus Bakgrund",
+    light: "Ljus",
+    dark: "Mörk",
+    highContrast: "Hög Kontrast",
+    on: "PÅ",
+    off: "AV",
+    textSize: "Textstorlek",
+    aiComments: "AI-kommentarer",
+    errMoveNotInProgress: "Det här partiet pågår inte",
+    errMoveNotYourTurn: "Det är inte din tur nu",
+    errMoveNoTiles: "Lägg minst en bricka på brädet",
+    errMoveBlankNeedsSymbol: "Välj en bokstav för din blankbricka",
+    errMoveSquareOccupied: "Den rutan har redan en bricka",
+    errMoveNotSingleLine: "Lägg alla brickor i samma rad eller kolumn",
+    errMoveFirstStartZone: "Första ordet måste täcka mittstjärnan (★)",
+    errMoveFirstMinTwo: "Första ordet måste vara minst 2 brickor långt",
+    errMoveMustConnect: "Nya brickor måste ansluta till ett befintligt ord",
+    errMoveMustContiguous: "Brickorna måste ligga i en obruten linje utan glapp",
+    errMoveNoWords: "Draget måste bilda minst ett ord på 2+ brickor",
+    errMoveWordsInvalid: "Finns inte i ordlistan: {0}",
+    errMoveWordsBanned: "Spärrat ord: {0}",
+    endReasonEmptiedRack: "{0} tömde sitt ställ med tom påse",
+    endReasonScoreless: "Avslutades efter {0} poänglösa drag i rad",
+    endReasonResigned: "{0} gav upp",
+    endReasonClock: "{0} fick slut på tid",
+    endReasonFinished: "Partiet avslutat",
+    bagLog: "Påse & Logg",
+    bagHistoryTitle: "Brickpåse och Draghistorik",
+    tabTileBag: "Påse ({0})",
+    tabTurnHistory: "Drag ({0})",
+    unseenSummary: "{0} osedda brickor ({1} i påsen, {2} hos motståndare)",
+    unseenFinishedSummary: "{0} brickor blev kvar i påsen",
+    historyEmpty: "Inga drag spelade ännu",
+    historyPlay: "#{0} {1}: {2} (+{3} p)",
+    historySwap: "#{0} {1} bytte {2} bricka/brickor",
+    historyPass: "#{0} {1} passade",
+    historyResign: "#{0} {1} gav upp",
+    summaryTitle: "Matchsammanfattning",
+    summaryWinner: "Vinnare: {0}!",
+    summaryTie: "Oavgjort: {0}!",
+    summaryStandings: "Slutställning",
+    summaryBestWord: "Bästa ord: {0} (+{1} p) av {2}",
+    summaryTotalTurns: "Antal drag: {0}",
+    viewSummary: "Visa Resultat",
+    inspectBoard: "Granska Brädet",
+    blankSearchHint: "Sök symbol eller poäng (t.ex. 3)",
+    blankGroupPts: "Brickor värda {0} p",
+    minimap: "Karta",
+    turnChime: "Turljud",
+    spectateBtn: "Titta som Åskådare (TV)",
+    spectateBadge: "Åskådare",
+    spectateNotice: "Åskådarläge — tittar live över Wi-Fi",
+    spectateJoinBtn: "Gå med som Spelare",
+    resign: "Ge upp",
+    resignTitle: "Ge upp matchen?",
+    resignBody: "Du förlorar detta parti. Är du säker?",
+    yesResign: "Ja, Ge upp",
+    resignFailed: "Kunde inte ge upp",
+    challengeBanner: "{0} lade {1} (+{2} p)",
+    challengeBtn: "Utmana"
+  },
+  ru: {
+    pageTitle: "Competitive Words — Локальный веб-игрок",
+    appName: "Competitive Words",
+    localWebSub: "Игрок в браузере по Wi-Fi",
+    localWifiHost: "Локальный хост Wi-Fi",
+    words: "Слова",
+    display: "Экран",
+    joinTitle: "Войти в локальную игру",
+    connectingHost: "Подключение к хосту по Wi-Fi…",
+    readyToJoin: "Готово к подключению",
+    yourName: "Ваше имя",
+    enterName: "Введите имя",
+    guest: "Гость",
+    joinBtn: "Войти в игру",
+    joinErr: "Не удалось войти в игру",
+    connLost: "Связь с хостом потеряна. Проверьте Wi-Fi и попробуйте снова.",
+    waitingHost: "Ожидание старта от хоста…",
+    keepTabOpen: "Не закрывайте вкладку — поле появится автоматически после старта игры.",
+    hostedByTop: "{0} • Хост: {1}",
+    hostedByMeta: "Хост: {0} • {1} ({2}×{3})",
+    joinedAs: "Вы вошли как {0}",
+    seatLabel: "Игрок {0}: {1}",
+    computerTag: "Компьютер ({0})",
+    youBrowser: "Вы (браузер)",
+    browserTag: "Браузер",
+    hostApp: "Приложение хоста",
+    runningRejoin: "Партия уже идёт. Введите имя, чтобы вернуться в игру.",
+    tilesLeftTurn: "В мешочке {0} фиш. • Ход №{1}",
+    youSuffix: " (Вы)",
+    turnBadge: "ХОД",
+    pts: "{0} очк.",
+    ptsPlus: "+{0} очк.",
+    dismiss: "Закрыть",
+    zoomOut: "Уменьшить",
+    zoomIn: "Увеличить",
+    reset: "Сброс",
+    shuffle: "Перемешать",
+    across: "По горизонтали",
+    down: "По вертикали",
+    undo: "Отмена",
+    swap: "Обмен",
+    swapCount: "Обмен ({0})",
+    swapSelected: "Обменять выбранные",
+    pass: "Пас",
+    playWord: "Сыграть слово",
+    playWordPts: "Сыграть слово (+{0} очк.)",
+    cancel: "Отмена",
+    close: "Закрыть",
+    done: "Готово",
+    gameFinished: "Игра завершена",
+    previewValid: "{0} (+{1} очк.) — Нажмите «Сыграть слово»",
+    previewInvalid: "{0} • Нажмите на жёлтую фишку, чтобы вернуть её",
+    previewLoop: "Замкнутое кольцо: нажмите «Сыграть слово» для выбора слова",
+    swapHint: "Выберите буквы для обмена и нажмите «Обменять выбранные».",
+    yourTurnLast: "Ваш ход • Ранее: {0}",
+    yourTurnHint: "Ваш ход — выберите клетку и буквы или перетащите фишку на поле.",
+    waitingTurn: "Ожидание хода игрока {0}… (Можно сортировать фишки или смотреть очки на поле.)",
+    opponent: "Соперник",
+    undoFirstDir: "Сначала уберите фишки, чтобы сменить направление",
+    singleLineOnly: "Ставьте буквы на свободные клетки одной строки или столбца",
+    blankPickerTitle: "Выберите букву для пустой фишки",
+    loopTitle: "Выберите нужное слово",
+    moveNotValid: "Недопустимый ход",
+    swapFailed: "Ошибка обмена",
+    passTitle: "Пропустить ход?",
+    passBody: "Вы не получите очков за этот ход, и очередь перейдёт следующему игроку.",
+    keepPlaying: "Продолжить",
+    yesPass: "Да, пас",
+    passFailed: "Не удалось пропустить ход",
+    blankTileTitle: "Пустая фишка «{0}» (0 очк.)",
+    tileTitle: "Фишка «{0}» ({1} очк.)",
+    placedByTurn: "Поставил(а) {0} • Ход №{1}",
+    wordMeta: "{0} • Ход №{1} • {2}",
+    blankLower: "пустая",
+    fullRackBonus: "+{0} очк. бонус за все фишки (Итого за ход: +{1} очк.)",
+    noBreakdown: "Расчёт очков недоступен.",
+    overrideTitle: "Разрешить или запретить слово",
+    overrideBody: "Добавьте домашнее слово или запретите слово до конца партии.",
+    typeWord: "Введите слово",
+    banWord: "Запретить",
+    allowWord: "Разрешить",
+    bannedWord: "Запрещено: «{0}»",
+    addedWord: "Добавлено: «{0}»",
+    overrideFailed: "Не удалось обновить слово",
+    prefsTitle: "Экран и настройки",
+    languageLabel: "Язык",
+    langAuto: "Язык браузера",
+    lightBg: "Светлый фон",
+    light: "Светлый",
+    dark: "Тёмный",
+    highContrast: "Высокий контраст",
+    on: "ВКЛ",
+    off: "ВЫКЛ",
+    textSize: "Размер текста",
+    aiComments: "Комментарии ИИ",
+    errMoveNotInProgress: "Эта партия не активна",
+    errMoveNotYourTurn: "Сейчас не ваш ход",
+    errMoveNoTiles: "Положите хотя бы одну фишку на поле",
+    errMoveBlankNeedsSymbol: "Выберите букву для пустой фишки",
+    errMoveSquareOccupied: "Эта клетка уже занята",
+    errMoveNotSingleLine: "Выкладывайте фишки в одну строку или столбец",
+    errMoveFirstStartZone: "Первое слово должно закрывать центральную звезду (★)",
+    errMoveFirstMinTwo: "Первое слово должно состоять минимум из 2 фишек",
+    errMoveMustConnect: "Новые фишки должны примыкать к существующему слову",
+    errMoveMustContiguous: "Фишки должны образовывать сплошную линию без разрывов",
+    errMoveNoWords: "Ход должен составлять хотя бы одно слово из 2+ фишек",
+    errMoveWordsInvalid: "Нет в словаре: {0}",
+    errMoveWordsBanned: "Запрещённое слово: {0}",
+    endReasonEmptiedRack: "{0} выложил(а) все фишки при пустом мешке",
+    endReasonScoreless: "Завершено после {0} ходов подряд без очков",
+    endReasonResigned: "{0} сдался(лась)",
+    endReasonClock: "У игрока {0} закончилось время",
+    endReasonFinished: "Партия завершена",
+    bagLog: "Мешок и ходы",
+    bagHistoryTitle: "Мешочек и история ходов",
+    tabTileBag: "Мешочек ({0})",
+    tabTurnHistory: "Ходы ({0})",
+    unseenSummary: "{0} неизвестных фишек ({1} в мешочке, {2} у соперников)",
+    unseenFinishedSummary: "В мешочке осталось {0} фишек",
+    historyEmpty: "Ходов пока нет",
+    historyPlay: "#{0} {1}: {2} (+{3} очк.)",
+    historySwap: "#{0} {1} обменял(а) {2} фиш.",
+    historyPass: "#{0} {1} пропустил(а) ход",
+    historyResign: "#{0} {1} сдался(ась)",
+    summaryTitle: "Итоги партии",
+    summaryWinner: "Победитель: {0}!",
+    summaryTie: "Ничья: {0}!",
+    summaryStandings: "Итоговый счёт",
+    summaryBestWord: "Лучшее слово: {0} (+{1} очк.) — {2}",
+    summaryTotalTurns: "Всего ходов: {0}",
+    viewSummary: "Итоги",
+    inspectBoard: "Осмотреть поле",
+    blankSearchHint: "Поиск символа или очков (напр. 3)",
+    blankGroupPts: "Фишки по {0} очк.",
+    minimap: "Карта",
+    turnChime: "Звук хода",
+    spectateBtn: "Смотреть как зритель (ТВ)",
+    spectateBadge: "Зритель",
+    spectateNotice: "Режим зрителя — прямой просмотр по Wi-Fi",
+    spectateJoinBtn: "Войти как игрок",
+    resign: "Сдаться",
+    resignTitle: "Сдаться в партии?",
+    resignBody: "Вы признаете поражение в этой игре. Уверены?",
+    yesResign: "Да, сдаться",
+    resignFailed: "Не удалось сдаться",
+    challengeBanner: "{0} сыграл {1} (+{2} очк.)",
+    challengeBtn: "Оспорить"
+  },
+  el: {
+    pageTitle: "Competitive Words — Τοπικός Παίκτης Ιστού",
+    appName: "Competitive Words",
+    localWebSub: "Παίκτης Περιηγητή Wi-Fi",
+    localWifiHost: "Τοπικός Οικοδεσπότης Wi-Fi",
+    words: "Λέξεις",
+    display: "Οθόνη",
+    joinTitle: "Συμμετοχή σε Τοπικό Παιχνίδι",
+    connectingHost: "Σύνδεση με τον οικοδεσπότη στο Wi-Fi…",
+    readyToJoin: "Έτοιμο για σύνδεση",
+    yourName: "Το Όνομά Σας",
+    enterName: "Εισαγάγετε το όνομά σας",
+    guest: "Επισκέπτης",
+    joinBtn: "Συμμετοχή",
+    joinErr: "Αδυναμία συμμετοχής",
+    connLost: "Χάθηκε η σύνδεση με τον οικοδεσπότη. Ελέγξτε το Wi-Fi και δοκιμάστε ξανά.",
+    waitingHost: "Αναμονή έναρξης από τον οικοδεσπότη…",
+    keepTabOpen: "Κρατήστε αυτή την καρτέλα ανοιχτή — το ταμπλό θα εμφανιστεί μόλις ξεκινήσει το παιχνίδι.",
+    hostedByTop: "{0} • Οικοδεσπότης: {1}",
+    hostedByMeta: "Οικοδεσπότης: {0} • {1} ({2}×{3})",
+    joinedAs: "Συνδεθήκατε ως {0}",
+    seatLabel: "Θέση {0}: {1}",
+    computerTag: "Υπολογιστής ({0})",
+    youBrowser: "Εσείς (Περιηγητής)",
+    browserTag: "Περιηγητής",
+    hostApp: "Εφαρμογή Οικοδεσπότη",
+    runningRejoin: "Υπάρχει ήδη παιχνίδι σε εξέλιξη. Πληκτρολογήστε το όνομά σας για επανασύνδεση.",
+    tilesLeftTurn: "{0} πλακίδια στο πουγκί • Γύρος #{1}",
+    youSuffix: " (Εσείς)",
+    turnBadge: "ΣΕΙΡΑ",
+    pts: "{0} π.",
+    ptsPlus: "+{0} π.",
+    dismiss: "Κλείσιμο",
+    zoomOut: "Σμίκρυνση",
+    zoomIn: "Μεγέθυνση",
+    reset: "Επαναφορά",
+    shuffle: "Ανακάτεμα",
+    across: "Οριζόντια",
+    down: "Κάθετα",
+    undo: "Αναίρεση",
+    swap: "Αλλαγή",
+    swapCount: "Αλλαγή ({0})",
+    swapSelected: "Αλλαγή Επιλεγμένων",
+    pass: "Πάσο",
+    playWord: "Παίξε Λέξη",
+    playWordPts: "Παίξε Λέξη (+{0} π.)",
+    cancel: "Ακύρωση",
+    close: "Κλείσιμο",
+    done: "Τέλος",
+    gameFinished: "Τέλος Παιχνιδιού",
+    previewValid: "{0} (+{1} π.) — Πατήστε Παίξε Λέξη",
+    previewInvalid: "{0} • Πατήστε ένα κίτρινο πλακίδιο για να το πάρετε πίσω",
+    previewLoop: "Κλειστός βρόχος: πατήστε Παίξε Λέξη για επιλογή",
+    swapHint: "Πατήστε τα γράμματα που θέλετε να αλλάξετε και μετά Αλλαγή Επιλεγμένων.",
+    yourTurnLast: "Σειρά σας • Τελευταίο: {0}",
+    yourTurnHint: "Σειρά σας — πατήστε ένα τετράγωνο και γράμματα, ή σύρετέ τα στο ταμπλό.",
+    waitingTurn: "Αναμονή για τη σειρά του/της {0}… (Μπορείτε να οργανώσετε το αναλόγιο ή να δείτε πλακίδια.)",
+    opponent: "Αντίπαλος",
+    undoFirstDir: "Αναιρέστε πρώτα τα πλακίδια για αλλαγή κατεύθυνσης",
+    singleLineOnly: "Τοποθετήστε γράμματα σε κενά τετράγωνα μίας γραμμής ή στήλης",
+    blankPickerTitle: "Διαλέξτε Γράμμα για το Κενό Πλακίδιο",
+    loopTitle: "Επιλέξτε Ποια Λέξη Εννοούσατε",
+    moveNotValid: "Μη έγκυρη κίνηση",
+    swapFailed: "Η αλλαγή απέτυχε",
+    passTitle: "Πάσο στον Γύρο;",
+    passBody: "Δεν θα πάρετε πόντους σε αυτόν τον γύρο και η σειρά θα πάει στον επόμενο παίκτη.",
+    keepPlaying: "Συνέχεια",
+    yesPass: "Ναι, Πάσο",
+    passFailed: "Αδυναμία πάσο",
+    blankTileTitle: "Κενό Πλακίδιο «{0}» (0 π.)",
+    tileTitle: "Πλακίδιο «{0}» ({1} π.)",
+    placedByTurn: "Τοποθετήθηκε από {0} • Γύρος #{1}",
+    wordMeta: "{0} • Γύρος #{1} • {2}",
+    blankLower: "κενό",
+    fullRackBonus: "+{0} π. μπόνους πλήρους αναλογίου (Σύνολο: +{1} π.)",
+    noBreakdown: "Δεν υπάρχει ανάλυση λέξης.",
+    overrideTitle: "Προσθήκη ή Απαγόρευση Λέξης",
+    overrideBody: "Επιτρέψτε μια δική σας λέξη ή απαγορεύστε μια λέξη για το υπόλοιπο παιχνίδι.",
+    typeWord: "Γράψτε τη λέξη εδώ",
+    banWord: "Απαγόρευση",
+    allowWord: "Αποδοχή",
+    bannedWord: "Απαγορεύτηκε: «{0}»",
+    addedWord: "Προστέθηκε: «{0}»",
+    overrideFailed: "Η ενημέρωση απέτυχε",
+    prefsTitle: "Οθόνη & Προτιμήσεις",
+    languageLabel: "Γλώσσα",
+    langAuto: "Προεπιλογή Περιηγητή",
+    lightBg: "Φωτεινό Φόντο",
+    light: "Φωτεινό",
+    dark: "Σκούρο",
+    highContrast: "Υψηλή Αντίθεση",
+    on: "ΝΑΙ",
+    off: "ΟΧΙ",
+    textSize: "Μέγεθος Κειμένου",
+    aiComments: "Σχόλια AI",
+    errMoveNotInProgress: "Αυτό το παιχνίδι δεν είναι ενεργό",
+    errMoveNotYourTurn: "Δεν είναι η σειρά σας τώρα",
+    errMoveNoTiles: "Τοποθετήστε τουλάχιστον ένα πλακίδιο στο ταμπλό",
+    errMoveBlankNeedsSymbol: "Επιλέξτε γράμμα για το κενό πλακίδιο",
+    errMoveSquareOccupied: "Αυτό το τετράγωνο έχει ήδη πλακίδιο",
+    errMoveNotSingleLine: "Τοποθετήστε όλα τα πλακίδια σε μία γραμμή ή στήλη",
+    errMoveFirstStartZone: "Η πρώτη λέξη πρέπει να καλύπτει το κεντρικό αστέρι (★)",
+    errMoveFirstMinTwo: "Η πρώτη λέξη πρέπει να έχει τουλάχιστον 2 πλακίδια",
+    errMoveMustConnect: "Τα νέα πλακίδια πρέπει να συνδέονται με υπάρχουσα λέξη",
+    errMoveMustContiguous: "Τα πλακίδια πρέπει να σχηματίζουν συνεχόμενη γραμμή χωρίς κενά",
+    errMoveNoWords: "Η κίνηση πρέπει να σχηματίζει τουλάχιστον μία λέξη 2+ πλακιδίων",
+    errMoveWordsInvalid: "Δεν υπάρχει στο λεξικό: {0}",
+    errMoveWordsBanned: "Απαγορευμένη λέξη: {0}",
+    endReasonEmptiedRack: "{0} άδειασε το αναλόγιο με άδειο πουγκί",
+    endReasonScoreless: "Ολοκληρώθηκε μετά από {0} συνεχόμενους γύρους χωρίς πόντους",
+    endReasonResigned: "{0} παραιτήθηκε",
+    endReasonClock: "Τέλειωσε ο χρόνος για {0}",
+    endReasonFinished: "Το παιχνίδι ολοκληρώθηκε",
+    bagLog: "Πουγκί & Ιστ.",
+    bagHistoryTitle: "Πουγκί Πλακιδίων & Ιστορικό",
+    tabTileBag: "Πουγκί ({0})",
+    tabTurnHistory: "Γύροι ({0})",
+    unseenSummary: "{0} αθέατα πλακίδια ({1} στο πουγκί, {2} σε αντιπάλους)",
+    unseenFinishedSummary: "{0} πλακίδια έμειναν στο πουγκί",
+    historyEmpty: "Δεν έχουν παιχτεί γύροι ακόμα",
+    historyPlay: "#{0} {1}: {2} (+{3} π.)",
+    historySwap: "#{0} {1} άλλαξε {2} πλακίδιο/α",
+    historyPass: "#{0} {1} πήγε πάσο",
+    historyResign: "#{0} {1} παραιτήθηκε",
+    summaryTitle: "Σύνοψη Παιχνιδιού",
+    summaryWinner: "Νικητής: {0}!",
+    summaryTie: "Ισοπαλία: {0}!",
+    summaryStandings: "Τελική Βαθμολογία",
+    summaryBestWord: "Καλύτερη λέξη: {0} (+{1} π.) από {2}",
+    summaryTotalTurns: "Σύνολο γύρων: {0}",
+    viewSummary: "Σύνοψη",
+    inspectBoard: "Έλεγχος Ταμπλό",
+    blankSearchHint: "Αναζήτηση συμβόλου ή πόντων (π.χ. 3)",
+    blankGroupPts: "Πλακίδια {0} π.",
+    minimap: "Χάρτης",
+    turnChime: "Ήχος Σειράς",
+    spectateBtn: "Παρακολούθηση ως Θεατής (TV)",
+    spectateBadge: "Θεατής",
+    spectateNotice: "Προβολή θεατή — ζωντανά μέσω Wi-Fi",
+    spectateJoinBtn: "Συμμετοχή ως Παίκτης",
+    resign: "Παραίτηση",
+    resignTitle: "Παραίτηση από τον αγώνα;",
+    resignBody: "Θα εγκαταλείψετε αυτό το παιχνίδι. Είστε βέβαιοι;",
+    yesResign: "Ναι, Παραίτηση",
+    resignFailed: "Η παραίτηση απέτυχε",
+    challengeBanner: "{0} έπαιξε {1} (+{2} π.)",
+    challengeBtn: "Αμφισβήτηση"
+  },
+  uk: {
+    pageTitle: "Competitive Words — Локальний вебгравець",
+    appName: "Competitive Words",
+    localWebSub: "Гравець у локальному Wi-Fi браузері",
+    localWifiHost: "Локальний Wi-Fi ведучий",
+    words: "Слова",
+    display: "Вигляд",
+    joinTitle: "Приєднатися до локальної гри",
+    connectingHost: "Підключення до ведучого через Wi-Fi…",
+    readyToJoin: "Готово до підключення",
+    yourName: "Ваше ім’я",
+    enterName: "Введіть ваше ім’я",
+    guest: "Гість",
+    joinBtn: "Приєднатися до гри",
+    joinErr: "Не вдалося приєднатися до гри",
+    connLost: "Втрачено зв’язок із ведучим. Перевірте Wi-Fi та спробуйте знову.",
+    waitingHost: "Очікування початку гри від ведучого…",
+    keepTabOpen: "Залиште цю вкладку відкритою — поле з’явиться автоматично, щойно ведучий натисне «Почати гру».",
+    hostedByTop: "{0} • Ведучий: {1}",
+    hostedByMeta: "Ведучий: {0} • {1} ({2}×{3})",
+    joinedAs: "Ви приєдналися як {0}",
+    seatLabel: "Місце {0}: {1}",
+    computerTag: "Комп’ютер ({0})",
+    youBrowser: "Ви (Браузер)",
+    browserTag: "Браузер",
+    hostApp: "Застосунок ведучого",
+    runningRejoin: "Партія вже триває. Введіть своє ім’я, щоб повернутися в гру.",
+    tilesLeftTurn: "У мішечку фішок: {0} • Хід №{1}",
+    youSuffix: " (Ви)",
+    turnBadge: "ХІД",
+    pts: "{0} б.",
+    ptsPlus: "+{0} б.",
+    dismiss: "Закрити",
+    zoomOut: "Зменшити",
+    zoomIn: "Збільшити",
+    reset: "Скинути",
+    shuffle: "Перемішати",
+    across: "Горизонтально",
+    down: "Вертикально",
+    undo: "Скасувати",
+    swap: "Обмін",
+    swapCount: "Обмін ({0})",
+    swapSelected: "Обміняти вибрані",
+    pass: "Пас",
+    playWord: "Зіграти слово",
+    playWordPts: "Зіграти слово (+{0} б.)",
+    cancel: "Скасувати",
+    close: "Закрити",
+    done: "Готово",
+    gameFinished: "Гру завершено",
+    previewValid: "{0} (+{1} б.) — Натисніть «Зіграти слово»",
+    previewInvalid: "{0} • Торкніться жовтої фішки, щоб забрати її",
+    previewLoop: "Замкнене коло: натисніть «Зіграти слово», щоб обрати читання",
+    swapHint: "Торкніться літер, які хочете обміняти, а потім натисніть «Обміняти вибрані».",
+    yourTurnLast: "Ваш хід • Останній: {0}",
+    yourTurnHint: "Ваш хід — торкніться клітинки й літер або перетягніть їх на поле.",
+    waitingTurn: "Очікуємо хід гравця {0}… (Ви можете переставляти підставку або переглядати фішки!)",
+    opponent: "Суперник",
+    undoFirstDir: "Спочатку заберіть викладені фішки, щоб змінити напрямок",
+    singleLineOnly: "Викладайте літери на вільні клітинки в одному рядку або стовпці",
+    blankPickerTitle: "Оберіть літеру для порожньої фішки",
+    loopTitle: "Оберіть потрібне слово",
+    moveNotValid: "Неприпустимий хід",
+    swapFailed: "Не вдалося обміняти",
+    passTitle: "Пропустити хід?",
+    passBody: "Ви не отримаєте балів за цей хід, і черга перейде до наступного гравця.",
+    keepPlaying: "Продовжити",
+    yesPass: "Так, пас",
+    passFailed: "Не вдалося пропустити хід",
+    blankTileTitle: "Порожня фішка «{0}» (0 б.)",
+    tileTitle: "Фішка «{0}» ({1} б.)",
+    placedByTurn: "Поклав(ла): {0} • Хід №{1}",
+    wordMeta: "{0} • Хід №{1} • {2}",
+    blankLower: "порожня",
+    fullRackBonus: "+{0} б. бонус за всі фішки (Разом: +{1} б.)",
+    noBreakdown: "Детальна розбивка слів недоступна.",
+    overrideTitle: "Дозволити або заборонити слово",
+    overrideBody: "Додайте домашнє слово або забороніть слово до кінця цієї гри.",
+    typeWord: "Введіть слово тут",
+    banWord: "Заборонити",
+    allowWord: "Дозволити",
+    bannedWord: "Заборонено: «{0}»",
+    addedWord: "Додано: «{0}»",
+    overrideFailed: "Не вдалося оновити виняток",
+    prefsTitle: "Вигляд і налаштування",
+    languageLabel: "Мова",
+    langAuto: "Мова браузера",
+    lightBg: "Світлий фон",
+    light: "Світлий",
+    dark: "Темний",
+    highContrast: "Високий контраст",
+    on: "УВІМК.",
+    off: "ВИМК.",
+    textSize: "Розмір тексту",
+    aiComments: "Коментарі ШІ",
+    errMoveNotInProgress: "Ця гра зараз не активна",
+    errMoveNotYourTurn: "Зараз не ваш хід",
+    errMoveNoTiles: "Покладіть щонайменше одну фішку на поле",
+    errMoveBlankNeedsSymbol: "Оберіть літеру для порожньої фішки",
+    errMoveSquareOccupied: "Ця клітинка вже зайнята",
+    errMoveNotSingleLine: "Викладайте фішки в одному рядку або стовпці",
+    errMoveFirstStartZone: "Перше слово має закривати центральну зірочку (★)",
+    errMoveFirstMinTwo: "Перше слово має містити щонайменше 2 фішки",
+    errMoveMustConnect: "Нові фішки мають прилягати до вже викладеного слова",
+    errMoveMustContiguous: "Фішки мають утворювати суцільну лінію без пропусків",
+    errMoveNoWords: "Хід має утворювати принаймні одне слово з 2+ фішок",
+    errMoveWordsInvalid: "Немає у словнику: {0}",
+    errMoveWordsBanned: "Заборонене слово: {0}",
+    endReasonEmptiedRack: "{0} виклав(ла) усі фішки за порожнього мішечка",
+    endReasonScoreless: "Завершено після {0} ходів поспіль без балів",
+    endReasonResigned: "{0} здався(лася)",
+    endReasonClock: "У гравця {0} закінчився час",
+    endReasonFinished: "Гру завершено",
+    bagLog: "Мішок і ходи",
+    bagHistoryTitle: "Мішечок плиток та історія ходів",
+    tabTileBag: "Мішечок ({0})",
+    tabTurnHistory: "Ходи ({0})",
+    unseenSummary: "{0} невідомих плиток ({1} у мішечку, {2} у суперників)",
+    unseenFinishedSummary: "У мішечку залишилось {0} плиток",
+    historyEmpty: "Ще не зіграно жодного ходу",
+    historyPlay: "#{0} {1}: {2} (+{3} б.)",
+    historySwap: "#{0} {1} обміняв(ла) {2} плит.",
+    historyPass: "#{0} {1} пропустив(ла) хід",
+    historyResign: "#{0} {1} здався(лась)",
+    summaryTitle: "Підсумки партії",
+    summaryWinner: "Переможець: {0}!",
+    summaryTie: "Нічия: {0}!",
+    summaryStandings: "Підсумковий рахунок",
+    summaryBestWord: "Найкраще слово: {0} (+{1} б.) — {2}",
+    summaryTotalTurns: "Усього ходів: {0}",
+    viewSummary: "Підсумки",
+    inspectBoard: "Оглянути поле",
+    blankSearchHint: "Пошук символу або балів (напр. 3)",
+    blankGroupPts: "Плитки по {0} б.",
+    minimap: "Мапа",
+    turnChime: "Звук ходу",
+    spectateBtn: "Дивитись як глядач (ТБ)",
+    spectateBadge: "Глядач",
+    spectateNotice: "Режим глядача — наживо через Wi-Fi",
+    spectateJoinBtn: "Увійти як гравець",
+    resign: "Здатися",
+    resignTitle: "Здатися у партії?",
+    resignBody: "Ви визнаєте поразку в цій грі. Ви впевнені?",
+    yesResign: "Так, здатися",
+    resignFailed: "Не вдалося здатися",
+    challengeBanner: "{0} зіграв {1} (+{2} б.)",
+    challengeBtn: "Оскаржити"
+  },
+  zh: {
+    pageTitle: "Competitive Words — 本地网页玩家",
+    appName: "Competitive Words",
+    localWebSub: "本地 Wi-Fi 浏览器玩家",
+    localWifiHost: "本地 Wi-Fi 房主",
+    words: "词汇",
+    display: "显示",
+    joinTitle: "加入本地对局",
+    connectingHost: "正在通过 Wi-Fi 连接房主…",
+    readyToJoin: "已准备好加入",
+    yourName: "您的名字",
+    enterName: "请输入您的名字",
+    guest: "访客",
+    joinBtn: "加入对局",
+    joinErr: "无法加入对局",
+    connLost: "与房主的连接已断开，请检查 Wi-Fi 后重试。",
+    waitingHost: "正在等待房主开始对局…",
+    keepTabOpen: "请保持此标签页打开 — 房主点击“开始游戏”后棋盘会自动出现。",
+    hostedByTop: "{0} • 房主：{1}",
+    hostedByMeta: "房主：{0} • {1}（{2}×{3}）",
+    joinedAs: "已以 {0} 身份加入",
+    seatLabel: "座位 {0}：{1}",
+    computerTag: "电脑（{0}）",
+    youBrowser: "你（浏览器）",
+    browserTag: "浏览器",
+    hostApp: "房主应用",
+    runningRejoin: "对局正在进行中。如需重新加入，请输入您的名字。",
+    tilesLeftTurn: "牌袋剩余 {0} 张 • 第 {1} 回合",
+    youSuffix: "（你）",
+    turnBadge: "回合",
+    pts: "{0} 分",
+    ptsPlus: "+{0} 分",
+    dismiss: "关闭",
+    zoomOut: "缩小",
+    zoomIn: "放大",
+    reset: "重置",
+    shuffle: "洗牌",
+    across: "横向",
+    down: "纵向",
+    undo: "撤回",
+    swap: "换牌",
+    swapCount: "换牌（{0}）",
+    swapSelected: "更换所选牌",
+    pass: "跳过",
+    playWord: "出词",
+    playWordPts: "出词（+{0} 分）",
+    cancel: "取消",
+    close: "关闭",
+    done: "完成",
+    gameFinished: "对局结束",
+    previewValid: "{0}（+{1} 分）— 点击“出词”",
+    previewInvalid: "{0} • 点击黄色牌即可收回",
+    previewLoop: "环形首尾相连：点击“出词”选择读法",
+    swapHint: "点选您要更换的牌，然后点击“更换所选牌”。",
+    yourTurnLast: "轮到你了 • 上一手：{0}",
+    yourTurnHint: "轮到你了 — 先点格子再点牌，或直接拖到棋盘上。",
+    waitingTurn: "等待 {0} 出牌中…（您仍可整理牌架或查看棋盘上的字牌！）",
+    opponent: "对手",
+    undoFirstDir: "请先撤回已放的牌再切换横向/纵向",
+    singleLineOnly: "请将字牌放在同一行或同一列的空位上",
+    blankPickerTitle: "为万能牌选择字面",
+    loopTitle: "选择您要拼出的词",
+    moveNotValid: "此走法无效",
+    swapFailed: "换牌失败",
+    passTitle: "跳过这一回合？",
+    passBody: "本回合不得分，将轮到下一位玩家出牌。",
+    keepPlaying: "继续出牌",
+    yesPass: "确认跳过",
+    passFailed: "无法跳过",
+    blankTileTitle: "万能牌“{0}”（0 分）",
+    tileTitle: "字牌“{0}”（{1} 分）",
+    placedByTurn: "出牌者：{0} • 第 {1} 回合",
+    wordMeta: "{0} • 第 {1} 回合 • {2}",
+    blankLower: "万能牌",
+    fullRackBonus: "+{0} 分清空牌架奖励（本回合共 +{1} 分）",
+    noBreakdown: "暂无逐词计分详情。",
+    overrideTitle: "允许或禁用词汇",
+    overrideBody: "在本局剩余回合中允许自定义词汇或禁用某个词。",
+    typeWord: "在此输入词汇",
+    banWord: "禁用",
+    allowWord: "允许",
+    bannedWord: "已禁用：“{0}”",
+    addedWord: "已允许：“{0}”",
+    overrideFailed: "更新失败",
+    prefsTitle: "显示与偏好设置",
+    languageLabel: "语言",
+    langAuto: "浏览器默认",
+    lightBg: "浅色背景",
+    light: "浅色",
+    dark: "深色",
+    highContrast: "高对比度",
+    on: "开启",
+    off: "关闭",
+    textSize: "文字大小",
+    aiComments: "电脑评论",
+    errMoveNotInProgress: "当前对局未在进行中",
+    errMoveNotYourTurn: "现在还没轮到你",
+    errMoveNoTiles: "请在棋盘上至少放置一张牌",
+    errMoveBlankNeedsSymbol: "请为万能牌选择一个字面",
+    errMoveSquareOccupied: "该格已有棋牌",
+    errMoveNotSingleLine: "所有字牌必须放在同一行或同一列",
+    errMoveFirstStartZone: "首个词必须覆盖中心星格（★）",
+    errMoveFirstMinTwo: "首个词至少需要 2 张牌",
+    errMoveMustConnect: "新放的牌必须与棋盘上已有词汇相连",
+    errMoveMustContiguous: "所放字牌必须连成一条没有空隙的直线",
+    errMoveNoWords: "每次出牌必须组成至少一个 2 张及以上的词",
+    errMoveWordsInvalid: "词典中未收录：{0}",
+    errMoveWordsBanned: "已禁用的词：{0}",
+    endReasonEmptiedRack: "{0} 在牌袋见底时清空了手牌",
+    endReasonScoreless: "连续 {0} 回合无人得分，对局结束",
+    endReasonResigned: "{0} 已认输",
+    endReasonClock: "{0} 已超时",
+    endReasonFinished: "对局结束",
+    bagLog: "牌袋与记录",
+    bagHistoryTitle: "剩余牌袋与回合记录",
+    tabTileBag: "牌袋 ({0})",
+    tabTurnHistory: "回合 ({0})",
+    unseenSummary: "未现牌 {0} 张（牌袋 {1} 张，对手牌架 {2} 张）",
+    unseenFinishedSummary: "牌袋中剩余 {0} 张牌",
+    historyEmpty: "尚未进行任何回合",
+    historyPlay: "第{0}轮 {1}：{2} (+{3} 分)",
+    historySwap: "第{0}轮 {1} 更换了 {2} 张牌",
+    historyPass: "第{0}轮 {1} 跳过回合",
+    historyResign: "第{0}轮 {1} 认输",
+    summaryTitle: "对局结算",
+    summaryWinner: "胜者：{0}！",
+    summaryTie: "平局：{0}！",
+    summaryStandings: "最终排名",
+    summaryBestWord: "最佳词组：{0} (+{1} 分) — {2}",
+    summaryTotalTurns: "总回合数：{0}",
+    viewSummary: "查看结算",
+    inspectBoard: "查看棋盘",
+    blankSearchHint: "搜索字符或分值（如 3）",
+    blankGroupPts: "{0} 分牌",
+    minimap: "缩略图",
+    turnChime: "回合提示音",
+    spectateBtn: "观战模式（电视大屏）",
+    spectateBadge: "观战",
+    spectateNotice: "观战视角 — 正在通过 Wi-Fi 实时观看",
+    spectateJoinBtn: "以玩家身份加入",
+    resign: "认输",
+    resignTitle: "确定认输？",
+    resignBody: "你将直接放弃本局比赛，确定吗？",
+    yesResign: "确认认输",
+    resignFailed: "认输失败",
+    challengeBanner: "{0} 打出了 {1} (+{2} 分)",
+    challengeBtn: "质疑"
+  },
+  yue: {
+    pageTitle: "Competitive Words — 本地網頁玩家",
+    appName: "Competitive Words",
+    localWebSub: "本地 Wi-Fi 瀏覽器玩家",
+    localWifiHost: "本地 Wi-Fi 房主",
+    words: "詞語",
+    display: "顯示",
+    joinTitle: "加入本地對局",
+    connectingHost: "透過 Wi-Fi 連接緊房主…",
+    readyToJoin: "準備好可以加入",
+    yourName: "你嘅名",
+    enterName: "請輸入你嘅名",
+    guest: "訪客",
+    joinBtn: "加入對局",
+    joinErr: "入唔到對局",
+    connLost: "同房主斷咗線，請檢查 Wi-Fi 再試過。",
+    waitingHost: "等緊房主開波…",
+    keepTabOpen: "唔好閂咗呢個分頁 — 房主㩒「開始遊戲」之後棋盤會自動彈出嚟。",
+    hostedByTop: "{0} • 房主：{1}",
+    hostedByMeta: "房主：{0} • {1}（{2}×{3}）",
+    joinedAs: "已經用 {0} 身分加入",
+    seatLabel: "座位 {0}：{1}",
+    computerTag: "電腦（{0}）",
+    youBrowser: "你（瀏覽器）",
+    browserTag: "瀏覽器",
+    hostApp: "房主 App",
+    runningRejoin: "對局進行緊。如果你想重連入返去，請輸入你嘅名。",
+    tilesLeftTurn: "牌袋仲有 {0} 隻牌 • 第 {1} 輪",
+    youSuffix: "（你）",
+    turnBadge: "輪到",
+    pts: "{0} 分",
+    ptsPlus: "+{0} 分",
+    dismiss: "關閉",
+    zoomOut: "縮細",
+    zoomIn: "放大",
+    reset: "重設",
+    shuffle: "洗牌",
+    across: "橫向",
+    down: "直向",
+    undo: "還原",
+    swap: "換牌",
+    swapCount: "換牌（{0}）",
+    swapSelected: "換走揀咗嘅牌",
+    pass: "過一輪",
+    playWord: "出字",
+    playWordPts: "出字（+{0} 分）",
+    cancel: "取消",
+    close: "關閉",
+    done: "完成",
+    gameFinished: "完局",
+    previewValid: "{0}（+{1} 分）— 㩒「出字」",
+    previewInvalid: "{0} • 㩒黃色牌就可以拎返起",
+    previewLoop: "首尾相連：㩒「出字」揀你想砌邊個詞",
+    swapHint: "㩒你想換走嘅牌，再㩒「換走揀咗嘅牌」。",
+    yourTurnLast: "輪到你喇 • 上一手：{0}",
+    yourTurnHint: "輪到你喇 — 先㩒格仔再㩒牌，或者直接拖上棋盤。",
+    waitingTurn: "等緊 {0} 出牌…（你仲可以執吓牌架或者㩒棋盤啲牌睇分！）",
+    opponent: "對手",
+    undoFirstDir: "請先還原擺咗嘅牌先再轉橫向或直向",
+    singleLineOnly: "請將牌放喺同一行或者同一列嘅空位",
+    blankPickerTitle: "揀一隻字做萬能牌",
+    loopTitle: "揀你想砌邊個詞",
+    moveNotValid: "呢步唔啱規矩",
+    swapFailed: "換牌失敗",
+    passTitle: "呢一輪過唔出？",
+    passBody: "呢一輪唔會攞分，會即刻輪到下一位玩家。",
+    keepPlaying: "繼續出牌",
+    yesPass: "係，過一輪",
+    passFailed: "過唔到呢一輪",
+    blankTileTitle: "萬能牌「{0}」（0 分）",
+    tileTitle: "字牌「{0}」（{1} 分）",
+    placedByTurn: "出牌人：{0} • 第 {1} 輪",
+    wordMeta: "{0} • 第 {1} 輪 • {2}",
+    blankLower: "萬能牌",
+    fullRackBonus: "+{0} 分清晒牌架獎分（今輪共 +{1} 分）",
+    noBreakdown: "暫時冇逐字計分詳情。",
+    overrideTitle: "准許或禁用詞語",
+    overrideBody: "喺呢局餘下時間准許自訂詞語，或者禁用某個詞。",
+    typeWord: "喺度打詞語",
+    banWord: "禁用",
+    allowWord: "准許",
+    bannedWord: "已禁用：「{0}」",
+    addedWord: "已准許：「{0}」",
+    overrideFailed: "更新失敗",
+    prefsTitle: "顯示同偏好設定",
+    languageLabel: "語言",
+    langAuto: "跟瀏覽器預設",
+    lightBg: "淺色背景",
+    light: "淺色",
+    dark: "深色",
+    highContrast: "高對比度",
+    on: "開",
+    off: "關",
+    textSize: "文字大細",
+    aiComments: "電腦評語",
+    errMoveNotInProgress: "呢局而家冇進行緊",
+    errMoveNotYourTurn: "而家仲未輪到你",
+    errMoveNoTiles: "請喺棋盤度最少擺一隻牌",
+    errMoveBlankNeedsSymbol: "請揀一隻字做萬能牌",
+    errMoveSquareOccupied: "呢格已經有牌",
+    errMoveNotSingleLine: "所有牌一定要擺喺同一行或者同一列",
+    errMoveFirstStartZone: "第一個詞一定要踩住中間星格（★）",
+    errMoveFirstMinTwo: "第一個詞最少要 2 隻牌",
+    errMoveMustConnect: "新擺嘅牌要連住棋盤上面原有嘅詞",
+    errMoveMustContiguous: "啲牌要連成一條冇空隙嘅直線",
+    errMoveNoWords: "每次出牌最少要砌出一個 2 隻牌以上嘅詞",
+    errMoveWordsInvalid: "詞典搵唔到：{0}",
+    errMoveWordsBanned: "禁用詞：{0}",
+    endReasonEmptiedRack: "{0} 喺牌袋空晒嗰陣清晒成手牌",
+    endReasonScoreless: "連續 {0} 輪冇人攞分，完局",
+    endReasonResigned: "{0} 已經認輸",
+    endReasonClock: "{0} 時間用晒",
+    endReasonFinished: "完局",
+    bagLog: "牌袋同紀錄",
+    bagHistoryTitle: "剩餘牌袋同回合紀錄",
+    tabTileBag: "牌袋 ({0})",
+    tabTurnHistory: "回合 ({0})",
+    unseenSummary: "未現牌 {0} 隻（牌袋 {1} 隻，對手牌架 {2} 隻）",
+    unseenFinishedSummary: "牌袋仲剩 {0} 隻牌",
+    historyEmpty: "仲未出過牌",
+    historyPlay: "第{0}輪 {1}：{2} (+{3} 分)",
+    historySwap: "第{0}輪 {1} 換咗 {2} 隻牌",
+    historyPass: "第{0}輪 {1} 跳過回合",
+    historyResign: "第{0}輪 {1} 認輸",
+    summaryTitle: "對局結算",
+    summaryWinner: "贏家：{0}！",
+    summaryTie: "打和：{0}！",
+    summaryStandings: "最終排名",
+    summaryBestWord: "最高分词：{0} (+{1} 分) — {2}",
+    summaryTotalTurns: "總回合數：{0}",
+    viewSummary: "睇結算",
+    inspectBoard: "睇返棋盤",
+    blankSearchHint: "搵字或者分數（例如 3）",
+    blankGroupPts: "{0} 分牌",
+    minimap: "縮圖",
+    turnChime: "輪到你提示音",
+    spectateBtn: "觀戰模式（電視大畫面）",
+    spectateBadge: "觀戰",
+    spectateNotice: "觀戰畫面 — 經 Wi-Fi 即時睇緊",
+    spectateJoinBtn: "以玩家身份加入",
+    resign: "認輸",
+    resignTitle: "確定認輸？",
+    resignBody: "你會直接放棄呢一局，確定嗎？",
+    yesResign: "係，認輸",
+    resignFailed: "認輸失敗",
+    challengeBanner: "{0} 出咗 {1} (+{2} 分)",
+    challengeBtn: "質疑"
+  }
+};
+
+const STORAGE_TOKEN = "cw_web_token";
+const STORAGE_NAME = "cw_web_name";
+const STORAGE_PREFS = "cw_web_prefs";
+
+let prefs = Object.assign({ light: false, hc: false, fontScale: 1, aiMessages: true, turnChime: false, lang: "" }, JSON.parse(localStorage.getItem(STORAGE_PREFS) || "{}"));
+let token = localStorage.getItem(STORAGE_TOKEN) || "";
+let serverVersion = -1;
+let state = null;
+let drafts = []; // { x, y, tile, assignedBlankSymbol? }
+let rackOrderIds = [];
+let selectedCursor = null; // { x, y }
+let cursorAxis = "HORIZONTAL";
+let zoom = 1;
+let swapMode = false;
+let swapSelected = new Set();
+let livePreview = null;
+let dismissedAiId = "";
+let dismissedSummaryMatchId = "";
+let draggingTileId = null;
+let showMinimap = false;
+let wasMyTurn = false;
+let webAudioCtx = null;
+let touchDragSuppressClick = false;
+let activeBlankPickerCtx = null;
+let spectatorMode = (typeof location !== "undefined" && new URLSearchParams(location.search || "").get("spectate") === "1");
+let pollAbortController = null;
+let pollInFlight = false;
+
+function unlockWebAudio() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!webAudioCtx) webAudioCtx = new Ctx();
+    if (webAudioCtx.state === "suspended") webAudioCtx.resume().catch(() => {});
+  } catch (_) {}
+}
+window.addEventListener("pointerdown", unlockWebAudio, { passive: true });
+window.addEventListener("click", unlockWebAudio, { passive: true });
+
+function playWebTurnChime() {
+  if (!prefs.turnChime) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!webAudioCtx) webAudioCtx = new Ctx();
+    if (webAudioCtx.state === "suspended") webAudioCtx.resume().catch(() => {});
+    const now = webAudioCtx.currentTime;
+    [[784, 0, 0.14], [1174.66, 0.11, 0.22]].forEach(([freq, offset, dur]) => {
+      const osc = webAudioCtx.createOscillator();
+      const gain = webAudioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.linearRampToValueAtTime(0.16, now + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+      osc.connect(gain);
+      gain.connect(webAudioCtx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + dur + 0.02);
+    });
+  } catch (_) {}
+}
+
+function matchLangTag(tag) {
+  const clean = String(tag || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!clean) return "";
+  if (clean === "yue" || clean.startsWith("yue-") || clean === "zh-hk" || clean === "zh-mo" || clean.startsWith("zh-hant-hk") || clean.startsWith("zh-hant-mo")) {
+    return "yue";
+  }
+  const base = clean.split("-")[0];
+  return I18N[base] ? base : "";
+}
+
+function resolveLang() {
+  const explicit = matchLangTag(prefs.lang);
+  if (explicit) return explicit;
+  const navLangs = Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : (navigator.language ? [navigator.language] : []);
+  for (const tag of navLangs) {
+    const matched = matchLangTag(tag);
+    if (matched) return matched;
+  }
+  const hostLang = matchLangTag(state && (state.hostLanguage || (state.lobby && state.lobby.hostLanguage)));
+  if (hostLang) return hostLang;
+  return "en";
+}
+
+function t(key, ...args) {
+  const lang = resolveLang();
+  const dict = I18N[lang] || I18N.en;
+  let str = dict[key] !== undefined ? dict[key] : (I18N.en[key] !== undefined ? I18N.en[key] : key);
+  for (let i = 0; i < args.length; i++) {
+    str = str.replace(new RegExp("\\{" + i + "\\}", "g"), String(args[i]));
+  }
+  return str;
+}
+
+function applyStaticI18n() {
+  const lang = resolveLang();
+  document.documentElement.lang = lang;
+  document.title = t("pageTitle");
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    el.textContent = t(el.getAttribute("data-i18n"));
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+    el.placeholder = t(el.getAttribute("data-i18n-placeholder"));
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => {
+    el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
+  });
+}
+
+function applyPrefs() {
+  document.body.classList.toggle("light", !!prefs.light);
+  document.body.classList.toggle("hc", !!prefs.hc);
+  document.documentElement.style.setProperty("--font-scale", String(prefs.fontScale || 1));
+  localStorage.setItem(STORAGE_PREFS, JSON.stringify(prefs));
+  applyStaticI18n();
+  if (state) renderAll(); else renderAiBanner();
+}
+
+applyPrefs();
+document.getElementById("nameInput").value = localStorage.getItem(STORAGE_NAME) || "";
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
+  return await res.json();
+}
+
+async function joinGame() {
+  const name = document.getElementById("nameInput").value.trim() || t("guest");
+  const errEl = document.getElementById("joinError");
+  errEl.classList.add("hidden");
+  try {
+    const res = await api("/api/join", { method: "POST", body: JSON.stringify({ name, token: token || undefined }) });
+    if (!res.ok) {
+      errEl.textContent = res.error || t("joinErr");
+      errEl.classList.remove("hidden");
+      return;
+    }
+    spectatorMode = false;
+    token = res.token;
+    localStorage.setItem(STORAGE_TOKEN, token);
+    localStorage.setItem(STORAGE_NAME, res.displayName || name);
+    await forceImmediatePoll();
+  } catch (e) {
+    errEl.textContent = t("connLost");
+    errEl.classList.remove("hidden");
+  }
+}
+
+function enterSpectatorMode() {
+  spectatorMode = true;
+  if (state) renderAll();
+  forceImmediatePoll();
+}
+
+function exitSpectatorMode() {
+  spectatorMode = false;
+  if (state) renderAll();
+}
+
+async function forceImmediatePoll() {
+  serverVersion = -1;
+  if (pollAbortController) {
+    try { pollAbortController.abort(); } catch (_) {}
+    pollAbortController = null;
+  }
+  await pollState(0);
+}
+
+async function pollState(waitMs = 0) {
+  if (pollInFlight && waitMs > 0) return false;
+  pollInFlight = true;
+  let ctrl = null;
+  try {
+    const q = new URLSearchParams();
+    if (token) q.set("token", token);
+    if (serverVersion >= 0) {
+      q.set("version", String(serverVersion));
+      if (waitMs > 0) q.set("waitMs", String(waitMs));
+    }
+    const opts = {};
+    if (typeof AbortController !== "undefined") {
+      ctrl = new AbortController();
+      pollAbortController = ctrl;
+      opts.signal = ctrl.signal;
+    }
+    const data = await api("/api/state?" + q.toString(), opts);
+    if (!data.ok || data.unchanged) return true;
+    serverVersion = data.version;
+    const prevMatchId = state && state.match ? state.match.matchId : null;
+    const prevTurn = state && state.match ? state.match.turnNumber : null;
+    state = data;
+    if (data.hostBoardTheme) {
+      document.body.dataset.boardTheme = data.hostBoardTheme;
+    }
+    if (data.hostTileTheme) {
+      document.body.dataset.tileTheme = data.hostTileTheme;
+    }
+    applyStaticI18n();
+    const isMyTurnNow = !!(state.match && state.match.status === "IN_PROGRESS" && state.you && state.you.isYourTurn);
+    if (state.match) {
+      if (state.match.matchId !== prevMatchId) {
+        dismissedSummaryMatchId = "";
+        dismissedAiId = "";
+        selectedCursor = null;
+        showMinimap = (state.match.boardWidth > 20 || state.match.boardHeight > 20);
+        wasMyTurn = isMyTurnNow;
+        closeModal();
+      } else {
+        if (!wasMyTurn && isMyTurnNow) playWebTurnChime();
+        wasMyTurn = isMyTurnNow;
+      }
+      if (state.match.matchId !== prevMatchId || state.match.turnNumber !== prevTurn) {
+        drafts = [];
+        livePreview = null;
+        swapMode = false;
+        swapSelected.clear();
+      }
+      if (!selectedCursor && state.match.startZone && state.match.startZone.length > 0) {
+        selectedCursor = { x: state.match.startZone[0].x, y: state.match.startZone[0].y };
+      }
+      syncRackOrder();
+    } else {
+      wasMyTurn = false;
+    }
+    renderAll();
+    return true;
+  } catch (_) {
+    // Ignore transient network hiccup or abort; long-poll loop will recover
+    return false;
+  } finally {
+    if (pollAbortController === ctrl) pollAbortController = null;
+    pollInFlight = false;
+  }
+}
+
+async function runLongPollLoop() {
+  while (true) {
+    const ok = await pollState(serverVersion >= 0 ? 12000 : 0);
+    await new Promise(resolve => setTimeout(resolve, ok ? 120 : 1200));
+  }
+}
+
+function syncRackOrder() {
+  const rack = (state && state.match && state.match.yourRack) || [];
+  const ids = rack.map(t => t.id);
+  const kept = rackOrderIds.filter(id => ids.includes(id));
+  for (const id of ids) if (!kept.includes(id)) kept.push(id);
+  rackOrderIds = kept;
+}
+
+function getOrderedRack() {
+  const rack = (state && state.match && state.match.yourRack) || [];
+  const byId = new Map(rack.map(t => [t.id, t]));
+  const draftIds = new Set(drafts.map(d => d.tile.id));
+  return rackOrderIds.map(id => byId.get(id)).filter(t => t && !draftIds.has(t.id));
+}
+
+function renderAll() {
+  if (!state) return;
+  const lobbyView = document.getElementById("lobbyView");
+  const matchView = document.getElementById("matchView");
+  const wordsBtn = document.getElementById("wordsBtn");
+  const bagLogBtn = document.getElementById("bagLogBtn");
+  const minimapBtn = document.getElementById("minimapBtn");
+  const webMinimap = document.getElementById("webMinimap");
+  const isSpectating = !state.you && spectatorMode;
+
+  if (state.phase === "LOBBY" || !state.match) {
+    lobbyView.classList.remove("hidden");
+    matchView.classList.add("hidden");
+    wordsBtn.classList.add("hidden");
+    bagLogBtn.classList.add("hidden");
+    minimapBtn.classList.add("hidden");
+    webMinimap.classList.add("hidden");
+    document.getElementById("topTitle").textContent = t("appName");
+    document.getElementById("topSub").textContent = state.lobby
+      ? t("hostedByTop", state.lobby.rulesetName, state.lobby.hostName)
+      : t("localWifiHost");
+    document.getElementById("lobbyMeta").textContent = state.lobby
+      ? t("hostedByMeta", state.lobby.hostName, state.lobby.rulesetName, state.lobby.boardWidth, state.lobby.boardHeight)
+      : t("readyToJoin");
+
+    const joined = !!state.you;
+    const showWaiting = joined || isSpectating;
+    document.getElementById("joinCard").classList.toggle("hidden", showWaiting);
+    document.getElementById("waitingCard").classList.toggle("hidden", !showWaiting);
+    const waitingJoinBtn = document.getElementById("waitingJoinBtn");
+    if (waitingJoinBtn) waitingJoinBtn.classList.toggle("hidden", !isSpectating);
+    if (showWaiting && state.lobby) {
+      document.getElementById("waitingHeading").textContent = joined
+        ? t("joinedAs", state.you.displayName)
+        : t("spectateBadge") + " — " + t("waitingHost");
+      document.getElementById("waitingRules").textContent = `${state.lobby.rulesetName} • ${state.lobby.boardWidth}×${state.lobby.boardHeight} ${state.lobby.topology}`;
+      const list = document.getElementById("lobbySeats");
+      list.innerHTML = "";
+      for (const s of state.lobby.seats) {
+        const div = document.createElement("div");
+        div.className = "seat-row";
+        const aiDetail = s.aiStyle ? `Lv ${s.aiTier || 5} • ${s.aiStyle}` : `Lv ${s.aiTier || 5}`;
+        const tag = s.kind === "AI"
+          ? t("computerTag", aiDetail)
+          : (joined && s.seatIndex === state.you.seatIndex ? t("youBrowser") : (s.isWebPlayer ? t("browserTag") : t("hostApp")));
+        div.innerHTML = `<strong>${escapeHtml(t("seatLabel", s.seatIndex + 1, s.displayName))}</strong><span class="badge">${escapeHtml(tag)}</span>`;
+        list.appendChild(div);
+      }
+    }
+    return;
+  }
+
+  // If match is in progress and user hasn't joined yet (and not spectating), show join card with Spectator option
+  if (!state.you && !isSpectating) {
+    lobbyView.classList.remove("hidden");
+    matchView.classList.add("hidden");
+    wordsBtn.classList.add("hidden");
+    bagLogBtn.classList.add("hidden");
+    minimapBtn.classList.add("hidden");
+    webMinimap.classList.add("hidden");
+    document.getElementById("lobbyMeta").textContent = t("runningRejoin");
+    return;
+  }
+
+  lobbyView.classList.add("hidden");
+  matchView.classList.remove("hidden");
+  const m = state.match;
+  const largeBoard = m.boardWidth > 15 || m.boardHeight > 15;
+  document.getElementById("topTitle").textContent = m.rulesetName;
+  document.getElementById("topSub").textContent = t("tilesLeftTurn", m.remainingBagCount, m.turnNumber);
+  wordsBtn.classList.toggle("hidden", isSpectating || !!m.overrideLock || m.status === "FINISHED");
+  bagLogBtn.classList.remove("hidden");
+  minimapBtn.classList.toggle("hidden", !largeBoard);
+  minimapBtn.classList.toggle("primary", largeBoard && showMinimap);
+  webMinimap.classList.toggle("hidden", !(largeBoard && showMinimap));
+
+  renderScores();
+  renderChallengeBanner();
+  renderAiBanner();
+  renderStatusPill();
+  renderBoard();
+  renderTray();
+  if (m.status === "FINISHED" && dismissedSummaryMatchId !== m.matchId) {
+    dismissedSummaryMatchId = m.matchId;
+    openMatchSummaryModal();
+  }
+}
+
+function formatClockMs(ms) {
+  if (ms < 0) {
+    const sec = Math.ceil(-ms / 1000);
+    return `-${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  }
+  const sec = Math.ceil(ms / 1000);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+}
+
+function localizedInvalidMove(code, invalidWords, fallback) {
+  const words = Array.isArray(invalidWords) ? invalidWords.join(", ") : "";
+  switch (code) {
+    case "MATCH_NOT_IN_PROGRESS": return t("errMoveNotInProgress");
+    case "NOT_YOUR_TURN": return t("errMoveNotYourTurn");
+    case "NO_TILES_PLACED": return t("errMoveNoTiles");
+    case "BLANK_NEEDS_SYMBOL": return t("errMoveBlankNeedsSymbol");
+    case "SQUARE_OCCUPIED":
+    case "SQUARE_CONFLICT": return t("errMoveSquareOccupied");
+    case "NOT_SINGLE_LINE": return t("errMoveNotSingleLine");
+    case "FIRST_PLAY_START_ZONE": return t("errMoveFirstStartZone");
+    case "FIRST_PLAY_MIN_TWO": return t("errMoveFirstMinTwo");
+    case "MUST_CONNECT_EXISTING": return t("errMoveMustConnect");
+    case "MUST_BE_CONTIGUOUS": return t("errMoveMustContiguous");
+    case "NO_WORDS_FORMED": return t("errMoveNoWords");
+    case "WORDS_NOT_IN_DICTIONARY": return t("errMoveWordsInvalid", words);
+    case "WORDS_BANNED": return t("errMoveWordsBanned", words);
+    default: return fallback || t("moveNotValid");
+  }
+}
+
+function localizedEndReason(m) {
+  const actor = m.endActorName || "";
+  switch (m.endCode) {
+    case "PLAYER_EMPTIED_RACK": return t("endReasonEmptiedRack", actor);
+    case "CONSECUTIVE_SCORELESS_TURNS": return t("endReasonScoreless", Math.max(1, m.consecutiveScorelessTurns || 1));
+    case "ALL_OPPONENTS_RESIGNED": return t("endReasonResigned", actor);
+    case "CLOCK_EXPIRED": return t("endReasonClock", actor);
+    case "FINISHED": return t("endReasonFinished");
+    default: return m.endReason || t("endReasonFinished");
+  }
+}
+
+function renderScores() {
+  const m = state.match;
+  const bar = document.getElementById("scoresBar");
+  bar.innerHTML = "";
+  const showClock = m.clockMode && m.clockMode !== "NONE" && m.clocks;
+  for (const s of m.seats) {
+    const isAct = m.status === "IN_PROGRESS" && m.activeSeatIndex === s.seatIndex;
+    const isMe = state.you && state.you.seatIndex === s.seatIndex;
+    const clockMs = showClock ? m.clocks[String(s.seatIndex)] : undefined;
+    const clockHtml = (clockMs !== undefined && clockMs !== null)
+      ? `<span class="clock-pill${clockMs <= 15000 ? " low" : ""}">⏱ ${escapeHtml(formatClockMs(clockMs))}</span>`
+      : "";
+    const el = document.createElement("div");
+    el.className = "score-card" + (isAct ? " active" : "");
+    el.innerHTML = `
+      <div class="score-name">
+        <span>${escapeHtml(s.displayName)}${isMe ? escapeHtml(t("youSuffix")) : ""}</span>
+        ${isAct ? `<span class="badge">${escapeHtml(t("turnBadge"))}</span>` : ""}
+      </div>
+      <div class="score-row">
+        <span class="score-pts">${escapeHtml(t("pts", m.scores[String(s.seatIndex)] ?? 0))}</span>
+        ${clockHtml}
+      </div>
+    `;
+    bar.appendChild(el);
+  }
+}
+
+function renderChallengeBanner() {
+  const el = document.getElementById("challengeBanner");
+  if (!el) return;
+  const m = state && state.match;
+  const pc = m && m.pendingChallenge;
+  const canChallenge = !!(
+    m && m.status === "IN_PROGRESS" &&
+    state.you && state.you.isYourTurn &&
+    pc && pc.moverSeatIndex !== state.you.seatIndex
+  );
+  if (!canChallenge) {
+    el.classList.add("hidden");
+    return;
+  }
+  const words = (pc.words || []).join(" + ");
+  document.getElementById("challengeBannerText").textContent = t("challengeBanner", pc.moverName, words, pc.scoreDelta);
+  el.classList.remove("hidden");
+}
+
+async function submitChallenge() {
+  const res = await api("/api/challenge", { method: "POST", body: JSON.stringify({ token }) });
+  if (!res.ok) renderStatusPill(res.error || t("moveNotValid"), "invalid");
+  await forceImmediatePoll();
+}
+
+function renderAiBanner() {
+  const el = document.getElementById("aiBanner");
+  const msg = state && state.match ? state.match.aiCommentary : null;
+  if (!prefs.aiMessages || !msg || msg.id === dismissedAiId) {
+    el.classList.add("hidden");
+    return;
+  }
+  document.getElementById("aiBannerText").textContent = msg.text;
+  el.classList.remove("hidden");
+}
+
+function dismissAiBanner() {
+  if (state && state.match && state.match.aiCommentary) {
+    dismissedAiId = state.match.aiCommentary.id;
+  }
+  document.getElementById("aiBanner").classList.add("hidden");
+}
+
+function renderStatusPill(tempMsg = null, tempKind = "warn") {
+  const pill = document.getElementById("statusPill");
+  let text = tempMsg;
+  let kind = tempKind;
+  if (!text && livePreview) {
+    if (livePreview.kind === "VALID") {
+      const words = (livePreview.formedWords || []).map(w => w.word).join(" + ");
+      text = t("previewValid", words, livePreview.totalScore);
+      kind = "valid";
+    } else if (livePreview.kind === "INVALID") {
+      text = t("previewInvalid", localizedInvalidMove(livePreview.code, livePreview.invalidWords, livePreview.reason));
+      kind = "invalid";
+    } else if (livePreview.kind === "AMBIGUOUS_LOOP") {
+      text = t("previewLoop");
+      kind = "warn";
+    }
+  }
+  if (!text) {
+    pill.classList.add("hidden");
+    return;
+  }
+  pill.textContent = text;
+  pill.className = "floating-status " + kind;
+}
+
+function renderBoard() {
+  const m = state.match;
+  const vp = document.getElementById("boardViewport");
+  const grid = document.getElementById("boardGrid");
+  const avail = Math.min(vp.clientWidth - 18, vp.clientHeight - 18);
+  const baseCell = Math.max(18, Math.floor((avail - m.boardWidth) / Math.max(m.boardWidth, m.boardHeight)));
+  const cellPx = Math.round(baseCell * zoom);
+
+  grid.style.gridTemplateColumns = `repeat(${m.boardWidth}, ${cellPx}px)`;
+  grid.style.gridTemplateRows = `repeat(${m.boardHeight}, ${cellPx}px)`;
+  grid.innerHTML = "";
+
+  const bonusMap = new Map();
+  for (const b of m.bonusSquares) bonusMap.set(`${b.x},${b.y}`, b.code);
+  const startSet = new Set(m.startZone.map(c => `${c.x},${c.y}`));
+  const placedMap = new Map();
+  for (const p of m.placedTiles) placedMap.set(`${p.x},${p.y}`, p);
+  const draftMap = new Map();
+  for (const d of drafts) draftMap.set(`${d.x},${d.y}`, d);
+
+  for (let y = 0; y < m.boardHeight; y++) {
+    for (let x = 0; x < m.boardWidth; x++) {
+      const key = `${x},${y}`;
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.dataset.x = String(x);
+      cell.dataset.y = String(y);
+      cell.style.fontSize = Math.max(11, Math.round(cellPx * 0.56)) + "px";
+      const bcode = bonusMap.get(key);
+      if (bcode === "3W") cell.classList.add("tw");
+      else if (bcode === "2W") cell.classList.add("dw");
+      else if (bcode === "3L") cell.classList.add("tl");
+      else if (bcode === "2L") cell.classList.add("dl");
+
+      const placed = placedMap.get(key);
+      const draft = draftMap.get(key);
+      if (!placed && !draft) {
+        if (startSet.has(key)) cell.classList.add("start");
+        else if (bcode) cell.innerHTML = `<span class="bcode">${bcode}</span>`;
+      }
+
+      if (selectedCursor && selectedCursor.x === x && selectedCursor.y === y && !placed && !draft) {
+        cell.classList.add("selected");
+        const pill = document.createElement("span");
+        pill.className = "dir-pill";
+        pill.textContent = cursorAxis === "HORIZONTAL" ? "→" : "↓";
+        cell.appendChild(pill);
+      }
+
+      if (placed) {
+        const tileEl = document.createElement("div");
+        const isLastMove = m.lastPlayTurn && placed.turn === m.lastPlayTurn;
+        tileEl.className = "board-tile" + (isLastMove ? " last-move" : "");
+        tileEl.innerHTML = `${escapeHtml(placed.symbol)}<span class="pts">${placed.points}</span>`;
+        cell.appendChild(tileEl);
+      } else if (draft) {
+        const tileEl = document.createElement("div");
+        tileEl.className = "board-tile draft";
+        const sym = draft.tile.isBlank ? (draft.assignedBlankSymbol || "?") : draft.tile.symbol;
+        tileEl.innerHTML = `${escapeHtml(sym)}<span class="pts">${draft.tile.points}</span>`;
+        cell.appendChild(tileEl);
+      }
+
+      cell.addEventListener("click", () => onTapSquare(x, y));
+      cell.addEventListener("dragover", e => {
+        if (draggingTileId == null) return;
+        e.preventDefault();
+        cell.classList.remove("drop-valid", "drop-invalid");
+        cell.classList.add(canDropAt(x, y) ? "drop-valid" : "drop-invalid");
+      });
+      cell.addEventListener("dragleave", () => cell.classList.remove("drop-valid", "drop-invalid"));
+      cell.addEventListener("drop", e => {
+        e.preventDefault();
+        cell.classList.remove("drop-valid", "drop-invalid");
+        if (draggingTileId == null) return;
+        const tile = findRackTileById(draggingTileId);
+        draggingTileId = null;
+        if (tile) placeTileAt(tile, x, y, true);
+      });
+      grid.appendChild(cell);
+    }
+  }
+  renderMinimap();
+}
+
+function toggleMinimap() {
+  showMinimap = !showMinimap;
+  renderAll();
+}
+
+function renderMinimap() {
+  const m = state && state.match;
+  const canvas = document.getElementById("webMinimap");
+  if (!m || !canvas || !showMinimap || (m.boardWidth <= 15 && m.boardHeight <= 15)) return;
+  const ctx = canvas.getContext && canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#101720";
+  ctx.fillRect(0, 0, w, h);
+
+  const pad = 4;
+  const maxDim = Math.max(m.boardWidth, m.boardHeight);
+  const avail = Math.min(w, h) - pad * 2;
+  const cell = avail / maxDim;
+  const drawW = m.boardWidth * cell;
+  const drawH = m.boardHeight * cell;
+  const ox = (w - drawW) / 2;
+  const oy = (h - drawH) / 2;
+
+  ctx.fillStyle = "#1c2633";
+  ctx.fillRect(ox, oy, drawW, drawH);
+
+  const bonusColors = { "3W": "#c63b4b", "2W": "#b85a82", "3L": "#2e75b6", "2L": "#3b8e85" };
+  for (const b of (m.bonusSquares || [])) {
+    ctx.fillStyle = bonusColors[b.code] || "#2c3847";
+    ctx.fillRect(ox + b.x * cell, oy + b.y * cell, Math.max(1.2, cell), Math.max(1.2, cell));
+  }
+  for (const p of (m.placedTiles || [])) {
+    const isLast = m.lastPlayTurn && p.turn === m.lastPlayTurn;
+    ctx.fillStyle = isLast ? "#ffe066" : "#f3dfb6";
+    ctx.fillRect(ox + p.x * cell, oy + p.y * cell, Math.max(1.6, cell), Math.max(1.6, cell));
+  }
+  for (const d of drafts) {
+    ctx.fillStyle = "#69db7c";
+    ctx.fillRect(ox + d.x * cell, oy + d.y * cell, Math.max(1.8, cell), Math.max(1.8, cell));
+  }
+
+  const vp = document.getElementById("boardViewport");
+  const grid = document.getElementById("boardGrid");
+  if (vp && grid && vp.getBoundingClientRect && grid.getBoundingClientRect) {
+    const vpRect = vp.getBoundingClientRect();
+    const gridRect = grid.getBoundingClientRect();
+    if (gridRect.width > 0 && gridRect.height > 0) {
+      const vx0 = Math.max(0, Math.min(1, (vpRect.left - gridRect.left) / gridRect.width));
+      const vy0 = Math.max(0, Math.min(1, (vpRect.top - gridRect.top) / gridRect.height));
+      const vx1 = Math.max(0, Math.min(1, (vpRect.right - gridRect.left) / gridRect.width));
+      const vy1 = Math.max(0, Math.min(1, (vpRect.bottom - gridRect.top) / gridRect.height));
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(
+        ox + vx0 * drawW,
+        oy + vy0 * drawH,
+        Math.max(4, (vx1 - vx0) * drawW),
+        Math.max(4, (vy1 - vy0) * drawH)
+      );
+    }
+  }
+}
+
+function onMinimapClick(e) {
+  const m = state && state.match;
+  const canvas = document.getElementById("webMinimap");
+  const vp = document.getElementById("boardViewport");
+  if (!m || !canvas || !vp) return;
+  const rect = canvas.getBoundingClientRect();
+  const pad = 4;
+  const maxDim = Math.max(m.boardWidth, m.boardHeight);
+  const avail = Math.min(canvas.width, canvas.height) - pad * 2;
+  const drawW = (m.boardWidth / maxDim) * avail;
+  const drawH = (m.boardHeight / maxDim) * avail;
+  const ox = (canvas.width - drawW) / 2;
+  const oy = (canvas.height - drawH) / 2;
+  const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+  const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+  const fx = Math.max(0, Math.min(1, (px - ox) / drawW));
+  const fy = Math.max(0, Math.min(1, (py - oy) / drawH));
+  if (vp.scrollTo) {
+    vp.scrollTo({
+      left: Math.max(0, fx * vp.scrollWidth - vp.clientWidth / 2),
+      top: Math.max(0, fy * vp.scrollHeight - vp.clientHeight / 2),
+      behavior: "smooth"
+    });
+  }
+}
+
+function attachTouchDrag(el, tile, isMyTurn) {
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || swapMode) return;
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active = false;
+    let hoveredCell = null;
+    let hoveredRackEl = null;
+    const ghost = document.getElementById("touchGhost");
+
+    function clearHover() {
+      if (hoveredCell) {
+        hoveredCell.classList.remove("drop-valid", "drop-invalid");
+        hoveredCell = null;
+      }
+      if (hoveredRackEl) {
+        hoveredRackEl.classList.remove("reorder-target");
+        hoveredRackEl = null;
+      }
+    }
+
+    function updateTarget(cx, cy) {
+      const gy = cy - 58;
+      ghost.style.left = cx + "px";
+      ghost.style.top = gy + "px";
+      clearHover();
+      if (!document.elementsFromPoint) return;
+
+      // Check finger position over rack tiles first for natural horizontal rack reordering
+      const fingerEls = document.elementsFromPoint(cx, cy);
+      for (const node of fingerEls) {
+        if (node.classList && node.classList.contains("rack-tile") && node !== el) {
+          hoveredRackEl = node;
+          node.classList.add("reorder-target");
+          return;
+        }
+      }
+      // Otherwise check elevated tile badge position over board squares
+      const ghostEls = document.elementsFromPoint(cx, gy);
+      for (const node of ghostEls) {
+        if (node.classList && node.classList.contains("cell") && node.dataset.x !== undefined) {
+          hoveredCell = node;
+          const tx = Number(node.dataset.x);
+          const ty = Number(node.dataset.y);
+          node.classList.add(isMyTurn && canDropAt(tx, ty) ? "drop-valid" : "drop-invalid");
+          return;
+        }
+      }
+    }
+
+    function startDrag(cx, cy) {
+      if (active) return;
+      active = true;
+      touchDragSuppressClick = true;
+      try { el.setPointerCapture(pointerId); } catch (_) {}
+      el.classList.add("dragging");
+      ghost.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${tile.points}</span>`;
+      ghost.classList.remove("hidden");
+      updateTarget(cx, cy);
+    }
+
+    const holdTimer = setTimeout(() => startDrag(startX, startY), 180);
+
+    function onMove(ev) {
+      if (ev.pointerId !== pointerId) return;
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 10) {
+          clearTimeout(holdTimer);
+          startDrag(ev.clientX, ev.clientY);
+        }
+        return;
+      }
+      ev.preventDefault();
+      updateTarget(ev.clientX, ev.clientY);
+    }
+
+    function cleanup(ev) {
+      if (ev.pointerId !== pointerId) return;
+      clearTimeout(holdTimer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      if (!active) return;
+
+      const dropRack = hoveredRackEl;
+      const dropCell = hoveredCell;
+      clearHover();
+      el.classList.remove("dragging");
+      ghost.classList.add("hidden");
+
+      if (ev.type === "pointerup") {
+        if (dropRack && dropRack.dataset.tileId) {
+          reorderRack(tile.id, Number(dropRack.dataset.tileId));
+        } else if (dropCell && isMyTurn && dropCell.dataset.x !== undefined) {
+          placeTileAt(tile, Number(dropCell.dataset.x), Number(dropCell.dataset.y), true);
+        }
+      }
+      setTimeout(() => { touchDragSuppressClick = false; }, 120);
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+  });
+}
+
+function renderTray() {
+  const m = state.match;
+  const isFinished = m.status === "FINISHED";
+  const isSpectating = !state.you && spectatorMode;
+  const isMyTurn = !isSpectating && state.you && state.you.isYourTurn && !isFinished;
+
+  document.getElementById("zoomLabel").textContent = `${Math.round(zoom * 100)}%`;
+  document.getElementById("resetZoomBtn").classList.toggle("hidden", Math.abs(zoom - 1) < 0.05);
+  document.getElementById("dirBtn").textContent = cursorAxis === "HORIZONTAL" ? `→ ${t("across")}` : `↓ ${t("down")}`;
+  const playerControls = document.getElementById("playerControlsGroup");
+  if (playerControls) playerControls.classList.toggle("hidden", isSpectating);
+
+  const activeName = (m.seats.find(s => s.seatIndex === m.activeSeatIndex) || {}).displayName || t("opponent");
+  const notice = document.getElementById("turnNotice");
+  if (isFinished) {
+    notice.textContent = m.lastTurnSummary || "";
+  } else if (isSpectating) {
+    notice.textContent = m.lastTurnSummary || t("waitingTurn", activeName);
+  } else if (swapMode) {
+    notice.textContent = t("swapHint");
+  } else if (isMyTurn) {
+    notice.textContent = m.lastTurnSummary ? t("yourTurnLast", m.lastTurnSummary) : t("yourTurnHint");
+  } else {
+    notice.textContent = t("waitingTurn", activeName);
+  }
+
+  const specBanner = document.getElementById("spectatorBanner");
+  if (specBanner) specBanner.classList.toggle("hidden", !isSpectating);
+  document.getElementById("rackRow").classList.toggle("hidden", isSpectating);
+  document.getElementById("finishedBanner").classList.toggle("hidden", !isFinished);
+  document.getElementById("finishedReason").textContent = isFinished ? localizedEndReason(m) : "";
+  document.getElementById("normalActions").classList.toggle("hidden", isSpectating || isFinished || swapMode);
+  document.getElementById("swapActions").classList.toggle("hidden", isSpectating || isFinished || !swapMode);
+
+  const rackRow = document.getElementById("rackRow");
+  rackRow.innerHTML = "";
+  if (isSpectating) return;
+  const ordered = getOrderedRack();
+  for (const tile of ordered) {
+    const el = document.createElement("div");
+    el.className = "rack-tile" + (swapSelected.has(tile.id) ? " swap-sel" : "");
+    el.dataset.tileId = String(tile.id);
+    el.draggable = !swapMode;
+    el.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${tile.points}</span>`;
+    el.addEventListener("click", () => {
+      if (touchDragSuppressClick) {
+        touchDragSuppressClick = false;
+        return;
+      }
+      if (swapMode) {
+        if (swapSelected.has(tile.id)) swapSelected.delete(tile.id); else swapSelected.add(tile.id);
+        renderTray();
+      } else if (isMyTurn) {
+        if (!selectedCursor) {
+          selectedCursor = m.startZone && m.startZone[0] ? { x: m.startZone[0].x, y: m.startZone[0].y } : { x: 0, y: 0 };
+        }
+        placeTileAt(tile, selectedCursor.x, selectedCursor.y, true);
+      }
+    });
+    attachTouchDrag(el, tile, isMyTurn);
+    el.addEventListener("dragstart", () => { draggingTileId = tile.id; });
+    el.addEventListener("dragend", () => { draggingTileId = null; });
+    el.addEventListener("dragover", e => { if (draggingTileId != null && draggingTileId !== tile.id) e.preventDefault(); });
+    el.addEventListener("drop", e => {
+      e.preventDefault();
+      if (draggingTileId != null && draggingTileId !== tile.id) {
+        reorderRack(draggingTileId, tile.id);
+        draggingTileId = null;
+      }
+    });
+    rackRow.appendChild(el);
+  }
+
+  document.getElementById("undoBtn").disabled = !isMyTurn || drafts.length === 0;
+  document.getElementById("swapBtn").disabled = !isMyTurn || m.remainingBagCount < m.minBagSizeForSwap;
+  document.getElementById("passBtn").disabled = !isMyTurn;
+  const resignBtn = document.getElementById("resignBtn");
+  if (resignBtn) resignBtn.disabled = isFinished;
+  const playBtn = document.getElementById("playBtn");
+  playBtn.disabled = !isMyTurn || drafts.length === 0;
+  playBtn.textContent = (livePreview && livePreview.kind === "VALID") ? t("playWordPts", livePreview.totalScore) : t("playWord");
+  document.getElementById("confirmSwapBtn").disabled = swapSelected.size === 0;
+  document.getElementById("confirmSwapBtn").textContent = t("swapCount", swapSelected.size);
+}
+
+function findRackTileById(id) {
+  return ((state && state.match && state.match.yourRack) || []).find(t => t.id === id) || null;
+}
+
+function reorderRack(dragId, targetId) {
+  const from = rackOrderIds.indexOf(dragId);
+  const to = rackOrderIds.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return;
+  const [moved] = rackOrderIds.splice(from, 1);
+  rackOrderIds.splice(to, 0, moved);
+  renderTray();
+}
+
+function shuffleRack() {
+  for (let i = rackOrderIds.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rackOrderIds[i], rackOrderIds[j]] = [rackOrderIds[j], rackOrderIds[i]];
+  }
+  renderTray();
+}
+
+function isCollinear(x, y) {
+  if (drafts.length === 0) return true;
+  if (drafts.length === 1) return x === drafts[0].x || y === drafts[0].y;
+  const sameRow = drafts.every(d => d.y === drafts[0].y);
+  return sameRow ? y === drafts[0].y : x === drafts[0].x;
+}
+
+function canDropAt(x, y) {
+  const m = state && state.match;
+  if (!m || !state.you || !state.you.isYourTurn) return false;
+  if (m.placedTiles.some(p => p.x === x && p.y === y)) return false;
+  if (drafts.some(d => d.x === x && d.y === y)) return false;
+  return isCollinear(x, y);
+}
+
+async function onTapSquare(x, y) {
+  const m = state.match;
+  // 1. Recall single draft tile
+  const draftIdx = drafts.findIndex(d => d.x === x && d.y === y);
+  if (draftIdx >= 0) {
+    drafts.splice(draftIdx, 1);
+    selectedCursor = { x, y };
+    await refreshPreview();
+    renderBoard(); renderTray();
+    return;
+  }
+  // 2. Inspect played tile
+  if (m.placedTiles.some(p => p.x === x && p.y === y)) {
+    await inspectTile(x, y);
+    return;
+  }
+  // 3. Select empty square / toggle axis
+  const locked = lockedAxis();
+  if (locked) {
+    cursorAxis = locked;
+  } else if (drafts.length === 1 && y === drafts[0].y && x !== drafts[0].x) {
+    cursorAxis = "HORIZONTAL";
+  } else if (drafts.length === 1 && x === drafts[0].x && y !== drafts[0].y) {
+    cursorAxis = "VERTICAL";
+  } else if (selectedCursor && selectedCursor.x === x && selectedCursor.y === y) {
+    cursorAxis = cursorAxis === "HORIZONTAL" ? "VERTICAL" : "HORIZONTAL";
+  }
+  selectedCursor = { x, y };
+  renderBoard(); renderTray();
+}
+
+function lockedAxis() {
+  if (drafts.length < 2) return null;
+  return drafts.every(d => d.y === drafts[0].y) ? "HORIZONTAL" : "VERTICAL";
+}
+
+function toggleAxis() {
+  if (lockedAxis()) {
+    renderStatusPill(t("undoFirstDir"), "warn");
+    return;
+  }
+  cursorAxis = cursorAxis === "HORIZONTAL" ? "VERTICAL" : "HORIZONTAL";
+  renderBoard(); renderTray();
+}
+
+function stepCoord(x, y, axis, delta) {
+  const m = state.match;
+  let nx = axis === "HORIZONTAL" ? x + delta : x;
+  let ny = axis === "VERTICAL" ? y + delta : y;
+  if (m.wrapHorizontal) nx = ((nx % m.boardWidth) + m.boardWidth) % m.boardWidth;
+  else if (nx < 0 || nx >= m.boardWidth) return null;
+  if (m.wrapVertical) ny = ((ny % m.boardHeight) + m.boardHeight) % m.boardHeight;
+  else if (ny < 0 || ny >= m.boardHeight) return null;
+  return { x: nx, y: ny };
+}
+
+function nextEmptyCursor(x, y, axis) {
+  const m = state.match;
+  const maxSteps = axis === "HORIZONTAL" ? m.boardWidth : m.boardHeight;
+  let cur = { x, y };
+  for (let i = 0; i < maxSteps; i++) {
+    cur = stepCoord(cur.x, cur.y, axis, 1);
+    if (!cur) return { x, y };
+    const occ = m.placedTiles.some(p => p.x === cur.x && p.y === cur.y) || drafts.some(d => d.x === cur.x && d.y === cur.y);
+    if (!occ) return cur;
+  }
+  return { x, y };
+}
+
+async function placeTileAt(tile, x, y, advance) {
+  if (!canDropAt(x, y)) {
+    renderStatusPill(t("singleLineOnly"), "warn");
+    return;
+  }
+  if (tile.isBlank) {
+    openBlankPicker(tile, x, y);
+    return;
+  }
+  drafts.push({ x, y, tile });
+  const effAxis = lockedAxis() || cursorAxis;
+  cursorAxis = effAxis;
+  if (advance) selectedCursor = nextEmptyCursor(x, y, effAxis);
+  await refreshPreview();
+  renderBoard(); renderTray();
+}
+
+function openBlankPicker(tile, x, y) {
+  const m = state && state.match;
+  const symbols = (m && m.nonBlankSymbols) || "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  const symbolPoints = (m && m.symbolPoints) || {};
+  activeBlankPickerCtx = { tileId: tile.id, x, y, symbols, symbolPoints };
+  const isLargeSet = symbols.length > 36;
+  const searchHtml = isLargeSet
+    ? `<input id="blankSearchInput" type="search" placeholder="${escapeHtml(t("blankSearchHint"))}" oninput="renderBlankPickerList(this.value)" />`
+    : "";
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("blankPickerTitle"))}</div>
+    ${searchHtml}
+    <div id="blankPickerBody" style="max-height:52dvh;overflow-y:auto"></div>
+    <button onclick="closeModal()">${escapeHtml(t("cancel"))}</button>
+  `);
+  renderBlankPickerList("");
+}
+
+function renderBlankPickerList(query) {
+  const ctx = activeBlankPickerCtx;
+  const body = document.getElementById("blankPickerBody");
+  if (!ctx || !body) return;
+  const q = String(query || "").trim().toLowerCase();
+  const filtered = ctx.symbols.filter(s => {
+    if (!q) return true;
+    const pts = ctx.symbolPoints[s];
+    return s.toLowerCase().includes(q) || (pts !== undefined && String(pts) === q);
+  });
+  const isLargeSet = ctx.symbols.length > 36;
+  const renderBtn = s => {
+    const pts = ctx.symbolPoints[s];
+    const sub = (isLargeSet && pts !== undefined) ? ` <span style="font-size:0.75em;opacity:0.75">${pts}</span>` : "";
+    const safeArg = JSON.stringify(s).replace(/'/g, "&#39;");
+    return `<button class="tonal" onclick='assignBlank(${ctx.tileId},${ctx.x},${ctx.y},${safeArg})'>${escapeHtml(s)}${sub}</button>`;
+  };
+  if (!isLargeSet || Object.keys(ctx.symbolPoints).length === 0) {
+    body.innerHTML = `<div class="blank-grid">${filtered.map(renderBtn).join("")}</div>`;
+    return;
+  }
+  const groups = new Map();
+  for (const s of filtered) {
+    const pts = ctx.symbolPoints[s] !== undefined ? ctx.symbolPoints[s] : 1;
+    if (!groups.has(pts)) groups.set(pts, []);
+    groups.get(pts).push(s);
+  }
+  const sortedPts = Array.from(groups.keys()).sort((a, b) => a - b);
+  body.innerHTML = sortedPts.map(pts => `
+    <div class="blank-group-title">${escapeHtml(t("blankGroupPts", pts))}</div>
+    <div class="blank-grid">${groups.get(pts).map(renderBtn).join("")}</div>
+  `).join("");
+}
+
+async function assignBlank(tileId, x, y, sym) {
+  closeModal();
+  const tile = findRackTileById(tileId);
+  if (!tile) return;
+  drafts.push({ x, y, tile, assignedBlankSymbol: sym });
+  const effAxis = lockedAxis() || cursorAxis;
+  cursorAxis = effAxis;
+  selectedCursor = nextEmptyCursor(x, y, effAxis);
+  await refreshPreview();
+  renderBoard(); renderTray();
+}
+
+function undoDrafts() {
+  if (drafts.length > 0) {
+    const axis = lockedAxis() || cursorAxis;
+    const wraps = axis === "HORIZONTAL" ? state.match.wrapHorizontal : state.match.wrapVertical;
+    let start = drafts[0];
+    if (!wraps && drafts.length > 1) {
+      start = drafts.reduce((best, d) => (axis === "HORIZONTAL" ? d.x < best.x : d.y < best.y) ? d : best, drafts[0]);
+    }
+    selectedCursor = { x: start.x, y: start.y };
+  }
+  drafts = [];
+  livePreview = null;
+  renderStatusPill(null);
+  renderBoard(); renderTray();
+}
+
+async function refreshPreview() {
+  if (drafts.length === 0) {
+    livePreview = null;
+    renderStatusPill(null);
+    return;
+  }
+  const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
+  livePreview = await api("/api/preview", { method: "POST", body: JSON.stringify({ token, placements }) });
+  renderStatusPill();
+}
+
+async function submitPlay(loopChoices = {}) {
+  if (drafts.length === 0) return;
+  const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
+  if (livePreview && livePreview.kind === "AMBIGUOUS_LOOP" && Object.keys(loopChoices).length === 0) {
+    const html = `
+      <div class="modal-title">${escapeHtml(t("loopTitle"))}</div>
+      <div>${livePreview.validRotations.map(c =>
+        `<button class="primary play-btn" style="margin-bottom:8px" onclick='closeModal();submitPlay(${JSON.stringify({ [livePreview.spanKey]: c.rotationStart })})'>${escapeHtml(c.word)}</button>`
+      ).join("")}</div>
+    `;
+    showModal(html);
+    return;
+  }
+  const res = await api("/api/play", { method: "POST", body: JSON.stringify({ token, placements, chosenLoopStarts: loopChoices }) });
+  if (!res.ok) {
+    renderStatusPill(localizedInvalidMove(res.invalidCode, res.invalidWords, res.error || t("moveNotValid")), "invalid");
+    return;
+  }
+  drafts = [];
+  livePreview = null;
+  renderStatusPill(null);
+  await forceImmediatePoll();
+}
+
+function enterSwapMode() {
+  undoDrafts();
+  swapMode = true;
+  swapSelected.clear();
+  renderTray();
+}
+function cancelSwapMode() {
+  swapMode = false;
+  swapSelected.clear();
+  renderTray();
+}
+async function submitSwap() {
+  const ids = Array.from(swapSelected);
+  if (ids.length === 0) return;
+  const res = await api("/api/swap", { method: "POST", body: JSON.stringify({ token, tileIds: ids }) });
+  if (!res.ok) {
+    renderStatusPill(res.error || t("swapFailed"), "invalid");
+    return;
+  }
+  swapMode = false;
+  swapSelected.clear();
+  await forceImmediatePoll();
+}
+
+function confirmPass() {
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("passTitle"))}</div>
+    <div style="color:var(--muted)">${escapeHtml(t("passBody"))}</div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1" onclick="closeModal()">${escapeHtml(t("keepPlaying"))}</button>
+      <button class="primary" style="flex:1" onclick="closeModal();doPass()">${escapeHtml(t("yesPass"))}</button>
+    </div>
+  `);
+}
+
+async function doPass() {
+  const res = await api("/api/pass", { method: "POST", body: JSON.stringify({ token }) });
+  if (!res.ok) renderStatusPill(res.error || t("passFailed"), "invalid");
+  await forceImmediatePoll();
+}
+
+function confirmResign() {
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("resignTitle"))}</div>
+    <div style="color:var(--muted)">${escapeHtml(t("resignBody"))}</div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1" onclick="closeModal()">${escapeHtml(t("keepPlaying"))}</button>
+      <button class="primary" style="flex:1" onclick="closeModal();doResign()">${escapeHtml(t("yesResign"))}</button>
+    </div>
+  `);
+}
+
+async function doResign() {
+  const res = await api("/api/resign", { method: "POST", body: JSON.stringify({ token }) });
+  if (!res.ok) renderStatusPill(res.error || t("resignFailed"), "invalid");
+  await forceImmediatePoll();
+}
+
+async function inspectTile(x, y) {
+  const data = await api(`/api/inspect?x=${x}&y=${y}`);
+  if (!data.ok) return;
+  const wordsHtml = (data.words || []).map(w => `
+    <div class="word-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div>
+          <div style="font-size:1.1em;font-weight:900">${escapeHtml(w.word)}</div>
+          <div style="font-size:0.84em;color:var(--muted)">${escapeHtml(t("wordMeta", w.playerName, w.turnNumber, w.axis === "HORIZONTAL" ? t("across") : t("down")))}</div>
+        </div>
+        <span class="badge">${escapeHtml(t("ptsPlus", w.totalWordScore))}</span>
+      </div>
+      <div class="letter-strip">
+        ${w.letters.map(l => {
+          const isTapped = l.x === data.x && l.y === data.y;
+          let tag = "";
+          if (l.letterMultiplier === 3) tag = `<span class="tag" style="background:var(--tl)">3L</span>`;
+          else if (l.letterMultiplier === 2) tag = `<span class="tag" style="background:var(--dl)">2L</span>`;
+          else if (l.wordMultiplier === 3) tag = `<span class="tag" style="background:var(--tw)">3W</span>`;
+          else if (l.wordMultiplier === 2) tag = `<span class="tag" style="background:var(--dw)">2W</span>`;
+          else if (l.isBlank) tag = `<span style="font-size:10px;color:var(--muted)">${escapeHtml(t("blankLower"))}</span>`;
+          return `<div class="letter-chip${isTapped ? " tapped" : ""}"><div class="box">${escapeHtml(l.symbol)}<sub>${l.effectivePoints}</sub></div>${tag}</div>`;
+        }).join("")}
+      </div>
+      <div class="formula-box">${escapeHtml(w.formula)}</div>
+      ${w.turnFullRackBonus > 0 ? `<div style="font-size:0.86em;font-weight:800;color:var(--primary)">${escapeHtml(t("fullRackBonus", w.turnFullRackBonus, w.turnTotalScore))}</div>` : ""}
+    </div>
+  `).join("");
+
+  const titleText = data.isBlank ? t("blankTileTitle", data.symbol) : t("tileTitle", data.symbol, data.points);
+  showModal(`
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="mini-tile" style="width:46px;height:46px;font-size:20px">${escapeHtml(data.symbol)}<sub>${data.points}</sub></div>
+      <div>
+        <div class="modal-title">${escapeHtml(titleText)}</div>
+        <div style="font-size:0.86em;color:var(--muted)">${escapeHtml(t("placedByTurn", data.placedByName, data.placedOnTurn))}</div>
+      </div>
+    </div>
+    ${wordsHtml || `<div style="color:var(--muted)">${escapeHtml(t("noBreakdown"))}</div>`}
+    <button class="primary play-btn" onclick="closeModal()">${escapeHtml(t("close"))}</button>
+  `);
+}
+
+function openBagHistoryModal(tab = 0) {
+  const m = state && state.match;
+  if (!m) return;
+  const unseen = m.unseenSummary || { totalUnseen: m.remainingBagCount || 0, bagCount: m.remainingBagCount || 0, opponentRackCount: 0, entries: [] };
+  const history = Array.isArray(m.turnHistory) ? m.turnHistory : [];
+  let bodyHtml = "";
+  if (tab === 0) {
+    const summaryText = m.status === "FINISHED"
+      ? t("unseenFinishedSummary", unseen.totalUnseen)
+      : t("unseenSummary", unseen.totalUnseen, unseen.bagCount, unseen.opponentRackCount);
+    const chips = (unseen.entries || []).map(e => {
+      const cls = e.remaining === 0 ? "bag-chip empty" : "bag-chip";
+      return `<span class="${cls}">${escapeHtml(e.symbol)}<span class="cnt">×${e.remaining}</span></span>`;
+    }).join("");
+    bodyHtml = `
+      <div style="font-size:0.88em;color:var(--muted)">${escapeHtml(summaryText)}</div>
+      <div class="bag-grid">${chips}</div>
+    `;
+  } else {
+    if (history.length === 0) {
+      bodyHtml = `<div style="color:var(--muted)">${escapeHtml(t("historyEmpty"))}</div>`;
+    } else {
+      bodyHtml = history.slice().reverse().map(rec => {
+        let line = "";
+        if (rec.kind === "PLAY") {
+          const words = (rec.words || []).join(" + ");
+          line = t("historyPlay", rec.turnNumber, rec.actorName, words, rec.scoreDelta);
+        } else if (rec.kind === "SWAP") {
+          line = t("historySwap", rec.turnNumber, rec.actorName, rec.swapCount || 0);
+        } else if (rec.kind === "RESIGN") {
+          line = t("historyResign", rec.turnNumber, rec.actorName);
+        } else {
+          line = t("historyPass", rec.turnNumber, rec.actorName);
+        }
+        return `<div class="history-row">${escapeHtml(line)}</div>`;
+      }).join("");
+    }
+  }
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("bagHistoryTitle"))}</div>
+    <div class="tab-row">
+      <button class="${tab === 0 ? "primary" : ""}" onclick="openBagHistoryModal(0)">${escapeHtml(t("tabTileBag", unseen.totalUnseen))}</button>
+      <button class="${tab === 1 ? "primary" : ""}" onclick="openBagHistoryModal(1)">${escapeHtml(t("tabTurnHistory", history.length))}</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:48dvh;overflow-y:auto">${bodyHtml}</div>
+    <button class="primary play-btn" onclick="closeModal()">${escapeHtml(t("close"))}</button>
+  `);
+}
+
+function openMatchSummaryModal() {
+  const m = state && state.match;
+  if (!m) return;
+  const ranked = m.seats.slice().sort((a, b) => (m.scores[String(b.seatIndex)] ?? 0) - (m.scores[String(a.seatIndex)] ?? 0));
+  const topScore = ranked.length ? (m.scores[String(ranked[0].seatIndex)] ?? 0) : 0;
+  const winners = ranked.filter(s => (m.scores[String(s.seatIndex)] ?? 0) === topScore);
+  const headline = winners.length > 1
+    ? t("summaryTie", winners.map(w => w.displayName).join(" & "))
+    : t("summaryWinner", (winners[0] && winners[0].displayName) || "");
+  const history = Array.isArray(m.turnHistory) ? m.turnHistory : [];
+  let bestRec = null;
+  for (const rec of history) {
+    if (rec.kind === "PLAY" && (!bestRec || rec.scoreDelta > bestRec.scoreDelta)) bestRec = rec;
+  }
+  const standingsHtml = ranked.map((s, idx) => {
+    const sc = m.scores[String(s.seatIndex)] ?? 0;
+    const isWin = sc === topScore;
+    return `<div class="standing-row${isWin ? " winner" : ""}"><span>#${idx + 1} ${escapeHtml(s.displayName)}</span><span>${escapeHtml(t("pts", sc))}</span></div>`;
+  }).join("");
+  const bestHtml = bestRec
+    ? `<div style="font-weight:700">${escapeHtml(t("summaryBestWord", (bestRec.words || []).join(" + "), bestRec.scoreDelta, bestRec.actorName))}</div>`
+    : "";
+  showModal(`
+    <div class="modal-title">🏆 ${escapeHtml(t("summaryTitle"))}</div>
+    <div class="word-card">
+      <div style="font-size:1.1em;font-weight:900">${escapeHtml(headline)}</div>
+      <div style="font-size:0.9em;color:var(--muted)">${escapeHtml(localizedEndReason(m))}</div>
+    </div>
+    <div style="font-weight:800">${escapeHtml(t("summaryStandings"))}</div>
+    <div style="display:flex;flex-direction:column;gap:6px">${standingsHtml}</div>
+    ${bestHtml}
+    <div style="font-size:0.88em;color:var(--muted)">${escapeHtml(t("summaryTotalTurns", history.length))}</div>
+    <button class="primary play-btn" onclick="closeModal()">${escapeHtml(t("inspectBoard"))}</button>
+  `);
+}
+
+function openOverrideModal() {
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("overrideTitle"))}</div>
+    <div style="color:var(--muted)">${escapeHtml(t("overrideBody"))}</div>
+    <input id="overrideWordInput" type="text" placeholder="${escapeHtml(t("typeWord"))}" />
+    <div style="display:flex;gap:8px">
+      <button style="flex:1" onclick="submitOverride(true)">${escapeHtml(t("banWord"))}</button>
+      <button class="primary" style="flex:1" onclick="submitOverride(false)">${escapeHtml(t("allowWord"))}</button>
+    </div>
+    <button onclick="closeModal()">${escapeHtml(t("cancel"))}</button>
+  `);
+}
+
+async function submitOverride(isBan) {
+  const w = (document.getElementById("overrideWordInput").value || "").trim().toUpperCase();
+  if (w.length < 2) return;
+  const res = await api("/api/override", { method: "POST", body: JSON.stringify({ token, word: w, isBan }) });
+  closeModal();
+  renderStatusPill(res.ok ? (isBan ? t("bannedWord", w) : t("addedWord", w)) : (res.error || t("overrideFailed")), res.ok ? "valid" : "invalid");
+  setTimeout(() => renderStatusPill(), 2500);
+}
+
+function openSettingsModal() {
+  const langOptions = `<option value=""${!prefs.lang ? " selected" : ""}>${escapeHtml(t("langAuto"))}</option>` +
+    Object.keys(LANG_NAMES).map(code =>
+      `<option value="${code}"${prefs.lang === code ? " selected" : ""}>${escapeHtml(LANG_NAMES[code])}</option>`
+    ).join("");
+  showModal(`
+    <div class="modal-title">${escapeHtml(t("prefsTitle"))}</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label for="langSelect"><strong>${escapeHtml(t("languageLabel"))}</strong></label>
+      <select id="langSelect" onchange="prefs.lang=this.value;applyPrefs();openSettingsModal()">${langOptions}</select>
+    </div>
+    <div class="switch-row">
+      <span><strong>${escapeHtml(t("lightBg"))}</strong></span>
+      <button onclick="prefs.light=!prefs.light;applyPrefs();openSettingsModal()">${escapeHtml(prefs.light ? t("light") : t("dark"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>${escapeHtml(t("highContrast"))}</strong></span>
+      <button onclick="prefs.hc=!prefs.hc;applyPrefs();openSettingsModal()">${escapeHtml(prefs.hc ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>${escapeHtml(t("textSize"))}</strong></span>
+      <div style="display:flex;gap:6px">
+        ${[1, 1.2, 1.4].map(sc => `<button class="${prefs.fontScale===sc?'primary':''}" onclick="prefs.fontScale=${sc};applyPrefs();openSettingsModal()">${Math.round(sc*100)}%</button>`).join("")}
+      </div>
+    </div>
+    <div class="switch-row">
+      <span><strong>${escapeHtml(t("aiComments"))}</strong></span>
+      <button onclick="prefs.aiMessages=!prefs.aiMessages;applyPrefs();openSettingsModal()">${escapeHtml(prefs.aiMessages ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>${escapeHtml(t("turnChime"))}</strong></span>
+      <button onclick="prefs.turnChime=!prefs.turnChime;if(prefs.turnChime){unlockWebAudio();playWebTurnChime();}applyPrefs();openSettingsModal()">${escapeHtml(prefs.turnChime ? t("on") : t("off"))}</button>
+    </div>
+    <button class="primary play-btn" onclick="closeModal()">${escapeHtml(t("done"))}</button>
+  `);
+}
+
+function adjustZoom(delta) {
+  zoom = Math.max(1, Math.min(3.5, Math.round((zoom + delta) * 100) / 100));
+  renderBoard(); renderTray();
+}
+function resetZoom() {
+  zoom = 1;
+  renderBoard(); renderTray();
+}
+
+function showModal(html) {
+  document.getElementById("modalContent").innerHTML = html;
+  document.getElementById("modalBackdrop").classList.remove("hidden");
+}
+function closeModal() {
+  document.getElementById("modalBackdrop").classList.add("hidden");
+}
+function escapeHtml(str) {
+  return String(str || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function moveCursorBy(dx, dy) {
+  const m = state && state.match;
+  if (!m) return;
+  const cur = selectedCursor || (m.startZone && m.startZone[0] ? { x: m.startZone[0].x, y: m.startZone[0].y } : { x: 0, y: 0 });
+  let nx = cur.x + dx;
+  let ny = cur.y + dy;
+  if (m.wrapHorizontal) nx = ((nx % m.boardWidth) + m.boardWidth) % m.boardWidth;
+  else nx = Math.max(0, Math.min(m.boardWidth - 1, nx));
+  if (m.wrapVertical) ny = ((ny % m.boardHeight) + m.boardHeight) % m.boardHeight;
+  else ny = Math.max(0, Math.min(m.boardHeight - 1, ny));
+  const locked = lockedAxis();
+  if (locked) cursorAxis = locked;
+  else if (drafts.length === 0 && dx !== 0) cursorAxis = "HORIZONTAL";
+  else if (drafts.length === 0 && dy !== 0) cursorAxis = "VERTICAL";
+  selectedCursor = { x: nx, y: ny };
+  renderBoard(); renderTray();
+}
+
+async function handleKeyboardKeyDown(e) {
+  if (!state || !state.match || !state.you || state.match.status !== "IN_PROGRESS" || swapMode) return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const modal = document.getElementById("modalBackdrop");
+  if (modal && !modal.classList.contains("hidden")) {
+    if (e.key === "Escape") closeModal();
+    return;
+  }
+  const activeTag = document.activeElement && document.activeElement.tagName ? document.activeElement.tagName.toUpperCase() : "";
+  if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+
+  const isMyTurn = !!(state.you && state.you.isYourTurn);
+  if (e.key === "ArrowLeft") { e.preventDefault(); moveCursorBy(-1, 0); return; }
+  if (e.key === "ArrowRight") { e.preventDefault(); moveCursorBy(1, 0); return; }
+  if (e.key === "ArrowUp") { e.preventDefault(); moveCursorBy(0, -1); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); moveCursorBy(0, 1); return; }
+  if (e.key === " " || e.key === "Tab") { e.preventDefault(); toggleAxis(); return; }
+  if (e.key === "Escape") {
+    if (drafts.length > 0) { e.preventDefault(); undoDrafts(); }
+    return;
+  }
+  if (e.key === "Backspace" || e.key === "Delete") {
+    if (drafts.length > 0) {
+      e.preventDefault();
+      const last = drafts.pop();
+      selectedCursor = { x: last.x, y: last.y };
+      await refreshPreview();
+      renderBoard(); renderTray();
+    }
+    return;
+  }
+  if (e.key === "Enter") {
+    if (isMyTurn && drafts.length > 0) { e.preventDefault(); submitPlay(); }
+    return;
+  }
+  if (isMyTurn && e.key && e.key.length === 1 && !/\s/.test(e.key)) {
+    const ch = e.key.toUpperCase();
+    const m = state.match;
+    const avail = getOrderedRack();
+    const cursor = selectedCursor || (m.startZone && m.startZone[0] ? { x: m.startZone[0].x, y: m.startZone[0].y } : { x: 0, y: 0 });
+    const direct = avail.find(tile => !tile.isBlank && String(tile.symbol || "").toUpperCase() === ch);
+    if (direct) {
+      e.preventDefault();
+      await placeTileAt(direct, cursor.x, cursor.y, true);
+      return;
+    }
+    const blank = avail.find(tile => tile.isBlank);
+    const validSyms = m.nonBlankSymbols || [];
+    const matchedSym = validSyms.find(s => String(s).toUpperCase() === ch);
+    if (blank && matchedSym) {
+      e.preventDefault();
+      if (!canDropAt(cursor.x, cursor.y)) {
+        renderStatusPill(t("singleLineOnly"), "warn");
+        return;
+      }
+      drafts.push({ x: cursor.x, y: cursor.y, tile: blank, assignedBlankSymbol: matchedSym });
+      const effAxis = lockedAxis() || cursorAxis;
+      cursorAxis = effAxis;
+      selectedCursor = nextEmptyCursor(cursor.x, cursor.y, effAxis);
+      await refreshPreview();
+      renderBoard(); renderTray();
+    }
+  }
+}
+
+const boardViewportEl = document.getElementById("boardViewport");
+if (boardViewportEl && boardViewportEl.addEventListener) {
+  boardViewportEl.addEventListener("scroll", () => { if (showMinimap) renderMinimap(); }, { passive: true });
+}
+window.addEventListener("keydown", handleKeyboardKeyDown);
+window.addEventListener("resize", () => { if (state && state.match) renderBoard(); });
+runLongPollLoop();
+</script>
+</body>
+</html>

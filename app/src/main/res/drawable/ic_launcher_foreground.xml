@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle drop shadow behind ivory letter tile -->
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M29,31 h52 a8,8 0 0 1 8,8 v52 a8,8 0 0 1 -8,8 h-52 a8,8 0 0 1 -8,-8 v-52 a8,8 0 0 1 8,-8 z" />
+    <!-- Warm ivory wooden letter tile inside 66dp safe zone -->
+    <path
+        android:fillColor="#FFF8E7"
+        android:strokeColor="#D4B475"
+        android:strokeWidth="2.5"
+        android:pathData="M27,27 h54 a8,8 0 0 1 8,8 v54 a8,8 0 0 1 -8,8 h-54 a8,8 0 0 1 -8,-8 v-54 a8,8 0 0 1 8,-8 z" />
+    <!-- Bold geometric W glyph -->
+    <path
+        android:fillColor="#16212B"
+        android:pathData="M34,39 L40.5,39 L45.5,60 L51,42 L57,42 L62.5,60 L67.5,39 L74,39 L66.2,69 L60.2,69 L54,49.5 L47.8,69 L41.8,69 Z" />
+    <!-- Point value pip (4) in bottom-right corner -->
+    <path
+        android:fillColor="#9A2B00"
+        android:pathData="M73,70 L76,70 L76,77 L78.5,77 L78.5,79.5 L76,79.5 L76,83 L73.2,83 L73.2,79.5 L67.5,79.5 L67.5,77.2 Z M73.2,77 L73.2,73.2 L70.4,77 Z" />
+</vector>

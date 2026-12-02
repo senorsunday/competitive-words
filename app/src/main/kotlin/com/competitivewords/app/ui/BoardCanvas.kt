@@ -1,0 +1,733 @@
+package com.competitivewords.app.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import android.content.Intent
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.ai.AiCommentaryMessage
+import com.competitivewords.core.ai.MatchCoach
+import com.competitivewords.core.engine.LetterScorePart
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.TileBagTracker
+import com.competitivewords.core.engine.TileInspector
+import com.competitivewords.core.engine.WordScoreBreakdown
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+@Composable
+internal fun resolveDarkTheme(accessibility: AccessibilitySettings): Boolean {
+    val sys = isSystemInDarkTheme()
+    return when (accessibility.themePreference) {
+        ThemePreference.SYSTEM -> sys
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BoardControlsBar(
+    scale: Float,
+    showZoomControls: Boolean,
+    isZoomedOrPanned: Boolean,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onResetZoom: () -> Unit,
+    onShuffleRack: (() -> Unit)? = null,
+    rackSortLabel: String? = null,
+    onCycleRackSort: (() -> Unit)? = null,
+    cursorAxis: Axis? = null,
+    highContrast: Boolean = false,
+    onToggleDirection: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val pct = (scale * 100f).roundToInt()
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (showZoomControls) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilledTonalIconButton(
+                    onClick = onZoomOut,
+                    enabled = scale > 1.01f,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(AppIcons.Remove, contentDescription = tr(R.string.match_a11y_zoom_out), modifier = Modifier.size(22.dp))
+                }
+                Text(
+                    "$pct%",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FilledTonalIconButton(
+                    onClick = onZoomIn,
+                    enabled = scale < 7.9f,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = tr(R.string.match_a11y_zoom_in), modifier = Modifier.size(22.dp))
+                }
+                if (isZoomedOrPanned) {
+                    FilledTonalIconButton(
+                        onClick = onResetZoom,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(AppIcons.CenterFocusStrong, contentDescription = tr(R.string.match_a11y_reset_zoom), modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (onShuffleRack != null) {
+                FilledTonalIconButton(
+                    onClick = onShuffleRack,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(22.dp))
+                }
+            }
+            if (onCycleRackSort != null && rackSortLabel != null) {
+                OutlinedButton(
+                    onClick = onCycleRackSort,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(rackSortLabel, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (cursorAxis != null && onToggleDirection != null) {
+                val isHorizontal = cursorAxis == Axis.HORIZONTAL
+                OutlinedButton(
+                    onClick = onToggleDirection,
+                    border = BorderStroke(
+                        width = if (highContrast) 2.5.dp else 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isHorizontal) Icons.Default.ArrowForward else AppIcons.ArrowDownward,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isHorizontal) tr(R.string.label_across) else tr(R.string.label_down))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SeatScoreCard(
+    match: MatchState,
+    seat: PlayerSeat,
+    highContrast: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isActive = seat.seatIndex == match.activeSeatIndex && match.status == MatchStatus.IN_PROGRESS
+    val score = match.scores[seat.seatIndex] ?: 0
+    val clockMs = match.remainingClockMillis[seat.seatIndex]
+    val roleLabel = seat.displayName
+    val desc = if (isActive) {
+        tr(R.string.match_a11y_score_card_active, roleLabel, score)
+    } else {
+        tr(R.string.match_a11y_score_card, roleLabel, score)
+    }
+
+    OutlinedCard(
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = desc },
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            width = if (isActive) (if (highContrast) 3.dp else 2.dp) else 1.dp,
+            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = roleLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.match_turn_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(R.string.unit_pts, score), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (match.ruleset.matchClock.mode != MatchClockMode.NONE && clockMs != null) {
+                    val isLowTime = clockMs <= 15_000L
+                    Surface(
+                        color = when {
+                            isLowTime -> MaterialTheme.colorScheme.error
+                            isActive -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Timer,
+                                contentDescription = null,
+                                tint = when {
+                                    isLowTime -> MaterialTheme.colorScheme.onError
+                                    isActive -> MaterialTheme.colorScheme.onSecondary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = AppLocalization.formatClockMillis(clockMs),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    isLowTime -> MaterialTheme.colorScheme.onError
+                                    isActive -> MaterialTheme.colorScheme.onSecondary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InteractiveBoardCanvas(
+    board: Board,
+    draftMap: Map<Coord, DraftPlacement>,
+    selectedCursor: Coord?,
+    cursorAxis: Axis,
+    isDark: Boolean,
+    highContrast: Boolean,
+    scale: Float,
+    pan: Offset,
+    dragHoverCoord: Coord? = null,
+    dragHoverValid: Boolean = false,
+    dragHoverSymbol: String? = null,
+    lastPlayTurn: Int? = null,
+    hintCoords: Set<Coord> = emptySet(),
+    onTransform: (zoom: Float, panDelta: Offset) -> Unit,
+    onTapSquare: (Coord) -> Unit
+) {
+    val ghostMarginX = if (board.topology.wrapHorizontal) 1 else 0
+    val ghostMarginY = if (board.topology.wrapVertical) 1 else 0
+    val totalCols = board.width + ghostMarginX * 2
+    val totalRows = board.height + ghostMarginY * 2
+
+    val res = LocalAppResources.current
+    val accessibility = LocalAccessibilitySettings.current
+    val boardTheme = accessibility.boardTheme
+    val tileTheme = accessibility.tileTheme
+    val boardA11yDesc = buildString {
+        append(
+            res.getString(
+                R.string.match_a11y_board_desc,
+                board.width,
+                board.height,
+                AppLocalization.topologyLabel(res, board.topology),
+                board.placedTiles.size,
+                draftMap.size
+            )
+        )
+        if (selectedCursor != null) {
+            val dir = if (cursorAxis == Axis.HORIZONTAL) res.getString(R.string.label_across) else res.getString(R.string.label_down)
+            append(res.getString(R.string.match_a11y_board_cursor, selectedCursor.y + 1, selectedCursor.x + 1, dir))
+        }
+    }
+
+    // Preview next 2 empty squares in the active typing direction so players immediately see Across vs Down
+    val directionLaneCoords: Set<Coord> = remember(selectedCursor, cursorAxis, board.width, board.height, board.topology) {
+        if (selectedCursor == null) emptySet()
+        else buildSet {
+            var cur: Coord = selectedCursor
+            for (i in 0 until 2) {
+                val next = board.topology.step(cur, cursorAxis, 1, board.width, board.height) ?: break
+                if (next == selectedCursor) break
+                add(next)
+                cur = next
+            }
+        }
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .semantics { contentDescription = boardA11yDesc }
+            .pointerInput(board.width, board.height) {
+                detectTransformGestures { _, panChange, zoomChange, _ ->
+                    onTransform(zoomChange, panChange)
+                }
+            }
+            .pointerInput(board.width, board.height, scale, pan) {
+                detectTapGestures { tap ->
+                    BoardCoordinateMapper.coordAtCanvasPoint(
+                        board = board,
+                        canvasWidth = size.width.toFloat(),
+                        canvasHeight = size.height.toFloat(),
+                        scale = scale,
+                        panX = pan.x,
+                        panY = pan.y,
+                        pointX = tap.x,
+                        pointY = tap.y
+                    )?.let(onTapSquare)
+                }
+            }
+    ) {
+        val baseCell = minOf(size.width / totalCols, size.height / totalRows)
+        val cell = baseCell * scale
+        val originX = (size.width - cell * totalCols) / 2f + pan.x
+        val originY = (size.height - cell * totalRows) / 2f + pan.y
+
+        // Viewport culling so 100x100 boards render smoothly at 60fps
+        val minDrawCol = maxOf(-ghostMarginX, floor((-originX) / cell).toInt() - ghostMarginX - 1)
+        val maxDrawCol = minOf(board.width - 1 + ghostMarginX, floor((size.width - originX) / cell).toInt() - ghostMarginX + 1)
+        val minDrawRow = maxOf(-ghostMarginY, floor((-originY) / cell).toInt() - ghostMarginY - 1)
+        val maxDrawRow = minOf(board.height - 1 + ghostMarginY, floor((size.height - originY) / cell).toInt() - ghostMarginY + 1)
+
+        val textPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val gridColor = BoardPalette.gridLineColor(isDark, highContrast, boardTheme)
+        val gridStroke = maxOf(if (highContrast) 2.2f else 1.2f, cell * if (highContrast) 0.032f else 0.02f)
+
+        var selectedSquareRect: Pair<Offset, Boolean>? = null // topLeft + isBonus
+        var dragHoverRect: Offset? = null
+
+        // Pass 1: Board squares, Start Zone, Bonus labels, and Tiles
+        for (vy in minDrawRow..maxDrawRow) {
+            for (vx in minDrawCol..maxDrawCol) {
+                val isGhost = vx !in 0 until board.width || vy !in 0 until board.height
+                val coord = board.topology.normalize(vx, vy, board.width, board.height) ?: continue
+                val left = originX + (vx + ghostMarginX) * cell
+                val top = originY + (vy + ghostMarginY) * cell
+                val alpha = if (isGhost) 0.35f else 1f
+
+                // Square background (WCAG AAA Bonus Square colors)
+                val bonus = board.bonusAt(coord)
+                drawRect(
+                    color = BoardPalette.bonusColor(bonus, isDark, highContrast, boardTheme).copy(alpha = alpha),
+                    topLeft = Offset(left + 0.5f, top + 0.5f),
+                    size = Size(cell - 1f, cell - 1f)
+                )
+
+                // Solo Hint suggested squares highlight
+                if (!isGhost && coord in hintCoords && board.tileAt(coord) == null && coord !in draftMap) {
+                    drawRect(
+                        color = Color(0xFF00C853).copy(alpha = 0.28f),
+                        topLeft = Offset(left + 1f, top + 1f),
+                        size = Size(cell - 2f, cell - 2f)
+                    )
+                    val hintDash = PathEffect.dashPathEffect(floatArrayOf(maxOf(7f, cell * 0.14f), maxOf(4f, cell * 0.08f)), 0f)
+                    drawRect(
+                        color = Color(0xFF008A3A),
+                        topLeft = Offset(left + 2f, top + 2f),
+                        size = Size(cell - 4f, cell - 4f),
+                        style = Stroke(width = maxOf(3f, cell * 0.07f), pathEffect = hintDash)
+                    )
+                }
+
+                // Subtle directional lane highlight for the next 2 squares along cursorAxis
+                if (!isGhost && coord in directionLaneCoords && board.tileAt(coord) == null && coord !in draftMap) {
+                    drawRect(
+                        color = BoardPalette.CursorInnerRing.copy(alpha = 0.16f),
+                        topLeft = Offset(left + 1f, top + 1f),
+                        size = Size(cell - 2f, cell - 2f)
+                    )
+                    val laneDash = PathEffect.dashPathEffect(floatArrayOf(maxOf(6f, cell * 0.12f), maxOf(4f, cell * 0.08f)), 0f)
+                    drawRect(
+                        color = BoardPalette.CursorOuterRing.copy(alpha = 0.45f),
+                        topLeft = Offset(left + 2f, top + 2f),
+                        size = Size(cell - 4f, cell - 4f),
+                        style = Stroke(width = maxOf(2f, cell * 0.04f), pathEffect = laneDash)
+                    )
+                }
+
+                if (cell >= 12f) {
+                    drawRect(
+                        color = gridColor.copy(alpha = alpha * 0.72f),
+                        topLeft = Offset(left, top),
+                        size = Size(cell, cell),
+                        style = Stroke(width = gridStroke)
+                    )
+                }
+
+                // Start Zone amber outline
+                val isStart = !isGhost && board.startZone.contains(coord)
+                if (isStart) {
+                    val startStroke = maxOf(2.5f, cell * if (highContrast) 0.07f else 0.055f)
+                    drawRect(
+                        color = BoardPalette.StartZoneBorder,
+                        topLeft = Offset(left + startStroke / 2f, top + startStroke / 2f),
+                        size = Size(cell - startStroke, cell - startStroke),
+                        style = Stroke(width = startStroke)
+                    )
+                }
+
+                // Tile (committed or draft)
+                val placed = board.tileAt(coord)
+                val committed = placed?.tile
+                val draft = draftMap[coord]
+                val isLastMove = draft == null && placed != null && lastPlayTurn != null && placed.placedOnTurn == lastPlayTurn
+                val symbol = draft?.let { if (it.tile.isBlank) it.assignedBlankSymbol else it.tile.symbol }
+                    ?: committed?.effectiveSymbol
+                val points = draft?.tile?.points ?: committed?.points
+
+                if (symbol != null) {
+                    val inset = maxOf(1.5f, cell * 0.04f)
+                    val isCommittedStandard = draft == null && !isLastMove
+                    val face = when {
+                        draft != null -> BoardPalette.TileFaceDraft
+                        isLastMove -> BoardPalette.TileFaceLastMove
+                        else -> BoardPalette.tileFaceColor(tileTheme)
+                    }.copy(alpha = alpha)
+                    drawRect(face, Offset(left + inset, top + inset), Size(cell - inset * 2f, cell - inset * 2f))
+                    // Crisp tile outline (distinct cobalt on last move, stronger on draft tiles and in high contrast)
+                    val tileBorderW = when {
+                        draft != null -> maxOf(2.5f, cell * 0.055f)
+                        isLastMove -> maxOf(if (highContrast) 3.0f else 2.2f, cell * 0.052f)
+                        highContrast -> maxOf(2.5f, cell * 0.04f)
+                        else -> maxOf(1.4f, cell * 0.032f)
+                    }
+                    val tileBorderColor = when {
+                        isLastMove -> BoardPalette.TileBorderLastMove
+                        isCommittedStandard -> BoardPalette.tileBorderColor(tileTheme)
+                        else -> Color(0xFF1A140C)
+                    }.copy(alpha = alpha)
+                    drawRect(
+                        color = tileBorderColor,
+                        topLeft = Offset(left + inset, top + inset),
+                        size = Size(cell - inset * 2f, cell - inset * 2f),
+                        style = Stroke(width = tileBorderW)
+                    )
+                    if (cell >= 16f) {
+                        val inkHex = if (isCommittedStandard) BoardPalette.tileTextHex(tileTheme) else BoardPalette.TILE_TEXT_HEX
+                        val rInk = ((inkHex shr 16) and 0xFF).toInt()
+                        val gInk = ((inkHex shr 8) and 0xFF).toInt()
+                        val bInk = (inkHex and 0xFF).toInt()
+                        textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), rInk, gInk, bInk)
+                        textPaint.textSize = cell * 0.56f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(symbol, left + cell / 2f, top + cell * 0.68f, textPaint)
+                        if (points != null && cell >= 24f) {
+                            textPaint.textSize = cell * 0.27f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText(points.toString(), left + cell * 0.80f, top + cell * 0.89f, textPaint)
+                        }
+                    }
+                } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
+                    textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
+                    textPaint.textSize = cell * 0.38f
+                    textPaint.isFakeBoldText = true
+                    drawContext.canvas.nativeCanvas.drawText(bonus.code, left + cell / 2f, top + cell * 0.64f, textPaint)
+                } else if (isStart && selectedCursor != coord && cell >= 16f) {
+                    // Familiar center Star icon on empty Start Zone squares
+                    textPaint.color = if (isDark) android.graphics.Color.rgb(255, 213, 79) else android.graphics.Color.rgb(160, 82, 0)
+                    textPaint.textSize = cell * 0.54f
+                    textPaint.isFakeBoldText = true
+                    drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.69f, textPaint)
+                }
+
+                if (!isGhost && selectedCursor == coord) {
+                    selectedSquareRect = Offset(left, top) to (bonus != BonusSquareType.NONE || symbol != null)
+                }
+                if (!isGhost && dragHoverCoord == coord) {
+                    dragHoverRect = Offset(left, top)
+                }
+            }
+        }
+
+        // Pass 2: Dashed wrap seam boundary lines
+        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+        val boardLeft = originX + ghostMarginX * cell
+        val boardTop = originY + ghostMarginY * cell
+        val boardW = board.width * cell
+        val boardH = board.height * cell
+        if (board.topology.wrapHorizontal) {
+            drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop), Offset(boardLeft, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
+            drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft + boardW, boardTop), Offset(boardLeft + boardW, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
+        }
+        if (board.topology.wrapVertical) {
+            drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop), Offset(boardLeft + boardW, boardTop), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
+            drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop + boardH), Offset(boardLeft + boardW, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
+        }
+
+        // Pass 3 (Topmost Overlay): Unmistakable High-Visibility Selected Square Spotlight
+        // Scales proportionally with `cell` so it stays bold and thick even at 4x–8x zoom!
+        selectedSquareRect?.let { (topLeft, hasContentUnderneath) ->
+            val left = topLeft.x
+            val top = topLeft.y
+            val outerStroke = maxOf(8f, cell * if (highContrast) 0.19f else 0.15f)
+            val innerStroke = maxOf(4.5f, outerStroke * 0.54f)
+
+            // 1. Luminous spotlight tint on empty squares so the whole cell pops immediately
+            if (!hasContentUnderneath) {
+                drawRect(
+                    color = BoardPalette.CursorInnerRing.copy(alpha = if (highContrast) 0.42f else 0.34f),
+                    topLeft = Offset(left + 1f, top + 1f),
+                    size = Size(cell - 2f, cell - 2f)
+                )
+            }
+
+            // 2. Thick solid black outer halo ring (guaranteed high contrast on ivory, gold, dark, red, blue, teal, plum)
+            drawRect(
+                color = BoardPalette.CursorOuterRing,
+                topLeft = Offset(left - outerStroke * 0.12f, top - outerStroke * 0.12f),
+                size = Size(cell + outerStroke * 0.24f, cell + outerStroke * 0.24f),
+                style = Stroke(width = outerStroke)
+            )
+
+            // 3. Thick vivid yellow inner ring centered inside the black halo (17.4:1 contrast vs black!)
+            drawRect(
+                color = BoardPalette.CursorInnerRing,
+                topLeft = Offset(left - outerStroke * 0.12f, top - outerStroke * 0.12f),
+                size = Size(cell + outerStroke * 0.24f, cell + outerStroke * 0.24f),
+                style = Stroke(width = innerStroke)
+            )
+
+            // 4. Bold inner corner brackets for spatial anchoring when zoomed far in
+            if (cell >= 76f) {
+                val bracketLen = cell * 0.22f
+                val bInset = outerStroke * 0.7f
+                val bWidth = maxOf(3.5f, cell * 0.06f)
+                val x0 = left + bInset
+                val y0 = top + bInset
+                val x1 = left + cell - bInset
+                val y1 = top + cell - bInset
+                drawLine(BoardPalette.CursorOuterRing, Offset(x0, y0), Offset(x0 + bracketLen, y0), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x0, y0), Offset(x0, y0 + bracketLen), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x1, y0), Offset(x1 - bracketLen, y0), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x1, y0), Offset(x1, y0 + bracketLen), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x0, y1), Offset(x0 + bracketLen, y1), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x0, y1), Offset(x0, y1 - bracketLen), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x1, y1), Offset(x1 - bracketLen, y1), bWidth, StrokeCap.Square)
+                drawLine(BoardPalette.CursorOuterRing, Offset(x1, y1), Offset(x1, y1 - bracketLen), bWidth, StrokeCap.Square)
+            }
+
+            // 5. High-contrast circular Direction Badge (black circle + vivid yellow arrow)
+            // Centered on plain empty squares, or tucked in top-right corner on Bonus Squares so the bonus label stays visible!
+            if (cell >= 22f) {
+                val badgeRadius = if (hasContentUnderneath) cell * 0.21f else cell * 0.29f
+                val badgeCenter = if (hasContentUnderneath) {
+                    Offset(left + cell - badgeRadius * 1.15f, top + badgeRadius * 1.15f)
+                } else {
+                    Offset(left + cell / 2f, top + cell / 2f)
+                }
+                drawCircle(
+                    color = BoardPalette.CursorBadgeBg,
+                    radius = badgeRadius,
+                    center = badgeCenter
+                )
+                drawCircle(
+                    color = BoardPalette.CursorInnerRing,
+                    radius = badgeRadius,
+                    center = badgeCenter,
+                    style = Stroke(width = maxOf(2f, badgeRadius * 0.16f))
+                )
+                textPaint.color = android.graphics.Color.rgb(255, 234, 0)
+                textPaint.textSize = badgeRadius * 1.38f
+                textPaint.isFakeBoldText = true
+                drawContext.canvas.nativeCanvas.drawText(
+                    if (cursorAxis == Axis.HORIZONTAL) "→" else "↓",
+                    badgeCenter.x,
+                    badgeCenter.y + badgeRadius * 0.46f,
+                    textPaint
+                )
+            }
+        }
+
+        // Pass 4 (Drag-and-Drop Hover Target): Full row & column crosshair guide beams + vivid unobstructed target square
+        dragHoverRect?.let { topLeft ->
+            val left = topLeft.x
+            val top = topLeft.y
+            val outerW = maxOf(10f, cell * 0.20f)
+            val innerW = maxOf(5.5f, outerW * 0.56f)
+            val accent = if (dragHoverValid) Color(0xFF00E676) else Color(0xFFFF1744)
+
+            // 1. Subtle full-row and full-column crosshair guide beams intersecting on the exact target square
+            drawRect(
+                color = accent.copy(alpha = 0.14f),
+                topLeft = Offset(boardLeft, top),
+                size = Size(boardW, cell)
+            )
+            drawRect(
+                color = accent.copy(alpha = 0.14f),
+                topLeft = Offset(left, boardTop),
+                size = Size(cell, boardH)
+            )
+
+            // 2. Crisp high-contrast target square fill (solid pale mint if open, translucent crimson if blocked)
+            drawRect(
+                color = if (dragHoverValid) Color(0xFFD9FFE6) else accent.copy(alpha = 0.45f),
+                topLeft = Offset(left + 1f, top + 1f),
+                size = Size(cell - 2f, cell - 2f)
+            )
+
+            // 3. Thick black outer halo + vivid emerald/red inner ring
+            drawRect(
+                color = BoardPalette.CursorOuterRing,
+                topLeft = Offset(left - outerW * 0.12f, top - outerW * 0.12f),
+                size = Size(cell + outerW * 0.24f, cell + outerW * 0.24f),
+                style = Stroke(width = outerW)
+            )
+            drawRect(
+                color = accent,
+                topLeft = Offset(left - outerW * 0.12f, top - outerW * 0.12f),
+                size = Size(cell + outerW * 0.24f, cell + outerW * 0.24f),
+                style = Stroke(width = innerW)
+            )
+
+            // 4. Crisp letter preview inside the target square itself
+            if (dragHoverValid && dragHoverSymbol != null && cell >= 16f) {
+                textPaint.color = android.graphics.Color.rgb(17, 17, 17)
+                textPaint.textSize = cell * 0.60f
+                textPaint.isFakeBoldText = true
+                drawContext.canvas.nativeCanvas.drawText(dragHoverSymbol, left + cell / 2f, top + cell * 0.70f, textPaint)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoardMinimap(
+    board: Board,
+    draftCoords: Set<Coord>,
+    modifier: Modifier = Modifier
+) {
+    val mapDesc = tr(R.string.match_a11y_board_overview)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        tonalElevation = 6.dp,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.semantics { contentDescription = mapDesc }
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+            val cellW = size.width / board.width
+            val cellH = size.height / board.height
+            for (c in board.startZone.squares()) {
+                drawRect(BoardPalette.StartZoneBorder, Offset(c.x * cellW, c.y * cellH), Size(maxOf(2f, cellW), maxOf(2f, cellH)))
+            }
+            for (c in board.placedTiles.keys) {
+                drawRect(Color(0xFF00527A), Offset(c.x * cellW, c.y * cellH), Size(maxOf(2f, cellW), maxOf(2f, cellH)))
+            }
+            for (c in draftCoords) {
+                drawRect(BoardPalette.CursorInnerRing, Offset(c.x * cellW, c.y * cellH), Size(maxOf(3f, cellW), maxOf(3f, cellH)))
+            }
+        }
+    }
+}
+

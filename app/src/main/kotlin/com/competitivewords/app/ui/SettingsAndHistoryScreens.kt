@@ -1,0 +1,1088 @@
+package com.competitivewords.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.competitivewords.app.R
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.app.ui.theme.TileTheme
+import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.model.AiStyle
+import com.competitivewords.core.model.BonusLayoutKind
+import com.competitivewords.core.model.MatchClockMode
+import com.competitivewords.core.model.MatchStatus
+import com.competitivewords.core.model.PlayerKind
+import com.competitivewords.core.model.PlayerSeat
+import com.competitivewords.core.model.Ruleset
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun LexiconManagerScreen(
+    uiState: AppUiState,
+    viewModel: AppViewModel,
+    onBack: () -> Unit
+) {
+    val activeLang = LocalAppLanguageCode.current
+    val defaultImportName = tr(R.string.lexicon_default_import_name)
+    var importLang by remember(activeLang) { mutableStateOf(activeLang) }
+    var importName by remember(defaultImportName) { mutableStateOf(defaultImportName) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importLocalLexicon(uri, importLang, importName)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(tr(R.string.lexicon_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
+            CenteredReadableColumn {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Text(
+                            tr(R.string.lexicon_installed_heading),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    items(uiState.installedLexicons) { ref ->
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${ref.displayName} (${ref.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (ref.isUserImported) tr(R.string.lexicon_imported_label) else tr(R.string.lexicon_builtin_label),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        HorizontalDivider()
+                        Text(
+                            tr(R.string.lexicon_add_own_heading),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = importLang,
+                                onValueChange = { importLang = it.replace("\r", "").replace("\n", "") },
+                                label = { Text(tr(R.string.lexicon_lang_code_label)) },
+                                singleLine = true,
+                                modifier = Modifier.width(150.dp)
+                            )
+                            OutlinedTextField(
+                                value = importName,
+                                onValueChange = { importName = it.replace("\r", "").replace("\n", "") },
+                                label = { Text(tr(R.string.lexicon_name_label)) },
+                                singleLine = true,
+                                modifier = Modifier.widthIn(min = 200.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { filePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) },
+                            modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                        ) { Text(tr(R.string.lexicon_choose_file_btn)) }
+                    }
+                    item {
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                tr(R.string.lexicon_more_languages),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            TextButton(
+                                onClick = { viewModel.refreshRemoteLexiconCatalog() },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(tr(R.string.action_refresh)) }
+                        }
+                    }
+                    items(uiState.remoteCatalog) { pack ->
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column {
+                                    Text("${pack.displayName} (${pack.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
+                                    Text(tr(R.string.lexicon_word_count, pack.wordCount), style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(
+                                    onClick = { viewModel.downloadLexiconPack(pack) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.action_download)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun MatchHistoryScreen(
+    uiState: AppUiState,
+    onOpenFinishedMatch: (matchId: String) -> Unit,
+    onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
+    onBack: () -> Unit
+) {
+    val res = LocalAppResources.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(tr(R.string.history_title, uiState.matchHistory.size)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
+            CenteredReadableColumn {
+                if (uiState.matchHistory.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(tr(R.string.history_empty), style = MaterialTheme.typography.bodyLarge)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.matchHistory, key = { it.matchId }) { h ->
+                            val topScore = h.finalScores.values.maxOrNull() ?: 0
+                            ElevatedCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenFinishedMatch(h.matchId) }
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(h.rulesetName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                            if (h.isReplay) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        tr(R.string.history_unrated_replay_badge),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(h.boardSizeLabel, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    val scoreLine = h.playerNamesBySeat.entries
+                                        .sortedBy { it.key }
+                                        .joinToString("  •  ") { (seat, name) ->
+                                            val s = h.finalScores[seat] ?: 0
+                                            if (s == topScore) res.getString(R.string.history_winner_score, name, s) else "$name — $s"
+                                        }
+                                    Text(scoreLine, style = MaterialTheme.typography.bodyMedium)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            tr(R.string.history_best_and_turns, h.highestWord, h.highestWordScore, h.totalTurns),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(
+                                                AppIcons.Visibility,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                tr(R.string.home_view_board),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    if (h.endReason.isNotBlank()) {
+                                        Text(h.endReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (h.canReplaySameTiles && onReplaySameTiles != null) {
+                                        FilledTonalButton(
+                                            onClick = { onReplaySameTiles(h) },
+                                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                        ) {
+                                            Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(tr(R.string.replay_same_tiles_btn))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ProfileAndSettingsScreen(
+    uiState: AppUiState,
+    viewModel: AppViewModel,
+    onOpenLexicons: () -> Unit,
+    onOpenPlayGamesAchievements: () -> Unit = {},
+    onOpenPlayGamesLeaderboards: () -> Unit = {},
+    onBack: () -> Unit
+) {
+    var displayName by remember(uiState.profile.displayName) { mutableStateOf(uiState.profile.displayName) }
+    var signalingUrl by remember { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
+    var turnUrl by remember { mutableStateOf(uiState.networkSettings.turnUrl) }
+    var showAdvancedTechnical by remember { mutableStateOf(false) }
+    var showQuickPlayDialog by remember { mutableStateOf(false) }
+    val a11y: AccessibilitySettings = uiState.accessibilitySettings
+    val earnedBadges = remember(uiState.achievements) { uiState.achievements.count { it.isUnlocked } }
+    val res = LocalAppResources.current
+
+    if (showQuickPlayDialog) {
+        QuickPlayCustomizeDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showQuickPlayDialog = false }
+        )
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(tr(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
+            CenteredReadableColumn {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Prominent One-Tap Easy-Read / Senior Mode Card
+                    ElevatedCard(
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                        ) {
+                            Switch(
+                                checked = a11y.isEasyReadActive,
+                                onCheckedChange = { enabled ->
+                                    viewModel.updateAccessibilitySettings(a11y.withEasyReadEnabled(enabled))
+                                }
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    tr(R.string.settings_easy_read_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    tr(R.string.settings_easy_read_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        tr(R.string.settings_display_heading),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Text(tr(R.string.settings_text_tile_size), style = MaterialTheme.typography.labelLarge)
+                    val scaleOptions = listOf(
+                        1.0f to tr(R.string.settings_size_100),
+                        1.25f to tr(R.string.settings_size_125),
+                        1.5f to tr(R.string.settings_size_150),
+                        1.8f to tr(R.string.settings_size_180)
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((mult, label) in scaleOptions) {
+                            FilterChip(
+                                selected = kotlin.math.abs(a11y.fontScaleMultiplier - mult) < 0.05f,
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.copy(fontScaleMultiplier = mult)) },
+                                label = { Text(label) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+
+                    Text(tr(R.string.settings_theme_heading), style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (pref in ThemePreference.values()) {
+                            val label = when (pref) {
+                                ThemePreference.SYSTEM -> tr(R.string.settings_theme_system)
+                                ThemePreference.LIGHT -> tr(R.string.settings_theme_light)
+                                ThemePreference.DARK -> tr(R.string.settings_theme_dark)
+                            }
+                            FilterChip(
+                                selected = a11y.themePreference == pref,
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.copy(themePreference = pref)) },
+                                label = { Text(label) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+
+                    // App Language Selector (defaults to system language; switches UI & AI commentary live)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr(R.string.settings_language_heading), style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            tr(R.string.settings_language_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = a11y.appLanguageCode.isEmpty(),
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.copy(appLanguageCode = "")) },
+                                label = { Text(tr(R.string.settings_language_system)) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                            for (code in AppLocalization.SUPPORTED_LANGUAGE_CODES) {
+                                FilterChip(
+                                    selected = a11y.appLanguageCode.equals(code, ignoreCase = true),
+                                    onClick = { viewModel.updateAccessibilitySettings(a11y.copy(appLanguageCode = code)) },
+                                    label = { Text(AppLocalization.nativeLanguageName(code)) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.highContrast,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(highContrast = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_high_contrast_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_high_contrast_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showZoomControls,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showZoomControls = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_zoom_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_zoom_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showStepHints,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showStepHints = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_hints_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_hints_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.enableDragAndDrop,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(enableDragAndDrop = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_dnd_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_dnd_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.enableAiMessages,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(enableAiMessages = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_ai_comments_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_ai_comments_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.enableHaptics,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(enableHaptics = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_haptics_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_haptics_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.enableSoundEffects,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(enableSoundEffects = it)) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_sound_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_sound_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        tr(R.string.quick_play_settings_section),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = quickPlaySummaryText(uiState, viewModel),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = AppLocalization.aiLevelLabel(res, uiState.quickPlaySettings.aiTier) +
+                                    " • " + AppLocalization.aiStyleName(res, uiState.quickPlaySettings.aiStyle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { showQuickPlayDialog = true },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp)
+                                ) {
+                                    Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.quick_play_customize_btn))
+                                }
+                                if (uiState.quickPlaySettings.isCustomized) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.resetQuickPlaySettings() },
+                                        modifier = Modifier.defaultMinSize(minHeight = 46.dp)
+                                    ) {
+                                        Text(tr(R.string.quick_play_reset_short))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+                    // Live Board & Tile Preview (Issue #55)
+                    val isDarkPreview = resolveDarkTheme(a11y)
+                    val previewBg = BoardPalette.bonusColor(
+                        com.competitivewords.core.model.BonusSquareType.NONE,
+                        dark = isDarkPreview,
+                        highContrast = a11y.highContrast,
+                        boardTheme = a11y.boardTheme
+                    )
+                    val previewGrid = BoardPalette.gridLineColor(isDarkPreview, a11y.highContrast, a11y.boardTheme)
+                    val previewTileFace = BoardPalette.tileFaceColor(a11y.tileTheme)
+                    val previewTileText = BoardPalette.tileTextColor(a11y.tileTheme)
+                    val previewTileBorder = BoardPalette.tileBorderColor(a11y.tileTheme)
+
+                    Text(
+                        tr(R.string.theme_preview_heading),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Surface(
+                        color = previewBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, previewGrid),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Sample bonus square (2W)
+                            Surface(
+                                color = BoardPalette.bonusColor(
+                                    com.competitivewords.core.model.BonusSquareType.DOUBLE_WORD,
+                                    dark = isDarkPreview,
+                                    highContrast = a11y.highContrast,
+                                    boardTheme = a11y.boardTheme
+                                ),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, previewGrid),
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("2W", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            // Sample letter tiles ("W", "O", "R", "D")
+                            val sampleTiles = listOf("W" to 4, "O" to 1, "R" to 1, "D" to 2)
+                            sampleTiles.forEach { (sym, pts) ->
+                                Surface(
+                                    color = previewTileFace,
+                                    shape = RoundedCornerShape(6.dp),
+                                    shadowElevation = 2.dp,
+                                    border = BorderStroke(1.5.dp, previewTileBorder),
+                                    modifier = Modifier.size(42.dp)
+                                ) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        Text(
+                                            sym,
+                                            color = previewTileText,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                        Text(
+                                            pts.toString(),
+                                            color = previewTileText,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            // Sample bonus square (3L)
+                            Surface(
+                                color = BoardPalette.bonusColor(
+                                    com.competitivewords.core.model.BonusSquareType.TRIPLE_LETTER,
+                                    dark = isDarkPreview,
+                                    highContrast = a11y.highContrast,
+                                    boardTheme = a11y.boardTheme
+                                ),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, previewGrid),
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("3L", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        tr(R.string.theme_board_section),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoardTheme.values().forEach { bTheme ->
+                            val unlocked = bTheme.isUnlocked(earnedBadges)
+                            val selected = a11y.boardTheme == bTheme
+                            val (boardSwatch, gridSwatch) = BoardPalette.boardPreviewSwatch(bTheme)
+                            OutlinedCard(
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = unlocked) {
+                                        viewModel.updateAccessibilitySettings(a11y.copy(boardTheme = bTheme))
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(boardSwatch)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(gridSwatch)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            AppLocalization.boardThemeLabel(res, bTheme),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                        Text(
+                                            if (unlocked) {
+                                                tr(R.string.theme_board_unlocked)
+                                            } else {
+                                                tr(R.string.theme_board_unlock_req, bTheme.requiredBadges)
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    } else if (!unlocked) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        tr(R.string.theme_tile_section),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TileTheme.values().forEach { tTheme ->
+                            val selected = a11y.tileTheme == tTheme
+                            val (faceSwatch, inkSwatch) = BoardPalette.tilePreviewSwatch(tTheme)
+                            OutlinedCard(
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.updateAccessibilitySettings(a11y.copy(tileTheme = tTheme))
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        color = faceSwatch,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(tTheme)),
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            Text(
+                                                "A",
+                                                color = inkSwatch,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 15.sp,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                            Text(
+                                                "1",
+                                                color = inkSwatch,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 8.sp,
+                                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            AppLocalization.tileThemeLabel(res, tTheme),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(tr(R.string.settings_player_name_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { raw ->
+                            val clean = raw.replace("\r", "").replace("\n", "")
+                            displayName = clean
+                            if (clean.isNotBlank()) {
+                                viewModel.updateProfile(clean, uiState.profile.avatarColorHex)
+                            }
+                        },
+                        label = { Text(tr(R.string.settings_your_name_label)) },
+                        supportingText = { Text(tr(R.string.settings_saved_auto)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    HorizontalDivider()
+                    Text(
+                        tr(R.string.backup_section_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        tr(R.string.backup_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { exportBackupLauncher.launch("competitive-words-backup.json") },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.backup_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.backup_import_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    HorizontalDivider()
+                    val pgs = uiState.playGamesStatus
+                    Text(
+                        tr(R.string.pgs_section_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        tr(R.string.pgs_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val pgsStatusLabel = when {
+                        !pgs.isConfigured -> tr(R.string.pgs_status_not_configured)
+                        pgs.isSignedIn && !pgs.playerDisplayName.isNullOrBlank() ->
+                            tr(R.string.pgs_status_signed_in, pgs.playerDisplayName)
+                        pgs.isSignedIn -> tr(R.string.pgs_status_signed_in_generic)
+                        else -> tr(R.string.pgs_status_signed_out)
+                    }
+                    Surface(
+                        color = if (pgs.isSignedIn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.SportsEsports,
+                                contentDescription = null,
+                                tint = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = pgsStatusLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (pgs.cloudSyncInProgress) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!pgs.isSignedIn) {
+                            Button(
+                                onClick = { viewModel.signInToPlayGames() },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(AppIcons.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.pgs_sign_in_btn))
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenPlayGamesAchievements,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.pgs_achievements_btn))
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenPlayGamesLeaderboards,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.Leaderboard, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.pgs_leaderboards_btn))
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.saveBackupToPlayGamesCloud() },
+                            enabled = !pgs.cloudSyncInProgress,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.pgs_cloud_save_btn))
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.restoreBackupFromPlayGamesCloud() },
+                            enabled = !pgs.cloudSyncInProgress,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.pgs_cloud_restore_btn))
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(tr(R.string.settings_stats_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    Text(tr(R.string.settings_stats_line1, uiState.stats.matchesPlayed, uiState.stats.wins, uiState.stats.losses))
+                    Text(tr(R.string.settings_stats_line2, uiState.stats.averageScore, uiState.stats.highestScoringWord, uiState.stats.highestWordScore))
+
+                    HorizontalDivider()
+                    Text(tr(R.string.settings_dictionaries_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    OutlinedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 60.dp)
+                            .clickable { onOpenLexicons() }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(AppIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text(tr(R.string.settings_dictionaries_card_title), fontWeight = FontWeight.Bold)
+                                    Text(
+                                        tr(R.string.settings_dictionaries_card_sub, uiState.installedLexicons.size),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                            Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_a11y_open_dictionaries))
+                        }
+                    }
+
+                    HorizontalDivider()
+                    // Progressive disclosure: hide technical public key & WebRTC/TURN server settings by default
+                    OutlinedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAdvancedTechnical = !showAdvancedTechnical }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr(R.string.settings_advanced_title), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    tr(R.string.settings_advanced_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                if (showAdvancedTechnical) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                                contentDescription = if (showAdvancedTechnical) tr(R.string.settings_a11y_hide_advanced) else tr(R.string.settings_a11y_show_advanced)
+                            )
+                        }
+                    }
+
+                    if (showAdvancedTechnical) {
+                        Text(tr(R.string.settings_public_key, uiState.profile.publicKeyHex), style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = signalingUrl,
+                            onValueChange = { raw ->
+                                val clean = raw.replace("\r", "").replace("\n", "").trim()
+                                signalingUrl = clean
+                                viewModel.updateNetworkSettings(
+                                    uiState.networkSettings.copy(signalingServerUrl = clean, turnUrl = turnUrl)
+                                )
+                            },
+                            label = { Text(tr(R.string.settings_signaling_url)) },
+                            supportingText = { Text(tr(R.string.settings_saved_auto)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = turnUrl,
+                            onValueChange = { raw ->
+                                val clean = raw.replace("\r", "").replace("\n", "").trim()
+                                turnUrl = clean
+                                viewModel.updateNetworkSettings(
+                                    uiState.networkSettings.copy(signalingServerUrl = signalingUrl, turnUrl = clean)
+                                )
+                            },
+                            label = { Text(tr(R.string.settings_turn_url)) },
+                            supportingText = { Text(tr(R.string.settings_saved_auto)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
