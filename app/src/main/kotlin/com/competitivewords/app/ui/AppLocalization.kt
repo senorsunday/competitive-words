@@ -285,6 +285,8 @@ object AppLocalization {
             res.getString(R.string.err_move_words_invalid, invalid.invalidWords.joinToString(", "))
         MatchEngine.InvalidMoveCode.WORDS_BANNED ->
             res.getString(R.string.err_move_words_banned, invalid.invalidWords.joinToString(", "))
+        MatchEngine.InvalidMoveCode.STEAL_BLANK_INVALID ->
+            res.getString(R.string.invalid_steal_blank)
         MatchEngine.InvalidMoveCode.RACK_UNAVAILABLE,
         MatchEngine.InvalidMoveCode.DUPLICATE_TILE,
         MatchEngine.InvalidMoveCode.TILE_NOT_IN_RACK,
@@ -344,6 +346,7 @@ object AppLocalization {
         AchievementId.FOUR_WAY_THINKER -> res.getString(R.string.ach_four_way_thinker_title)
         AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_title)
         AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_title)
+        AchievementId.HINT_FREE_STREAK_5 -> res.getString(R.string.ach_hint_free_streak_5_title)
     }
 
     fun achievementDesc(res: Resources, id: AchievementId): String = when (id) {
@@ -368,6 +371,15 @@ object AppLocalization {
         AchievementId.FOUR_WAY_THINKER -> res.getString(R.string.ach_four_way_thinker_desc)
         AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_desc)
         AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_desc)
+        AchievementId.HINT_FREE_STREAK_5 -> res.getString(R.string.ach_hint_free_streak_5_desc)
+    }
+
+    fun dailyThemeLabel(res: Resources, theme: com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme): String = when (theme) {
+        com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme.CLASSIC -> res.getString(R.string.daily_theme_classic)
+        com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme.SYMMETRIC -> res.getString(R.string.daily_theme_symmetric)
+        com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme.BLITZ_9X9 -> res.getString(R.string.daily_theme_blitz)
+        com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme.MIRROR_PALINDROMES -> res.getString(R.string.daily_theme_mirror)
+        com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme.TORUS_WRAP -> res.getString(R.string.daily_theme_torus)
     }
 
     fun boardThemeLabel(res: Resources, theme: BoardTheme): String = when (theme) {
@@ -376,6 +388,7 @@ object AppLocalization {
         BoardTheme.WARM_WALNUT -> res.getString(R.string.theme_board_walnut)
         BoardTheme.MIDNIGHT_OBSIDIAN -> res.getString(R.string.theme_board_obsidian)
         BoardTheme.ROYAL_SLATE -> res.getString(R.string.theme_board_slate)
+        BoardTheme.MIRROR_PRISM -> res.getString(R.string.theme_board_mirror_prism)
     }
 
     fun tileThemeLabel(res: Resources, theme: TileTheme): String = when (theme) {

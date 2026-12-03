@@ -20,13 +20,22 @@ object MatchCoach {
         val actualWords: List<String>
     )
 
+    data class SuggestedTilePlacement(
+        val coord: com.competitivewords.core.model.Coord,
+        val symbol: String,
+        val points: Int,
+        val isBlank: Boolean = false
+    )
+
     data class MissedPlayHighlight(
         val turnNumber: Int,
         val actualScore: Int,
         val actualWords: List<String>,
         val bestWords: List<String>,
         val bestScore: Int,
-        val pointsMissed: Int
+        val pointsMissed: Int,
+        val hasHouseRuleBonus: Boolean = false,
+        val suggestedPlacements: List<SuggestedTilePlacement> = emptyList()
     )
 
     /**
@@ -91,9 +100,18 @@ object MatchCoach {
                     turnNumber = snap.turnNumber,
                     actualScore = snap.actualScore,
                     actualWords = snap.actualWords,
-                    bestWords = chosen.words,
+                    bestWords = chosen.displayWords,
                     bestScore = chosen.rawScore,
-                    pointsMissed = gain
+                    pointsMissed = gain,
+                    hasHouseRuleBonus = chosen.hasHouseRuleBonus,
+                    suggestedPlacements = chosen.placedTiles.map { pt ->
+                        SuggestedTilePlacement(
+                            coord = pt.coord,
+                            symbol = pt.tile.effectiveSymbol,
+                            points = pt.tile.points,
+                            isBlank = pt.tile.isBlank
+                        )
+                    }
                 )
             }
         }

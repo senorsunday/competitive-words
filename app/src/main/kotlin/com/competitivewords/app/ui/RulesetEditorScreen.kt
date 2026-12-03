@@ -74,6 +74,7 @@ fun RulesetEditorScreen(
     var allowReverseV by remember(initial.id) { mutableStateOf(initial.allowReverseVertical) }
     var doubleBidirectional by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.doubleBidirectionalWords) }
     var triplePalindrome by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.triplePalindromeWords) }
+    var allowStealBlank by remember(initial.id) { mutableStateOf(initial.allowStealBlank) }
     val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
@@ -163,6 +164,7 @@ fun RulesetEditorScreen(
         allowReverseV = imported.allowReverseVertical
         doubleBidirectional = imported.hasOppositeDirections && imported.doubleBidirectionalWords
         triplePalindrome = imported.hasOppositeDirections && imported.triplePalindromeWords
+        allowStealBlank = imported.allowStealBlank
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
         seed = imported.bonusLayout.seed
@@ -228,7 +230,8 @@ fun RulesetEditorScreen(
             allowReverseHorizontal = allowReverseH,
             allowReverseVertical = allowReverseV,
             doubleBidirectionalWords = hasOppositeDirs && doubleBidirectional,
-            triplePalindromeWords = hasOppositeDirs && triplePalindrome
+            triplePalindromeWords = hasOppositeDirs && triplePalindrome,
+            allowStealBlank = allowStealBlank
         )
     }
 
@@ -367,6 +370,7 @@ fun RulesetEditorScreen(
                             if (allowReverseV) append(" ↑")
                             if (hasOppositeDirs && doubleBidirectional) append(" • ↔×2")
                             if (hasOppositeDirs && triplePalindrome) append(" • ×3")
+                            if (allowStealBlank) append(" • ⇄")
                         }
                         Text(
                             text = "${width}×${height} • $topologyText$reverseSuffix",
@@ -621,6 +625,37 @@ fun RulesetEditorScreen(
                             onCheckedChange = { triplePalindrome = it },
                             enabled = hasOppositeDirs,
                             modifier = Modifier.testTag("ruleset_triple_palindrome_switch")
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.ruleset_steal_blank_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.ruleset_steal_blank_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = allowStealBlank,
+                            onCheckedChange = { allowStealBlank = it },
+                            modifier = Modifier.testTag("ruleset_steal_blank_switch")
                         )
                     }
                 }

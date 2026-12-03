@@ -249,6 +249,20 @@ fun MatchHistoryScreen(
                                                     )
                                                 }
                                             }
+                                            if (h.usedHints) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        tr(R.string.history_unrated_hints_badge),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                         Text(h.boardSizeLabel, style = MaterialTheme.typography.labelMedium)
                                     }

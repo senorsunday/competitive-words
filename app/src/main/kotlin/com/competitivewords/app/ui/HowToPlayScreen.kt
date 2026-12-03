@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HowToPlayScreen(
     onBack: () -> Unit
@@ -95,6 +95,31 @@ fun HowToPlayScreen(
             GuideSectionCard(
                 title = tr(R.string.guide_sec_challenge_title),
                 body = tr(R.string.guide_sec_challenge_body)
+            )
+
+            // Section 5: 4-Way Directions & Mirror/Palindrome House Rules
+            GuideSectionCard(
+                title = tr(R.string.guide_four_way_title),
+                body = tr(R.string.guide_four_way_body)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BonusLegendBadge("→", MaterialTheme.colorScheme.primary, Modifier.widthIn(min = 54.dp))
+                    BonusLegendBadge("↓", MaterialTheme.colorScheme.primary, Modifier.widthIn(min = 54.dp))
+                    BonusLegendBadge("←", BoardPalette.TripleLetterBg, Modifier.widthIn(min = 54.dp))
+                    BonusLegendBadge("↑", BoardPalette.TripleLetterBg, Modifier.widthIn(min = 54.dp))
+                    BonusLegendBadge("↔×2", BoardPalette.DoubleWordBg, Modifier.widthIn(min = 68.dp))
+                    BonusLegendBadge("×3", BoardPalette.TripleWordBg, Modifier.widthIn(min = 58.dp))
+                }
+            }
+
+            // Section 6: Offline/Online Play Modes, Hints & Elo Ratings
+            GuideSectionCard(
+                title = tr(R.string.guide_modes_rating_title),
+                body = tr(R.string.guide_modes_rating_body)
             )
         }
     }

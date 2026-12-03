@@ -70,7 +70,8 @@ internal fun MatchFloatingScoreBadge(
     anchorCoord: Coord?,
     livePreview: MatchEngine.MovePreviewResult?,
     highContrast: Boolean,
-    visible: Boolean
+    visible: Boolean,
+    onClick: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val bounds = boardBoundsInRoot
@@ -88,7 +89,7 @@ internal fun MatchFloatingScoreBadge(
 
     val isValid = livePreview is MatchEngine.MovePreviewResult.Valid
     val score = (livePreview as? MatchEngine.MovePreviewResult.Valid)?.totalScore
-    val pillW = with(density) { 78.dp.toPx() }
+    val pillW = with(density) { 86.dp.toPx() }
     val pillH = with(density) { 30.dp.toPx() }
     val marginPx = with(density) { 8.dp.toPx() }
 
@@ -124,6 +125,10 @@ internal fun MatchFloatingScoreBadge(
                 border = BorderStroke(1.5.dp, Color.White),
                 modifier = Modifier
                     .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                    .clip(RoundedCornerShape(16.dp))
+                    .then(
+                        if (isValid && onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+                    )
                     .testTag("board_floating_score_badge")
             ) {
                 Row(

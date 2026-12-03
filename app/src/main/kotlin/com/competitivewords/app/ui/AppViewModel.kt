@@ -38,6 +38,7 @@ import com.competitivewords.core.engine.AchievementProgress
 import com.competitivewords.core.engine.AiLadderProgress
 import com.competitivewords.core.engine.BestOfSeriesState
 import com.competitivewords.core.engine.DailyChallengeGenerator
+import com.competitivewords.core.engine.DailyPuzzleEngine
 import com.competitivewords.core.engine.DeterministicBagReplay
 import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.MatchEngine
@@ -82,7 +83,12 @@ data class SoloHintSuggestion(
     val words: List<String>,
     val score: Int,
     val placements: List<TilePlacementInput>,
-    val isSwapOrPass: Boolean = false
+    val isSwapOrPass: Boolean = false,
+    val stage: Int = 1,
+    val anchorCoord: Coord? = placements.firstOrNull()?.coord,
+    val axis: Axis = Axis.HORIZONTAL,
+    val isReversed: Boolean = false,
+    val hasHouseRuleBonus: Boolean = false
 )
 
 data class AppUiState(
@@ -104,6 +110,7 @@ data class AppUiState(
     val lobbySeats: List<PlayerSeat> = emptyList(),
     val activeMatch: MatchState? = null,
     val draftPlacements: List<DraftPlacement> = emptyList(),
+    val draftBlankExchanges: List<BlankExchange> = emptyList(),
     val livePreview: MatchEngine.MovePreviewResult? = null,
     val selectedCursor: Coord? = null,
     val cursorAxis: Axis = Axis.HORIZONTAL,
@@ -134,9 +141,17 @@ data class AppUiState(
     val duplicatePreview: MatchEngine.MovePreviewResult? = null,
     val duplicateLoading: Boolean = false,
     val duplicateStats: DuplicateMatchEngine.DuplicateStatsSummary = DuplicateMatchEngine.DuplicateStatsSummary(),
+    val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
+    val dailyPuzzleLoading: Boolean = false,
+    val dailyPuzzleDrafts: List<DraftPlacement> = emptyList(),
+    val dailyPuzzlePreview: MatchEngine.MovePreviewResult? = null,
+    val dailyPuzzleAttempt: DailyPuzzleEngine.AttemptResult? = null,
+    val dailyPuzzleShowOptimal: Boolean = false,
+    val dailyPuzzleRackOrder: List<Tile> = emptyList(),
     val wordBank: List<WordBankEntry> = emptyList(),
     val showOnboarding: Boolean = false,
     val isReplayingSameTiles: Boolean = false,
+    val usedHintsInActiveMatch: Boolean = false,
     val savedMatches: List<ActiveMatchSnapshot> = emptyList(),
     val quickPlaySettings: QuickPlaySettings = QuickPlaySettings(),
     val playGamesStatus: PlayGamesStatus = PlayGamesStatus(),
@@ -430,6 +445,7 @@ class AppViewModel(
             remainingBagTiles = localBagTiles.toList(),
             initialBagTiles = currentMatchInitialBag,
             isReplay = _uiState.value.isReplayingSameTiles,
+            usedHints = _uiState.value.usedHintsInActiveMatch,
             connectionModeName = _uiState.value.connectionMode.name,
             dailyIsoDate = activeDailyIsoDate
         )
@@ -520,6 +536,7 @@ class AppViewModel(
                 activeHint = null,
                 hintLoading = false,
                 isReplayingSameTiles = snap.isReplay,
+                usedHintsInActiveMatch = snap.usedHints,
                 selectedCursor = snap.state.board.startZone.squares().first(),
                 savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
             )
@@ -1266,7 +1283,8 @@ class AppViewModel(
                 aiCommentary = null,
                 activeHint = null,
                 hintLoading = false,
-                isReplayingSameTiles = false
+                isReplayingSameTiles = false,
+                usedHintsInActiveMatch = false
             )
         }
     }
@@ -1668,6 +1686,7 @@ class AppViewModel(
             newlyUnlockedBadges = emptyList(),
             newlyUnlockedMatchId = null,
             isReplayingSameTiles = bundle.isReplay,
+            usedHintsInActiveMatch = false,
             statusMessage = statusMsg
         )
         persistCurrentMatch(bundle.state)
@@ -1767,6 +1786,7 @@ class AppViewModel(
                 newlyUnlockedBadges = emptyList(),
                 newlyUnlockedMatchId = null,
                 isReplayingSameTiles = false,
+                usedHintsInActiveMatch = false,
                 statusMessage = res().getString(R.string.status_match_started, ruleset.boardWidth, ruleset.boardHeight, topo)
             )
             persistCurrentMatch(state)
@@ -1940,6 +1960,7 @@ class AppViewModel(
                 newlyUnlockedBadges = emptyList(),
                 newlyUnlockedMatchId = null,
                 isReplayingSameTiles = isSameTilesReplay,
+                usedHintsInActiveMatch = false,
                 statusMessage = statusMsg
             )
             persistCurrentMatch(state)
@@ -1954,24 +1975,46 @@ class AppViewModel(
         return true
     }
 
-    // ---- Solo Hint & Post-Game Coaching (Issue #11 — strictly solo human-vs-AI only) ----
+    // ---- Progressive Hint Coach (offline solo vs AI, Solitaire, & casual local play; disabled in online/tournament) ----
 
     fun isSoloVsAiMatch(match: MatchState): Boolean =
         p2pSession?.state == null &&
+            !isActiveFirebaseCloudMatch() &&
             match.seats.count { it.kind == PlayerKind.HUMAN } == 1 &&
             !match.seats.any { it.playerId.startsWith("web-") }
 
     fun canUseSoloHint(match: MatchState): Boolean =
-        isSoloVsAiMatch(match) && isLocalHumansTurn(match)
+        match.status == MatchStatus.IN_PROGRESS &&
+            p2pSession?.state == null &&
+            !isActiveFirebaseCloudMatch() &&
+            !match.seats.any { it.playerId.startsWith("web-") } &&
+            !match.ruleset.overrideLock &&
+            isLocalHumansTurn(match)
 
     fun requestSoloHint() {
         val match = _uiState.value.activeMatch ?: return
         val lex = activeLexicon ?: return
         if (!canUseSoloHint(match) || _uiState.value.hintLoading) return
+
+        // Progressive Stage 1 -> Stage 2 reveal if an anchor hint is already active
+        val existing = _uiState.value.activeHint
+        if (existing != null && existing.stage == 1 && !existing.isSwapOrPass) {
+            revealSoloHintMove()
+            return
+        }
+
         val targetMatchId = match.matchId
         val targetTurn = match.turnNumber
         val targetSeat = match.activeSeatIndex
-        _uiState.value = _uiState.value.copy(hintLoading = true, activeHint = null)
+        val alreadyFlagged = _uiState.value.usedHintsInActiveMatch
+        _uiState.value = _uiState.value.copy(
+            hintLoading = true,
+            activeHint = null,
+            usedHintsInActiveMatch = true
+        )
+        if (!alreadyFlagged) {
+            persistCurrentMatch(match)
+        }
         viewModelScope.launch {
             val activeSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
             val decision = withContext(Dispatchers.Default) {
@@ -1990,22 +2033,50 @@ class AppViewModel(
                 return@launch
             }
             val suggestion = if (decision.action is TurnAction.PlayWords && decision.chosen != null) {
+                val chosen = decision.chosen!!
+                val playPlacements = (decision.action as TurnAction.PlayWords).placements
+                val primaryWord = chosen.primaryFormedWord
+                val axis = primaryWord?.axis ?: if (playPlacements.size >= 2 && playPlacements.all { it.coord.x == playPlacements.first().coord.x }) {
+                    Axis.VERTICAL
+                } else {
+                    Axis.HORIZONTAL
+                }
+                val isReversed = primaryWord?.isReversed == true
+                val anchorCoord = primaryWord?.coords?.firstOrNull() ?: playPlacements.firstOrNull()?.coord
                 SoloHintSuggestion(
-                    words = decision.chosen!!.words,
-                    score = decision.chosen!!.rawScore,
-                    placements = (decision.action as TurnAction.PlayWords).placements,
-                    isSwapOrPass = false
+                    words = chosen.displayWords,
+                    score = chosen.rawScore,
+                    placements = playPlacements,
+                    isSwapOrPass = false,
+                    stage = 1,
+                    anchorCoord = anchorCoord,
+                    axis = axis,
+                    isReversed = isReversed,
+                    hasHouseRuleBonus = chosen.hasHouseRuleBonus
                 )
             } else {
                 SoloHintSuggestion(
                     words = emptyList(),
                     score = 0,
                     placements = emptyList(),
-                    isSwapOrPass = true
+                    isSwapOrPass = true,
+                    stage = 2
                 )
             }
-            _uiState.value = _uiState.value.copy(hintLoading = false, activeHint = suggestion)
+            _uiState.value = _uiState.value.copy(
+                hintLoading = false,
+                activeHint = suggestion,
+                selectedCursor = suggestion.anchorCoord ?: _uiState.value.selectedCursor,
+                cursorAxis = suggestion.axis,
+                cursorStepDir = if (suggestion.isReversed) -1 else 1
+            )
         }
+    }
+
+    fun revealSoloHintMove() {
+        val hint = _uiState.value.activeHint ?: return
+        if (hint.stage >= 2) return
+        _uiState.value = _uiState.value.copy(activeHint = hint.copy(stage = 2))
     }
 
     fun applySoloHintToDraft() {
@@ -2317,11 +2388,43 @@ class AppViewModel(
         }
         _uiState.value = _uiState.value.copy(
             draftPlacements = emptyList(),
+            draftBlankExchanges = emptyList(),
             selectedCursor = startCoord,
             livePreview = null,
             pendingAmbiguousLoop = null,
             statusMessage = null
         )
+    }
+
+    /**
+     * Executes a draft "Steal the Blank" swap on [coord] during the active turn if the ruleset
+     * allows it and the local player holds a matching non-blank letter tile in their rack.
+     */
+    fun stealBlankAt(coord: Coord): Boolean {
+        val match = _uiState.value.activeMatch ?: return false
+        if (!match.ruleset.allowStealBlank || !isLocalHumansTurn(match)) return false
+        val seat = match.activeSeatIndex
+        val baseRack = match.racks[seat] ?: return false
+        val currentExchanges = _uiState.value.draftBlankExchanges
+        if (currentExchanges.any { it.boardCoord == coord }) return false
+        val (effectiveBoard, effectiveRack) = MatchEngine.applyBlankExchanges(match.board, baseRack, currentExchanges)
+            ?: return false
+        val placed = effectiveBoard.tileAt(coord) ?: return false
+        val needed = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return false
+        val draftedTileIds = _uiState.value.draftPlacements.map { it.tile.id }.toSet()
+        val matchingTile = effectiveRack.firstOrNull {
+            !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
+        } ?: return false
+        val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
+        val drafts = _uiState.value.draftPlacements
+        val preview = computePreview(match, drafts, blankExchanges = nextExchanges)
+        _uiState.value = _uiState.value.copy(
+            draftBlankExchanges = nextExchanges,
+            livePreview = preview,
+            statusMessage = res().getString(R.string.steal_blank_reclaimed_status, needed)
+        )
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        return true
     }
 
     /**
@@ -2445,13 +2548,15 @@ class AppViewModel(
     private fun computePreview(
         match: MatchState,
         drafts: List<DraftPlacement>,
-        loopChoices: Map<String, Int> = emptyMap()
+        loopChoices: Map<String, Int> = emptyMap(),
+        blankExchanges: List<BlankExchange> = _uiState.value.draftBlankExchanges
     ): MatchEngine.MovePreviewResult? {
         val lex = activeLexicon ?: return null
         if (drafts.isEmpty()) return null
         val action = TurnAction.PlayWords(
             placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
-            chosenLoopStarts = loopChoices
+            chosenLoopStarts = loopChoices,
+            blankExchanges = blankExchanges
         )
         return MatchEngine.previewPlay(match, match.activeSeatIndex, action, lex)
     }
@@ -2463,10 +2568,12 @@ class AppViewModel(
             val lex = activeLexicon ?: return
             val drafts = _uiState.value.draftPlacements
             if (drafts.isEmpty()) return
+            val exchanges = _uiState.value.draftBlankExchanges
 
             val action = TurnAction.PlayWords(
                 placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
-                chosenLoopStarts = chosenLoopStarts
+                chosenLoopStarts = chosenLoopStarts,
+                blankExchanges = exchanges
             )
             val preview = MatchEngine.previewPlay(match, match.activeSeatIndex, action, lex)
             when (preview) {
@@ -2489,7 +2596,12 @@ class AppViewModel(
                     }
                     if (p2pSession?.state != null) {
                         p2pSession?.submitLocalPlayWords(match.activeSeatIndex, action)
-                        _uiState.value = _uiState.value.copy(draftPlacements = emptyList(), livePreview = null, pendingAmbiguousLoop = null)
+                        _uiState.value = _uiState.value.copy(
+                            draftPlacements = emptyList(),
+                            draftBlankExchanges = emptyList(),
+                            livePreview = null,
+                            pendingAmbiguousLoop = null
+                        )
                         return
                     }
                     if (isSoloVsAiMatch(match)) {
@@ -2639,6 +2751,7 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(
             activeMatch = updated,
             draftPlacements = emptyList(),
+            draftBlankExchanges = emptyList(),
             livePreview = null,
             pendingAmbiguousLoop = null,
             activeHint = null,
@@ -2663,7 +2776,8 @@ class AppViewModel(
             storage.recordCompletedMatch(
                 state = updated,
                 initialBagTiles = currentMatchInitialBag,
-                isReplay = _uiState.value.isReplayingSameTiles
+                isReplay = _uiState.value.isReplayingSameTiles,
+                usedHints = _uiState.value.usedHintsInActiveMatch
             )
             val dailyIso = activeDailyIsoDate
             if (dailyIso != null) {
@@ -2791,7 +2905,8 @@ class AppViewModel(
                         storage.recordCompletedMatch(
                             state = ticked,
                             initialBagTiles = currentMatchInitialBag,
-                            isReplay = state.isReplayingSameTiles
+                            isReplay = state.isReplayingSameTiles,
+                            usedHints = state.usedHintsInActiveMatch
                         )
                         refreshHistoryAndStats()
                         recordMatchAchievements(ticked)
@@ -2940,8 +3055,11 @@ class AppViewModel(
     suspend fun lookupWordInLexicon(lexiconId: String, rawQuery: String): RackPracticeEngine.LookupResult =
         practiceAndBackup.lookupWord(lexiconId, rawQuery)
 
-    suspend fun generatePracticeChallenge(lexiconId: String): RackPracticeEngine.PracticeChallenge =
-        practiceAndBackup.generatePracticeChallenge(lexiconId)
+    suspend fun generatePracticeChallenge(
+        lexiconId: String,
+        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD
+    ): RackPracticeEngine.PracticeChallenge =
+        practiceAndBackup.generatePracticeChallenge(lexiconId, mode)
 
     suspend fun generatePracticeChallengeForWord(
         lexiconId: String,
@@ -3332,6 +3450,270 @@ class AppViewModel(
             activeSeries = updatedSeries
         )
         syncPlayGamesProgress()
+    }
+
+    // ---------- Replay "Branch & Play From Here" Sandbox ----------
+
+    fun branchMatchFromReplayFrame(
+        entry: MatchHistoryEntry,
+        boardAtFrame: Board,
+        scoresAtFrame: Map<Int, Int>,
+        turnNumberAtFrame: Int
+    ): Boolean {
+        val installed = _uiState.value.installedLexicons
+        val baseRuleset = entry.rulesetSnapshot ?: Ruleset.classic().copy(
+            boardWidth = boardAtFrame.width,
+            boardHeight = boardAtFrame.height,
+            topology = boardAtFrame.topology,
+            rackSize = entry.rackSize,
+            fullRackBonus = entry.fullRackBonus
+        )
+        val resolvedLexRefs = baseRuleset.lexiconRefs.ifEmpty {
+            baseRuleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+            }.ifEmpty { installed.take(1) }
+        }
+        val ruleset = baseRuleset.copy(lexiconRefs = resolvedLexRefs)
+        val profile = _uiState.value.profile
+        val originalAiTier = entry.seatsSnapshot
+            .firstOrNull { it.kind == PlayerKind.AI }?.aiTier
+            ?: _uiState.value.quickPlaySettings.aiTier
+        val aiSeat = PlayerSeat(
+            seatIndex = 1,
+            playerId = "ai-tier-$originalAiTier",
+            displayName = AppLocalization.computerSeatName(res(), originalAiTier),
+            kind = PlayerKind.AI,
+            aiTier = originalAiTier,
+            aiRunnerPeerId = profile.publicKeyHex,
+            aiStyle = _uiState.value.quickPlaySettings.aiStyle
+        )
+        val seats = listOf(
+            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+            aiSeat
+        )
+
+        // Build remaining tile pool by subtracting tiles already placed on boardAtFrame
+        val fullBag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles().toMutableList()
+        var nextFreshId = (fullBag.maxOfOrNull { it.id } ?: 1000) + 1000
+        for (placed in boardAtFrame.placedTiles.values) {
+            val idx = if (placed.tile.isBlank) {
+                fullBag.indexOfFirst { it.isBlank }
+            } else {
+                fullBag.indexOfFirst { !it.isBlank && it.symbol.equals(placed.tile.symbol, ignoreCase = true) }
+            }
+            if (idx >= 0) fullBag.removeAt(idx)
+        }
+        // Ensure unique tile IDs that don't collide with tiles already on the board
+        val usedBoardIds = boardAtFrame.placedTiles.values.map { it.tile.id }.toSet()
+        val cleanPool = fullBag.map { tile ->
+            if (tile.id in usedBoardIds) tile.copy(id = nextFreshId++) else tile
+        }.shuffled(Random.Default)
+        val bagQueue = ArrayDeque(cleanPool)
+        val humanRack = buildList { repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) } }
+        val aiRack = buildList { repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) } }
+        if (humanRack.isEmpty()) return false
+
+        val myOrigSeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == profile.publicKeyHex }?.key ?: 0
+        val oppOrigSeat = entry.playerIdsBySeat.keys.firstOrNull { it != myOrigSeat } ?: 1
+        val branchScores = mapOf(
+            0 to (scoresAtFrame[myOrigSeat] ?: 0),
+            1 to (scoresAtFrame[oppOrigSeat] ?: 0)
+        )
+
+        synchronized(hostStateLock) {
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = ruleset.lexiconRefs.map { it.id },
+                splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+                overrides = ruleset.wordOverrides
+            )
+            activeLexicon = lex
+            activeDailyIsoDate = null
+            recentCommentaryIds.clear()
+            soloHumanTurnSnapshots.clear()
+            latestWebCommentary = null
+            localBagTiles = bagQueue
+            currentMatchInitialBag = emptyList()
+
+            val state = MatchState(
+                matchId = "branch-${UUID.randomUUID().toString().take(12)}",
+                ruleset = ruleset,
+                board = boardAtFrame,
+                seats = seats,
+                scores = branchScores,
+                racks = mapOf(0 to humanRack, 1 to aiRack),
+                rackCounts = mapOf(0 to humanRack.size, 1 to aiRack.size),
+                remainingBagCount = bagQueue.size,
+                activeSeatIndex = 0,
+                turnNumber = (turnNumberAtFrame + 1).coerceAtLeast(1),
+                consecutiveScorelessTurns = 0,
+                status = MatchStatus.IN_PROGRESS
+            )
+
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.PASS_AND_PLAY,
+                activeRuleset = ruleset,
+                lobbySeats = seats,
+                activeMatch = state,
+                draftPlacements = emptyList(),
+                draftBlankExchanges = emptyList(),
+                livePreview = null,
+                selectedCursor = boardAtFrame.startZone.squares().firstOrNull(),
+                pendingBlankCoord = null,
+                pendingAmbiguousLoop = null,
+                handoffSeatName = null,
+                inspectedTile = null,
+                aiCommentary = null,
+                hintLoading = false,
+                activeHint = null,
+                coachingLoading = false,
+                missedPlayCoaching = null,
+                missedPlaysCoaching = emptyList(),
+                coachingEvaluatedMatchId = null,
+                newlyUnlockedBadges = emptyList(),
+                newlyUnlockedMatchId = null,
+                isReplayingSameTiles = true, // Sandbox branches are always unrated for Elo
+                usedHintsInActiveMatch = false,
+                statusMessage = res().getString(R.string.replay_branch_started)
+            )
+            persistCurrentMatch(state)
+            bumpWebStateVersion()
+        }
+        return true
+    }
+
+    // ---------- Daily One-Move Tactical Puzzle ----------
+
+    private var dailyPuzzleLexicon: CompositeLexicon? = null
+
+    fun loadDailyPuzzle(isoDate: String = LocalDate.now().toString()) {
+        val current = _uiState.value.dailyPuzzle
+        val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+        if (current != null && current.isoDate == isoDate && current.languageCode == langCode && dailyPuzzleLexicon != null) {
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            dailyPuzzleLoading = true,
+            dailyPuzzleDrafts = emptyList(),
+            dailyPuzzlePreview = null,
+            dailyPuzzleAttempt = null,
+            dailyPuzzleShowOptimal = false
+        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val installed = _uiState.value.installedLexicons
+            val matchingRefs = installed.filter { it.languageCode.equals(langCode, ignoreCase = true) }
+                .ifEmpty { installed.take(1) }
+            val resolvedLang = matchingRefs.firstOrNull()?.languageCode ?: "en"
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = matchingRefs.map { it.id },
+                splitDigraphs = false,
+                overrides = WordOverrideList("daily-puzzle", "Daily Puzzle")
+            )
+            dailyPuzzleLexicon = lex
+            val spec = DailyPuzzleEngine.generateDailyPuzzle(
+                isoDate = isoDate,
+                languageCode = resolvedLang,
+                lexicon = lex,
+                lexiconRefs = matchingRefs
+            )
+            _uiState.value = _uiState.value.copy(
+                dailyPuzzle = spec,
+                dailyPuzzleLoading = false,
+                dailyPuzzleDrafts = emptyList(),
+                dailyPuzzlePreview = null,
+                dailyPuzzleAttempt = null,
+                dailyPuzzleShowOptimal = false,
+                dailyPuzzleRackOrder = spec.rack
+            )
+        }
+    }
+
+    fun placeDailyPuzzleTile(tile: Tile, coord: Coord, assignedBlankSymbol: String? = null) {
+        val spec = _uiState.value.dailyPuzzle ?: return
+        val lex = dailyPuzzleLexicon ?: return
+        if (spec.board.tileAt(coord) != null) return
+        val current = _uiState.value.dailyPuzzleDrafts
+        if (current.any { it.coord == coord || it.tile.id == tile.id }) return
+        if (!isCollinearWithDrafts(current, coord)) return
+        val nextDrafts = current + DraftPlacement(coord, tile, assignedBlankSymbol)
+        val preview = MatchEngine.previewPlay(
+            state = DailyPuzzleEngine.buildPuzzleState(spec),
+            seatIndex = 0,
+            action = TurnAction.PlayWords(nextDrafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }),
+            lexicon = lex
+        )
+        _uiState.value = _uiState.value.copy(
+            dailyPuzzleDrafts = nextDrafts,
+            dailyPuzzlePreview = preview,
+            dailyPuzzleAttempt = null
+        )
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+    }
+
+    fun removeDailyPuzzleDraftAt(coord: Coord) {
+        val spec = _uiState.value.dailyPuzzle ?: return
+        val lex = dailyPuzzleLexicon ?: return
+        val nextDrafts = _uiState.value.dailyPuzzleDrafts.filterNot { it.coord == coord }
+        val preview = if (nextDrafts.isEmpty()) null else MatchEngine.previewPlay(
+            state = DailyPuzzleEngine.buildPuzzleState(spec),
+            seatIndex = 0,
+            action = TurnAction.PlayWords(nextDrafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }),
+            lexicon = lex
+        )
+        _uiState.value = _uiState.value.copy(
+            dailyPuzzleDrafts = nextDrafts,
+            dailyPuzzlePreview = preview,
+            dailyPuzzleAttempt = null
+        )
+    }
+
+    fun recallDailyPuzzleDrafts() {
+        _uiState.value = _uiState.value.copy(
+            dailyPuzzleDrafts = emptyList(),
+            dailyPuzzlePreview = null,
+            dailyPuzzleAttempt = null
+        )
+    }
+
+    fun shuffleDailyPuzzleRack() {
+        val rack = _uiState.value.dailyPuzzleRackOrder
+        if (rack.size <= 1) return
+        _uiState.value = _uiState.value.copy(dailyPuzzleRackOrder = rack.shuffled(Random.Default))
+    }
+
+    fun submitDailyPuzzleAttempt() {
+        val spec = _uiState.value.dailyPuzzle ?: return
+        val lex = dailyPuzzleLexicon ?: return
+        val drafts = _uiState.value.dailyPuzzleDrafts
+        if (drafts.isEmpty()) return
+        val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
+        val result = DailyPuzzleEngine.evaluateAttempt(spec, placements, lex)
+        if (result.isValid) {
+            val nextProgress = storage.recordDailyPuzzleAttempt(spec.isoDate, result.score, result.starsEarned)
+            if (sfxEnabled()) {
+                if (result.starsEarned >= 3) GameSoundEffects.playBingoFanfare()
+                else GameSoundEffects.playWordScored(result.starsEarned >= 2)
+            }
+            _uiState.value = _uiState.value.copy(
+                dailyPuzzleAttempt = result,
+                dailyProgress = nextProgress
+            )
+        } else {
+            if (sfxEnabled()) GameSoundEffects.playInvalidMove()
+            _uiState.value = _uiState.value.copy(dailyPuzzleAttempt = result)
+        }
+    }
+
+    fun toggleDailyPuzzleOptimalOverlay() {
+        _uiState.value = _uiState.value.copy(dailyPuzzleShowOptimal = !_uiState.value.dailyPuzzleShowOptimal)
+    }
+
+    fun resetDailyPuzzleAttempt() {
+        _uiState.value = _uiState.value.copy(
+            dailyPuzzleDrafts = emptyList(),
+            dailyPuzzlePreview = null,
+            dailyPuzzleAttempt = null,
+            dailyPuzzleShowOptimal = false
+        )
     }
 
     private fun postStatus(msg: String) {

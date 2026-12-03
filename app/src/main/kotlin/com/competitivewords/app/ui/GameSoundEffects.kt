@@ -27,6 +27,8 @@ object GameSoundEffects {
     private val scoreChimePcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(523.25, 659.25), noteMs = 70) }
     private val bigScoreChimePcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(523.25, 659.25, 783.99), noteMs = 75) }
     private val bingoFanfarePcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(523.25, 659.25, 783.99, 1046.50), noteMs = 80) }
+    private val bidirectionalChimePcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(587.33, 880.0, 880.0, 587.33), noteMs = 68) }
+    private val palindromeChimePcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 783.99, 659.25, 523.25), noteMs = 62) }
     private val badgeUnlockedPcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(587.33, 739.99, 880.0, 1174.66), noteMs = 75) }
     private val turnDingPcm: ShortArray by lazy { synthesizeChime(doubleArrayOf(880.0), noteMs = 85) }
 
@@ -36,6 +38,10 @@ object GameSoundEffects {
         playPcmAsync(if (isBigScore) bigScoreChimePcm else scoreChimePcm)
 
     fun playBingoFanfare() = playPcmAsync(bingoFanfarePcm)
+
+    fun playBidirectionalBonus() = playPcmAsync(bidirectionalChimePcm)
+
+    fun playPalindromeBonus() = playPcmAsync(palindromeChimePcm)
 
     fun playBadgeUnlocked() = playPcmAsync(badgeUnlockedPcm)
 

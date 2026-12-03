@@ -101,6 +101,43 @@ object TileInspector {
         )
     }
 
+    /**
+     * Computes itemized per-word score breakdowns for an uncommitted draft move so players
+     * can tap the floating score pill before playing to inspect every letter, bonus square,
+     * bidirectional/palindrome multiplier, and full-rack bonus.
+     */
+    fun buildDraftBreakdowns(
+        state: MatchState,
+        draftPlacements: Map<Coord, Tile>,
+        preview: MatchEngine.MovePreviewResult.Valid,
+        blankExchanges: List<BlankExchange> = emptyList()
+    ): List<WordScoreBreakdown> {
+        val baseBoard = if (blankExchanges.isNotEmpty()) {
+            val activeRack = state.racks[state.activeSeatIndex].orEmpty()
+            MatchEngine.applyBlankExchanges(state.board, activeRack, blankExchanges)?.first ?: state.board
+        } else {
+            state.board
+        }
+        val placedDraft = draftPlacements.map { (c, t) ->
+            PlacedTile(coord = c, tile = t, placedOnTurn = state.turnNumber)
+        }
+        val virtualBoard = baseBoard.withPlacements(placedDraft)
+        val newlyPlacedCoords = draftPlacements.keys
+        val actorName = state.seats.getOrNull(state.activeSeatIndex)?.displayName ?: "You"
+        return preview.formedWords.map { fw ->
+            buildWordBreakdown(
+                board = virtualBoard,
+                turnNumber = state.turnNumber,
+                seatIndex = state.activeSeatIndex,
+                playerName = actorName,
+                formedWord = fw,
+                newlyPlacedCoords = newlyPlacedCoords,
+                turnFullRackBonus = preview.fullRackBonusAwarded,
+                turnTotalScore = preview.totalScore
+            )
+        }
+    }
+
     fun inspectPlayedTile(
         board: Board,
         turnHistory: List<TurnRecord>,

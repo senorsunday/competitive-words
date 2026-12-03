@@ -18,8 +18,23 @@ object MatchShareCardFormatter {
         val highestWordScore: Int,
         val totalTurns: Int,
         val board: Board?,
-        val dailyIsoDate: String? = null
+        val dailyIsoDate: String? = null,
+        val ruleTags: List<String> = emptyList(),
+        val bestSpecialWordLabel: String? = null
     )
+
+    fun extractRuleTags(ruleset: com.competitivewords.core.model.Ruleset): List<String> = buildList {
+        if (ruleset.allowReverseHorizontal || ruleset.allowReverseVertical) {
+            val dirTag = buildString {
+                append("→↓")
+                if (ruleset.allowReverseHorizontal) append("←")
+                if (ruleset.allowReverseVertical) append("↑")
+            }
+            add(dirTag)
+        }
+        if (ruleset.isBidirectionalDoubleEffective()) add("↔×2")
+        if (ruleset.isPalindromeTripleEffective()) add("×3")
+    }
 
     fun fromMatchState(
         state: MatchState,
@@ -28,7 +43,12 @@ object MatchShareCardFormatter {
         val ranked = state.seats
             .map { seat -> seat.displayName to (state.scores[seat.seatIndex] ?: 0) }
             .sortedByDescending { it.second }
-        val bestWordScore = state.turnHistory.flatMap { it.formedWords }.maxOfOrNull { it.score } ?: 0
+        val allWords = state.turnHistory.flatMap { it.formedWords }
+        val bestWordScore = allWords.maxOfOrNull { it.score } ?: 0
+        val bestSpecial = allWords
+            .filter { it.bidirectionalBonus != com.competitivewords.core.model.BidirectionalWordBonus.NONE }
+            .maxByOrNull { it.score }
+            ?.let { "${it.displayLabel()} (${it.score} pts)" }
         return ShareCardInput(
             rulesetName = state.ruleset.name,
             boardWidth = state.ruleset.boardWidth,
@@ -38,7 +58,9 @@ object MatchShareCardFormatter {
             highestWordScore = bestWordScore,
             totalTurns = state.turnHistory.size,
             board = state.board,
-            dailyIsoDate = dailyIsoDate
+            dailyIsoDate = dailyIsoDate,
+            ruleTags = extractRuleTags(state.ruleset),
+            bestSpecialWordLabel = bestSpecial
         )
     }
 
@@ -50,7 +72,11 @@ object MatchShareCardFormatter {
         }
         append(input.rulesetName)
             .append(" (").append(input.boardWidth).append('×').append(input.boardHeight)
-            .append(' ').append(input.topologyLabel).append(")\n")
+            .append(' ').append(input.topologyLabel).append(")")
+        if (input.ruleTags.isNotEmpty()) {
+            append("  •  ").append(input.ruleTags.joinToString(" "))
+        }
+        append('\n')
 
         val topScore = input.rankedScores.firstOrNull()?.second ?: 0
         input.rankedScores.forEachIndexed { idx, (name, score) ->
@@ -64,6 +90,9 @@ object MatchShareCardFormatter {
         }
         append("✨ Best word: ").append(input.highestWordScore)
             .append(" pts  •  ").append(input.totalTurns).append(" turns\n")
+        input.bestSpecialWordLabel?.let { special ->
+            append("🪞 Bonus play: ").append(special).append('\n')
+        }
 
         input.board?.let { board ->
             append('\n')
@@ -78,7 +107,12 @@ object MatchShareCardFormatter {
         append("⚡ Competitive Words Duplicate\n")
         append(session.ruleset.name)
             .append(" (").append(session.ruleset.boardWidth).append('×').append(session.ruleset.boardHeight)
-            .append(' ').append(session.ruleset.topology.label).append(")\n")
+            .append(' ').append(session.ruleset.topology.label).append(")")
+        val ruleTags = extractRuleTags(session.ruleset)
+        if (ruleTags.isNotEmpty()) {
+            append("  •  ").append(ruleTags.joinToString(" "))
+        }
+        append('\n')
         append("🎯 Efficiency: ").append(session.efficiencyPercent).append("%  •  ")
             .append(session.history.size).append(" rounds\n")
         append("👤 You: ").append(session.humanTotalScore).append(" pts  vs  🤖 AI Lv.")

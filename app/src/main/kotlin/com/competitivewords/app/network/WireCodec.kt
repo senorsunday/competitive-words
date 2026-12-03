@@ -251,6 +251,7 @@ object WireCodec {
         put("allowReverseV", r.allowReverseVertical)
         put("doubleBidir", r.hasOppositeDirections && r.doubleBidirectionalWords)
         put("triplePalin", r.hasOppositeDirections && r.triplePalindromeWords)
+        put("stealBlank", r.allowStealBlank)
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
@@ -329,7 +330,8 @@ object WireCodec {
             doubleBidirectionalWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
                 o.optBoolean("doubleBidir", false),
             triplePalindromeWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
-                o.optBoolean("triplePalin", false)
+                o.optBoolean("triplePalin", false),
+            allowStealBlank = o.optBoolean("stealBlank", false)
         )
     }
 
@@ -373,6 +375,15 @@ object WireCodec {
                     }
                 })
                 put("loops", JSONObject().apply { a.chosenLoopStarts.forEach { (k, v) -> put(k, v) } })
+                if (a.blankExchanges.isNotEmpty()) {
+                    put("bx", JSONArray().apply {
+                        a.blankExchanges.forEach { bx ->
+                            put(JSONObject().apply {
+                                put("x", bx.boardCoord.x); put("y", bx.boardCoord.y); put("tid", bx.rackTileId)
+                            })
+                        }
+                    })
+                }
             }
             is TurnAction.TileSwap -> {
                 put("act", "SWAP")
@@ -408,7 +419,15 @@ object WireCodec {
                 val loops = HashMap<String, Int>()
                 val lo = o.optJSONObject("loops")
                 if (lo != null) lo.keys().forEach { k -> loops[k] = lo.getInt(k) }
-                TurnAction.PlayWords(placements, loops)
+                val exchanges = mutableListOf<BlankExchange>()
+                val bxArr = o.optJSONArray("bx")
+                if (bxArr != null) {
+                    for (i in 0 until bxArr.length()) {
+                        val bo = bxArr.getJSONObject(i)
+                        exchanges += BlankExchange(Coord(bo.getInt("x"), bo.getInt("y")), bo.getInt("tid"))
+                    }
+                }
+                TurnAction.PlayWords(placements, loops, exchanges)
             }
             "SWAP" -> TurnAction.TileSwap(decodeIntList(o.getJSONArray("ids")))
             "PASS" -> TurnAction.Pass

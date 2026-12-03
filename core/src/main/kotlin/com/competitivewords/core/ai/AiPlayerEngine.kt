@@ -50,6 +50,9 @@ object AiPlayerEngine {
         internal var defenseEvaluated = false
         internal var simulated = false
         val usesBlank: Boolean get() = placedTiles.any { it.tile.isBlank }
+        val displayWords: List<String> get() = formedWords.map { it.displayLabel() }.ifEmpty { words }
+        val hasHouseRuleBonus: Boolean get() = formedWords.any { it.bidirectionalBonus != BidirectionalWordBonus.NONE }
+        val primaryFormedWord: FormedWord? get() = formedWords.firstOrNull()
     }
 
     enum class DecisionKind { PLAY, STRATEGIC_SWAP, FORCED_SWAP, PASS, CLOSE_OUT_PASS }
@@ -168,8 +171,59 @@ object AiPlayerEngine {
             )
         }
 
-        val candidates = genResult.candidates
-        val totalFound = genResult.totalRawFound
+        val stolenCandidates = if (state.ruleset.allowStealBlank && tier >= 3) {
+            val stealable = MatchEngine.findStealableBlanks(state.board, rack)
+            if (stealable.isNotEmpty()) {
+                val swapped = MatchEngine.applyBlankExchanges(state.board, rack, stealable)
+                if (swapped != null) {
+                    val (stolenBoard, stolenRack) = swapped
+                    val stolenState = state.copy(
+                        board = stolenBoard,
+                        racks = state.racks + (seatIndex to stolenRack)
+                    )
+                    val stealDeadlineNs = minOf(
+                        deadlineNs,
+                        System.nanoTime() + minOf(budgetMs / 3L, 260L) * 1_000_000L
+                    )
+                    val stolenGen = MoveGenerator(
+                        state = stolenState,
+                        seatIndex = seatIndex,
+                        rack = stolenRack,
+                        lexicon = lexicon,
+                        blankChoices = blankChoices,
+                        limits = limits,
+                        deadlineNs = stealDeadlineNs,
+                        perOffsetCap = 200,
+                        rawGlobalCap = 4_000,
+                        englishValues = englishValues,
+                        leaveWeightHint = profile.leaveWeight,
+                        preferLongerFirst = preferLongerFirst,
+                        flipAxes = flipAxes
+                    ).generate(
+                        anchors = visibleAnchors,
+                        allAnchors = allAnchors,
+                        stratifiedForTarget = profile.targetScoreFraction != null,
+                        preferWordsmith = style == AiStyle.WORDSMITH,
+                        maxFinalists = 80
+                    )
+                    stolenGen.candidates.map { c ->
+                        ScoredCandidate(
+                            action = c.action.copy(blankExchanges = stealable),
+                            rawScore = c.rawScore,
+                            words = c.words,
+                            formedWords = c.formedWords,
+                            tilesUsed = c.tilesUsed,
+                            leave = c.leave,
+                            maxWordRank = c.maxWordRank,
+                            placedTiles = c.placedTiles
+                        )
+                    }
+                } else emptyList()
+            } else emptyList()
+        } else emptyList()
+
+        val candidates = genResult.candidates + stolenCandidates
+        val totalFound = genResult.totalRawFound + stolenCandidates.size
 
         val canSwap = state.remainingBagCount >= state.ruleset.minBagSizeForSwap && state.remainingBagCount > 0
         if (candidates.isEmpty()) {

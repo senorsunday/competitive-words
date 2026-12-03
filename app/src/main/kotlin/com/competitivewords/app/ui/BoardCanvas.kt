@@ -402,7 +402,12 @@ internal fun InteractiveBoardCanvas(
     dragHoverValid: Boolean = false,
     dragHoverSymbol: String? = null,
     lastPlayTurn: Int? = null,
+    lastReversedArrows: Map<Coord, String> = emptyMap(),
     hintCoords: Set<Coord> = emptySet(),
+    hintAnchorCoord: Coord? = null,
+    hintDirectionGlyph: String? = null,
+    coachGhostTiles: Map<Coord, Tile> = emptyMap(),
+    stealableBlankCoords: Set<Coord> = emptySet(),
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
     onTapSquare: (Coord) -> Unit,
     onDoubleTapSquare: ((Coord) -> Unit)? = null
@@ -526,7 +531,36 @@ internal fun InteractiveBoardCanvas(
                     size = Size(cell - 1f, cell - 1f)
                 )
 
-                // Solo Hint suggested squares highlight
+                // Stage 1 Hint Coach: golden anchor highlight + direction cue (without spoiling the word)
+                if (!isGhost && hintAnchorCoord == coord) {
+                    drawRect(
+                        color = Color(0xFFFFB300).copy(alpha = 0.34f),
+                        topLeft = Offset(left + 1f, top + 1f),
+                        size = Size(cell - 2f, cell - 2f)
+                    )
+                    drawRect(
+                        color = Color(0xFFE65100),
+                        topLeft = Offset(left + 2f, top + 2f),
+                        size = Size(cell - 4f, cell - 4f),
+                        style = Stroke(width = maxOf(3.5f, cell * 0.085f))
+                    )
+                    if (hintDirectionGlyph != null && cell >= 20f) {
+                        val bRad = cell * 0.22f
+                        val bCenter = Offset(left + bRad * 1.15f, top + bRad * 1.15f)
+                        drawCircle(color = Color(0xFFE65100), radius = bRad, center = bCenter)
+                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.textSize = bRad * 1.35f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(
+                            hintDirectionGlyph,
+                            bCenter.x,
+                            bCenter.y + bRad * 0.45f,
+                            textPaint
+                        )
+                    }
+                }
+
+                // Stage 2 Solo Hint suggested squares highlight
                 if (!isGhost && coord in hintCoords && board.tileAt(coord) == null && coord !in draftMap) {
                     drawRect(
                         color = Color(0xFF00C853).copy(alpha = 0.28f),
@@ -629,18 +663,110 @@ internal fun InteractiveBoardCanvas(
                             textPaint.isFakeBoldText = true
                             drawContext.canvas.nativeCanvas.drawText(points.toString(), left + cell * 0.80f, top + cell * 0.89f, textPaint)
                         }
+                        // Reverse-word reading direction cue (← or ↑) on the leading tile of newly played reversed words
+                        val revArrow = if (!isGhost && isLastMove) lastReversedArrows[coord] else null
+                        if (revArrow != null && cell >= 20f) {
+                            val pillSize = cell * 0.34f
+                            val pillTopLeft = Offset(left + inset + 1f, top + inset + 1f)
+                            drawRect(
+                                color = BoardPalette.TileBorderLastMove.copy(alpha = alpha),
+                                topLeft = pillTopLeft,
+                                size = Size(pillSize, pillSize)
+                            )
+                            textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
+                            textPaint.textSize = pillSize * 0.78f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText(
+                                revArrow,
+                                pillTopLeft.x + pillSize / 2f,
+                                pillTopLeft.y + pillSize * 0.76f,
+                                textPaint
+                            )
+                        }
+                        // Steal-the-Blank indicator: crisp emerald dashed ring + corner ⇄ badge when player holds the matching letter
+                        if (!isGhost && draft == null && coord in stealableBlankCoords) {
+                            val stealDash = PathEffect.dashPathEffect(
+                                floatArrayOf(maxOf(6f, cell * 0.13f), maxOf(4f, cell * 0.08f)),
+                                0f
+                            )
+                            drawRect(
+                                color = Color(0xFF00C853),
+                                topLeft = Offset(left + inset, top + inset),
+                                size = Size(cell - inset * 2f, cell - inset * 2f),
+                                style = Stroke(width = maxOf(3f, cell * 0.07f), pathEffect = stealDash)
+                            )
+                            if (cell >= 20f) {
+                                val badgeSize = cell * 0.34f
+                                val badgeTopLeft = Offset(left + inset + 1f, top + inset + 1f)
+                                drawRect(
+                                    color = Color(0xFF008A3A),
+                                    topLeft = badgeTopLeft,
+                                    size = Size(badgeSize, badgeSize)
+                                )
+                                textPaint.color = android.graphics.Color.WHITE
+                                textPaint.textSize = badgeSize * 0.78f
+                                textPaint.isFakeBoldText = true
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    "⇄",
+                                    badgeTopLeft.x + badgeSize / 2f,
+                                    badgeTopLeft.y + badgeSize * 0.76f,
+                                    textPaint
+                                )
+                            }
+                        }
                     }
-                } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
-                    textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
-                    textPaint.textSize = cell * 0.38f
-                    textPaint.isFakeBoldText = true
-                    drawContext.canvas.nativeCanvas.drawText(bonus.code, left + cell / 2f, top + cell * 0.64f, textPaint)
-                } else if (isStart && selectedCursor != coord && cell >= 16f) {
-                    // Familiar center Star icon on empty Start Zone squares
-                    textPaint.color = if (isDark) android.graphics.Color.rgb(255, 213, 79) else android.graphics.Color.rgb(160, 82, 0)
-                    textPaint.textSize = cell * 0.54f
-                    textPaint.isFakeBoldText = true
-                    drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.69f, textPaint)
+                } else {
+                    val coachGhost = if (!isGhost) coachGhostTiles[coord] else null
+                    if (coachGhost != null) {
+                        val inset = maxOf(1.5f, cell * 0.045f)
+                        drawRect(
+                            color = Color(0xFF5C6BC0).copy(alpha = 0.84f),
+                            topLeft = Offset(left + inset, top + inset),
+                            size = Size(cell - inset * 2f, cell - inset * 2f)
+                        )
+                        val ghostDash = PathEffect.dashPathEffect(
+                            floatArrayOf(maxOf(6f, cell * 0.14f), maxOf(3f, cell * 0.07f)),
+                            0f
+                        )
+                        drawRect(
+                            color = Color(0xFFFFD54F),
+                            topLeft = Offset(left + inset, top + inset),
+                            size = Size(cell - inset * 2f, cell - inset * 2f),
+                            style = Stroke(width = maxOf(2.4f, cell * 0.06f), pathEffect = ghostDash)
+                        )
+                        if (cell >= 16f) {
+                            textPaint.color = android.graphics.Color.WHITE
+                            textPaint.textSize = cell * 0.56f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText(
+                                coachGhost.effectiveSymbol,
+                                left + cell / 2f,
+                                top + cell * 0.68f,
+                                textPaint
+                            )
+                            if (cell >= 24f) {
+                                textPaint.textSize = cell * 0.27f
+                                textPaint.isFakeBoldText = true
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    coachGhost.points.toString(),
+                                    left + cell * 0.80f,
+                                    top + cell * 0.89f,
+                                    textPaint
+                                )
+                            }
+                        }
+                    } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
+                        textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
+                        textPaint.textSize = cell * 0.38f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(bonus.code, left + cell / 2f, top + cell * 0.64f, textPaint)
+                    } else if (isStart && selectedCursor != coord && cell >= 16f) {
+                        // Familiar center Star icon on empty Start Zone squares
+                        textPaint.color = if (isDark) android.graphics.Color.rgb(255, 213, 79) else android.graphics.Color.rgb(160, 82, 0)
+                        textPaint.textSize = cell * 0.54f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.69f, textPaint)
+                    }
                 }
 
                 if (!isGhost && selectedCursor == coord) {

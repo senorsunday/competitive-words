@@ -231,6 +231,10 @@ private fun AppContent(
                         onOpenPractice = { nav.navigate("practice") },
                         onOpenGuide = { nav.navigate("guide") },
                         onOpenDuplicate = { nav.navigate("duplicate") },
+                        onOpenDailyPuzzle = {
+                            vm.loadDailyPuzzle()
+                            nav.navigate("daily_puzzle")
+                        },
                         onOpenFinishedMatch = { matchId -> nav.navigate("finished/$matchId") },
                         onReplaySameTiles = { entry ->
                             if (vm.replayHistoryMatchWithSameTiles(entry)) {
@@ -295,6 +299,13 @@ private fun AppContent(
                         onBack = { nav.popBackStack() }
                     )
                 }
+                composable("daily_puzzle") {
+                    DailyPuzzleScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
                 composable("finished/{matchId}") { backStackEntry ->
                     val matchId = backStackEntry.arguments?.getString("matchId")
                     val entry = uiState.matchHistory.firstOrNull { it.matchId == matchId }
@@ -303,6 +314,11 @@ private fun AppContent(
                         accessibility = uiState.accessibilitySettings,
                         onReplaySameTiles = { target ->
                             if (vm.replayHistoryMatchWithSameTiles(target)) {
+                                nav.navigate("match")
+                            }
+                        },
+                        onBranchFromHere = { target, boardAtFrame, scoresAtFrame, turnNum ->
+                            if (vm.branchMatchFromReplayFrame(target, boardAtFrame, scoresAtFrame, turnNum)) {
                                 nav.navigate("match")
                             }
                         },

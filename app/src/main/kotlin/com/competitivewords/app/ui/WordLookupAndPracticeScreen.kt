@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ fun WordLookupAndPracticeScreen(
 
     // Drill tab state
     var challenge by remember { mutableStateOf<RackPracticeEngine.PracticeChallenge?>(null) }
+    var practiceMode by remember { mutableStateOf(RackPracticeEngine.PracticeMode.STANDARD) }
     var loadingRack by remember { mutableStateOf(false) }
     var guessInput by remember { mutableStateOf("") }
     var foundWords by remember { mutableStateOf<List<RackPracticeEngine.ScoredPracticeWord>>(emptyList()) }
@@ -54,7 +56,7 @@ fun WordLookupAndPracticeScreen(
     var feedbackPositive by remember { mutableStateOf(true) }
     var revealTop by remember { mutableStateOf(false) }
 
-    fun loadNewRack(lexId: String) {
+    fun loadNewRack(lexId: String, mode: RackPracticeEngine.PracticeMode = practiceMode) {
         if (lexId.isBlank()) return
         loadingRack = true
         revealTop = false
@@ -62,7 +64,7 @@ fun WordLookupAndPracticeScreen(
         guessInput = ""
         feedbackMsg = null
         scope.launch {
-            challenge = viewModel.generatePracticeChallenge(lexId)
+            challenge = viewModel.generatePracticeChallenge(lexId, mode)
             loadingRack = false
         }
     }
@@ -231,6 +233,145 @@ fun WordLookupAndPracticeScreen(
                                 }
                             }
 
+                            if (lr.isExactMatch && (lr.isPalindrome || lr.reverseWord != null)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (lr.isPalindrome) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.testTag("lookup_palindrome_badge")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = tr(R.string.lookup_palindrome_badge),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                    lr.reverseWord?.let { rev ->
+                                        AssistChip(
+                                            onClick = {
+                                                query = rev
+                                                scope.launch {
+                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, rev)
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    tr(R.string.lookup_reverse_valid_badge, rev),
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("lookup_reverse_word_chip")
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (lr.isExactMatch) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("lookup_hooks_section")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (lr.frontHooks.isEmpty() && lr.backHooks.isEmpty()) {
+                                            Text(
+                                                text = tr(R.string.lookup_no_hooks),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            if (lr.frontHooks.isNotEmpty()) {
+                                                Text(
+                                                    text = tr(R.string.lookup_front_hooks_label, lr.frontHooks.size),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    lr.frontHooks.forEach { letter ->
+                                                        val hooked = letter + lr.normalizedQuery
+                                                        AssistChip(
+                                                            onClick = {
+                                                                query = hooked
+                                                                scope.launch {
+                                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, hooked)
+                                                                }
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = "$letter·${lr.normalizedQuery}",
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            },
+                                                            modifier = Modifier.testTag("lookup_front_hook_$letter")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (lr.backHooks.isNotEmpty()) {
+                                                Text(
+                                                    text = tr(R.string.lookup_back_hooks_label, lr.backHooks.size),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.secondary
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    lr.backHooks.forEach { letter ->
+                                                        val hooked = lr.normalizedQuery + letter
+                                                        AssistChip(
+                                                            onClick = {
+                                                                query = hooked
+                                                                scope.launch {
+                                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, hooked)
+                                                                }
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = "${lr.normalizedQuery}·$letter",
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            },
+                                                            modifier = Modifier.testTag("lookup_back_hook_$letter")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (lr.prefixSuggestions.isNotEmpty()) {
                                 Text(
                                     tr(R.string.practice_lookup_suggestions, lr.normalizedQuery),
@@ -274,6 +415,38 @@ fun WordLookupAndPracticeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = practiceMode == RackPracticeEngine.PracticeMode.STANDARD,
+                                onClick = {
+                                    if (practiceMode != RackPracticeEngine.PracticeMode.STANDARD) {
+                                        practiceMode = RackPracticeEngine.PracticeMode.STANDARD
+                                        loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                    }
+                                },
+                                label = { Text(tr(R.string.practice_mode_standard), fontWeight = FontWeight.SemiBold) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("practice_mode_standard_chip")
+                            )
+                            FilterChip(
+                                selected = practiceMode == RackPracticeEngine.PracticeMode.MIRROR_PALINDROME,
+                                onClick = {
+                                    if (practiceMode != RackPracticeEngine.PracticeMode.MIRROR_PALINDROME) {
+                                        practiceMode = RackPracticeEngine.PracticeMode.MIRROR_PALINDROME
+                                        loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.MIRROR_PALINDROME)
+                                    }
+                                },
+                                label = { Text(tr(R.string.practice_mode_mirror), fontWeight = FontWeight.SemiBold) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("practice_mode_mirror_chip")
+                            )
+                        }
 
                         if (loadingRack || challenge == null) {
                             Box(
@@ -323,6 +496,14 @@ fun WordLookupAndPracticeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            if (ch.mirrorOrPalindromeCount > 0) {
+                                Text(
+                                    tr(R.string.practice_mirror_hint, ch.mirrorOrPalindromeCount),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
 
                             OutlinedTextField(
                                 value = guessInput,
@@ -342,7 +523,13 @@ fun WordLookupAndPracticeScreen(
                                         scope.launch {
                                             val eval = viewModel.evaluatePracticeGuess(selectedLexId, ch, guessInput)
                                             if (eval.isValid) {
-                                                val item = RackPracticeEngine.ScoredPracticeWord(eval.normalizedWord, eval.score, eval.isBingo)
+                                                val item = RackPracticeEngine.ScoredPracticeWord(
+                                                    word = eval.normalizedWord,
+                                                    score = eval.score,
+                                                    isBingo = eval.isBingo,
+                                                    isPalindrome = eval.isPalindrome,
+                                                    reverseWord = eval.reverseWord
+                                                )
                                                 if (foundWords.none { it.word == item.word }) {
                                                     foundWords = (listOf(item) + foundWords).sortedByDescending { it.score }
                                                 }
@@ -398,9 +585,15 @@ fun WordLookupAndPracticeScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     foundWords.forEach { w ->
+                                        val revWord = w.reverseWord
+                                        val tagSuffix = when {
+                                            w.isPalindrome -> " • ${tr(R.string.practice_badge_palindrome)}"
+                                            revWord != null -> " • ${tr(R.string.practice_badge_mirror, revWord)}"
+                                            else -> ""
+                                        }
                                         AssistChip(
                                             onClick = {},
-                                            label = { Text("${w.word} (+${w.score})", fontWeight = FontWeight.Bold) }
+                                            label = { Text("${w.word} (+${w.score})$tagSuffix", fontWeight = FontWeight.Bold) }
                                         )
                                     }
                                 }
@@ -412,13 +605,32 @@ fun WordLookupAndPracticeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    ch.validWords.take(15).forEach { w ->
+                                    val wordsToReveal = if (practiceMode == RackPracticeEngine.PracticeMode.MIRROR_PALINDROME) {
+                                        ch.validWords.sortedWith(
+                                            compareByDescending<RackPracticeEngine.ScoredPracticeWord> { it.isPalindrome || it.reverseWord != null }
+                                                .thenByDescending { it.score }
+                                        ).take(15)
+                                    } else {
+                                        ch.validWords.take(15)
+                                    }
+                                    wordsToReveal.forEach { w ->
+                                        val revWord = w.reverseWord
+                                        val tagSuffix = when {
+                                            w.isPalindrome -> " ${tr(R.string.practice_badge_palindrome)}"
+                                            revWord != null -> " ${tr(R.string.practice_badge_mirror, revWord)}"
+                                            else -> ""
+                                        }
                                         Surface(
-                                            color = if (w.isBingo) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                            color = when {
+                                                w.isPalindrome -> MaterialTheme.colorScheme.tertiaryContainer
+                                                w.reverseWord != null -> MaterialTheme.colorScheme.secondaryContainer
+                                                w.isBingo -> MaterialTheme.colorScheme.primaryContainer
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            },
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
-                                                "${w.word} (${w.score})",
+                                                "${w.word} (${w.score})$tagSuffix",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

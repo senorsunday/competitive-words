@@ -42,7 +42,8 @@ enum class AchievementId {
     POLYGLOT,
     FOUR_WAY_THINKER,
     MIRROR_MASTER,
-    PALINDROME_WIZARD
+    PALINDROME_WIZARD,
+    HINT_FREE_STREAK_5
 }
 
 data class AchievementDefinition(
@@ -71,7 +72,8 @@ data class AchievementStatsSnapshot(
     val languagesPlayed: Set<String> = emptySet(),
     val reverseWordsPlayed: Int = 0,
     val bidirectionalDoubleWordsPlayed: Int = 0,
-    val palindromeTripleWordsPlayed: Int = 0
+    val palindromeTripleWordsPlayed: Int = 0,
+    val bestHintFreeWinStreak: Int = 0
 )
 
 data class AchievementProgress(
@@ -149,7 +151,8 @@ object AchievementEngine {
         AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, targetValue = 3),
         AchievementDefinition(AchievementId.FOUR_WAY_THINKER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
         AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1)
+        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1),
+        AchievementDefinition(AchievementId.HINT_FREE_STREAK_5, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 5)
     )
 
     fun rawValueFor(id: AchievementId, stats: AchievementStatsSnapshot): Int = when (id) {
@@ -174,6 +177,7 @@ object AchievementEngine {
         AchievementId.FOUR_WAY_THINKER -> stats.reverseWordsPlayed
         AchievementId.MIRROR_MASTER -> stats.bidirectionalDoubleWordsPlayed
         AchievementId.PALINDROME_WIZARD -> stats.palindromeTripleWordsPlayed
+        AchievementId.HINT_FREE_STREAK_5 -> stats.bestHintFreeWinStreak
     }.coerceAtLeast(0)
 
     /**

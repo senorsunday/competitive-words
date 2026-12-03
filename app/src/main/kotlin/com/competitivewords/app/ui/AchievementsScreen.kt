@@ -93,6 +93,7 @@ internal fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.FOUR_WAY_THINKER -> AppIcons.Map
     AchievementId.MIRROR_MASTER -> AppIcons.SwapHoriz
     AchievementId.PALINDROME_WIZARD -> AppIcons.AutoAwesome
+    AchievementId.HINT_FREE_STREAK_5 -> AppIcons.WorkspacePremium
 }
 
 @Composable

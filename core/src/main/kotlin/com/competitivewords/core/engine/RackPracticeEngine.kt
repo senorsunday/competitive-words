@@ -12,18 +12,29 @@ import kotlin.random.Random
  */
 object RackPracticeEngine {
 
+    enum class PracticeMode {
+        STANDARD,
+        MIRROR_PALINDROME
+    }
+
     data class ScoredPracticeWord(
         val word: String,
         val score: Int,
-        val isBingo: Boolean
+        val isBingo: Boolean,
+        val isPalindrome: Boolean = false,
+        val reverseWord: String? = null
     )
 
     data class PracticeChallenge(
         val tiles: List<Tile>,
         val validWords: List<ScoredPracticeWord>,
         val bestScore: Int,
-        val hasBingo: Boolean
-    )
+        val hasBingo: Boolean,
+        val mode: PracticeMode = PracticeMode.STANDARD
+    ) {
+        val mirrorOrPalindromeCount: Int
+            get() = validWords.count { it.isPalindrome || it.reverseWord != null }
+    }
 
     enum class GuessRejectReason {
         EMPTY,
@@ -37,13 +48,19 @@ object RackPracticeEngine {
         val score: Int = 0,
         val isBingo: Boolean = false,
         val isBestPossible: Boolean = false,
-        val rejectReason: GuessRejectReason? = null
+        val rejectReason: GuessRejectReason? = null,
+        val isPalindrome: Boolean = false,
+        val reverseWord: String? = null
     )
 
     data class LookupResult(
         val normalizedQuery: String,
         val isExactMatch: Boolean,
-        val prefixSuggestions: List<String>
+        val prefixSuggestions: List<String>,
+        val isPalindrome: Boolean = false,
+        val reverseWord: String? = null,
+        val frontHooks: List<String> = emptyList(),
+        val backHooks: List<String> = emptyList()
     )
 
     /**
@@ -58,10 +75,40 @@ object RackPracticeEngine {
         val norm = profile.normalizeWord(rawQuery)
         if (norm.isEmpty()) return LookupResult("", false, emptyList())
         val exact = lexicon.isValidWord(norm)
+        val isPalindrome = exact && norm.length >= 2 && norm == norm.reversed()
+        val reverseWord = if (exact && norm.length >= 2 && !isPalindrome) {
+            val rev = norm.reversed()
+            if (lexicon.isValidWord(rev)) rev else null
+        } else {
+            null
+        }
+        val frontHooks = if (exact && norm.isNotEmpty()) {
+            lexicon.root.children.keys
+                .sorted()
+                .filter { sym -> lexicon.isValidWord(sym + norm) }
+        } else {
+            emptyList()
+        }
         val tokens = profile.tokenize(norm, useDigraphs = false)
         var node = lexicon.root
         for (tok in tokens) {
-            node = node.children[tok] ?: return LookupResult(norm, exact, emptyList())
+            node = node.children[tok] ?: return LookupResult(
+                normalizedQuery = norm,
+                isExactMatch = exact,
+                prefixSuggestions = emptyList(),
+                isPalindrome = isPalindrome,
+                reverseWord = reverseWord,
+                frontHooks = frontHooks,
+                backHooks = emptyList()
+            )
+        }
+        val backHooks = if (exact && norm.isNotEmpty()) {
+            node.children.entries
+                .sortedBy { it.key }
+                .filter { (sym, child) -> child.isTerminal && lexicon.isValidWord(norm + sym) }
+                .map { it.key }
+        } else {
+            emptyList()
         }
         val suggestions = mutableListOf<String>()
         val buf = StringBuilder(norm)
@@ -83,7 +130,15 @@ object RackPracticeEngine {
             }
         }
         dfs(node)
-        return LookupResult(norm, exact, suggestions)
+        return LookupResult(
+            normalizedQuery = norm,
+            isExactMatch = exact,
+            prefixSuggestions = suggestions,
+            isPalindrome = isPalindrome,
+            reverseWord = reverseWord,
+            frontHooks = frontHooks,
+            backHooks = backHooks
+        )
     }
 
     /**
@@ -141,7 +196,14 @@ object RackPracticeEngine {
         return found.entries
             .map { (w, sc) ->
                 val isBingo = w.length >= rack.size
-                ScoredPracticeWord(w, sc, isBingo)
+                val isPalindrome = w.length >= 2 && w == w.reversed()
+                val revWord = if (!isPalindrome && w.length >= 2) {
+                    val rev = w.reversed()
+                    if (lexicon.isValidWord(rev)) rev else null
+                } else {
+                    null
+                }
+                ScoredPracticeWord(w, sc, isBingo, isPalindrome, revWord)
             }
             .sortedWith(compareByDescending<ScoredPracticeWord> { it.score }.thenByDescending { it.word.length }.thenBy { it.word })
             .take(maxResults)
@@ -149,14 +211,76 @@ object RackPracticeEngine {
 
     /**
      * Generates a playable rack challenge from [distribution] guaranteed to contain valid words in [lexicon].
+     * When [mode] is [PracticeMode.MIRROR_PALINDROME], prefers racks containing 3+ letter palindromes or
+     * reversible word pairs (e.g., STAR / RATS, RADAR).
      */
     fun generateChallenge(
         lexicon: CompositeLexicon,
         distribution: TileDistribution,
         rackSize: Int = 7,
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        mode: PracticeMode = PracticeMode.STANDARD
     ): PracticeChallenge {
         val pool = distribution.expandToBagTiles().filterNot { it.isBlank }
+        if (mode == PracticeMode.MIRROR_PALINDROME) {
+            var bestMirror: PracticeChallenge? = null
+            var bestMirrorScore = -1
+            repeat(40) {
+                val drawn = pool.shuffled(rng).take(rackSize)
+                val words = findAllRackWords(drawn, lexicon)
+                val specialLong = words.count { it.word.length >= 3 && (it.isPalindrome || it.reverseWord != null) }
+                val specialAny = words.count { it.isPalindrome || it.reverseWord != null }
+                val challenge = PracticeChallenge(
+                    tiles = drawn,
+                    validWords = words,
+                    bestScore = words.firstOrNull()?.score ?: 0,
+                    hasBingo = words.any { it.isBingo },
+                    mode = mode
+                )
+                val rank = specialLong * 10 + specialAny
+                if (specialLong >= 2 && words.size >= 4) {
+                    return challenge
+                }
+                if (rank > bestMirrorScore || (rank == bestMirrorScore && words.size > (bestMirror?.validWords?.size ?: -1))) {
+                    bestMirrorScore = rank
+                    bestMirror = challenge
+                }
+            }
+            val foundMirror = bestMirror
+            if (foundMirror != null && bestMirrorScore > 0) {
+                return foundMirror
+            }
+            // Deterministic lexicon fallback so Mirror & Palindrome mode always deals a mirror/palindrome rack
+            val seedWord = findSeedMirrorOrPalindromeWord(lexicon, maxLen = rackSize, rng = rng)
+            if (seedWord != null) {
+                val remainingPool = pool.toMutableList()
+                val seededTiles = mutableListOf<Tile>()
+                for (ch in seedWord) {
+                    val sym = ch.toString()
+                    val idx = remainingPool.indexOfFirst { it.symbol.equals(sym, ignoreCase = true) }
+                    if (idx >= 0) {
+                        seededTiles += remainingPool.removeAt(idx)
+                    } else {
+                        seededTiles += Tile(id = 10_000 + seededTiles.size, symbol = sym, points = 1)
+                    }
+                }
+                remainingPool.shuffle(rng)
+                while (seededTiles.size < rackSize && remainingPool.isNotEmpty()) {
+                    seededTiles += remainingPool.removeAt(0)
+                }
+                seededTiles.shuffle(rng)
+                val words = findAllRackWords(seededTiles, lexicon)
+                return PracticeChallenge(
+                    tiles = seededTiles,
+                    validWords = words,
+                    bestScore = words.firstOrNull()?.score ?: 0,
+                    hasBingo = words.any { it.isBingo },
+                    mode = mode
+                )
+            }
+            return bestMirror ?: PracticeChallenge(pool.take(rackSize), emptyList(), 0, false, mode)
+        }
+
         var bestFallback: PracticeChallenge? = null
         repeat(24) {
             val drawn = pool.shuffled(rng).take(rackSize)
@@ -165,7 +289,8 @@ object RackPracticeEngine {
                 tiles = drawn,
                 validWords = words,
                 bestScore = words.firstOrNull()?.score ?: 0,
-                hasBingo = words.any { it.isBingo }
+                hasBingo = words.any { it.isBingo },
+                mode = mode
             )
             if (challenge.hasBingo || (words.size >= 6 && (words.firstOrNull()?.word?.length ?: 0) >= 5)) {
                 return challenge
@@ -175,7 +300,40 @@ object RackPracticeEngine {
                 bestFallback = challenge
             }
         }
-        return bestFallback ?: PracticeChallenge(pool.take(rackSize), emptyList(), 0, false)
+        return bestFallback ?: PracticeChallenge(pool.take(rackSize), emptyList(), 0, false, mode)
+    }
+
+    private fun findSeedMirrorOrPalindromeWord(
+        lexicon: CompositeLexicon,
+        maxLen: Int,
+        rng: Random
+    ): String? {
+        val candidates = mutableListOf<String>()
+        val buf = StringBuilder()
+        var visited = 0
+        fun dfs(node: com.competitivewords.core.lexicon.TrieNode, depth: Int) {
+            if (candidates.size >= 24 || visited >= 6000) return
+            if (depth in 3..maxLen && node.isTerminal) {
+                val w = buf.toString()
+                val rev = w.reversed()
+                if (lexicon.isValidWord(w) && lexicon.isValidWord(rev)) {
+                    candidates += w
+                }
+            }
+            if (depth >= maxLen) return
+            val children = node.children.entries.toList()
+            for ((sym, child) in children) {
+                visited++
+                if (visited >= 6000) return
+                val prevLen = buf.length
+                buf.append(sym)
+                dfs(child, depth + 1)
+                buf.setLength(prevLen)
+                if (candidates.size >= 24) return
+            }
+        }
+        dfs(lexicon.root, 0)
+        return candidates.takeIf { it.isNotEmpty() }?.random(rng)
     }
 
     fun evaluateGuess(
@@ -216,12 +374,21 @@ object RackPracticeEngine {
         }
         val isBingo = tokens.size == challenge.tiles.size
         val finalScore = score + if (isBingo) 50 else 0
+        val isPalindrome = norm.length >= 2 && norm == norm.reversed()
+        val revWord = if (!isPalindrome && norm.length >= 2) {
+            val rev = norm.reversed()
+            if (lexicon.isValidWord(rev)) rev else null
+        } else {
+            null
+        }
         return GuessEvaluation(
             isValid = true,
             normalizedWord = norm,
             score = finalScore,
             isBingo = isBingo,
-            isBestPossible = finalScore >= challenge.bestScore && challenge.bestScore > 0
+            isBestPossible = finalScore >= challenge.bestScore && challenge.bestScore > 0,
+            isPalindrome = isPalindrome,
+            reverseWord = revWord
         )
     }
 }

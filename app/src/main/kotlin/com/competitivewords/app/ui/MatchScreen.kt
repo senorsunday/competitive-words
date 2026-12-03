@@ -149,6 +149,7 @@ fun MatchScreen(
     var showPassConfirmDialog by remember { mutableStateOf(false) }
     var showWebHostDialog by remember { mutableStateOf(false) }
     var showBagHistoryDialog by remember { mutableStateOf(false) }
+    var showDraftBreakdownDialog by remember { mutableStateOf(false) }
     var showMatchOverflowMenu by remember { mutableStateOf(false) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
@@ -163,7 +164,18 @@ fun MatchScreen(
         val placements = play?.placements.orEmpty()
         if (placements.isEmpty()) null else placements[placements.size / 2].coord
     }
-    var scorePopup by remember(match.matchId) { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    val lastReversedArrows = remember(match.turnHistory) {
+        val latestPlay = match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }
+            ?: return@remember emptyMap<Coord, String>()
+        buildMap {
+            for (fw in latestPlay.formedWords) {
+                if (fw.isReversed && fw.coords.isNotEmpty()) {
+                    put(fw.coords.first(), if (fw.axis == Axis.HORIZONTAL) "←" else "↑")
+                }
+            }
+        }
+    }
+    var scorePopup by remember(match.matchId) { mutableStateOf<ScoreCelebrationPopup?>(null) }
     var lastPopupTurnNumber by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
     LaunchedEffect(match.matchId, match.turnHistory.size) {
         if (match.turnHistory.size > lastPopupTurnNumber) {
@@ -171,15 +183,62 @@ fun MatchScreen(
             val latest = match.turnHistory.lastOrNull()
             val play = latest?.action as? TurnAction.PlayWords
             if (play != null && latest.scoreDelta > 0) {
+                val palindromeWord = latest.formedWords
+                    .filter { it.bidirectionalBonus == BidirectionalWordBonus.PALINDROME_TRIPLE }
+                    .maxByOrNull { it.score }
+                val bidirectionalWord = latest.formedWords
+                    .filter { it.bidirectionalBonus == BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE }
+                    .maxByOrNull { it.score }
                 val isBingo = match.ruleset.fullRackBonus > 0 && play.placements.size >= match.ruleset.rackSize
-                scorePopup = latest.scoreDelta to isBingo
-                delay(1800L)
+                val popup = when {
+                    palindromeWord != null -> {
+                        if (accessibility.enableSoundEffects) GameSoundEffects.playPalindromeBonus()
+                        ScoreCelebrationPopup(
+                            scoreDelta = latest.scoreDelta,
+                            kind = SpecialPlayKind.PALINDROME_TRIPLE,
+                            highlightWord = palindromeWord.word
+                        )
+                    }
+                    bidirectionalWord != null -> {
+                        if (accessibility.enableSoundEffects) GameSoundEffects.playBidirectionalBonus()
+                        ScoreCelebrationPopup(
+                            scoreDelta = latest.scoreDelta,
+                            kind = SpecialPlayKind.BIDIRECTIONAL_DOUBLE,
+                            highlightWord = bidirectionalWord.reverseWord?.let { "${bidirectionalWord.word}/$it" }
+                                ?: bidirectionalWord.word
+                        )
+                    }
+                    isBingo -> ScoreCelebrationPopup(
+                        scoreDelta = latest.scoreDelta,
+                        kind = SpecialPlayKind.BINGO
+                    )
+                    else -> ScoreCelebrationPopup(
+                        scoreDelta = latest.scoreDelta,
+                        kind = SpecialPlayKind.STANDARD
+                    )
+                }
+                scorePopup = popup
+                delay(if (popup.kind == SpecialPlayKind.STANDARD) 1800L else 2500L)
                 scorePopup = null
             }
         }
     }
     val hintCoords = remember(uiState.activeHint) {
-        uiState.activeHint?.placements?.map { it.coord }?.toSet().orEmpty()
+        val hint = uiState.activeHint
+        if (hint != null && hint.stage >= 2) hint.placements.map { it.coord }.toSet() else emptySet()
+    }
+    val hintAnchorCoord = remember(uiState.activeHint) {
+        val hint = uiState.activeHint
+        if (hint != null && hint.stage == 1 && !hint.isSwapOrPass) hint.anchorCoord else null
+    }
+    val hintDirectionGlyph = remember(uiState.activeHint) {
+        val hint = uiState.activeHint ?: return@remember null
+        when {
+            hint.axis == Axis.HORIZONTAL && hint.isReversed -> "←"
+            hint.axis == Axis.HORIZONTAL -> "→"
+            hint.isReversed -> "↑"
+            else -> "↓"
+        }
     }
 
     val draftMap = remember(uiState.draftPlacements) {
@@ -190,7 +249,20 @@ fun MatchScreen(
     }
     val visibleSeatIndex = viewModel.visibleLocalSeatIndex(match)
     val isLocalTurn = viewModel.isLocalHumansTurn(match)
-    val activeRack = match.racks[visibleSeatIndex].orEmpty().filterNot { it.id in draftTileIds }
+    val rawSeatRack = match.racks[visibleSeatIndex].orEmpty()
+    val appliedBlankState = remember(match.board, rawSeatRack, uiState.draftBlankExchanges, isLocalTurn) {
+        if (isLocalTurn && uiState.draftBlankExchanges.isNotEmpty()) {
+            MatchEngine.applyBlankExchanges(match.board, rawSeatRack, uiState.draftBlankExchanges)
+        } else null
+    }
+    val effectiveBoard = appliedBlankState?.first ?: board
+    val effectiveSeatRack = appliedBlankState?.second ?: rawSeatRack
+    val activeRack = effectiveSeatRack.filterNot { it.id in draftTileIds }
+    val stealableBlankCoords = remember(effectiveBoard, activeRack, match.ruleset.allowStealBlank, isLocalTurn) {
+        if (match.ruleset.allowStealBlank && isLocalTurn) {
+            MatchEngine.findStealableBlanks(effectiveBoard, activeRack).map { it.boardCoord }.toSet()
+        } else emptySet()
+    }
     val tileDp: Dp = (54f * accessibility.fontScaleMultiplier.coerceIn(1f, 1.45f)).dp
     val density = LocalDensity.current
     val dragLiftPx = with(density) { 48.dp.toPx() }
@@ -210,9 +282,14 @@ fun MatchScreen(
 
     val currentBoard by rememberUpdatedState(board)
     val currentCursor by rememberUpdatedState(uiState.selectedCursor)
+    val rackPriorityPadPx = with(density) { 12.dp.toPx() }
+    val pointerInsideRackBand: Boolean = draggedTile != null &&
+        !rackBoundsInRoot.isEmpty &&
+        dragPointerInRoot.y >= rackBoundsInRoot.top - rackPriorityPadPx &&
+        dragPointerInRoot.y <= rackBoundsInRoot.bottom + rackPriorityPadPx
     val dragAimPointInRoot = if (draggedTile != null) dragPointerInRoot - Offset(0f, dragLiftPx) else Offset.Zero
-    val dragHoverCoord: Coord? = remember(draggedTile, dragAimPointInRoot, boardBoundsInRoot, board, scale, pan) {
-        if (draggedTile == null || boardBoundsInRoot.isEmpty) null
+    val dragHoverCoord: Coord? = remember(draggedTile, pointerInsideRackBand, dragAimPointInRoot, boardBoundsInRoot, board, scale, pan) {
+        if (draggedTile == null || pointerInsideRackBand || boardBoundsInRoot.isEmpty) null
         else if (!boardBoundsInRoot.contains(dragAimPointInRoot)) null
         else BoardCoordinateMapper.coordAtCanvasPoint(
             board = board,
@@ -307,6 +384,17 @@ fun MatchScreen(
     fun finishTileDrag(releasePointerInRoot: Offset) {
         val tile = draggedTile ?: return
         draggedTile = null
+        val releasedInRackBand = !rackBoundsInRoot.isEmpty &&
+            releasePointerInRoot.y >= rackBoundsInRoot.top - rackPriorityPadPx &&
+            releasePointerInRoot.y <= rackBoundsInRoot.bottom + rackPriorityPadPx
+        if (releasedInRackBand) {
+            val reorderTarget = findRackReorderTarget(releasePointerInRoot, tile.id)
+            if (reorderTarget != null) {
+                hapticTick()
+                viewModel.reorderActiveRackTile(tile.id, reorderTarget)
+            }
+            return
+        }
         val aimPoint = releasePointerInRoot - Offset(0f, dragLiftPx)
         val bounds = boardBoundsInRoot
         if (!bounds.isEmpty && bounds.contains(aimPoint)) {
@@ -376,7 +464,7 @@ fun MatchScreen(
                 )
         ) {
             InteractiveBoardCanvas(
-                board = board,
+                board = effectiveBoard,
                 draftMap = draftMap,
                 selectedCursor = uiState.selectedCursor,
                 cursorAxis = uiState.cursorAxis,
@@ -389,24 +477,35 @@ fun MatchScreen(
                 dragHoverValid = dragHoverValid,
                 dragHoverSymbol = draggedTile?.let { if (it.isBlank) "?" else it.symbol },
                 lastPlayTurn = lastPlayTurn,
+                lastReversedArrows = lastReversedArrows,
                 hintCoords = hintCoords,
+                hintAnchorCoord = hintAnchorCoord,
+                hintDirectionGlyph = hintDirectionGlyph,
+                stealableBlankCoords = stealableBlankCoords,
                 onTransform = { zoomDelta, panDelta ->
                     zoomPreservingCursor(scale * zoomDelta, extraPanDelta = panDelta)
                 },
-                onTapSquare = { coord -> viewModel.tapBoardSquare(coord) },
+                onTapSquare = { coord ->
+                    if (coord in stealableBlankCoords && viewModel.stealBlankAt(coord)) {
+                        hapticConfirm()
+                    } else {
+                        viewModel.tapBoardSquare(coord)
+                    }
+                },
                 onDoubleTapSquare = { coord -> toggleDoubleTapZoom(coord) }
             )
 
-            // Floating Live Score Badge anchored right beside the last placed draft tile
+            // Floating Live Score Badge anchored right beside the last placed draft tile (tap to inspect math)
             MatchFloatingScoreBadge(
-                board = board,
+                board = effectiveBoard,
                 boardBoundsInRoot = boardBoundsInRoot,
                 scale = scale,
                 pan = pan,
                 anchorCoord = uiState.draftPlacements.lastOrNull()?.coord,
                 livePreview = uiState.livePreview,
                 highContrast = highContrast,
-                visible = draggedTile == null && uiState.draftPlacements.isNotEmpty()
+                visible = draggedTile == null && uiState.draftPlacements.isNotEmpty(),
+                onClick = { showDraftBreakdownDialog = true }
             )
 
             // Toggleable Corner Minimap (auto-enabled on boards > 20x20)
@@ -421,7 +520,7 @@ fun MatchScreen(
                 )
             }
 
-            // Floating animated score / BINGO! popup
+            // Floating animated score / BINGO / Palindrome ×3 / Mirror Pair ×2 celebration popup
             val activePopup = scorePopup
             AnimatedVisibility(
                 visible = activePopup != null,
@@ -432,25 +531,11 @@ fun MatchScreen(
                     .padding(top = 14.dp)
             ) {
                 if (activePopup != null) {
-                    val (pts, isBingo) = activePopup
-                    Surface(
-                        color = if (isBingo) Color(0xFFD4AF37) else MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(24.dp),
-                        shadowElevation = 8.dp,
-                        border = BorderStroke(2.dp, Color.White)
-                    ) {
-                        Text(
-                            text = if (isBingo) tr(R.string.match_popup_bingo, pts) else tr(R.string.match_popup_score, pts),
-                            color = if (isBingo) Color(0xFF1F1A12) else MaterialTheme.colorScheme.onPrimary,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
-                        )
-                    }
+                    SpecialPlayCelebrationBanner(popup = activePopup)
                 }
             }
 
-            // Floating Solo Hint overlay OR AI commentary overlay (does NOT resize or change board zoom)
+            // Floating Progressive Hint Coach overlay OR AI commentary overlay (does NOT resize or change board zoom)
             if (draggedTile == null) {
                 if (uiState.hintLoading || uiState.activeHint != null) {
                     Surface(
@@ -467,54 +552,96 @@ fun MatchScreen(
                                 end = if (showMinimap) 126.dp else 10.dp
                             )
                             .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("match_hint_coach_banner")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                AppIcons.Lightbulb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            val hint = uiState.activeHint
-                            Text(
-                                text = when {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.Lightbulb,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                val hint = uiState.activeHint
+                                val hintText = when {
                                     uiState.hintLoading -> tr(R.string.match_hint_thinking)
+                                    hint != null && !hint.isSwapOrPass && hint.stage == 1 -> {
+                                        val coord = hint.anchorCoord
+                                        val dirText = "${hintDirectionGlyph ?: "→"} ${
+                                            AppLocalization.cursorDirectionLabel(
+                                                res,
+                                                hint.axis,
+                                                if (hint.isReversed) -1 else 1
+                                            )
+                                        }"
+                                        if (coord != null) {
+                                            tr(R.string.match_hint_anchor_suggestion, dirText, coord.y + 1, coord.x + 1)
+                                        } else {
+                                            tr(R.string.match_hint_play_suggestion, hint.words.joinToString(" + "), hint.score)
+                                        }
+                                    }
                                     hint != null && !hint.isSwapOrPass -> tr(
                                         R.string.match_hint_play_suggestion,
                                         hint.words.joinToString(" + "),
                                         hint.score
                                     )
                                     else -> tr(R.string.match_hint_swap_suggestion)
-                                },
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (hint != null && !hint.isSwapOrPass) {
-                                Button(
-                                    onClick = {
-                                        hapticConfirm()
-                                        viewModel.applySoloHintToDraft()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
-                                ) { Text(tr(R.string.match_hint_apply_btn)) }
-                            }
-                            if (!uiState.hintLoading) {
-                                IconButton(
-                                    onClick = { viewModel.dismissSoloHint() },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = tr(R.string.action_close),
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
                                 }
+                                Text(
+                                    text = hintText,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (hint != null && !hint.isSwapOrPass && hint.stage == 1) {
+                                    Button(
+                                        onClick = {
+                                            hapticTick()
+                                            viewModel.revealSoloHintMove()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("hint_reveal_move_button")
+                                    ) { Text(tr(R.string.match_hint_reveal_btn)) }
+                                } else if (hint != null && !hint.isSwapOrPass) {
+                                    Button(
+                                        onClick = {
+                                            hapticConfirm()
+                                            viewModel.applySoloHintToDraft()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("hint_apply_button")
+                                    ) { Text(tr(R.string.match_hint_apply_btn)) }
+                                }
+                                if (!uiState.hintLoading) {
+                                    IconButton(
+                                        onClick = { viewModel.dismissSoloHint() },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = tr(R.string.action_close),
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                            if (uiState.usedHintsInActiveMatch) {
+                                Text(
+                                    text = tr(R.string.match_hint_elo_frozen_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                )
                             }
                         }
                     }
@@ -692,7 +819,7 @@ fun MatchScreen(
 
     val keyboardFocusRequester = remember { FocusRequester() }
     val anyModalOpen = showOverrideDialog || showHelpDialog || showPassConfirmDialog ||
-        showBagHistoryDialog || showWebHostDialog || uiState.pendingBlankCoord != null ||
+        showBagHistoryDialog || showDraftBreakdownDialog || showWebHostDialog || uiState.pendingBlankCoord != null ||
         uiState.pendingAmbiguousLoop != null || uiState.inspectedTile != null ||
         uiState.handoffSeatName != null || (match.status == MatchStatus.FINISHED && (dismissedSummaryMatchId != match.matchId || forceShowSummary))
 
@@ -775,7 +902,9 @@ fun MatchScreen(
                                 if (dirTag.isNotEmpty()) add(dirTag)
                                 if (match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords) add("↔×2")
                                 if (match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords) add("×3")
+                                if (match.ruleset.allowStealBlank) add("⇄")
                                 if (uiState.isReplayingSameTiles) add(tr(R.string.replay_same_tiles_badge))
+                                if (uiState.usedHintsInActiveMatch) add(tr(R.string.match_hints_unrated_badge))
                             }.joinToString("  •  ")
                             Text(
                                 subtitleParts,
@@ -799,7 +928,9 @@ fun MatchScreen(
                                     viewModel.requestSoloHint()
                                 },
                                 enabled = !uiState.hintLoading,
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("match_hint_button")
                             ) {
                                 Icon(AppIcons.Lightbulb, tr(R.string.match_hint_btn))
                             }
@@ -1366,6 +1497,35 @@ fun MatchScreen(
         )
     }
 
+    // Pre-Submit Score Breakdown Dialog (opened by tapping the floating +pts score pill)
+    if (showDraftBreakdownDialog) {
+        val validPreview = uiState.livePreview as? MatchEngine.MovePreviewResult.Valid
+        if (validPreview != null && uiState.draftPlacements.isNotEmpty()) {
+            val draftTilesByCoord = remember(uiState.draftPlacements) {
+                uiState.draftPlacements.associate { dp ->
+                    dp.coord to if (dp.tile.isBlank) dp.tile.copy(assignedBlankSymbol = dp.assignedBlankSymbol) else dp.tile
+                }
+            }
+            val breakdowns = remember(match, draftTilesByCoord, validPreview, uiState.draftBlankExchanges) {
+                TileInspector.buildDraftBreakdowns(
+                    state = match,
+                    draftPlacements = draftTilesByCoord,
+                    preview = validPreview,
+                    blankExchanges = uiState.draftBlankExchanges
+                )
+            }
+            DraftScoreBreakdownDialog(
+                breakdowns = breakdowns,
+                fullRackBonus = validPreview.fullRackBonusAwarded,
+                totalScore = validPreview.totalScore,
+                highContrast = highContrast,
+                onDismiss = { showDraftBreakdownDialog = false }
+            )
+        } else {
+            showDraftBreakdownDialog = false
+        }
+    }
+
     // End-of-Game Summary & One-Tap Rematch Dialog (Issues #8, #11, #31, #34)
     if (match.status == MatchStatus.FINISHED && (dismissedSummaryMatchId != match.matchId || forceShowSummary)) {
         MatchSummaryDialog(
@@ -1379,6 +1539,7 @@ fun MatchScreen(
             newlyUnlockedBadges = if (uiState.newlyUnlockedMatchId == match.matchId) uiState.newlyUnlockedBadges else emptyList(),
             activeSeries = uiState.activeSeries,
             isReplay = uiState.isReplayingSameTiles,
+            usedHints = uiState.usedHintsInActiveMatch,
             canReplaySameTiles = viewModel.canReplayCurrentMatchWithSameTiles(),
             onReplaySameTiles = {
                 forceShowSummary = false

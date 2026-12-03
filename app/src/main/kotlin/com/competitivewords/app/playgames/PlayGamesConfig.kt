@@ -51,7 +51,8 @@ object PlayGamesConfig {
         AchievementId.POLYGLOT to "achievement_polyglot",
         AchievementId.FOUR_WAY_THINKER to "achievement_four_way_thinker",
         AchievementId.MIRROR_MASTER to "achievement_mirror_master",
-        AchievementId.PALINDROME_WIZARD to "achievement_palindrome_wizard"
+        AchievementId.PALINDROME_WIZARD to "achievement_palindrome_wizard",
+        AchievementId.HINT_FREE_STREAK_5 to "achievement_hint_free_streak_5"
     )
 
     fun isProjectIdConfigured(rawProjectId: String?): Boolean {
@@ -94,6 +95,7 @@ object PlayGamesConfig {
             AchievementId.FOUR_WAY_THINKER -> R.string.achievement_four_way_thinker
             AchievementId.MIRROR_MASTER -> R.string.achievement_mirror_master
             AchievementId.PALINDROME_WIZARD -> R.string.achievement_palindrome_wizard
+            AchievementId.HINT_FREE_STREAK_5 -> R.string.achievement_hint_free_streak_5
         }
         return context.getString(resId).takeIf { isValidPlayResourceId(it) }
     }

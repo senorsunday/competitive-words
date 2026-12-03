@@ -27,7 +27,8 @@ enum class BoardTheme(val requiredBadges: Int) {
     TOURNAMENT_EMERALD(1),
     WARM_WALNUT(3),
     MIDNIGHT_OBSIDIAN(6),
-    ROYAL_SLATE(10);
+    ROYAL_SLATE(10),
+    MIRROR_PRISM(15);
 
     fun isUnlocked(earnedBadges: Int): Boolean = earnedBadges >= requiredBadges
 }
@@ -242,6 +243,7 @@ object BoardPalette {
             boardTheme == BoardTheme.WARM_WALNUT -> if (dark) Color(0xFF2D2118) else Color(0xFFE7D8C4)
             boardTheme == BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF141824)
             boardTheme == BoardTheme.ROYAL_SLATE -> if (dark) Color(0xFF1D2238) else Color(0xFFDFE3F0)
+            boardTheme == BoardTheme.MIRROR_PRISM -> if (dark) Color(0xFF172234) else Color(0xFFE3ECFA)
             dark -> Color(0xFF1E232A)
             else -> Color(0xFFECE9E1)
         }
@@ -258,6 +260,7 @@ object BoardPalette {
         boardTheme == BoardTheme.WARM_WALNUT -> if (dark) Color(0xFF6B503B) else Color(0xFF8A6B52)
         boardTheme == BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF3E4A6B)
         boardTheme == BoardTheme.ROYAL_SLATE -> if (dark) Color(0xFF4F5A88) else Color(0xFF6A739C)
+        boardTheme == BoardTheme.MIRROR_PRISM -> if (dark) Color(0xFF4E78A8) else Color(0xFF5B73A8)
         dark -> Color(0xFF4A5362)
         else -> Color(0xFF8C867A)
     }
@@ -298,6 +301,7 @@ object BoardPalette {
         BoardTheme.WARM_WALNUT -> Color(0xFF785134) to Color(0xFFE7D8C4)
         BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF141824) to Color(0xFF3E4A6B)
         BoardTheme.ROYAL_SLATE -> Color(0xFF394375) to Color(0xFFDFE3F0)
+        BoardTheme.MIRROR_PRISM -> Color(0xFF2E5B9A) to Color(0xFFE3ECFA)
     }
 
     fun tilePreviewSwatch(tileTheme: TileTheme): Pair<Color, Color> =

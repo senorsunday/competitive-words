@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -94,6 +95,7 @@ fun FinishedMatchBoardScreen(
     entry: MatchHistoryEntry?,
     accessibility: AccessibilitySettings,
     onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
+    onBranchFromHere: ((entry: MatchHistoryEntry, board: Board, scores: Map<Int, Int>, turnNumber: Int) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     if (entry == null) {
@@ -153,17 +155,31 @@ fun FinishedMatchBoardScreen(
     var showMinimap by remember(entry.matchId) { mutableStateOf(board != null && (board.width > 20 || board.height > 20)) }
     var showTurnLog by remember { mutableStateOf(false) }
     var showMissedPlaysSheet by remember { mutableStateOf(false) }
+    var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
     val topScore = displayedScores.values.maxOrNull() ?: 0
+    val coachGhostTiles: Map<Coord, Tile> = remember(activeCoachGhost) {
+        activeCoachGhost?.suggestedPlacements?.mapIndexed { idx, sp ->
+            sp.coord to Tile(
+                id = -(idx + 1),
+                symbol = if (sp.isBlank) "?" else sp.symbol,
+                points = sp.points,
+                isBlank = sp.isBlank,
+                assignedBlankSymbol = if (sp.isBlank) sp.symbol else null
+            )
+        }?.toMap().orEmpty()
+    }
 
-    fun jumpToTurnInReplay(turnNumber: Int) {
-        if (replayFrames.isEmpty()) return
-        val targetIdx = replayFrames.indexOfFirst { (it.activeRecord?.turnNumber ?: 0) >= turnNumber }
-        if (targetIdx > 0) {
-            isAutoPlaying = false
-            // Show board state right before the missed turn so player can see the opening
-            replayStep = (targetIdx - 1).coerceIn(0, replayFrames.lastIndex)
+    fun jumpToMissedPlayInReplay(mp: MatchCoach.MissedPlayHighlight) {
+        if (replayFrames.isNotEmpty()) {
+            val targetIdx = replayFrames.indexOfFirst { (it.activeRecord?.turnNumber ?: 0) >= mp.turnNumber }
+            if (targetIdx > 0) {
+                isAutoPlaying = false
+                // Show board state right before the missed turn so player can see the opening
+                replayStep = (targetIdx - 1).coerceIn(0, replayFrames.lastIndex)
+            }
         }
+        activeCoachGhost = mp
     }
 
     fun shareMatchSummary() {
@@ -219,6 +235,7 @@ fun FinishedMatchBoardScreen(
                     IconButton(
                         onClick = {
                             isAutoPlaying = false
+                            activeCoachGhost = null
                             replayStep = (replayStep - 1).coerceAtLeast(0)
                         },
                         enabled = replayStep > 0,
@@ -226,6 +243,7 @@ fun FinishedMatchBoardScreen(
                     ) { Icon(AppIcons.SkipPrevious, tr(R.string.replay_prev_btn)) }
                     IconButton(
                         onClick = {
+                            activeCoachGhost = null
                             if (isAutoPlaying) {
                                 isAutoPlaying = false
                             } else {
@@ -243,6 +261,7 @@ fun FinishedMatchBoardScreen(
                     IconButton(
                         onClick = {
                             isAutoPlaying = false
+                            activeCoachGhost = null
                             replayStep = (replayStep + 1).coerceAtMost(replayFrames.lastIndex)
                         },
                         enabled = replayStep < replayFrames.lastIndex,
@@ -252,6 +271,7 @@ fun FinishedMatchBoardScreen(
                         value = replayStep.toFloat(),
                         onValueChange = {
                             isAutoPlaying = false
+                            activeCoachGhost = null
                             replayStep = it.roundToInt().coerceIn(0, replayFrames.lastIndex)
                         },
                         valueRange = 0f..replayFrames.lastIndex.toFloat(),
@@ -274,8 +294,34 @@ fun FinishedMatchBoardScreen(
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp)
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                     )
+                    if (board != null && onBranchFromHere != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                isAutoPlaying = false
+                                onBranchFromHere(
+                                    entry,
+                                    board,
+                                    displayedScores,
+                                    rec?.turnNumber ?: 0
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .testTag("replay_branch_from_here_btn")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                tr(R.string.replay_branch_from_here_btn),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -302,6 +348,7 @@ fun FinishedMatchBoardScreen(
                         scale = scale,
                         pan = pan,
                         lastPlayTurn = activeFrame?.highlightedTurnNumber,
+                        coachGhostTiles = coachGhostTiles,
                         onTransform = { zoomDelta, panDelta ->
                             val nextScale = (scale * zoomDelta).coerceIn(1f, 8f)
                             scale = nextScale
@@ -320,6 +367,53 @@ fun FinishedMatchBoardScreen(
                             }
                         }
                     )
+                    activeCoachGhost?.let { mp ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .testTag("replay_coach_overlay_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.Lightbulb,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = tr(
+                                        R.string.replay_coach_overlay_banner,
+                                        mp.bestWords.joinToString(" + "),
+                                        mp.bestScore
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(
+                                    onClick = { activeCoachGhost = null },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = tr(R.string.action_close),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (showMinimap) {
                         BoardMinimap(
                             board = board,
@@ -454,7 +548,8 @@ fun FinishedMatchBoardScreen(
                             HorizontalDivider()
                             MissedPlaysReplayCard(
                                 missedPlays = entry.missedPlays,
-                                onJumpToTurn = { turnNum -> jumpToTurnInReplay(turnNum) }
+                                activeTurnNumber = activeCoachGhost?.turnNumber,
+                                onSelectMissedPlay = { mp -> jumpToMissedPlayInReplay(mp) }
                             )
                         }
                         if (entry.turnSummaries.isNotEmpty()) {
@@ -528,8 +623,9 @@ fun FinishedMatchBoardScreen(
                             if (showMissedPlaysSheet && entry.missedPlays.isNotEmpty()) {
                                 MissedPlaysReplayCard(
                                     missedPlays = entry.missedPlays,
-                                    onJumpToTurn = { turnNum ->
-                                        jumpToTurnInReplay(turnNum)
+                                    activeTurnNumber = activeCoachGhost?.turnNumber,
+                                    onSelectMissedPlay = { mp ->
+                                        jumpToMissedPlayInReplay(mp)
                                         showMissedPlaysSheet = false
                                     }
                                 )
@@ -567,7 +663,8 @@ fun FinishedMatchBoardScreen(
 @Composable
 private fun MissedPlaysReplayCard(
     missedPlays: List<MatchCoach.MissedPlayHighlight>,
-    onJumpToTurn: (Int) -> Unit
+    activeTurnNumber: Int? = null,
+    onSelectMissedPlay: (MatchCoach.MissedPlayHighlight) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -596,12 +693,16 @@ private fun MissedPlaysReplayCard(
                 )
             }
             missedPlays.forEach { mp ->
+                val isSelected = activeTurnNumber == mp.turnNumber
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onJumpToTurn(mp.turnNumber) }
+                        .testTag("replay_missed_play_turn_${mp.turnNumber}")
+                        .clickable { onSelectMissedPlay(mp) }
                 ) {
                     Text(
                         text = tr(
@@ -612,7 +713,7 @@ private fun MissedPlaysReplayCard(
                             mp.pointsMissed
                         ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }

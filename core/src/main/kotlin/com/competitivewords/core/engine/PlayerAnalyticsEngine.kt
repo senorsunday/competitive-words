@@ -29,7 +29,14 @@ object PlayerAnalyticsEngine {
         val opponents: List<OpponentSummary>,
         val highestWord: String,
         val highestWordScore: Int,
-        val isReplay: Boolean = false
+        val isReplay: Boolean = false,
+        val usedHints: Boolean = false,
+        val wordsPlayed: Int = 0,
+        val turnsPlayed: Int = 0,
+        val bingosCount: Int = 0,
+        val reverseWordsCount: Int = 0,
+        val bidirectionalDoubleCount: Int = 0,
+        val palindromeTripleCount: Int = 0
     )
 
     data class BucketStat(
@@ -80,7 +87,18 @@ object PlayerAnalyticsEngine {
         val bestWinStreak: Int = 0,
         val topologyBreakdown: List<BucketStat> = emptyList(),
         val aiTierBreakdown: List<AiTierStat> = emptyList(),
-        val headToHead: List<HeadToHeadRecord> = emptyList()
+        val headToHead: List<HeadToHeadRecord> = emptyList(),
+        val ratedMatches: Int = 0,
+        val unratedHintMatches: Int = 0,
+        val unratedReplayMatches: Int = 0,
+        val totalWordsPlayed: Int = 0,
+        val averagePointsPerTurn: Int = 0,
+        val totalBingos: Int = 0,
+        val totalReverseWords: Int = 0,
+        val totalBidirectionalDoubles: Int = 0,
+        val totalPalindromeTriples: Int = 0,
+        val currentHintFreeWinStreak: Int = 0,
+        val bestHintFreeWinStreak: Int = 0
     ) {
         val winRatePercent: Int
             get() = if (competitiveMatches == 0) 0 else ((wins * 100.0) / competitiveMatches).roundToInt()
@@ -108,6 +126,17 @@ object PlayerAnalyticsEngine {
         var bestWordScore = 0
         var curStreak = 0
         var bestStreak = 0
+        var curHintFreeStreak = 0
+        var bestHintFreeStreak = 0
+        var ratedMatches = 0
+        var unratedHintMatches = 0
+        var unratedReplayMatches = 0
+        var totalWords = 0
+        var totalTurns = 0
+        var totalBingos = 0
+        var totalReverseWords = 0
+        var totalBidirectionalDoubles = 0
+        var totalPalindromeTriples = 0
 
         class MutableBucket(var played: Int = 0, var wins: Int = 0, var scoreSum: Int = 0)
         class MutableH2H(var name: String, var wins: Int = 0, var draws: Int = 0, var losses: Int = 0, var scoreSum: Int = 0)
@@ -119,6 +148,12 @@ object PlayerAnalyticsEngine {
         for (rec in chronological) {
             totalScore += rec.myScore
             scores += rec.myScore
+            totalWords += rec.wordsPlayed
+            totalTurns += rec.turnsPlayed
+            totalBingos += rec.bingosCount
+            totalReverseWords += rec.reverseWordsCount
+            totalBidirectionalDoubles += rec.bidirectionalDoubleCount
+            totalPalindromeTriples += rec.palindromeTripleCount
             if (rec.myScore > bestMatchScore) bestMatchScore = rec.myScore
             if (rec.highestWordScore > bestWordScore) {
                 bestWordScore = rec.highestWordScore
@@ -154,8 +189,20 @@ object PlayerAnalyticsEngine {
                     }
                 }
 
-                // Replayed matches (same-tile replays or repeated Daily Challenges) are unrated for Elo (Issue #50)
-                if (!rec.isReplay) {
+                // Replayed matches and matches where the player took a hint are unrated for Elo
+                if (rec.isReplay) {
+                    unratedReplayMatches++
+                } else if (rec.usedHints) {
+                    unratedHintMatches++
+                    curHintFreeStreak = 0
+                } else {
+                    ratedMatches++
+                    if (rec.myScore > oppScore) {
+                        curHintFreeStreak++
+                        if (curHintFreeStreak > bestHintFreeStreak) bestHintFreeStreak = curHintFreeStreak
+                    } else {
+                        curHintFreeStreak = 0
+                    }
                     // Opponent rating = average of opponent ratings (AI tier mapping or 1200 for human peers)
                     val oppElo = rec.opponents.map { opp ->
                         opp.aiTier?.let { expectedEloForAiTier(it) } ?: INITIAL_ELO
@@ -229,7 +276,18 @@ object PlayerAnalyticsEngine {
             bestWinStreak = bestStreak,
             topologyBreakdown = topoBreakdown,
             aiTierBreakdown = aiBreakdown,
-            headToHead = h2hList
+            headToHead = h2hList,
+            ratedMatches = ratedMatches,
+            unratedHintMatches = unratedHintMatches,
+            unratedReplayMatches = unratedReplayMatches,
+            totalWordsPlayed = totalWords,
+            averagePointsPerTurn = if (totalTurns > 0) (totalScore.toDouble() / totalTurns).roundToInt() else 0,
+            totalBingos = totalBingos,
+            totalReverseWords = totalReverseWords,
+            totalBidirectionalDoubles = totalBidirectionalDoubles,
+            totalPalindromeTriples = totalPalindromeTriples,
+            currentHintFreeWinStreak = curHintFreeStreak,
+            bestHintFreeWinStreak = bestHintFreeStreak
         )
     }
 }

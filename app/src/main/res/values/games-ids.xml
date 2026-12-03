@@ -32,6 +32,7 @@ See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configurati
     <string name="achievement_four_way_thinker" translatable="false">TODO_REPLACE_FOUR_WAY_THINKER</string>
     <string name="achievement_mirror_master" translatable="false">TODO_REPLACE_MIRROR_MASTER</string>
     <string name="achievement_palindrome_wizard" translatable="false">TODO_REPLACE_PALINDROME_WIZARD</string>
+    <string name="achievement_hint_free_streak_5" translatable="false">TODO_REPLACE_HINT_FREE_STREAK_5</string>
 
     <!-- Leaderboards (5 competitive scoreboards) -->
     <string name="leaderboard_elo_rating" translatable="false">TODO_REPLACE_ELO_RATING</string>

@@ -30,12 +30,15 @@ internal class PracticeAndBackupCoordinator(
             RackPracticeEngine.lookupWord(composite, rawQuery, profile)
         }
 
-    suspend fun generatePracticeChallenge(lexiconId: String): RackPracticeEngine.PracticeChallenge =
+    suspend fun generatePracticeChallenge(
+        lexiconId: String,
+        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD
+    ): RackPracticeEngine.PracticeChallenge =
         withContext(Dispatchers.Default) {
             val single = lexiconRepo.loadLexicon(lexiconId)
             val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
             val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
-            RackPracticeEngine.generateChallenge(composite, profile.distribution)
+            RackPracticeEngine.generateChallenge(composite, profile.distribution, mode = mode)
         }
 
     suspend fun generatePracticeChallengeForWord(

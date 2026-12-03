@@ -35,6 +35,7 @@ object MatchEngine {
         NO_WORDS_FORMED,
         WORDS_NOT_IN_DICTIONARY,
         WORDS_BANNED,
+        STEAL_BLANK_INVALID,
         UNKNOWN
     }
 
@@ -127,6 +128,80 @@ object MatchEngine {
         )
     }
 
+    /**
+     * Returns every blank tile currently on [board] that can be legally reclaimed ("stolen")
+     * using a distinct matching non-blank letter tile from [rack].
+     */
+    fun findStealableBlanks(board: Board, rack: List<Tile>): List<BlankExchange> {
+        val usedRackIds = HashSet<Int>()
+        val result = mutableListOf<BlankExchange>()
+        val sortedBlanks = board.placedTiles.values
+            .filter { it.tile.isBlank && !it.tile.assignedBlankSymbol.isNullOrEmpty() }
+            .sortedWith(compareBy<PlacedTile> { it.coord.y }.thenBy { it.coord.x })
+        for (placed in sortedBlanks) {
+            val neededSymbol = placed.tile.assignedBlankSymbol ?: continue
+            val match = rack.firstOrNull { !it.isBlank && it.id !in usedRackIds && it.symbol.equals(neededSymbol, ignoreCase = true) }
+            if (match != null) {
+                usedRackIds += match.id
+                result += BlankExchange(boardCoord = placed.coord, rackTileId = match.id)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Applies one or more "Steal the Blank" exchanges to [board] and [rack], preserving tile ordering
+     * in the rack (replacing the spent letter tile with the reclaimed unassigned blank) and preserving
+     * `placedOnTurn` on the board so the square's bonus multiplier never triggers twice.
+     */
+    fun applyBlankExchanges(
+        board: Board,
+        rack: List<Tile>,
+        exchanges: List<BlankExchange>
+    ): Pair<Board, List<Tile>>? {
+        if (exchanges.isEmpty()) return board to rack
+        val usedCoords = HashSet<Coord>()
+        val usedRackIds = HashSet<Int>()
+        val updatedBoardTiles = board.placedTiles.toMutableMap()
+        val updatedRack = rack.toMutableList()
+        for (ex in exchanges) {
+            if (!usedCoords.add(ex.boardCoord) || !usedRackIds.add(ex.rackTileId)) return null
+            val placed = updatedBoardTiles[ex.boardCoord] ?: return null
+            val assigned = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return null
+            val rackIdx = updatedRack.indexOfFirst { it.id == ex.rackTileId }
+            if (rackIdx < 0) return null
+            val rackTile = updatedRack[rackIdx]
+            if (rackTile.isBlank || !rackTile.symbol.equals(assigned, ignoreCase = true)) return null
+            updatedBoardTiles[ex.boardCoord] = placed.copy(tile = rackTile)
+            updatedRack[rackIdx] = placed.tile.copy(assignedBlankSymbol = null)
+        }
+        return board.copy(placedTiles = updatedBoardTiles) to updatedRack
+    }
+
+    private fun applyBlankExchangesToMap(
+        board: Board,
+        tileMap: Map<Int, Tile>,
+        exchanges: List<BlankExchange>
+    ): Pair<Board, Map<Int, Tile>>? {
+        if (exchanges.isEmpty()) return board to tileMap
+        val usedCoords = HashSet<Coord>()
+        val usedRackIds = HashSet<Int>()
+        val updatedBoardTiles = board.placedTiles.toMutableMap()
+        val updatedMap = tileMap.toMutableMap()
+        for (ex in exchanges) {
+            if (!usedCoords.add(ex.boardCoord) || !usedRackIds.add(ex.rackTileId)) return null
+            val placed = updatedBoardTiles[ex.boardCoord] ?: return null
+            val assigned = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return null
+            val rackTile = updatedMap[ex.rackTileId] ?: return null
+            if (rackTile.isBlank || !rackTile.symbol.equals(assigned, ignoreCase = true)) return null
+            updatedBoardTiles[ex.boardCoord] = placed.copy(tile = rackTile)
+            updatedMap.remove(ex.rackTileId)
+            val reclaimedBlank = placed.tile.copy(assignedBlankSymbol = null)
+            updatedMap[reclaimedBlank.id] = reclaimedBlank
+        }
+        return board.copy(placedTiles = updatedBoardTiles) to updatedMap
+    }
+
     private fun mapGeometryError(err: BoardGeometry.PlacementGeometryError): InvalidMoveCode = when (err) {
         BoardGeometry.PlacementGeometryError.EMPTY_PLACEMENT -> InvalidMoveCode.NO_TILES_PLACED
         BoardGeometry.PlacementGeometryError.OUT_OF_BOUNDS -> InvalidMoveCode.OUT_OF_BOUNDS
@@ -161,9 +236,31 @@ object MatchEngine {
             return MovePreviewResult.Invalid("Must place at least one Tile", code = InvalidMoveCode.NO_TILES_PLACED)
         }
 
-        val tileSource: Map<Int, Tile> = explicitTiles
-            ?: state.racks[seatIndex]?.associateBy { it.id }
+        val baseRackList: List<Tile>? = state.racks[seatIndex]
+        val baseTileMap: Map<Int, Tile> = explicitTiles
+            ?: baseRackList?.associateBy { it.id }
             ?: return MovePreviewResult.Invalid("Rack not available for seat $seatIndex", code = InvalidMoveCode.RACK_UNAVAILABLE)
+
+        val effectiveBoard: Board
+        val tileSource: Map<Int, Tile>
+        if (action.blankExchanges.isNotEmpty()) {
+            if (!state.ruleset.allowStealBlank) {
+                return MovePreviewResult.Invalid(
+                    "Steal the Blank house rule is disabled in this ruleset",
+                    code = InvalidMoveCode.STEAL_BLANK_INVALID
+                )
+            }
+            val swapped = applyBlankExchangesToMap(state.board, baseTileMap, action.blankExchanges)
+                ?: return MovePreviewResult.Invalid(
+                    "Invalid blank tile exchange",
+                    code = InvalidMoveCode.STEAL_BLANK_INVALID
+                )
+            effectiveBoard = swapped.first
+            tileSource = swapped.second
+        } else {
+            effectiveBoard = state.board
+            tileSource = baseTileMap
+        }
 
         val usedIds = HashSet<Int>()
         val newPlacements = LinkedHashMap<Coord, Tile>()
@@ -187,7 +284,7 @@ object MatchEngine {
             }
         }
 
-        val geom = BoardGeometry.extractPlacementSpans(state.board, newPlacements)
+        val geom = BoardGeometry.extractPlacementSpans(effectiveBoard, newPlacements)
         if (geom is BoardGeometry.PlacementGeometryResult.Invalid) {
             return MovePreviewResult.Invalid(geom.reason, code = mapGeometryError(geom.error))
         }
@@ -256,7 +353,7 @@ object MatchEngine {
             }
             val oppositeWord = if (allowReverse) {
                 chosenCandidate.coords.asReversed().joinToString("") { c ->
-                    newPlacements[c]?.effectiveSymbol ?: state.board.tileAt(c)?.tile?.effectiveSymbol.orEmpty()
+                    newPlacements[c]?.effectiveSymbol ?: effectiveBoard.tileAt(c)?.tile?.effectiveSymbol.orEmpty()
                 }
             } else {
                 null
@@ -272,7 +369,7 @@ object MatchEngine {
             } else {
                 BidirectionalWordBonus.NONE
             }
-            val baseWordScore = scoreWord(state.board, newPlacements, chosenCandidate.coords)
+            val baseWordScore = scoreWord(effectiveBoard, newPlacements, chosenCandidate.coords)
             val wordScore = baseWordScore * bidirectionalBonus.multiplier
             formedWords.add(
                 FormedWord(
@@ -351,7 +448,18 @@ object MatchEngine {
             "Cannot apply invalid PlayWords turn: $preview"
         }
 
-        val tileSource = explicitPlayedTiles ?: state.racks[seatIndex].orEmpty().associateBy { it.id }
+        val baseTileMap = explicitPlayedTiles ?: state.racks[seatIndex].orEmpty().associateBy { it.id }
+        val (boardAfterSteals, tileSource, rackAfterSteals) = if (action.blankExchanges.isNotEmpty()) {
+            val swappedMap = applyBlankExchangesToMap(state.board, baseTileMap, action.blankExchanges)
+                ?: error("Validated blank exchanges failed during applyPlayWords")
+            val swappedRack = state.racks[seatIndex]?.let { r ->
+                applyBlankExchanges(state.board, r, action.blankExchanges)?.second
+            }
+            Triple(swappedMap.first, swappedMap.second, swappedRack)
+        } else {
+            Triple(state.board, baseTileMap, state.racks[seatIndex])
+        }
+
         val rawPlayedTiles = action.placements.map { tileSource.getValue(it.tileId) }
         val placedList = action.placements.map { input ->
             val raw = tileSource.getValue(input.tileId)
@@ -359,18 +467,17 @@ object MatchEngine {
             PlacedTile(coord = input.coord, tile = resolved, placedOnTurn = state.turnNumber)
         }
 
-        val newBoard = state.board.withPlacements(placedList)
+        val newBoard = boardAfterSteals.withPlacements(placedList)
         val newScores = state.scores.toMutableMap()
         newScores[seatIndex] = (newScores[seatIndex] ?: 0) + preview.totalScore
 
         val newRacks = state.racks.toMutableMap()
-        val existingRack = state.racks[seatIndex]
-        if (existingRack != null && explicitPlayedTiles == null) {
+        if (rackAfterSteals != null && explicitPlayedTiles == null) {
             val playedIds = action.placements.map { it.tileId }.toSet()
-            newRacks[seatIndex] = existingRack.filterNot { it.id in playedIds } + drawnReplacementTiles
-        } else if (drawnReplacementTiles.isNotEmpty() && existingRack != null) {
+            newRacks[seatIndex] = rackAfterSteals.filterNot { it.id in playedIds } + drawnReplacementTiles
+        } else if (drawnReplacementTiles.isNotEmpty() && rackAfterSteals != null) {
             val playedIds = action.placements.map { it.tileId }.toSet()
-            newRacks[seatIndex] = existingRack.filterNot { it.id in playedIds } + drawnReplacementTiles
+            newRacks[seatIndex] = rackAfterSteals.filterNot { it.id in playedIds } + drawnReplacementTiles
         }
 
         val newRackCounts = state.rackCounts.toMutableMap()

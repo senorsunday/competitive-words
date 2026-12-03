@@ -30,8 +30,28 @@ object TileBagTracker {
         val totalUnseen: Int,
         val bagCount: Int,
         val opponentRackCount: Int,
-        val entries: List<UnseenSymbolCount>
+        val entries: List<UnseenSymbolCount>,
+        val vowelCount: Int = 0,
+        val consonantCount: Int = 0,
+        val blankCount: Int = 0
+    ) {
+        /** True during endgame when the bag is empty and all unseen tiles sit in opponent rack(s). */
+        val isOpponentRackExact: Boolean
+            get() = bagCount == 0 && opponentRackCount > 0 && totalUnseen > 0
+    }
+
+    private val VOWEL_CHARS = setOf(
+        'A', 'E', 'I', 'O', 'U',
+        'Á', 'É', 'Í', 'Ó', 'Ú', 'À', 'È', 'Ì', 'Ò', 'Ù',
+        'Â', 'Ê', 'Î', 'Ô', 'Û', 'Ä', 'Ë', 'Ï', 'Ö', 'Ü', 'Å', 'Ø', 'Æ', 'Œ', 'Ą', 'Ę', 'Ó',
+        'Α', 'Ε', 'Η', 'Ι', 'Ο', 'Υ', 'Ω',
+        'А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я', 'І', 'Ї', 'Є'
     )
+
+    private fun isVowelSymbol(symbol: String): Boolean {
+        if (symbol.isEmpty()) return false
+        return symbol.uppercase().all { it in VOWEL_CHARS }
+    }
 
     fun computeUnseenTiles(state: MatchState, viewerSeatIndex: Int?): UnseenTileSummary {
         val dist = LanguageRegistry.resolveTileDistribution(state.ruleset)
@@ -115,11 +135,26 @@ object TileBagTracker {
                 .sumOf { (_, count) -> count }
         }
 
+        var vowels = 0
+        var consonants = 0
+        var blanks = 0
+        for (e in entries) {
+            if (e.remainingCount <= 0) continue
+            when {
+                e.isBlank -> blanks += e.remainingCount
+                isVowelSymbol(e.symbol) -> vowels += e.remainingCount
+                else -> consonants += e.remainingCount
+            }
+        }
+
         return UnseenTileSummary(
             totalUnseen = totalUnseen,
             bagCount = bagCount,
             opponentRackCount = opponentRackCount,
-            entries = entries
+            entries = entries,
+            vowelCount = vowels,
+            consonantCount = consonants,
+            blankCount = blanks
         )
     }
 }

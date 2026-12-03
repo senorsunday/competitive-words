@@ -43,6 +43,7 @@ import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.engine.DailyChallengeGenerator
 import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.model.AiStyle
 import com.competitivewords.core.model.BonusLayoutKind
@@ -69,6 +70,7 @@ fun HomeScreen(
     onOpenPractice: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenDuplicate: () -> Unit,
+    onOpenDailyPuzzle: () -> Unit = {},
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
     onOpenLexicons: () -> Unit,
@@ -708,9 +710,19 @@ fun HomeScreen(
     @Composable
     fun CompeteDailySection() {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Daily Seeded Solo Challenge, 1-Player Solitaire & Duplicate Mode Card
+            // Daily Seeded Solo Challenge, Daily One-Move Puzzle, 1-Player Solitaire & Duplicate Mode Card
             val todayIso = remember { java.time.LocalDate.now().toString() }
             val dailyDoneToday = uiState.dailyProgress.isDateCompleted(todayIso)
+            val dailyLang = uiState.activeRuleset.languageCodes.firstOrNull() ?: "en"
+            val todayTheme = remember(todayIso, dailyLang) {
+                DailyChallengeGenerator.themeForDate(
+                    isoDate = todayIso,
+                    seed = DailyChallengeGenerator.seedForDate(todayIso, dailyLang)
+                )
+            }
+            val todayThemeLabel = AppLocalization.dailyThemeLabel(res, todayTheme)
+            val todayPuzzleStars = uiState.dailyProgress.puzzleStarsFor(todayIso)
+            val todayPuzzleBest = uiState.dailyProgress.puzzleBestScoreFor(todayIso)
             ElevatedCard(
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
@@ -722,21 +734,45 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            AppIcons.CalendarToday,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            tr(R.string.home_daily_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                AppIcons.CalendarToday,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                tr(R.string.home_daily_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiary,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("home_daily_theme_badge")
+                        ) {
+                            Text(
+                                text = tr(R.string.home_daily_theme_badge, todayThemeLabel),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                     Text(
                         tr(
@@ -780,6 +816,26 @@ fun HomeScreen(
                         ) {
                             Text(
                                 if (dailyDoneToday) tr(R.string.home_daily_done_btn) else tr(R.string.home_daily_play_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenDailyPuzzle,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("home_daily_puzzle_btn")
+                        ) {
+                            Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (todayPuzzleStars > 0) {
+                                    val starStr = "★".repeat(todayPuzzleStars.coerceIn(0, 3)) + "☆".repeat((3 - todayPuzzleStars).coerceIn(0, 3))
+                                    tr(R.string.daily_puzzle_home_stars, starStr, todayPuzzleBest)
+                                } else {
+                                    tr(R.string.daily_puzzle_home_btn)
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

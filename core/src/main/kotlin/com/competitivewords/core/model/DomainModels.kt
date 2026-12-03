@@ -282,7 +282,8 @@ data class Ruleset(
     val allowReverseHorizontal: Boolean = false,
     val allowReverseVertical: Boolean = false,
     val doubleBidirectionalWords: Boolean = false,
-    val triplePalindromeWords: Boolean = false
+    val triplePalindromeWords: Boolean = false,
+    val allowStealBlank: Boolean = false
 ) {
     val isBuiltIn: Boolean get() = id == CLASSIC_ID
     val hasOppositeDirections: Boolean get() = allowReverseHorizontal || allowReverseVertical
@@ -400,10 +401,16 @@ data class TilePlacementInput(
     val assignedBlankSymbol: String? = null
 )
 
+data class BlankExchange(
+    val boardCoord: Coord,
+    val rackTileId: Int
+)
+
 sealed class TurnAction {
     data class PlayWords(
         val placements: List<TilePlacementInput>,
-        val chosenLoopStarts: Map<String, Int> = emptyMap() // Optional disambiguation for closed-loop wrapped words
+        val chosenLoopStarts: Map<String, Int> = emptyMap(), // Optional disambiguation for closed-loop wrapped words
+        val blankExchanges: List<BlankExchange> = emptyList() // Optional "Steal the Blank" swaps executed on this turn
     ) : TurnAction()
 
     data class TileSwap(val tileIds: List<Int>) : TurnAction()

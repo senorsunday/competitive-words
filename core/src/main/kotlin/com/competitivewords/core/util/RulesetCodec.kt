@@ -65,6 +65,7 @@ object RulesetCodec {
         if (ruleset.allowReverseVertical) add("ru", "1")
         if (ruleset.hasOppositeDirections && ruleset.doubleBidirectionalWords) add("bd", "1")
         if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) add("pt", "1")
+        if (ruleset.allowStealBlank) add("sb", "1")
         if (ruleset.wordOverrides.addedWords.isNotEmpty()) {
             add("aw", ruleset.wordOverrides.addedWords.sorted().joinToString(","))
         }
@@ -146,6 +147,7 @@ object RulesetCodec {
         val hasOppositeDirs = allowReverseH || allowReverseV
         val doubleBidirectional = hasOppositeDirs && kv["bd"] == "1"
         val triplePalindrome = hasOppositeDirs && kv["pt"] == "1"
+        val allowStealBlank = kv["sb"] == "1"
         val addedWords = kv["aw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
         val bannedWords = kv["bw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
 
@@ -191,7 +193,8 @@ object RulesetCodec {
             allowReverseHorizontal = allowReverseH,
             allowReverseVertical = allowReverseV,
             doubleBidirectionalWords = doubleBidirectional,
-            triplePalindromeWords = triplePalindrome
+            triplePalindromeWords = triplePalindrome,
+            allowStealBlank = allowStealBlank
         )
     }
 

@@ -256,6 +256,89 @@ internal fun PlayedTileInspectionDialog(
     )
 }
 
+/**
+ * Pre-submit score breakdown dialog opened when tapping the floating `+pts` preview pill.
+ * Shows itemized letter/word multipliers, house-rule multipliers, and full-rack bonus before playing.
+ */
+@Composable
+internal fun DraftScoreBreakdownDialog(
+    breakdowns: List<WordScoreBreakdown>,
+    fullRackBonus: Int,
+    totalScore: Int,
+    highContrast: Boolean,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = tr(R.string.match_draft_breakdown_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.match_draft_breakdown_total, totalScore),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("draft_score_breakdown_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                for (word in breakdowns) {
+                    WordBreakdownCard(
+                        breakdown = word,
+                        tappedCoord = Coord(-1, -1),
+                        highContrast = highContrast
+                    )
+                }
+                if (fullRackBonus > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = tr(R.string.inspect_full_rack_bonus, fullRackBonus, totalScore),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minWidth = 110.dp, minHeight = 48.dp)
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WordBreakdownCard(
@@ -597,6 +680,109 @@ internal fun BagAndHistoryDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // Vowels / Consonants / Blanks strategic split strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bag_vcb_split_row"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = tr(R.string.bag_vowels_label, unseen.vowelCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = tr(R.string.bag_consonants_label, unseen.consonantCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(0.85f)
+                        ) {
+                            Text(
+                                text = tr(R.string.bag_blanks_label, unseen.blankCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    // Automatic Endgame Deduction banner when bag == 0
+                    if (unseen.isOpponentRackExact) {
+                        val exactRemaining = unseen.entries.filter { it.remainingCount > 0 }
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("bag_endgame_exact_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = tr(R.string.bag_endgame_exact_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = tr(R.string.bag_endgame_exact_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    exactRemaining.forEach { entry ->
+                                        repeat(entry.remainingCount) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = entry.symbol,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -699,6 +885,9 @@ private fun ActiveRulesSummaryContent(ruleset: Ruleset) {
         if (ruleset.isPalindromeTripleEffective()) {
             add("×3 • ${res.getString(R.string.ruleset_triple_palindrome_title)}")
         }
+        if (ruleset.allowStealBlank) {
+            add("⇄ • ${res.getString(R.string.ruleset_steal_blank_title)}")
+        }
     }
     val languagesText = ruleset.languageCodes.joinToString(", ") { AppLocalization.nativeLanguageName(it) }
 
@@ -788,6 +977,7 @@ internal fun MatchSummaryDialog(
     newlyUnlockedBadges: List<AchievementProgress> = emptyList(),
     activeSeries: BestOfSeriesState? = null,
     isReplay: Boolean = false,
+    usedHints: Boolean = false,
     canReplaySameTiles: Boolean = false,
     onReplaySameTiles: (() -> Unit)? = null,
     onRematch: () -> Unit,
@@ -865,6 +1055,15 @@ internal fun MatchSummaryDialog(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
+                        if (usedHints) {
+                            Text(
+                                text = tr(R.string.match_summary_hints_unrated),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.testTag("match_summary_hints_unrated_notice")
+                            )
+                        }
                     }
                 }
 
@@ -934,7 +1133,7 @@ internal fun MatchSummaryDialog(
                     Text(
                         text = tr(
                             R.string.match_summary_best_word,
-                            bestPlay.first.word,
+                            bestPlay.first.displayLabel(),
                             bestPlay.first.score,
                             bestPlay.second
                         ),
@@ -994,19 +1193,37 @@ internal fun MatchSummaryDialog(
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            text = tr(
-                                                R.string.match_coach_missed_play,
-                                                mp.turnNumber,
-                                                mp.bestWords.joinToString(" + "),
-                                                mp.bestScore,
-                                                mp.pointsMissed
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = tr(
+                                                    R.string.match_coach_missed_play,
+                                                    mp.turnNumber,
+                                                    mp.bestWords.joinToString(" + "),
+                                                    mp.bestScore,
+                                                    mp.pointsMissed
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (mp.hasHouseRuleBonus) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = tr(R.string.match_coach_house_bonus_tag),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

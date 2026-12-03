@@ -118,4 +118,50 @@ class ShareDuplicateLadderTest {
         assertEquals(2, series.humanWins)
         assertEquals(1, series.opponentWins)
     }
+
+    @Test
+    fun shareCardIncludesFourWayRuleTagsAndBestSpecialWord() {
+        val ruleset = RulesetPresets.allPresets().first { it.id == RulesetPresets.PresetId.MIRROR_PALINDROMES }.ruleset
+        val seats = listOf(
+            PlayerSeat(0, "p0", "You", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-5", "AI", PlayerKind.AI, aiTier = 5)
+        )
+        val state = MatchEngine.createInitialState(
+            matchId = "mirror-share-1",
+            ruleset = ruleset,
+            seats = seats,
+            initialRacks = mapOf(0 to emptyList(), 1 to emptyList()),
+            initialRackCounts = mapOf(0 to 0, 1 to 0),
+            remainingBagCount = 0
+        ).copy(
+            scores = mapOf(0 to 412, 1 to 350),
+            turnHistory = listOf(
+                TurnRecord(
+                    turnNumber = 1,
+                    seatIndex = 0,
+                    playerId = "p0",
+                    action = TurnAction.PlayWords(emptyList()),
+                    formedWords = listOf(
+                        FormedWord(
+                            word = "RADAR",
+                            axis = Axis.HORIZONTAL,
+                            coords = listOf(Coord(7, 7)),
+                            score = 36,
+                            bidirectionalBonus = BidirectionalWordBonus.PALINDROME_TRIPLE
+                        )
+                    ),
+                    scoreDelta = 36,
+                    timestampEpochMs = 1_000L
+                )
+            )
+        )
+
+        val input = MatchShareCardFormatter.fromMatchState(state)
+        assertEquals(listOf("→↓←↑", "↔×2", "×3"), input.ruleTags)
+        assertEquals("RADAR ×3 (36 pts)", input.bestSpecialWordLabel)
+
+        val formatted = MatchShareCardFormatter.format(input)
+        assertTrue(formatted.contains("→↓←↑ ↔×2 ×3"))
+        assertTrue(formatted.contains("RADAR ×3 (36 pts)"))
+    }
 }

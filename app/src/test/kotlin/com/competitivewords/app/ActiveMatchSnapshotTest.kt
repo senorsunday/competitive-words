@@ -152,4 +152,47 @@ class ActiveMatchSnapshotTest {
         assertFalse(repo.isAtSavedMatchCapacity())
         assertNull(repo.loadInProgressMatch("legacy-bot"))
     }
+
+    @Test
+    fun usedHintsPersistsAcrossSnapshotAndHistoryAndFreezesElo() {
+        val dir = java.nio.file.Files.createTempDirectory("cw-hints-elo-test").toFile()
+        val repo = LocalStorageRepository(dir)
+        val localId = "local-player"
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-tier-8", "Bot", PlayerKind.AI, aiTier = 8)
+        )
+        val state = MatchEngine.createInitialState(
+            matchId = "hint-match-1",
+            ruleset = ruleset,
+            seats = seats,
+            initialRacks = mapOf(0 to listOf(Tile(1, "A", 1)), 1 to listOf(Tile(2, "B", 3))),
+            initialRackCounts = mapOf(0 to 1, 1 to 1),
+            remainingBagCount = 10
+        ).copy(scores = mapOf(0 to 420, 1 to 280))
+
+        // Save in-progress snapshot with usedHints = true and verify round-trip
+        repo.saveActiveMatch(
+            state = state,
+            remainingBagTiles = listOf(Tile(3, "C", 3)),
+            usedHints = true
+        )
+        val reloaded = repo.loadInProgressMatch("hint-match-1")
+        assertNotNull(reloaded)
+        assertTrue("usedHints must survive snapshot reload", reloaded!!.usedHints)
+
+        // Record completed match with usedHints = true and verify Elo stays at initial 1200
+        repo.recordCompletedMatch(
+            state = state.copy(status = MatchStatus.FINISHED),
+            usedHints = true
+        )
+        val history = repo.loadHistory()
+        assertEquals(1, history.size)
+        assertTrue(history.first().usedHints)
+
+        val analytics = repo.computeAnalytics(localId)
+        assertEquals(com.competitivewords.core.engine.PlayerAnalyticsEngine.INITIAL_ELO, analytics.currentElo)
+        assertEquals(0, analytics.eloDeltaLastMatch)
+    }
 }

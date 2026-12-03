@@ -177,4 +177,87 @@ class AnalyticsAndPracticeTest {
         val generated = RackPracticeEngine.generateChallenge(lexicon, LanguageRegistry.ENGLISH.distribution, rackSize = 7, rng = Random(42))
         assertEquals(7, generated.tiles.size)
     }
+
+    @Test
+    fun hintAssistedMatchesFreezeEloRatingOnBothWinsAndLosses() {
+        val ratedWin = PlayerAnalyticsEngine.CompletedMatchRecord(
+            matchId = "rated-1",
+            completedEpochMs = 1_000L,
+            topologyLabel = "Flat",
+            boardSizeLabel = "15×15",
+            myScore = 360,
+            topOpponentScore = 310,
+            opponents = listOf(PlayerAnalyticsEngine.OpponentSummary("ai-tier-8", "AI L8", aiTier = 8)),
+            highestWord = "QUARTZ",
+            highestWordScore = 58,
+            usedHints = false
+        )
+        val baseline = PlayerAnalyticsEngine.compute(listOf(ratedWin))
+
+        val withHintMatches = listOf(
+            ratedWin,
+            PlayerAnalyticsEngine.CompletedMatchRecord(
+                matchId = "hint-win",
+                completedEpochMs = 2_000L,
+                topologyLabel = "Flat",
+                boardSizeLabel = "15×15",
+                myScore = 490,
+                topOpponentScore = 240,
+                opponents = listOf(PlayerAnalyticsEngine.OpponentSummary("ai-tier-12", "AI L12", aiTier = 12)),
+                highestWord = "RADAR",
+                highestWordScore = 45,
+                usedHints = true
+            ),
+            PlayerAnalyticsEngine.CompletedMatchRecord(
+                matchId = "hint-loss",
+                completedEpochMs = 3_000L,
+                topologyLabel = "Flat",
+                boardSizeLabel = "15×15",
+                myScore = 180,
+                topOpponentScore = 350,
+                opponents = listOf(PlayerAnalyticsEngine.OpponentSummary("ai-tier-1", "AI L1", aiTier = 1)),
+                highestWord = "CAT",
+                highestWordScore = 12,
+                usedHints = true
+            )
+        )
+        val afterHints = PlayerAnalyticsEngine.compute(withHintMatches)
+
+        assertEquals(baseline.currentElo, afterHints.currentElo)
+        assertEquals(baseline.peakElo, afterHints.peakElo)
+        assertEquals(baseline.eloHistory, afterHints.eloHistory)
+        assertEquals(3, afterHints.totalMatches)
+    }
+
+    @Test
+    fun mirrorAndPalindromeLookupAndPracticeDrillDetectSpecialWords() {
+        val sampleText = "RADAR\nLEVEL\nSTAR\nRATS\nARTS\nART\nRAT\nTAR\nCAT\n"
+        val single = LexiconLoader.loadFromStream("mirror", "en", "Mirror", sampleText.byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = true)
+
+        val palLookup = RackPracticeEngine.lookupWord(lexicon, "radar", LanguageRegistry.ENGLISH)
+        assertTrue(palLookup.isExactMatch)
+        assertTrue(palLookup.isPalindrome)
+        assertNull(palLookup.reverseWord)
+
+        val revLookup = RackPracticeEngine.lookupWord(lexicon, "star", LanguageRegistry.ENGLISH)
+        assertTrue(revLookup.isExactMatch)
+        assertFalse(revLookup.isPalindrome)
+        assertEquals("RATS", revLookup.reverseWord)
+
+        val plainLookup = RackPracticeEngine.lookupWord(lexicon, "cat", LanguageRegistry.ENGLISH)
+        assertTrue(plainLookup.isExactMatch)
+        assertFalse(plainLookup.isPalindrome)
+        assertNull(plainLookup.reverseWord)
+
+        val drill = RackPracticeEngine.generateChallenge(
+            lexicon = lexicon,
+            distribution = LanguageRegistry.ENGLISH.distribution,
+            rackSize = 7,
+            rng = Random(7),
+            mode = RackPracticeEngine.PracticeMode.MIRROR_PALINDROME
+        )
+        assertEquals(RackPracticeEngine.PracticeMode.MIRROR_PALINDROME, drill.mode)
+        assertTrue("Mirror drill must contain at least one palindrome or reversible word", drill.mirrorOrPalindromeCount > 0)
+    }
 }

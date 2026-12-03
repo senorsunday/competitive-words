@@ -105,6 +105,97 @@ internal fun DragTilePinOverlay(
                     )
                 }
             }
+        } else if (isReorderingRack) {
+            Surface(
+                color = pinAccent,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(2.dp, Color.White),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Text(
+                    text = "↔",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                )
+            }
         }
     }
 }
+
+internal enum class SpecialPlayKind {
+    STANDARD,
+    BINGO,
+    BIDIRECTIONAL_DOUBLE,
+    PALINDROME_TRIPLE
+}
+
+internal data class ScoreCelebrationPopup(
+    val scoreDelta: Int,
+    val kind: SpecialPlayKind,
+    val highlightWord: String? = null
+)
+
+@Composable
+internal fun SpecialPlayCelebrationBanner(
+    popup: ScoreCelebrationPopup,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = when (popup.kind) {
+        SpecialPlayKind.PALINDROME_TRIPLE -> MaterialTheme.colorScheme.tertiary
+        SpecialPlayKind.BIDIRECTIONAL_DOUBLE -> MaterialTheme.colorScheme.secondary
+        SpecialPlayKind.BINGO -> Color(0xFFD4AF37)
+        SpecialPlayKind.STANDARD -> MaterialTheme.colorScheme.primary
+    }
+    val fgColor = when (popup.kind) {
+        SpecialPlayKind.PALINDROME_TRIPLE -> MaterialTheme.colorScheme.onTertiary
+        SpecialPlayKind.BIDIRECTIONAL_DOUBLE -> MaterialTheme.colorScheme.onSecondary
+        SpecialPlayKind.BINGO -> Color(0xFF1F1A12)
+        SpecialPlayKind.STANDARD -> MaterialTheme.colorScheme.onPrimary
+    }
+    val message = when (popup.kind) {
+        SpecialPlayKind.PALINDROME_TRIPLE -> tr(
+            com.competitivewords.app.R.string.match_popup_palindrome,
+            popup.highlightWord.orEmpty(),
+            popup.scoreDelta
+        )
+        SpecialPlayKind.BIDIRECTIONAL_DOUBLE -> tr(
+            com.competitivewords.app.R.string.match_popup_bidirectional,
+            popup.highlightWord.orEmpty(),
+            popup.scoreDelta
+        )
+        SpecialPlayKind.BINGO -> tr(com.competitivewords.app.R.string.match_popup_bingo, popup.scoreDelta)
+        SpecialPlayKind.STANDARD -> tr(com.competitivewords.app.R.string.match_popup_score, popup.scoreDelta)
+    }
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 8.dp,
+        border = BorderStroke(2.dp, Color.White),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (popup.kind != SpecialPlayKind.STANDARD) {
+                Icon(
+                    imageVector = AppIcons.AutoAwesome,
+                    contentDescription = null,
+                    tint = fgColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = message,
+                color = fgColor,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+
