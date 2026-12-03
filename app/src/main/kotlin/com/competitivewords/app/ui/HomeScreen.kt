@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -37,6 +38,7 @@ import com.competitivewords.app.R
 import com.competitivewords.app.data.ActiveMatchSnapshot
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.ThemePreference
@@ -70,16 +72,20 @@ fun HomeScreen(
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
     onOpenLexicons: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
     var pendingDeleteRuleset by remember { mutableStateOf<Ruleset?>(null) }
     var showQuickDisplayDialog by remember { mutableStateOf(false) }
     var showQuickPlayCustomizeDialog by remember { mutableStateOf(false) }
+    var showAccountMenu by remember { mutableStateOf(false) }
     var pendingAbandonMatch by remember { mutableStateOf<ActiveMatchSnapshot?>(null) }
     var pendingCapacityAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showAllSavedMatches by rememberSaveable { mutableStateOf(false) }
+    var showAllRulesets by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0=Play, 1=Compete, 2=Progress, 3=Tools
+    val isGuestMode = uiState.authenticatedUid.isBlank()
     val savedMatches = uiState.savedMatches
     val localPlayerId = uiState.profile.publicKeyHex
     val currentAiTier = uiState.quickPlaySettings.aiTier
@@ -97,6 +103,181 @@ fun HomeScreen(
     @Composable
     fun HeroPlaySection() {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (isGuestMode) {
+                GuestDisabledFeaturesCard(
+                    onRequestSignIn = onRequestSignIn,
+                    testTagPrefix = "home"
+                )
+            }
+            // Async Cloud Multiplayer Games ("Play at Your Own Pace" — Your Turn pinned first)
+            if (uiState.authenticatedUid.isNotBlank() && uiState.myFirebaseRooms.isNotEmpty()) {
+                val myUid = uiState.authenticatedUid
+                val cloudRooms = uiState.myFirebaseRooms.take(4)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                AppIcons.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                tr(R.string.fb_room_my_rooms_heading),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenLobby,
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Text(tr(R.string.fb_room_rejoin_btn))
+                        }
+                    }
+
+                    cloudRooms.forEach { room ->
+                        val isYourTurn = room.status == RoomStatus.IN_PROGRESS && room.activeTurnUid == myUid
+                        val isFinished = room.status == RoomStatus.FINISHED
+                        val isInProgress = room.status == RoomStatus.IN_PROGRESS
+                        val containerColor = when {
+                            isYourTurn -> MaterialTheme.colorScheme.tertiaryContainer
+                            isInProgress -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        val onContainer = when {
+                            isYourTurn -> MaterialTheme.colorScheme.onTertiaryContainer
+                            isInProgress -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val badgeBg = when {
+                            isYourTurn -> MaterialTheme.colorScheme.tertiary
+                            isFinished -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                        }
+                        val badgeFg = when {
+                            isYourTurn -> MaterialTheme.colorScheme.onTertiary
+                            isFinished -> MaterialTheme.colorScheme.onSecondary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+                        val badgeText = when {
+                            isYourTurn -> tr(R.string.saved_games_your_turn)
+                            isInProgress -> tr(R.string.saved_games_waiting_turn)
+                            isFinished -> tr(R.string.match_btn_rematch)
+                            else -> tr(R.string.fb_room_rejoin_btn)
+                        }
+                        val subtitleLine = room.scoresSummary.ifBlank {
+                            room.members.joinToString(" • ") { it.displayName }
+                        }
+                        ElevatedCard(
+                            colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cloud_room_card_${room.roomCode}")
+                                .clickable {
+                                    viewModel.resumeFirebaseCloudRoom(
+                                        roomId = room.id,
+                                        onReadyForMatch = onResumeMatch,
+                                        onOpenWaitingLobby = onOpenLobby
+                                    )
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = badgeBg,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = badgeFg,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "#${room.roomCode}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        if (room.turnNumber > 0) {
+                                            Text(
+                                                text = tr(R.string.saved_games_turn_label, room.turnNumber),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = onContainer.copy(alpha = 0.85f),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = room.rulesetName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = onContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (subtitleLine.isNotBlank()) {
+                                        Text(
+                                            text = subtitleLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = onContainer.copy(alpha = 0.9f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        viewModel.resumeFirebaseCloudRoom(
+                                            roomId = room.id,
+                                            onReadyForMatch = onResumeMatch,
+                                            onOpenWaitingLobby = onOpenLobby
+                                        )
+                                    },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFinished) Icons.Default.Refresh else Icons.Default.PlayArrow,
+                                        contentDescription = badgeText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Multi-Slot In-Progress Games Discovery Section (Issue #56 — Human multiplayer pinned first)
             if (savedMatches.isNotEmpty()) {
                 val humanCount = savedMatches.count { it.hasHumanOpponent(localPlayerId) }
@@ -166,26 +347,33 @@ fun HomeScreen(
                                     MaterialTheme.colorScheme.secondaryContainer
                                 }
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (viewModel.resumeSavedMatch(snap.state.matchId)) {
+                                        onResumeMatch()
+                                    }
+                                }
                         ) {
                             val onContainer = if (isHumanGame) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
                             }
-                            Column(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    FlowRow(
+                                    Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.weight(1f)
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Surface(
                                             color = if (isHumanGame) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
@@ -196,7 +384,7 @@ fun HomeScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (isHumanGame) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondary,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                         Surface(
@@ -208,58 +396,59 @@ fun HomeScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (isYourTurn) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                         if (isHumanGame && connMode != null) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = AppLocalization.connectionModeLabel(res, connMode),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                            Text(
+                                                text = AppLocalization.connectionModeLabel(res, connMode),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = onContainer.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
-                                    IconButton(
-                                        onClick = { pendingAbandonMatch = snap },
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = tr(R.string.saved_games_abandon_cd),
-                                            tint = onContainer.copy(alpha = 0.85f)
-                                        )
-                                    }
+                                    Text(
+                                        "${snap.state.ruleset.name} ($langBadge) • ${tr(R.string.saved_games_turn_label, snap.state.turnNumber)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = onContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        scoresLine,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = onContainer.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    "${snap.state.ruleset.name} ($langBadge) • ${tr(R.string.saved_games_turn_label, snap.state.turnNumber)}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    scoresLine,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = onContainer
-                                )
-                                Button(
+                                FilledTonalIconButton(
                                     onClick = {
                                         if (viewModel.resumeSavedMatch(snap.state.matchId)) {
                                             onResumeMatch()
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(tr(R.string.home_continue_game))
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = tr(R.string.home_continue_game)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { pendingAbandonMatch = snap },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = tr(R.string.saved_games_abandon_cd),
+                                        tint = onContainer.copy(alpha = 0.8f)
+                                    )
                                 }
                             }
                         }
@@ -279,82 +468,24 @@ fun HomeScreen(
                 }
             }
 
-            // Hero Quick-Play Card with tactile letter tiles
+            // Hero Quick-Play Card with editorial tabletop banner, tactile letter tiles & skill bar
             ElevatedCard(
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                HomeHeroBannerHeader(
+                    displayName = uiState.profile.displayName,
+                    activeRulesetName = uiState.activeRuleset.name,
+                    tileTheme = tileTheme
+                )
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Warm crossword-tile emblem + greeting
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                tr(R.string.home_welcome, uiState.profile.displayName),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            Text(
-                                tr(R.string.home_rules_prefix, uiState.activeRuleset.name),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        // Decorative letter tile emblem ("PLAY") reflecting selected TileTheme (Issue #55)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val emblemTiles = listOf("P" to 3, "L" to 1, "A" to 1, "Y" to 4)
-                            val emblemFace = BoardPalette.tileFaceColor(tileTheme)
-                            val emblemText = BoardPalette.tileTextColor(tileTheme)
-                            val emblemBorder = BoardPalette.tileBorderColor(tileTheme)
-                            for ((sym, pts) in emblemTiles) {
-                                Surface(
-                                    color = emblemFace,
-                                    shape = RoundedCornerShape(6.dp),
-                                    shadowElevation = 2.dp,
-                                    border = BorderStroke(1.5.dp, emblemBorder),
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Box(Modifier.fillMaxSize()) {
-                                        Text(
-                                            text = sym,
-                                            color = emblemText,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
-                                        Text(
-                                            text = pts.toString(),
-                                            color = emblemText,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 8.sp,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(end = 2.dp, bottom = 1.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
 
-                    // One-tap Primary CTA + Quick Play Customize button (Issue #53)
+                    // One-tap Primary CTA + Quick Play Customize button
                     val activeBand = AiDifficulty.Band.of(currentAiTier)
                     val activeBandLabel = AppLocalization.aiBandLabel(res, activeBand)
                     val activeLevelLabel = AppLocalization.aiLevelLabel(res, currentAiTier)
@@ -369,10 +500,10 @@ fun HomeScreen(
                                 onClick = { launchNewGame { onStartQuickPlay() } },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 58.dp)
+                                    .defaultMinSize(minHeight = 52.dp)
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     tr(R.string.home_quick_play_cta, activeBandLabel),
                                     style = MaterialTheme.typography.titleSmall,
@@ -383,7 +514,7 @@ fun HomeScreen(
                             }
                             FilledTonalIconButton(
                                 onClick = { showQuickPlayCustomizeDialog = true },
-                                modifier = Modifier.size(58.dp)
+                                modifier = Modifier.size(52.dp)
                             ) {
                                 Icon(
                                     AppIcons.Tune,
@@ -393,50 +524,65 @@ fun HomeScreen(
                         }
                         Text(
                             text = quickPlaySummaryText(uiState, viewModel),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Spacious 2x2 Computer Skill selector covering all 12 levels in 4 clear bands
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Clean single-row 4-band Computer Skill segmented selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             tr(R.string.home_computer_skill_heading, activeLevelLabel),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        val bandRows = listOf(
-                            listOf(AiDifficulty.Band.EASY, AiDifficulty.Band.MEDIUM),
-                            listOf(AiDifficulty.Band.HARD, AiDifficulty.Band.EXPERT)
+                        val bands = listOf(
+                            AiDifficulty.Band.EASY,
+                            AiDifficulty.Band.MEDIUM,
+                            AiDifficulty.Band.HARD,
+                            AiDifficulty.Band.EXPERT
                         )
-                        for (row in bandRows) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                for (band in row) {
+                                for (band in bands) {
                                     val selected = activeBand == band
                                     val bandLabel = AppLocalization.aiBandLabel(res, band)
-                                    if (selected) {
-                                        FilledTonalButton(
-                                            onClick = { viewModel.setQuickAiDifficulty(band.presetLevel) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                    Surface(
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 42.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable { viewModel.setQuickAiDifficulty(band.presetLevel) }
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                                         ) {
-                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(bandLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = { viewModel.setQuickAiDifficulty(band.presetLevel) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                                        ) {
-                                            Text(bandLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                text = bandLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -445,7 +591,9 @@ fun HomeScreen(
                         Text(
                             activeLevelSummary,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -491,7 +639,7 @@ fun HomeScreen(
                     modifier = Modifier.semantics { heading() }
                 )
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(featuredPresets, key = { it.id.name }) { preset ->
@@ -501,33 +649,46 @@ fun HomeScreen(
                                 width = if (isActive) 2.dp else 1.dp,
                                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                             ),
-                            modifier = Modifier.width(220.dp)
+                            colors = CardDefaults.outlinedCardColors(
+                                containerColor = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier
+                                .width(196.dp)
+                                .clickable { viewModel.applyRulesetPreset(preset) }
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = AppLocalization.presetTitle(res, preset.id),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    RuleSpecPill(tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight))
-                                    RuleSpecPill(AppLocalization.topologyLabel(res, preset.ruleset.topology))
-                                }
-                                FilledTonalButton(
-                                    onClick = { viewModel.applyRulesetPreset(preset) },
-                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (isActive) tr(R.string.home_active_badge) else tr(R.string.preset_apply_btn),
+                                        text = AppLocalization.presetTitle(res, preset.id),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (isActive) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = tr(R.string.home_active_badge),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = "${tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, preset.ruleset.topology)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -599,11 +760,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
                                 launchNewGame {
@@ -611,7 +768,7 @@ fun HomeScreen(
                                     onResumeMatch()
                                 }
                             },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text(
                                 if (dailyDoneToday) tr(R.string.home_daily_done_btn) else tr(R.string.home_daily_play_btn),
@@ -619,33 +776,38 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        OutlinedButton(
-                            onClick = {
-                                launchNewGame {
-                                    viewModel.startSolitaireMatch()
-                                    onResumeMatch()
-                                }
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                tr(R.string.home_solitaire_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.startDuplicateMatch(currentAiTier)
-                                onOpenDuplicate()
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Text(
-                                tr(R.string.dup_home_btn),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            OutlinedButton(
+                                onClick = {
+                                    launchNewGame {
+                                        viewModel.startSolitaireMatch()
+                                        onResumeMatch()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(
+                                    tr(R.string.home_solitaire_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.startDuplicateMatch(currentAiTier)
+                                    onOpenDuplicate()
+                                },
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(
+                                    tr(R.string.dup_home_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -690,31 +852,38 @@ fun HomeScreen(
                             .height(7.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
-                    // 12 compact level badges (1..12)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        for (lvl in 1..12) {
-                            val beaten = lvl in ladder.beatenLevels
-                            Surface(
-                                color = if (beaten) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(6.dp),
-                                border = if (lvl == ladder.nextTargetLevel && !ladder.isAllCleared) {
-                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                                } else null,
-                                modifier = Modifier.clickable {
-                                    launchNewGame { onQuickPlayVsComputer(lvl) }
-                                }
+                    // Clean 6x2 grid of level badges (1..12)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (rowLevels in listOf(1..6, 7..12)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = if (beaten) "✓$lvl" else "$lvl",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (beaten || lvl == ladder.nextTargetLevel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (beaten) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
+                                for (lvl in rowLevels) {
+                                    val beaten = lvl in ladder.beatenLevels
+                                    Surface(
+                                        color = if (beaten) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = if (lvl == ladder.nextTargetLevel && !ladder.isAllCleared) {
+                                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                        } else null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 38.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { launchNewGame { onQuickPlayVsComputer(lvl) } }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = if (beaten) "✓$lvl" else "$lvl",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (beaten || lvl == ladder.nextTargetLevel) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (beaten) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -939,7 +1108,15 @@ fun HomeScreen(
 
     @Composable
     fun RulesetsSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val orderedRulesets = remember(uiState.savedRulesets, uiState.activeRuleset.id) {
+            uiState.savedRulesets.sortedByDescending { it.id == uiState.activeRuleset.id }
+        }
+        val displayedRulesets = if (showAllRulesets || orderedRulesets.size <= 2) {
+            orderedRulesets
+        } else {
+            orderedRulesets.take(2)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -956,8 +1133,8 @@ fun HomeScreen(
                         viewModel.selectRuleset(Ruleset.classic(uiState.installedLexicons.take(1)))
                         onOpenRulesetEditor()
                     },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -965,32 +1142,57 @@ fun HomeScreen(
                 }
             }
 
-            for (r in uiState.savedRulesets) {
+            for (r in displayedRulesets) {
                 val isSelected = uiState.activeRuleset.id == r.id
                 val bonusLabel = AppLocalization.bonusLayoutPillLabel(res, r.bonusLayout.kind)
+                val specParts = buildList {
+                    add(tr(R.string.home_spec_board, r.boardWidth, r.boardHeight))
+                    add(AppLocalization.topologyLabel(res, r.topology))
+                    add(tr(R.string.home_spec_tiles, r.rackSize))
+                    add(bonusLabel)
+                    if (r.matchClock.mode != MatchClockMode.NONE) {
+                        add(
+                            if (r.matchClock.mode == MatchClockMode.PER_TURN) tr(R.string.home_spec_per_turn, r.matchClock.perTurnSeconds)
+                            else tr(R.string.home_spec_chess_clock, r.matchClock.chessTotalSeconds / 60)
+                        )
+                    }
+                }.joinToString(" • ")
+
                 OutlinedCard(
                     border = BorderStroke(
-                        width = if (isSelected) 2.5.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    colors = CardDefaults.outlinedCardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.selectRuleset(r) }
                 ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = tr(R.string.home_active_badge),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                                 Text(
                                     r.name,
                                     fontWeight = FontWeight.Bold,
@@ -1008,88 +1210,52 @@ fun HomeScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                         )
                                     }
                                 }
                             }
-                            if (isSelected) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        tr(R.string.home_active_badge),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            }
+                            Text(
+                                text = specParts,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-
-                        // Visual spec pills
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        IconButton(
+                            onClick = {
+                                viewModel.selectRuleset(r)
+                                onOpenRulesetEditor()
+                            },
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            RuleSpecPill(tr(R.string.home_spec_board, r.boardWidth, r.boardHeight))
-                            RuleSpecPill(AppLocalization.topologyLabel(res, r.topology))
-                            RuleSpecPill(tr(R.string.home_spec_tiles, r.rackSize))
-                            RuleSpecPill(bonusLabel)
-                            if (r.matchClock.mode != MatchClockMode.NONE) {
-                                RuleSpecPill(
-                                    if (r.matchClock.mode == MatchClockMode.PER_TURN) tr(R.string.home_spec_per_turn, r.matchClock.perTurnSeconds)
-                                    else tr(R.string.home_spec_chess_clock, r.matchClock.chessTotalSeconds / 60)
-                                )
-                            }
+                            Icon(
+                                if (r.isBuiltIn) AppIcons.ContentCopy else Icons.Default.Edit,
+                                contentDescription = if (r.isBuiltIn) tr(R.string.home_copy_customize) else tr(R.string.action_edit)
+                            )
                         }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (r.isBuiltIn) {
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.selectRuleset(r)
-                                        onOpenRulesetEditor()
-                                    },
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.home_copy_customize))
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.selectRuleset(r)
-                                        onOpenRulesetEditor()
-                                    },
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.action_edit))
-                                }
-                                OutlinedButton(
-                                    onClick = { pendingDeleteRuleset = r },
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.action_delete))
-                                }
+                        if (!r.isBuiltIn) {
+                            IconButton(
+                                onClick = { pendingDeleteRuleset = r },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = tr(R.string.action_delete))
                             }
                         }
                     }
+                }
+            }
+
+            if (orderedRulesets.size > 2) {
+                TextButton(
+                    onClick = { showAllRulesets = !showAllRulesets },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                ) {
+                    Text(
+                        if (showAllRulesets) tr(R.string.saved_games_show_fewer)
+                        else tr(R.string.saved_games_show_all, orderedRulesets.size)
+                    )
                 }
             }
         }
@@ -1269,11 +1435,21 @@ fun HomeScreen(
             HomeActionTile(
                 icon = Icons.Default.Settings,
                 title = tr(R.string.home_settings),
-                subtitle = "${uiState.profile.displayName} • ${tr(R.string.pgs_section_title)}",
+                subtitle = if (isGuestMode) {
+                    "${uiState.profile.displayName} • ${tr(R.string.guest_mode_badge)}"
+                } else {
+                    uiState.authenticatedEmail?.takeIf { it.isNotBlank() } ?: uiState.profile.displayName
+                },
                 highContrast = highContrast,
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (isGuestMode) {
+                GuestDisabledFeaturesCard(
+                    onRequestSignIn = onRequestSignIn,
+                    testTagPrefix = "tools"
+                )
+            }
         }
     }
 
@@ -1288,19 +1464,143 @@ fun HomeScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(tr(R.string.app_name), fontWeight = FontWeight.Bold) },
+                    title = {
+                        Text(
+                            tr(R.string.app_name),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     actions = {
-                        // Quick one-tap Display & Text Size dialog right on Home for low-vision users
-                        TextButton(
+                        Box {
+                            IconButton(
+                                onClick = { showAccountMenu = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("home_account_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isGuestMode) Icons.Default.Lock else Icons.Default.AccountCircle,
+                                    contentDescription = tr(R.string.home_menu_a11y),
+                                    tint = if (isGuestMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showAccountMenu,
+                                onDismissRequest = { showAccountMenu = false },
+                                modifier = Modifier.widthIn(min = 260.dp, max = 320.dp)
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = if (isGuestMode) tr(R.string.guest_mode_badge) else uiState.profile.displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (isGuestMode) {
+                                                    tr(R.string.guest_account_status)
+                                                } else {
+                                                    uiState.authenticatedEmail ?: tr(R.string.settings_signed_in_as)
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountCircle,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showAccountMenu = false
+                                        onOpenSettings()
+                                    }
+                                )
+                                HorizontalDivider()
+                                if (isGuestMode) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = tr(R.string.guest_disabled_cloud_rooms),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Lock, contentDescription = null)
+                                        },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = tr(R.string.guest_disabled_cloud_backup),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Lock, contentDescription = null)
+                                        },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = tr(R.string.auth_sign_in_google),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.AccountCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("menu_sign_in_item"),
+                                        onClick = {
+                                            showAccountMenu = false
+                                            onRequestSignIn()
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.conn_firebase_online)) },
+                                        leadingIcon = { Icon(AppIcons.CloudUpload, contentDescription = null) },
+                                        onClick = {
+                                            showAccountMenu = false
+                                            onOpenLobby()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.home_settings)) },
+                                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                        onClick = {
+                                            showAccountMenu = false
+                                            onOpenSettings()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
                             onClick = { showQuickDisplayDialog = true },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(AppIcons.TextFields, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.home_display_btn))
+                            Icon(AppIcons.TextFields, contentDescription = tr(R.string.home_display_btn))
                         }
                         IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Settings, tr(R.string.home_settings))
+                            Icon(Icons.Default.Settings, contentDescription = tr(R.string.home_settings))
                         }
                     }
                 )
@@ -1591,136 +1891,5 @@ fun HomeScreen(
     }
 }
 
-@Composable
-private fun HomeActionTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    highContrast: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedCard(
-        border = BorderStroke(
-            width = if (highContrast) 2.dp else 1.dp,
-            color = MaterialTheme.colorScheme.outline
-        ),
-        modifier = modifier
-            .defaultMinSize(minHeight = 96.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
 
-@Composable
-private fun StatMetricTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun RuleSpecPill(label: String) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun HomeTipRow(
-    icon: ImageVector,
-    text: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(18.dp)
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
 

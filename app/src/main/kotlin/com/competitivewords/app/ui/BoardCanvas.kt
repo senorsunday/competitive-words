@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -106,6 +107,7 @@ internal fun BoardControlsBar(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onResetZoom: () -> Unit,
+    onFocusLastPlay: (() -> Unit)? = null,
     onShuffleRack: (() -> Unit)? = null,
     rackSortLabel: String? = null,
     onCycleRackSort: (() -> Unit)? = null,
@@ -118,39 +120,53 @@ internal fun BoardControlsBar(
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (showZoomControls) {
+        if (showZoomControls || onFocusLastPlay != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                FilledTonalIconButton(
-                    onClick = onZoomOut,
-                    enabled = scale > 1.01f,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(AppIcons.Remove, contentDescription = tr(R.string.match_a11y_zoom_out), modifier = Modifier.size(22.dp))
-                }
-                Text(
-                    "$pct%",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                FilledTonalIconButton(
-                    onClick = onZoomIn,
-                    enabled = scale < 7.9f,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = tr(R.string.match_a11y_zoom_in), modifier = Modifier.size(22.dp))
-                }
-                if (isZoomedOrPanned) {
+                if (showZoomControls) {
                     FilledTonalIconButton(
-                        onClick = onResetZoom,
-                        modifier = Modifier.size(48.dp)
+                        onClick = onZoomOut,
+                        enabled = scale > 1.01f,
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(AppIcons.CenterFocusStrong, contentDescription = tr(R.string.match_a11y_reset_zoom), modifier = Modifier.size(22.dp))
+                        Icon(AppIcons.Remove, contentDescription = tr(R.string.match_a11y_zoom_out), modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        "$pct%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FilledTonalIconButton(
+                        onClick = onZoomIn,
+                        enabled = scale < 7.9f,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = tr(R.string.match_a11y_zoom_in), modifier = Modifier.size(20.dp))
+                    }
+                    if (isZoomedOrPanned) {
+                        FilledTonalIconButton(
+                            onClick = onResetZoom,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(AppIcons.CenterFocusStrong, contentDescription = tr(R.string.match_a11y_reset_zoom), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                if (onFocusLastPlay != null) {
+                    FilledTonalIconButton(
+                        onClick = onFocusLastPlay,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            AppIcons.MyLocation,
+                            contentDescription = tr(R.string.match_a11y_reset_zoom),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -158,25 +174,25 @@ internal fun BoardControlsBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (onShuffleRack != null) {
                 FilledTonalIconButton(
                     onClick = onShuffleRack,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(22.dp))
+                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(20.dp))
                 }
             }
             if (onCycleRackSort != null && rackSortLabel != null) {
                 OutlinedButton(
                     onClick = onCycleRackSort,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 38.dp)
                 ) {
-                    Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(rackSortLabel, style = MaterialTheme.typography.labelMedium)
+                    Text(rackSortLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (cursorAxis != null && onToggleDirection != null) {
@@ -187,16 +203,21 @@ internal fun BoardControlsBar(
                         width = if (highContrast) 2.5.dp else 1.5.dp,
                         color = MaterialTheme.colorScheme.primary
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 38.dp)
                 ) {
                     Icon(
-                        imageVector = if (isHorizontal) Icons.Default.ArrowForward else AppIcons.ArrowDownward,
+                        imageVector = if (isHorizontal) Icons.AutoMirrored.Filled.ArrowForward else AppIcons.ArrowDownward,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isHorizontal) tr(R.string.label_across) else tr(R.string.label_down))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (isHorizontal) tr(R.string.label_across) else tr(R.string.label_down),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -208,7 +229,8 @@ internal fun SeatScoreCard(
     match: MatchState,
     seat: PlayerSeat,
     highContrast: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val isActive = seat.seatIndex == match.activeSeatIndex && match.status == MatchStatus.IN_PROGRESS
     val score = match.scores[seat.seatIndex] ?: 0
@@ -222,7 +244,7 @@ internal fun SeatScoreCard(
 
     OutlinedCard(
         modifier = modifier.semantics(mergeDescendants = true) { contentDescription = desc },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
         border = BorderStroke(
             width = if (isActive) (if (highContrast) 3.dp else 2.dp) else 1.dp,
             color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -231,36 +253,33 @@ internal fun SeatScoreCard(
             containerColor = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
         )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = roleLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        if (compact) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 if (isActive) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.match_turn_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.size(8.dp)
+                    ) {}
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr(R.string.unit_pts, score), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = roleLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 104.dp)
+                )
+                Text(
+                    text = score.toString(),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
                 if (match.ruleset.matchClock.mode != MatchClockMode.NONE && clockMs != null) {
                     val isLowTime = clockMs <= 15_000L
                     Surface(
@@ -271,31 +290,87 @@ internal fun SeatScoreCard(
                         },
                         shape = RoundedCornerShape(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        Text(
+                            text = AppLocalization.formatClockMillis(clockMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                isLowTime -> MaterialTheme.colorScheme.onError
+                                isActive -> MaterialTheme.colorScheme.onSecondary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = roleLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isActive) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(6.dp)
                         ) {
-                            Icon(
-                                imageVector = AppIcons.Timer,
-                                contentDescription = null,
-                                tint = when {
-                                    isLowTime -> MaterialTheme.colorScheme.onError
-                                    isActive -> MaterialTheme.colorScheme.onSecondary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(13.dp)
-                            )
                             Text(
-                                text = AppLocalization.formatClockMillis(clockMs),
-                                style = MaterialTheme.typography.labelMedium,
+                                text = tr(R.string.match_turn_badge),
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = when {
-                                    isLowTime -> MaterialTheme.colorScheme.onError
-                                    isActive -> MaterialTheme.colorScheme.onSecondary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr(R.string.unit_pts, score), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (match.ruleset.matchClock.mode != MatchClockMode.NONE && clockMs != null) {
+                        val isLowTime = clockMs <= 15_000L
+                        Surface(
+                            color = when {
+                                isLowTime -> MaterialTheme.colorScheme.error
+                                isActive -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Timer,
+                                    contentDescription = null,
+                                    tint = when {
+                                        isLowTime -> MaterialTheme.colorScheme.onError
+                                        isActive -> MaterialTheme.colorScheme.onSecondary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = AppLocalization.formatClockMillis(clockMs),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        isLowTime -> MaterialTheme.colorScheme.onError
+                                        isActive -> MaterialTheme.colorScheme.onSecondary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -320,7 +395,8 @@ internal fun InteractiveBoardCanvas(
     lastPlayTurn: Int? = null,
     hintCoords: Set<Coord> = emptySet(),
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
-    onTapSquare: (Coord) -> Unit
+    onTapSquare: (Coord) -> Unit,
+    onDoubleTapSquare: ((Coord) -> Unit)? = null
 ) {
     val ghostMarginX = if (board.topology.wrapHorizontal) 1 else 0
     val ghostMarginY = if (board.topology.wrapVertical) 1 else 0
@@ -372,19 +448,35 @@ internal fun InteractiveBoardCanvas(
                     onTransform(zoomChange, panChange)
                 }
             }
-            .pointerInput(board.width, board.height, scale, pan) {
-                detectTapGestures { tap ->
-                    BoardCoordinateMapper.coordAtCanvasPoint(
-                        board = board,
-                        canvasWidth = size.width.toFloat(),
-                        canvasHeight = size.height.toFloat(),
-                        scale = scale,
-                        panX = pan.x,
-                        panY = pan.y,
-                        pointX = tap.x,
-                        pointY = tap.y
-                    )?.let(onTapSquare)
-                }
+            .pointerInput(board.width, board.height, scale, pan, onDoubleTapSquare != null) {
+                detectTapGestures(
+                    onDoubleTap = if (onDoubleTapSquare != null) {
+                        { tap ->
+                            BoardCoordinateMapper.coordAtCanvasPoint(
+                                board = board,
+                                canvasWidth = size.width.toFloat(),
+                                canvasHeight = size.height.toFloat(),
+                                scale = scale,
+                                panX = pan.x,
+                                panY = pan.y,
+                                pointX = tap.x,
+                                pointY = tap.y
+                            )?.let(onDoubleTapSquare)
+                        }
+                    } else null,
+                    onTap = { tap ->
+                        BoardCoordinateMapper.coordAtCanvasPoint(
+                            board = board,
+                            canvasWidth = size.width.toFloat(),
+                            canvasHeight = size.height.toFloat(),
+                            scale = scale,
+                            panX = pan.x,
+                            panY = pan.y,
+                            pointX = tap.x,
+                            pointY = tap.y
+                        )?.let(onTapSquare)
+                    }
+                )
             }
     ) {
         val baseCell = minOf(size.width / totalCols, size.height / totalRows)

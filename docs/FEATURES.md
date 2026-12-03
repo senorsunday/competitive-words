@@ -77,15 +77,16 @@ Every Match runs under an explicit, shareable **Ruleset** editable in `RulesetEd
 
 ## 4. Multiplayer & Zero-Install Local Wi-Fi Web Host
 
-Competitive Words supports **5 multiplayer & sharing workflows** with no central user accounts or mandatory cloud game servers:
+Competitive Words supports **6 multiplayer & sharing workflows** spanning cloud rooms, local browsers, offline proximity, and encrypted peer-to-peer sockets:
 
 | Mode | Transport | Best For |
 | :--- | :--- | :--- |
+| **Online Rooms (Cloud)** | Google Sign-In (Credential Manager) + Cloud Firestore rooms with 6-char codes & active lobby browser | Playing online anywhere with friends or rejoining live rooms |
+| **Local Wi-Fi Web Host** | Embedded HTTP/long-poll server (`LocalWebHostServer` + foreground service) | Mixed Android/iOS/laptop groups — guests scan a QR code and play in any browser with zero app install and live Board/Tile Theme sync |
 | **Pass-and-Play** | Local device + privacy handoff | Sharing a phone or tablet on the couch |
 | **Nearby Connections** | Bluetooth / Wi-Fi Direct (offline) | Nearby Android devices with no Wi-Fi router |
-| **LAN Discovery** | Android NSD (mDNS) + direct TCP | Same local Wi-Fi network |
-| **Internet P2P (WebRTC)** | WebRTC DataChannels + 6-char Room Code via stateless Go signaling server | Remote friends over the Internet |
-| **Local Wi-Fi Web Host** | Embedded HTTP/SSE server (`LocalWebHostServer` + foreground service) | Mixed Android/iOS/laptop groups — guests scan a QR code and play in any browser with zero app install and live Board Theme sync |
+| **LAN Discovery** | Android NSD (mDNS) + direct TCP | Same local Wi-Fi network without Play Services |
+| **Encrypted Internet P2P** | Pure-Kotlin `RemoteRelayTransport` + `DirectPeerLink` (ECDH P-256 + AES-256-GCM over stateless Go WebSocket relay or zero-server `CW2:` STUN/TCP/UDP invites) | Lightweight end-to-end encrypted P2P with 6-char Room Codes or zero-server invite codes |
 
 - **Trustless Mental Poker Tile Bag**: In P2P Matches, tiles are encrypted with commutative SRA cryptography so no peer (not even the host) can inspect undrawn tiles or rig draws.
 - **Cryptographic Turn Integrity**: Every Player Profile holds a local RFC 8032 Ed25519 keypair to sign Turns and verify peers across Matches.

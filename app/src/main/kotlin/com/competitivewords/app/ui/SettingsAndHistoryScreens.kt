@@ -1,9 +1,12 @@
 package com.competitivewords.app.ui
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.competitivewords.app.firebase.CloudTurnNotificationManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -74,7 +79,7 @@ fun LexiconManagerScreen(
                 title = { Text(tr(R.string.lexicon_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 }
             )
@@ -192,7 +197,7 @@ fun MatchHistoryScreen(
                 title = { Text(tr(R.string.history_title, uiState.matchHistory.size)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 }
             )
@@ -305,11 +310,12 @@ fun ProfileAndSettingsScreen(
     onOpenLexicons: () -> Unit,
     onOpenPlayGamesAchievements: () -> Unit = {},
     onOpenPlayGamesLeaderboards: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onRequestSignIn: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var displayName by remember(uiState.profile.displayName) { mutableStateOf(uiState.profile.displayName) }
     var signalingUrl by remember { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
-    var turnUrl by remember { mutableStateOf(uiState.networkSettings.turnUrl) }
     var showAdvancedTechnical by remember { mutableStateOf(false) }
     var showQuickPlayDialog by remember { mutableStateOf(false) }
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
@@ -341,7 +347,7 @@ fun ProfileAndSettingsScreen(
                 title = { Text(tr(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 }
             )
@@ -356,6 +362,87 @@ fun ProfileAndSettingsScreen(
                         .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Online Google Account / Guest Mode Card
+                    val isSignedIn = uiState.authenticatedUid.isNotBlank()
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSignedIn) Icons.Default.AccountCircle else Icons.Default.Lock,
+                                        contentDescription = tr(R.string.settings_account_heading),
+                                        tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = uiState.profile.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (isSignedIn) {
+                                                uiState.authenticatedEmail ?: tr(R.string.settings_signed_in_as)
+                                            } else {
+                                                tr(R.string.guest_account_status)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (isSignedIn) {
+                                    OutlinedButton(
+                                        onClick = onSignOut,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("sign_out_button")
+                                    ) {
+                                        Text(tr(R.string.settings_sign_out_btn))
+                                    }
+                                }
+                            }
+                            if (!isSignedIn) {
+                                Text(
+                                    text = tr(R.string.guest_disabled_cloud_rooms),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = tr(R.string.guest_disabled_cloud_backup),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = onRequestSignIn,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_sign_in_button")
+                                ) {
+                                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.auth_sign_in_google))
+                                }
+                            }
+                        }
+                    }
+
                     // Prominent One-Tap Easy-Read / Senior Mode Card
                     ElevatedCard(
                         colors = CardDefaults.elevatedCardColors(
@@ -559,6 +646,37 @@ fun ProfileAndSettingsScreen(
                         Column {
                             Text(tr(R.string.settings_sound_title), fontWeight = FontWeight.SemiBold)
                             Text(tr(R.string.settings_sound_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    val notifContext = LocalContext.current
+                    val notifPermissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = granted))
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.enableTurnNotifications,
+                            onCheckedChange = { enable ->
+                                if (enable &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !CloudTurnNotificationManager.hasNotificationPermission(notifContext)
+                                ) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.updateAccessibilitySettings(a11y.copy(enableTurnNotifications = enable))
+                                }
+                            },
+                            modifier = Modifier.testTag("turn_notifications_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_turn_notif_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_turn_notif_desc), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -867,6 +985,141 @@ fun ProfileAndSettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (uiState.authenticatedUid.isNotBlank()) {
+                        ElevatedCard(
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.CloudUpload,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = uiState.authenticatedEmail?.takeIf { it.isNotBlank() } ?: uiState.profile.displayName,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val syncStatusText = when {
+                                            uiState.cloudBackupSyncing -> tr(R.string.fb_room_syncing_badge)
+                                            !uiState.cloudBackupError.isNullOrBlank() -> uiState.cloudBackupError
+                                            uiState.cloudBackupLastSyncedEpochMs != null -> tr(R.string.fb_room_synced_badge)
+                                            else -> tr(R.string.fb_room_synced_badge)
+                                        }
+                                        Text(
+                                            text = syncStatusText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (!uiState.cloudBackupError.isNullOrBlank()) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                            },
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (uiState.cloudBackupSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else if (uiState.cloudBackupLastSyncedEpochMs != null && uiState.cloudBackupError.isNullOrBlank()) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { viewModel.syncCloudBackupNow(showStatus = true) },
+                                        enabled = !uiState.cloudBackupSyncing,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(tr(R.string.pgs_cloud_save_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.restoreCloudBackupNow() },
+                                        enabled = !uiState.cloudBackupSyncing,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(tr(R.string.pgs_cloud_restore_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = tr(R.string.guest_disabled_cloud_backup),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = tr(R.string.guest_backup_disabled_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = onRequestSignIn,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("backup_sign_in_button")
+                                ) {
+                                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.auth_sign_in_google))
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1058,24 +1311,10 @@ fun ProfileAndSettingsScreen(
                                 val clean = raw.replace("\r", "").replace("\n", "").trim()
                                 signalingUrl = clean
                                 viewModel.updateNetworkSettings(
-                                    uiState.networkSettings.copy(signalingServerUrl = clean, turnUrl = turnUrl)
+                                    uiState.networkSettings.copy(signalingServerUrl = clean)
                                 )
                             },
                             label = { Text(tr(R.string.settings_signaling_url)) },
-                            supportingText = { Text(tr(R.string.settings_saved_auto)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = turnUrl,
-                            onValueChange = { raw ->
-                                val clean = raw.replace("\r", "").replace("\n", "").trim()
-                                turnUrl = clean
-                                viewModel.updateNetworkSettings(
-                                    uiState.networkSettings.copy(signalingServerUrl = signalingUrl, turnUrl = clean)
-                                )
-                            },
-                            label = { Text(tr(R.string.settings_turn_url)) },
                             supportingText = { Text(tr(R.string.settings_saved_auto)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()

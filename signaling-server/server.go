@@ -12,19 +12,20 @@ import (
 
 const (
 	MaxPeersPerRoom = 4
-	MaxMessageBytes = 64 * 1024
-	DefaultRoomTTL  = 10 * time.Minute
+	MaxMessageBytes = 256 * 1024
+	DefaultRoomTTL  = 60 * time.Minute
 	roomCodeChars   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Excludes ambiguous 0/O/1/I
 )
 
 type SignalEnvelope struct {
-	Type    string          `json:"type"`              // create_room | join_room | offer | answer | ice | room_created | room_joined | peer_joined | peer_left | error
-	Room    string          `json:"room,omitempty"`    // 6-char Room Code
-	PeerID  string          `json:"peerId,omitempty"`  // Sender's peer ID
-	Target  string          `json:"target,omitempty"`  // Destination peer ID for SDP/ICE
-	Payload json.RawMessage `json:"payload,omitempty"` // Opaque WebRTC SDP/ICE JSON
-	Peers   []string        `json:"peers,omitempty"`   // Peer IDs currently in room
-	Error   string          `json:"error,omitempty"`
+	Type         string          `json:"type"`                   // create_room | join_room | relay | offer | answer | ice | room_created | room_joined | peer_joined | peer_left | error
+	Room         string          `json:"room,omitempty"`         // 6-char Room Code
+	PeerID       string          `json:"peerId,omitempty"`       // Sender's peer ID
+	Target       string          `json:"target,omitempty"`       // Destination peer ID (empty broadcasts to room)
+	Payload      json.RawMessage `json:"payload,omitempty"`      // Opaque E2E-encrypted relay payload or legacy SDP/ICE JSON
+	Peers        []string        `json:"peers,omitempty"`        // Peer IDs currently in room
+	Capabilities []string        `json:"capabilities,omitempty"` // Server-supported features (e.g. ["relay"])
+	Error        string          `json:"error,omitempty"`
 }
 
 type room struct {
@@ -126,10 +127,11 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			currentRoom = code
 			currentPeerID = env.PeerID
 			s.sendEnvelope(conn, SignalEnvelope{
-				Type:   "room_created",
-				Room:   code,
-				PeerID: env.PeerID,
-				Peers:  []string{env.PeerID},
+				Type:         "room_created",
+				Room:         code,
+				PeerID:       env.PeerID,
+				Peers:        []string{env.PeerID},
+				Capabilities: []string{"relay"},
 			})
 
 		case "join_room":
@@ -149,10 +151,11 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			currentRoom = code
 			currentPeerID = env.PeerID
 			s.sendEnvelope(conn, SignalEnvelope{
-				Type:   "room_joined",
-				Room:   code,
-				PeerID: env.PeerID,
-				Peers:  existingPeers,
+				Type:         "room_joined",
+				Room:         code,
+				PeerID:       env.PeerID,
+				Peers:        existingPeers,
+				Capabilities: []string{"relay"},
 			})
 			for _, otherConn := range others {
 				s.sendEnvelope(otherConn, SignalEnvelope{
@@ -162,7 +165,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 
-		case "offer", "answer", "ice":
+		case "relay", "offer", "answer", "ice":
 			if currentRoom == "" || currentPeerID == "" {
 				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "must join a room first"})
 				continue

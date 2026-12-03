@@ -61,6 +61,9 @@ func TestSignalingRoomLifecycleRelayCapacityAndTTL(t *testing.T) {
 	if created.Type != "room_created" || len(created.Room) != 6 {
 		t.Fatalf("unexpected room_created: %+v", created)
 	}
+	if len(created.Capabilities) == 0 || created.Capabilities[0] != "relay" {
+		t.Fatalf("expected relay capability in room_created, got %+v", created.Capabilities)
+	}
 	roomCode := created.Room
 
 	// Peer 2 joins the room -> Peer 1 gets peer_joined, Peer 2 gets room_joined
@@ -75,12 +78,26 @@ func TestSignalingRoomLifecycleRelayCapacityAndTTL(t *testing.T) {
 	if joined2.Type != "room_joined" || len(joined2.Peers) != 2 {
 		t.Fatalf("unexpected room_joined: %+v", joined2)
 	}
+	if len(joined2.Capabilities) == 0 || joined2.Capabilities[0] != "relay" {
+		t.Fatalf("expected relay capability in room_joined, got %+v", joined2.Capabilities)
+	}
 	notified1 := mustRead(t, c1)
 	if notified1.Type != "peer_joined" || notified1.PeerID != "peer-2" {
 		t.Fatalf("expected peer_joined for peer-2, got %+v", notified1)
 	}
 
-	// Targeted SDP offer relay peer-1 -> peer-2
+	// Targeted E2E relay frame peer-1 -> peer-2
+	mustSend(t, c1, SignalEnvelope{
+		Type:    "relay",
+		Target:  "peer-2",
+		Payload: json.RawMessage(`{"cw_relay":true,"k":"d","b":"ciphertext"}`),
+	})
+	relayedAt2 := mustRead(t, c2)
+	if relayedAt2.Type != "relay" || relayedAt2.PeerID != "peer-1" || string(relayedAt2.Payload) != `{"cw_relay":true,"k":"d","b":"ciphertext"}` {
+		t.Fatalf("unexpected relayed frame: %+v", relayedAt2)
+	}
+
+	// Legacy targeted offer relay peer-1 -> peer-2 remains supported
 	mustSend(t, c1, SignalEnvelope{
 		Type:    "offer",
 		Target:  "peer-2",

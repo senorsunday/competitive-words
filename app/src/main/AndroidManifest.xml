@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Internet P2P (WebRTC + Signaling + On-demand Lexicon Packs) -->
+    <!-- Internet P2P (WebSocket Relay + Direct Sockets + On-demand Lexicon Packs) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -71,5 +72,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local Wi-Fi multiplayer game HTTP server" />
         </service>
+
+        <!-- Prevent PlayGamesInitProvider from executing Binder IPC on startup when
+             game_services_project_id is still a placeholder; CompetitiveWordsApplication
+             initializes PlayGamesSdk only when a real Play Console project ID is configured. -->
+        <provider
+            android:name="com.google.android.gms.games.provider.PlayGamesInitProvider"
+            android:authorities="${applicationId}.playgamesinitprovider"
+            android:enabled="false"
+            android:exported="false"
+            tools:node="replace" />
     </application>
 </manifest>

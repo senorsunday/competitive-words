@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -444,7 +445,7 @@ private fun BreakdownLetterChip(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun BagAndHistoryDialog(
     match: MatchState,
@@ -452,139 +453,148 @@ internal fun BagAndHistoryDialog(
     onDismiss: () -> Unit
 ) {
     val res = LocalAppResources.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
     val unseen = remember(match.board.placedTiles, match.racks, match.status, viewerSeatIndex) {
         TileBagTracker.computeUnseenTiles(match, viewerSeatIndex)
     }
     val namesBySeat = remember(match.seats) { match.seats.associate { it.seatIndex to it.displayName } }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(tr(R.string.match_bag_history_title), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                tr(R.string.match_bag_history_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    label = { Text(tr(R.string.match_tab_tile_bag, unseen.totalUnseen)) },
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                )
+                FilterChip(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    label = { Text(tr(R.string.match_tab_turn_history, match.turnHistory.size)) },
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        label = { Text(tr(R.string.match_tab_tile_bag, unseen.totalUnseen)) },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                    )
-                    FilterChip(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        label = { Text(tr(R.string.match_tab_turn_history, match.turnHistory.size)) },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 340.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (selectedTab == 0) {
-                        Text(
-                            text = if (match.status == MatchStatus.FINISHED) {
-                                tr(R.string.match_unseen_finished_summary, unseen.totalUnseen)
-                            } else {
-                                tr(R.string.match_unseen_summary, unseen.totalUnseen, unseen.bagCount, unseen.opponentRackCount)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val bagTileTheme = LocalAccessibilitySettings.current.tileTheme
-                            for (entry in unseen.entries) {
-                                val empty = entry.remainingCount == 0
-                                Surface(
-                                    color = if (empty) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                    else BoardPalette.tileFaceColor(bagTileTheme),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (empty) MaterialTheme.colorScheme.outlineVariant else BoardPalette.tileBorderColor(bagTileTheme)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = entry.symbol,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme),
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                        Text(
-                                            text = "×${entry.remainingCount}",
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme).copy(alpha = 0.8f),
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        if (match.turnHistory.isEmpty()) {
-                            Text(
-                                tr(R.string.match_history_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                if (selectedTab == 0) {
+                    Text(
+                        text = if (match.status == MatchStatus.FINISHED) {
+                            tr(R.string.match_unseen_finished_summary, unseen.totalUnseen)
                         } else {
-                            for (rec in match.turnHistory.asReversed()) {
-                                val actor = namesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
-                                val summaryText = when (val act = rec.action) {
-                                    is TurnAction.PlayWords -> {
-                                        val words = rec.formedWords.joinToString(" + ") { it.word }
-                                        res.getString(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
-                                    }
-                                    is TurnAction.TileSwap ->
-                                        res.getString(R.string.match_history_swap, rec.turnNumber, actor, act.tileIds.size)
-                                    is TurnAction.Pass ->
-                                        res.getString(R.string.match_history_pass, rec.turnNumber, actor)
-                                    is TurnAction.Resign ->
-                                        res.getString(R.string.match_history_resign, rec.turnNumber, actor)
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                            tr(R.string.match_unseen_summary, unseen.totalUnseen, unseen.bagCount, unseen.opponentRackCount)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val bagTileTheme = LocalAccessibilitySettings.current.tileTheme
+                        for (entry in unseen.entries) {
+                            val empty = entry.remainingCount == 0
+                            Surface(
+                                color = if (empty) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                else BoardPalette.tileFaceColor(bagTileTheme),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (empty) MaterialTheme.colorScheme.outlineVariant else BoardPalette.tileBorderColor(bagTileTheme)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = summaryText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        text = entry.symbol,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        text = "×${entry.remainingCount}",
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (empty) MaterialTheme.colorScheme.onSurfaceVariant else BoardPalette.tileTextColor(bagTileTheme).copy(alpha = 0.8f),
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 }
                             }
                         }
                     }
+                } else {
+                    if (match.turnHistory.isEmpty()) {
+                        Text(
+                            tr(R.string.match_history_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        for (rec in match.turnHistory.asReversed()) {
+                            val actor = namesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+                            val summaryText = when (val act = rec.action) {
+                                is TurnAction.PlayWords -> {
+                                    val words = rec.formedWords.joinToString(" + ") { it.word }
+                                    res.getString(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
+                                }
+                                is TurnAction.TileSwap ->
+                                    res.getString(R.string.match_history_swap, rec.turnNumber, actor, act.tileIds.size)
+                                is TurnAction.Pass ->
+                                    res.getString(R.string.match_history_pass, rec.turnNumber, actor)
+                                is TurnAction.Resign ->
+                                    res.getString(R.string.match_history_resign, rec.turnNumber, actor)
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = summaryText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
+
             Button(
                 onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minWidth = 100.dp, minHeight = 52.dp)
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
             ) { Text(tr(R.string.action_close)) }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -595,6 +605,7 @@ internal fun MatchSummaryDialog(
     isSoloVsAi: Boolean = false,
     coachingLoading: Boolean = false,
     missedPlay: MatchCoach.MissedPlayHighlight? = null,
+    missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList(),
     coachingEvaluated: Boolean = false,
     newlyUnlockedBadges: List<AchievementProgress> = emptyList(),
     activeSeries: BestOfSeriesState? = null,
@@ -763,40 +774,64 @@ internal fun MatchSummaryDialog(
                     NewlyUnlockedBadgesBanner(newlyUnlocked = newlyUnlockedBadges)
                 }
 
-                // Post-Game Coaching Tip (Solo Human-vs-AI matches)
+                // Post-Game Coaching Tips (Top 2-3 Best Missed Plays for Solo Human-vs-AI matches)
+                val resolvedMissed = if (missedPlays.isNotEmpty()) missedPlays else listOfNotNull(missedPlay)
                 if (isSoloVsAi && (coachingLoading || coachingEvaluated)) {
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("match_summary_missed_plays_card")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                AppIcons.Lightbulb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = when {
-                                    coachingLoading -> tr(R.string.match_coach_analyzing)
-                                    missedPlay != null -> tr(
-                                        R.string.match_coach_missed_play,
-                                        missedPlay.turnNumber,
-                                        missedPlay.bestWords.joinToString(" + "),
-                                        missedPlay.bestScore,
-                                        missedPlay.pointsMissed
-                                    )
-                                    else -> tr(R.string.match_coach_great_game)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.Lightbulb,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        coachingLoading -> tr(R.string.match_coach_analyzing)
+                                        resolvedMissed.isNotEmpty() -> tr(R.string.match_coach_top_missed_heading)
+                                        else -> tr(R.string.match_coach_great_game)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                            if (!coachingLoading && resolvedMissed.isNotEmpty()) {
+                                resolvedMissed.forEach { mp ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = tr(
+                                                R.string.match_coach_missed_play,
+                                                mp.turnNumber,
+                                                mp.bestWords.joinToString(" + "),
+                                                mp.bestScore,
+                                                mp.pointsMissed
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

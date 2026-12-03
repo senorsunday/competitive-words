@@ -1,0 +1,339 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny catch-all rule
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasOnly(['uid', 'displayName', 'peerId', 'avatarColorHex', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['uid', 'displayName', 'peerId', 'avatarColorHex', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.peerId is string && data.peerId.size() >= 1 && data.peerId.size() <= 128
+        && data.avatarColorHex is int
+        && data.createdAt is timestamp
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserBackup(data, userId) {
+      return data.keys().hasOnly([
+          'uid', 'schemaVersion', 'payloadJson', 'summaryLabel',
+          'matchesPlayed', 'wins', 'customRulesetCount', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'schemaVersion', 'payloadJson', 'summaryLabel',
+          'matchesPlayed', 'wins', 'customRulesetCount', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 350000
+        && data.summaryLabel is string && data.summaryLabel.size() <= 160
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.customRulesetCount is int && data.customRulesetCount >= 0 && data.customRulesetCount <= 500
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasOnly([
+          'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
+          'rulesetName', 'boardWidth', 'boardHeight', 'languageCode',
+          'matchId', 'memberUids', 'members', 'createdAt', 'updatedAt',
+          'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'rematchCount'
+        ])
+        && data.keys().hasAll([
+          'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
+          'rulesetName', 'boardWidth', 'boardHeight', 'languageCode',
+          'matchId', 'memberUids', 'members', 'createdAt', 'updatedAt'
+        ])
+        && data.roomCode is string && data.roomCode.matches('^[A-Z0-9]{6}$')
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.status in ['WAITING', 'IN_PROGRESS', 'FINISHED']
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4
+        && data.rulesetName is string && data.rulesetName.size() >= 1 && data.rulesetName.size() <= 80
+        && data.boardWidth is int && data.boardWidth >= 5 && data.boardWidth <= 31
+        && data.boardHeight is int && data.boardHeight >= 5 && data.boardHeight <= 31
+        && data.languageCode is string && data.languageCode.size() >= 1 && data.languageCode.size() <= 20
+        && data.matchId is string && data.matchId.size() <= 80
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 4
+        && data.memberUids.size() <= data.maxPlayers
+        && data.members is list
+        && data.members.size() == data.memberUids.size()
+        && data.hostUid in data.memberUids
+        && (!('activeTurnUid' in data) || (data.activeTurnUid is string && data.activeTurnUid.size() <= 128))
+        && (!('activeTurnName' in data) || (data.activeTurnName is string && data.activeTurnName.size() <= 40))
+        && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000))
+        && (!('scoresSummary' in data) || (data.scoresSummary is string && data.scoresSummary.size() <= 200))
+        && (!('rematchCount' in data) || (data.rematchCount is int && data.rematchCount >= 0 && data.rematchCount <= 1000))
+        && data.createdAt is timestamp
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberEntry(m) {
+      return m is map
+        && m.keys().hasOnly(['uid', 'peerId', 'displayName', 'ready'])
+        && m.keys().hasAll(['uid', 'peerId', 'displayName', 'ready'])
+        && m.uid is string && m.uid.size() >= 1 && m.uid.size() <= 128
+        && m.peerId is string && m.peerId.size() >= 1 && m.peerId.size() <= 128
+        && m.displayName is string && m.displayName.size() >= 1 && m.displayName.size() <= 40
+        && m.ready is bool;
+    }
+
+    function isValidRoomSnapshot(data) {
+      return data.keys().hasOnly([
+          'matchId', 'turnNumber', 'activeTurnUid', 'activeTurnName',
+          'status', 'scoresSummary', 'snapshotJson', 'memberUids',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'matchId', 'turnNumber', 'activeTurnUid', 'activeTurnName',
+          'status', 'scoresSummary', 'snapshotJson', 'memberUids',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80
+        && data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000
+        && data.activeTurnUid is string && data.activeTurnUid.size() <= 128
+        && data.activeTurnName is string && data.activeTurnName.size() <= 40
+        && data.status in ['IN_PROGRESS', 'PAUSED_DISCONNECTED', 'FINISHED']
+        && data.scoresSummary is string && data.scoresSummary.size() <= 200
+        && data.snapshotJson is string && data.snapshotJson.size() >= 2 && data.snapshotJson.size() <= 300000
+        && data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 4
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoomMessage(data) {
+      return data.keys().hasOnly([
+          'senderUid', 'senderPeerId', 'targetPeerId', 'messageType',
+          'clientSeq', 'memberUids', 'payload', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'senderUid', 'senderPeerId', 'targetPeerId', 'messageType',
+          'clientSeq', 'memberUids', 'payload', 'createdAt'
+        ])
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderPeerId is string && data.senderPeerId.size() >= 1 && data.senderPeerId.size() <= 128
+        && data.targetPeerId is string && data.targetPeerId.size() <= 128
+        && data.messageType in [
+          'hello', 'ruleset', 'mp_shuffle', 'mp_lock', 'mp_draw',
+          'mp_swap_rm', 'mp_swap_sh', 'mp_swap_lk', 'turn',
+          'resign', 'ov_prop', 'ov_vote', 'end_reveal'
+        ]
+        && data.clientSeq is int && data.clientSeq >= 1
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
+        && data.payload is map && data.payload.keys().size() >= 1 && data.payload.keys().size() <= 40
+        && isValidTimestamp(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == userId
+        && isValidTimestamp(request.resource.data.createdAt);
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'peerId', 'avatarColorHex', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+
+      match /backups/{backupId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(backupId)
+          && isValidUserBackup(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && (
+        request.auth.uid in resource.data.memberUids ||
+        resource.data.status == 'WAITING'
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.memberUids ||
+        (resource.data.status == 'WAITING' && request.query.limit <= 20)
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(roomId)
+        && isValidRoom(request.resource.data)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'WAITING'
+        && request.resource.data.matchId == ''
+        && request.resource.data.memberUids.size() == 1
+        && request.resource.data.memberUids[0] == request.auth.uid
+        && request.resource.data.members.size() == 1
+        && isValidMemberEntry(request.resource.data.members[0])
+        && request.resource.data.members[0].uid == request.auth.uid
+        && isValidTimestamp(request.resource.data.createdAt);
+
+      allow update: if isSignedIn()
+        && isValidId(roomId)
+        && isValidRoom(request.resource.data)
+        && request.resource.data.hostUid == resource.data.hostUid
+        && request.resource.data.roomCode == resource.data.roomCode
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          // Action 1: Join a WAITING room
+          (
+            resource.data.status == 'WAITING'
+            && !(request.auth.uid in resource.data.memberUids)
+            && resource.data.memberUids.size() < resource.data.maxPlayers
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members', 'updatedAt'])
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+            && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+            && request.auth.uid in request.resource.data.memberUids
+            && request.resource.data.members.size() == resource.data.members.size() + 1
+            && request.resource.data.members.hasAll(resource.data.members)
+            && isValidMemberEntry(request.resource.data.members[resource.data.members.size()])
+            && request.resource.data.members[resource.data.members.size()].uid == request.auth.uid
+          )
+          ||
+          // Action 2: Non-host member leaves a WAITING room
+          (
+            resource.data.status == 'WAITING'
+            && request.auth.uid in resource.data.memberUids
+            && request.auth.uid != resource.data.hostUid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members', 'updatedAt'])
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+            && resource.data.memberUids.hasAll(request.resource.data.memberUids)
+            && !(request.auth.uid in request.resource.data.memberUids)
+            && request.resource.data.members.size() == resource.data.members.size() - 1
+            && resource.data.members.hasAll(request.resource.data.members)
+          )
+          ||
+          // Action 3: Host updates WAITING room ruleset or starts the match (WAITING -> IN_PROGRESS)
+          (
+            resource.data.status == 'WAITING'
+            && request.auth.uid == resource.data.hostUid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'matchId', 'rulesetName', 'boardWidth', 'boardHeight',
+              'languageCode', 'maxPlayers', 'activeTurnUid', 'activeTurnName',
+              'turnNumber', 'scoresSummary', 'updatedAt'
+            ])
+            && (
+              request.resource.data.status == 'WAITING'
+              || (
+                request.resource.data.status == 'IN_PROGRESS'
+                && resource.data.memberUids.size() >= 2
+                && request.resource.data.matchId.size() >= 1
+              )
+              || request.resource.data.status == 'FINISHED'
+            )
+          )
+          ||
+          // Action 4: Any joined member updates async turn progress or marks an IN_PROGRESS match FINISHED
+          (
+            resource.data.status == 'IN_PROGRESS'
+            && request.auth.uid in resource.data.memberUids
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'updatedAt'
+            ])
+            && request.resource.data.status in ['IN_PROGRESS', 'FINISHED']
+          )
+          ||
+          // Action 5: One-tap cloud rematch (FINISHED -> IN_PROGRESS with a brand-new matchId)
+          (
+            resource.data.status == 'FINISHED'
+            && request.auth.uid in resource.data.memberUids
+            && resource.data.memberUids.size() >= 2
+            && request.resource.data.status == 'IN_PROGRESS'
+            && request.resource.data.matchId.size() >= 1
+            && request.resource.data.matchId != resource.data.matchId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'matchId', 'activeTurnUid', 'activeTurnName',
+              'turnNumber', 'scoresSummary', 'rematchCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && request.auth.uid == resource.data.hostUid
+        && resource.data.status == 'WAITING';
+
+      match /snapshots/{snapshotId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(snapshotId)
+          && isValidRoomSnapshot(request.resource.data)
+          && request.resource.data.updatedByUid == request.auth.uid
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
+          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(snapshotId)
+          && isValidRoomSnapshot(request.resource.data)
+          && request.resource.data.updatedByUid == request.auth.uid
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
+          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && (
+            (request.resource.data.matchId == resource.data.matchId && request.resource.data.turnNumber >= resource.data.turnNumber)
+            || (
+              request.resource.data.matchId != resource.data.matchId
+              && request.resource.data.matchId == get(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
+              && request.resource.data.turnNumber == 0
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidRoomMessage(request.resource.data)
+          && request.resource.data.senderUid == request.auth.uid
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'FINISHED'
+          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

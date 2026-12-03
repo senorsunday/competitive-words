@@ -240,6 +240,7 @@ object AppLocalization {
     }
 
     fun connectionModeLabel(res: Resources, mode: ConnectionMode): String = when (mode) {
+        ConnectionMode.FIREBASE_CLOUD -> res.getString(R.string.conn_firebase_online)
         ConnectionMode.PASS_AND_PLAY -> res.getString(R.string.conn_pass_play)
         ConnectionMode.LOCAL_WEB_HOST -> res.getString(R.string.conn_web_browser)
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room)
@@ -248,6 +249,7 @@ object AppLocalization {
     }
 
     fun connectionModeDesc(res: Resources, mode: ConnectionMode): String = when (mode) {
+        ConnectionMode.FIREBASE_CLOUD -> res.getString(R.string.conn_firebase_online_desc)
         ConnectionMode.PASS_AND_PLAY -> res.getString(R.string.conn_pass_play_desc)
         ConnectionMode.LOCAL_WEB_HOST -> res.getString(R.string.conn_web_browser_desc)
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room_desc)

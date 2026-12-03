@@ -8,11 +8,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -31,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
+import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.ThemePreference
@@ -50,7 +54,8 @@ fun LobbyScreen(
     uiState: AppUiState,
     viewModel: AppViewModel,
     onBack: () -> Unit,
-    onMatchStarted: () -> Unit
+    onMatchStarted: () -> Unit,
+    onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
     var joinCodeInput by remember { mutableStateOf("") }
@@ -58,8 +63,23 @@ fun LobbyScreen(
     var showManualInviteFallback by remember { mutableStateOf(false) }
     var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
     var showCapacityWarning by remember { mutableStateOf(false) }
+    var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+
+    val activeFbRoom = uiState.activeFirebaseRoom
+    val activeMatchId = uiState.activeMatch?.matchId
+    LaunchedEffect(activeFbRoom?.status, activeFbRoom?.matchId, activeMatchId) {
+        if (activeFbRoom != null &&
+            activeFbRoom.status == RoomStatus.IN_PROGRESS &&
+            !activeMatchId.isNullOrBlank() &&
+            activeMatchId == activeFbRoom.matchId &&
+            navigatedToOnlineMatchId != activeMatchId
+        ) {
+            navigatedToOnlineMatchId = activeMatchId
+            onMatchStarted()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -67,7 +87,7 @@ fun LobbyScreen(
                 title = { Text(tr(R.string.lobby_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 }
             )
@@ -79,21 +99,29 @@ fun LobbyScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(uiState.activeRuleset.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    uiState.activeRuleset.name,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     tr(R.string.lobby_board_summary, uiState.activeRuleset.boardWidth, uiState.activeRuleset.boardHeight),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (!uiState.activeRuleset.isBuiltIn) {
@@ -105,17 +133,175 @@ fun LobbyScreen(
                         }
                     }
 
-                    Text(tr(R.string.lobby_how_to_play), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (mode in ConnectionMode.values()) {
-                            FilterChip(
-                                selected = uiState.connectionMode == mode,
-                                onClick = { viewModel.setConnectionMode(mode) },
-                                label = { Text(AppLocalization.connectionModeLabel(res, mode)) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            )
+                    Text(
+                        tr(R.string.lobby_how_to_play),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    val activeCategory = when (uiState.connectionMode) {
+                        ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
+                        ConnectionMode.LAN_WIFI,
+                        ConnectionMode.LOCAL_WEB_HOST,
+                        ConnectionMode.NEARBY_OFFLINE -> LobbyCategory.SAME_ROOM_WIFI
+                        ConnectionMode.FIREBASE_CLOUD,
+                        ConnectionMode.INTERNET_WEBRTC -> LobbyCategory.ONLINE
+                    }
+
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lobby_category_tabs")
+                    ) {
+                        LobbyCategory.entries.forEachIndexed { index, category ->
+                            val selected = activeCategory == category
+                            val labelRes = when (category) {
+                                LobbyCategory.THIS_DEVICE -> R.string.lobby_cat_this_device
+                                LobbyCategory.SAME_ROOM_WIFI -> R.string.lobby_cat_local
+                                LobbyCategory.ONLINE -> R.string.lobby_cat_online
+                            }
+                            SegmentedButton(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        val defaultMode = when (category) {
+                                            LobbyCategory.THIS_DEVICE -> ConnectionMode.PASS_AND_PLAY
+                                            LobbyCategory.SAME_ROOM_WIFI -> ConnectionMode.LAN_WIFI
+                                            LobbyCategory.ONLINE -> if (uiState.authenticatedUid.isNotBlank()) {
+                                                ConnectionMode.FIREBASE_CLOUD
+                                            } else {
+                                                ConnectionMode.INTERNET_WEBRTC
+                                            }
+                                        }
+                                        viewModel.setConnectionMode(defaultMode)
+                                    }
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = LobbyCategory.entries.size
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("lobby_cat_${category.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = tr(labelRes),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
+
+                    val subModes = when (activeCategory) {
+                        LobbyCategory.THIS_DEVICE -> emptyList()
+                        LobbyCategory.SAME_ROOM_WIFI -> listOf(
+                            ConnectionMode.LAN_WIFI,
+                            ConnectionMode.LOCAL_WEB_HOST,
+                            ConnectionMode.NEARBY_OFFLINE
+                        )
+                        LobbyCategory.ONLINE -> listOf(
+                            ConnectionMode.FIREBASE_CLOUD,
+                            ConnectionMode.INTERNET_WEBRTC
+                        )
+                    }
+                    if (subModes.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (mode in subModes) {
+                                val selected = uiState.connectionMode == mode
+                                val isCloudLocked = mode == ConnectionMode.FIREBASE_CLOUD && uiState.authenticatedUid.isBlank()
+                                val modeIcon = when (mode) {
+                                    ConnectionMode.FIREBASE_CLOUD -> AppIcons.CloudUpload
+                                    ConnectionMode.LOCAL_WEB_HOST -> AppIcons.Language
+                                    ConnectionMode.NEARBY_OFFLINE -> Icons.Default.Phone
+                                    ConnectionMode.LAN_WIFI -> AppIcons.SwapHoriz
+                                    ConnectionMode.INTERNET_WEBRTC -> Icons.Default.Share
+                                    ConnectionMode.PASS_AND_PLAY -> AppIcons.Groups
+                                }
+                                val tagText = when (mode) {
+                                    ConnectionMode.LAN_WIFI -> tr(R.string.lobby_tag_same_wifi)
+                                    ConnectionMode.LOCAL_WEB_HOST -> tr(R.string.lobby_tag_web_browser)
+                                    ConnectionMode.NEARBY_OFFLINE -> tr(R.string.lobby_tag_no_internet)
+                                    ConnectionMode.FIREBASE_CLOUD -> tr(R.string.lobby_tag_cloud_account)
+                                    ConnectionMode.INTERNET_WEBRTC -> tr(R.string.lobby_tag_no_account_live)
+                                    ConnectionMode.PASS_AND_PLAY -> ""
+                                }
+                                OutlinedCard(
+                                    onClick = { viewModel.setConnectionMode(mode) },
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    colors = CardDefaults.outlinedCardColors(
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 56.dp)
+                                        .testTag("lobby_mode_${mode.name.lowercase()}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = modeIcon,
+                                            contentDescription = null,
+                                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = AppLocalization.connectionModeLabel(res, mode),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (tagText.isNotEmpty()) {
+                                                Text(
+                                                    text = tagText,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (isCloudLocked) {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = tr(R.string.guest_disabled_badge),
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         AppLocalization.connectionModeDesc(res, uiState.connectionMode),
                         style = MaterialTheme.typography.bodySmall,
@@ -123,6 +309,26 @@ fun LobbyScreen(
                     )
 
                     when (uiState.connectionMode) {
+                        ConnectionMode.FIREBASE_CLOUD -> {
+                            FirebaseOnlineRoomPanel(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                joinCodeInput = joinCodeInput,
+                                onJoinCodeChange = { joinCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                                onCopyCode = { code -> clipboard.setText(AnnotatedString(code)) },
+                                onShareCode = { code ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, res.getString(R.string.fb_room_share_text, code))
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(shareIntent, res.getString(R.string.fb_room_share_chooser))
+                                    )
+                                },
+                                onResumeCloudMatch = onMatchStarted,
+                                onRequestSignIn = onRequestSignIn
+                            )
+                        }
                         ConnectionMode.LOCAL_WEB_HOST -> {
                             ElevatedCard(
                                 colors = CardDefaults.elevatedCardColors(
@@ -314,6 +520,7 @@ fun LobbyScreen(
                         ConnectionMode.PASS_AND_PLAY -> Unit
                     }
 
+                    if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {
                     HorizontalDivider()
 
                     Text(tr(R.string.lobby_players_count, uiState.lobbySeats.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
@@ -446,6 +653,7 @@ fun LobbyScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(tr(R.string.lobby_start_game))
                     }
+                    } // end non-Firebase local lobby controls
                 }
             }
         }
@@ -465,8 +673,9 @@ fun LobbyScreen(
         )
     }
 
-    // Edit Computer Player Dialog (with tactile − / + steppers and playstyle buttons)
+    // Edit Computer Player Bottom Sheet (with tactile − / + steppers and playstyle buttons)
     editingAiSeat?.let { seat ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var tier by remember(seat.seatIndex) { mutableIntStateOf(seat.aiTier ?: 5) }
         var style by remember(seat.seatIndex) { mutableStateOf(seat.aiStyle) }
         var aiName by remember(seat.seatIndex) { mutableStateOf(seat.displayName) }
@@ -483,12 +692,28 @@ fun LobbyScreen(
         val currentLabel = AppLocalization.aiLevelLabel(res, tier)
         val currentSummary = AppLocalization.aiLevelSummary(res, tier)
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { editingAiSeat = null },
-            title = { Text(tr(R.string.ai_dialog_title, seat.seatIndex + 1)) },
-            text = {
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    tr(R.string.ai_dialog_title, seat.seatIndex + 1),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
@@ -590,23 +815,35 @@ fun LobbyScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.updateAiSeat(seat.seatIndex, aiName, tier, style)
-                        editingAiSeat = null
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
-                ) { Text(tr(R.string.action_save)) }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { editingAiSeat = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
-                ) { Text(tr(R.string.action_cancel)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { editingAiSeat = null },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
+                    ) { Text(tr(R.string.action_cancel)) }
+                    Button(
+                        onClick = {
+                            viewModel.updateAiSeat(seat.seatIndex, aiName, tier, style)
+                            editingAiSeat = null
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("save_ai_seat_button")
+                    ) { Text(tr(R.string.action_save)) }
+                }
             }
-        )
+        }
     }
 }
+
+private enum class LobbyCategory {
+    THIS_DEVICE,
+    SAME_ROOM_WIFI,
+    ONLINE
+}
+
+
 

@@ -1,20 +1,25 @@
 package com.competitivewords.app.ui
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,11 +28,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
@@ -88,6 +97,14 @@ fun RulesetEditorScreen(
     var overrideLock by remember(initial.id) { mutableStateOf(initial.overrideLock) }
     var addedWordsText by remember(initial.id) { mutableStateOf(initial.wordOverrides.addedWords.joinToString(", ")) }
     var bannedWordsText by remember(initial.id) { mutableStateOf(initial.wordOverrides.bannedWords.joinToString(", ")) }
+
+    // Collapsible Advanced section toggles (compact by default on phones)
+    var expandBonusSection by rememberSaveable(initial.id) { mutableStateOf(initial.bonusLayout.kind == BonusLayoutKind.CUSTOM) }
+    var expandBagSection by rememberSaveable(initial.id) { mutableStateOf(false) }
+    var expandRulesSection by rememberSaveable(initial.id) { mutableStateOf(false) }
+    var expandOverridesSection by rememberSaveable(initial.id) {
+        mutableStateOf(initial.wordOverrides.addedWords.isNotEmpty() || initial.wordOverrides.bannedWords.isNotEmpty())
+    }
 
     var nameManuallyEdited by remember(initial.id) { mutableStateOf(!isCreatingNew) }
     var manualName by remember(initial.id) { mutableStateOf(if (isCreatingNew) "" else initial.name) }
@@ -203,29 +220,171 @@ fun RulesetEditorScreen(
     }
 
     @Composable
-    fun BoardConfigSection() {
+    fun BonusPreviewCanvas(sizeDp: Dp, allowPaint: Boolean) {
+        val previewA11y = tr(R.string.ruleset_a11y_preview, width, height)
+        Canvas(
+            modifier = Modifier
+                .size(sizeDp)
+                .background(Color(0xFFF3EFE6), RoundedCornerShape(8.dp))
+                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .then(
+                    if (allowPaint) {
+                        Modifier.pointerInput(width, height, selectedBrush, mirrorSymmetry, customOverrides) {
+                            detectTapGestures { offset ->
+                                val cx = floor(offset.x / (size.width.toFloat() / width)).toInt().coerceIn(0, width - 1)
+                                val cy = floor(offset.y / (size.height.toFloat() / height)).toInt().coerceIn(0, height - 1)
+                                paintSquare(Coord(cx, cy))
+                            }
+                        }
+                    } else Modifier
+                )
+                .semantics { contentDescription = previewA11y }
+        ) {
+            val cw = size.width / width
+            val ch = size.height / height
+            for ((c, b) in previewBonuses) {
+                drawRect(
+                    BoardPalette.bonusColor(b, dark = false, highContrast = accessibility.highContrast),
+                    Offset(c.x * cw, c.y * ch),
+                    Size(maxOf(1.5f, cw), maxOf(1.5f, ch))
+                )
+            }
+            if (width <= 25 && height <= 25) {
+                val gridColor = Color(0x33000000)
+                for (gx in 1 until width) {
+                    drawLine(gridColor, Offset(gx * cw, 0f), Offset(gx * cw, size.height), strokeWidth = 1f)
+                }
+                for (gy in 1 until height) {
+                    drawLine(gridColor, Offset(0f, gy * ch), Offset(size.width, gy * ch), strokeWidth = 1f)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun RulesetAccordionCard(
+        title: String,
+        summary: String,
+        expanded: Boolean,
+        onToggle: () -> Unit,
+        content: @Composable ColumnScope.() -> Unit
+    ) {
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .clickable(onClick = onToggle)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AnimatedVisibility(visible = expanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun QuickSetupSection() {
         val presets = remember(uiState.installedLexicons) {
             com.competitivewords.core.engine.RulesetPresets.allPresets(uiState.installedLexicons)
         }
+        val topologyText = AppLocalization.topologyLabel(res, BoardTopology(wrapH, wrapV))
+        val langsSummary = selectedLangs.joinToString(", ") { AppLocalization.nativeLanguageName(it) }
+        val clockSummary = AppLocalization.clockModeLabel(res, clockMode)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                tr(R.string.preset_gallery_title),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.semantics { heading() }
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // Compact Live Preview Summary Header
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                presets.forEach { preset ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BonusPreviewCanvas(sizeDp = 96.dp, allowPaint = false)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = effectiveName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${width}×${height} • $topologyText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$langsSummary • $clockSummary",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 1-Tap Curated Presets Strip
+            Text(
+                tr(R.string.preset_gallery_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(presets, key = { it.id.name }) { preset ->
                     AssistChip(
                         onClick = { applyImportedRuleset(preset.ruleset) },
                         label = { Text(AppLocalization.presetTitle(res, preset.id)) }
                     )
                 }
             }
-            HorizontalDivider()
+
+            // Name Field
             OutlinedTextField(
                 value = if (nameManuallyEdited) manualName else autoName,
                 onValueChange = { raw ->
@@ -250,14 +409,11 @@ fun RulesetEditorScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Board Size & Wrap Controls
             Text(
-                tr(
-                    R.string.ruleset_board_size_heading,
-                    width,
-                    height,
-                    AppLocalization.topologyLabel(res, BoardTopology(wrapH, wrapV))
-                ),
-                style = MaterialTheme.typography.titleMedium,
+                tr(R.string.ruleset_board_size_heading, width, height, topologyText),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() }
             )
             Row(
@@ -298,7 +454,7 @@ fun RulesetEditorScreen(
             }
             Slider(value = height.toFloat(), onValueChange = { height = it.roundToInt() }, valueRange = 4f..100f)
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = wrapH,
                     onClick = { wrapH = !wrapH },
@@ -313,135 +469,11 @@ fun RulesetEditorScreen(
                 )
             }
 
-            // Live Board Bonus Layout Preview & Interactive Painter (Issue #19)
-            val previewA11y = tr(R.string.ruleset_a11y_preview, width, height)
-            val canvasSizeDp = if (bonusKind == BonusLayoutKind.CUSTOM) 216.dp else 136.dp
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(canvasSizeDp)
-                        .background(Color(0xFFF3EFE6), RoundedCornerShape(8.dp))
-                        .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                        .pointerInput(width, height, selectedBrush, mirrorSymmetry, customOverrides) {
-                            detectTapGestures { offset ->
-                                val cx = floor(offset.x / (size.width.toFloat() / width)).toInt().coerceIn(0, width - 1)
-                                val cy = floor(offset.y / (size.height.toFloat() / height)).toInt().coerceIn(0, height - 1)
-                                paintSquare(Coord(cx, cy))
-                            }
-                        }
-                        .semantics { contentDescription = previewA11y }
-                ) {
-                    val cw = size.width / width
-                    val ch = size.height / height
-                    for ((c, b) in previewBonuses) {
-                        drawRect(
-                            BoardPalette.bonusColor(b, dark = false, highContrast = accessibility.highContrast),
-                            Offset(c.x * cw, c.y * ch),
-                            Size(maxOf(1.5f, cw), maxOf(1.5f, ch))
-                        )
-                    }
-                    if (width <= 25 && height <= 25) {
-                        val gridColor = Color(0x33000000)
-                        for (gx in 1 until width) {
-                            drawLine(gridColor, Offset(gx * cw, 0f), Offset(gx * cw, size.height), strokeWidth = 1f)
-                        }
-                        for (gy in 1 until height) {
-                            drawLine(gridColor, Offset(0f, gy * ch), Offset(size.width, gy * ch), strokeWidth = 1f)
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr(R.string.ruleset_bonus_layout), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (kind in BonusLayoutKind.values()) {
-                            FilterChip(
-                                selected = bonusKind == kind,
-                                onClick = { bonusKind = kind },
-                                label = { Text(AppLocalization.bonusLayoutKindLabel(res, kind)) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            )
-                        }
-                    }
-                    if (bonusKind == BonusLayoutKind.SYMMETRIC_RANDOM || bonusKind == BonusLayoutKind.FULLY_RANDOM) {
-                        OutlinedButton(
-                            onClick = { seed = Random.nextLong() },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.Casino, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.ruleset_reroll_random))
-                        }
-                    }
-                }
-            }
-
-            if (bonusKind == BonusLayoutKind.CUSTOM) {
-                Surface(
-                    tonalElevation = 2.dp,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr(R.string.ruleset_painter_title), style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val brushes = listOf(
-                                BonusSquareType.DOUBLE_LETTER to "2L",
-                                BonusSquareType.TRIPLE_LETTER to "3L",
-                                BonusSquareType.DOUBLE_WORD to "2W",
-                                BonusSquareType.TRIPLE_WORD to "3W",
-                                BonusSquareType.NONE to tr(R.string.ruleset_painter_erase)
-                            )
-                            for ((brush, label) in brushes) {
-                                FilterChip(
-                                    selected = selectedBrush == brush,
-                                    onClick = { selectedBrush = brush },
-                                    label = { Text(label) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(checked = mirrorSymmetry, onCheckedChange = { mirrorSymmetry = it })
-                                Spacer(Modifier.width(8.dp))
-                                Text(tr(R.string.ruleset_painter_symmetry), style = MaterialTheme.typography.bodySmall)
-                            }
-                            TextButton(onClick = { customOverrides = emptyMap() }) {
-                                Text(tr(R.string.ruleset_painter_clear))
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (bonusKind == BonusLayoutKind.REPEATING_GEOMETRIC) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (pat in GeometricPattern.values()) {
-                        FilterChip(
-                            selected = geoPattern == pat,
-                            onClick = { geoPattern = pat },
-                            label = { Text(AppLocalization.geometricPatternLabel(res, pat)) },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun TilesAndRulesSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Languages
             Text(
                 tr(R.string.ruleset_languages_heading),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() }
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -480,77 +512,7 @@ fun RulesetEditorScreen(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Switch(checked = freePlayHonorRules, onCheckedChange = { freePlayHonorRules = it })
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(tr(R.string.ruleset_free_play_title), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        tr(R.string.ruleset_free_play_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (!freePlayHonorRules) {
-                Text(
-                    tr(R.string.ruleset_challenge_heading),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.semantics { heading() }
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (policy in ChallengePolicy.values()) {
-                        FilterChip(
-                            selected = challengePolicy == policy,
-                            onClick = { challengePolicy = policy },
-                            label = { Text(AppLocalization.challengePolicyLabel(res, policy)) },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        )
-                    }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Switch(checked = autoScaleBag, onCheckedChange = { autoScaleBag = it })
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, Ruleset.autoScaledBagSize(width, height))
-                    else tr(R.string.ruleset_manual_bag, manualBagSize)
-                )
-            }
-            if (!autoScaleBag) {
-                Slider(
-                    value = manualBagSize.toFloat(),
-                    onValueChange = { manualBagSize = it.roundToInt() },
-                    valueRange = 20f..10000f
-                )
-            }
-
-            Text(
-                tr(R.string.ruleset_tray_and_bonus, rackSize, fullRackBonus),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalIconButton(
-                    onClick = { rackSize = (rackSize - 1).coerceAtLeast(3) },
-                    enabled = rackSize > 3,
-                    modifier = Modifier.size(48.dp)
-                ) { Icon(AppIcons.Remove, tr(R.string.ruleset_a11y_dec_tray)) }
-                Text(tr(R.string.ruleset_tray_letters, rackSize), style = MaterialTheme.typography.titleSmall)
-                FilledTonalIconButton(
-                    onClick = { rackSize = (rackSize + 1).coerceAtMost(12) },
-                    enabled = rackSize < 12,
-                    modifier = Modifier.size(48.dp)
-                ) { Icon(Icons.Default.Add, tr(R.string.ruleset_a11y_inc_tray)) }
-            }
-            Slider(value = rackSize.toFloat(), onValueChange = { rackSize = it.roundToInt() }, valueRange = 3f..12f, steps = 8)
-
+            // Match Clock
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (mode in MatchClockMode.values()) {
                     FilterChip(
@@ -593,52 +555,203 @@ fun RulesetEditorScreen(
                     }
                 }
             }
+        }
+    }
 
-            HorizontalDivider()
-
-            Text(
-                tr(R.string.ruleset_overrides_heading),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            OutlinedTextField(
-                value = addedWordsText,
-                onValueChange = { addedWordsText = it },
-                label = { Text(tr(R.string.ruleset_added_words_label)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = bannedWordsText,
-                onValueChange = { bannedWordsText = it },
-                label = { Text(tr(R.string.ruleset_banned_words_label)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Switch(checked = overrideLock, onCheckedChange = { overrideLock = it })
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (overrideLock) tr(R.string.ruleset_override_lock_on)
-                    else tr(R.string.ruleset_override_lock_off)
-                )
+    @Composable
+    fun AdvancedAccordionsSection() {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 1. Bonus Layout & Interactive Painter
+            RulesetAccordionCard(
+                title = tr(R.string.ruleset_bonus_layout),
+                summary = AppLocalization.bonusLayoutKindLabel(res, bonusKind),
+                expanded = expandBonusSection,
+                onToggle = { expandBonusSection = !expandBonusSection }
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (kind in BonusLayoutKind.values()) {
+                        FilterChip(
+                            selected = bonusKind == kind,
+                            onClick = { bonusKind = kind },
+                            label = { Text(AppLocalization.bonusLayoutKindLabel(res, kind)) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        )
+                    }
+                }
+                if (bonusKind == BonusLayoutKind.SYMMETRIC_RANDOM || bonusKind == BonusLayoutKind.FULLY_RANDOM) {
+                    OutlinedButton(
+                        onClick = { seed = Random.nextLong() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(AppIcons.Casino, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(tr(R.string.ruleset_reroll_random))
+                    }
+                }
+                if (bonusKind == BonusLayoutKind.REPEATING_GEOMETRIC) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (pat in GeometricPattern.values()) {
+                            FilterChip(
+                                selected = geoPattern == pat,
+                                onClick = { geoPattern = pat },
+                                label = { Text(AppLocalization.geometricPatternLabel(res, pat)) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                }
+                if (bonusKind == BonusLayoutKind.CUSTOM) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        BonusPreviewCanvas(sizeDp = 220.dp, allowPaint = true)
+                    }
+                    Surface(
+                        tonalElevation = 2.dp,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(tr(R.string.ruleset_painter_title), style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val brushes = listOf(
+                                    BonusSquareType.DOUBLE_LETTER to "2L",
+                                    BonusSquareType.TRIPLE_LETTER to "3L",
+                                    BonusSquareType.DOUBLE_WORD to "2W",
+                                    BonusSquareType.TRIPLE_WORD to "3W",
+                                    BonusSquareType.NONE to tr(R.string.ruleset_painter_erase)
+                                )
+                                for ((brush, label) in brushes) {
+                                    FilterChip(
+                                        selected = selectedBrush == brush,
+                                        onClick = { selectedBrush = brush },
+                                        label = { Text(label) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(checked = mirrorSymmetry, onCheckedChange = { mirrorSymmetry = it })
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.ruleset_painter_symmetry), style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = { customOverrides = emptyMap() }) {
+                                    Text(tr(R.string.ruleset_painter_clear))
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+            // 2. Tile Bag & Rack Size
+            val effectiveBagSize = if (autoScaleBag) Ruleset.autoScaledBagSize(width, height) else manualBagSize
+            RulesetAccordionCard(
+                title = tr(R.string.ruleset_tray_and_bonus, rackSize, fullRackBonus),
+                summary = if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, effectiveBagSize) else tr(R.string.ruleset_manual_bag, effectiveBagSize),
+                expanded = expandBagSection,
+                onToggle = { expandBagSection = !expandBagSection }
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.saveRuleset(buildRuleset()) },
-                    modifier = Modifier.defaultMinSize(minWidth = 140.dp, minHeight = 48.dp)
-                ) { Text(tr(R.string.ruleset_save_preset)) }
-                Button(
-                    onClick = {
-                        val r = buildRuleset()
-                        viewModel.selectRuleset(r)
-                        onProceedToLobby()
-                    },
-                    modifier = Modifier.defaultMinSize(minWidth = 140.dp, minHeight = 48.dp)
-                ) { Text(tr(R.string.ruleset_use_in_lobby)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                    Switch(checked = autoScaleBag, onCheckedChange = { autoScaleBag = it })
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, Ruleset.autoScaledBagSize(width, height))
+                        else tr(R.string.ruleset_manual_bag, manualBagSize)
+                    )
+                }
+                if (!autoScaleBag) {
+                    Slider(
+                        value = manualBagSize.toFloat(),
+                        onValueChange = { manualBagSize = it.roundToInt() },
+                        valueRange = 20f..10000f
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { rackSize = (rackSize - 1).coerceAtLeast(3) },
+                        enabled = rackSize > 3,
+                        modifier = Modifier.size(48.dp)
+                    ) { Icon(AppIcons.Remove, tr(R.string.ruleset_a11y_dec_tray)) }
+                    Text(tr(R.string.ruleset_tray_letters, rackSize), style = MaterialTheme.typography.titleSmall)
+                    FilledTonalIconButton(
+                        onClick = { rackSize = (rackSize + 1).coerceAtMost(12) },
+                        enabled = rackSize < 12,
+                        modifier = Modifier.size(48.dp)
+                    ) { Icon(Icons.Default.Add, tr(R.string.ruleset_a11y_inc_tray)) }
+                }
+                Slider(value = rackSize.toFloat(), onValueChange = { rackSize = it.roundToInt() }, valueRange = 3f..12f, steps = 8)
+            }
+
+            // 3. Challenge, Honor & Override Lock Rules
+            RulesetAccordionCard(
+                title = tr(R.string.ruleset_challenge_heading),
+                summary = if (freePlayHonorRules) tr(R.string.ruleset_free_play_title) else AppLocalization.challengePolicyLabel(res, challengePolicy),
+                expanded = expandRulesSection,
+                onToggle = { expandRulesSection = !expandRulesSection }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                    Switch(checked = freePlayHonorRules, onCheckedChange = { freePlayHonorRules = it })
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(tr(R.string.ruleset_free_play_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            tr(R.string.ruleset_free_play_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (!freePlayHonorRules) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (policy in ChallengePolicy.values()) {
+                            FilterChip(
+                                selected = challengePolicy == policy,
+                                onClick = { challengePolicy = policy },
+                                label = { Text(AppLocalization.challengePolicyLabel(res, policy)) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                    Switch(checked = overrideLock, onCheckedChange = { overrideLock = it })
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (overrideLock) tr(R.string.ruleset_override_lock_on)
+                        else tr(R.string.ruleset_override_lock_off)
+                    )
+                }
+            }
+
+            // 4. Word Overrides
+            val addedCount = addedWordsText.split(",", " ", "\n").count { it.trim().length >= 2 }
+            val bannedCount = bannedWordsText.split(",", " ", "\n").count { it.trim().length >= 2 }
+            RulesetAccordionCard(
+                title = tr(R.string.ruleset_overrides_heading),
+                summary = "+$addedCount / −$bannedCount",
+                expanded = expandOverridesSection,
+                onToggle = { expandOverridesSection = !expandOverridesSection }
+            ) {
+                OutlinedTextField(
+                    value = addedWordsText,
+                    onValueChange = { addedWordsText = it },
+                    label = { Text(tr(R.string.ruleset_added_words_label)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = bannedWordsText,
+                    onValueChange = { bannedWordsText = it },
+                    label = { Text(tr(R.string.ruleset_banned_words_label)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -649,7 +762,7 @@ fun RulesetEditorScreen(
                 title = { Text(if (isCreatingNew) tr(R.string.ruleset_new_title) else tr(R.string.ruleset_edit_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 },
                 actions = {
@@ -670,6 +783,44 @@ fun RulesetEditorScreen(
                     ) { Icon(Icons.Default.Share, tr(R.string.ruleset_share_btn)) }
                 }
             )
+        },
+        bottomBar = {
+            Surface(
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { viewModel.saveRuleset(buildRuleset()) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("ruleset_save_button")
+                    ) {
+                        Text(tr(R.string.ruleset_save_preset), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(
+                        onClick = {
+                            val r = buildRuleset()
+                            viewModel.selectRuleset(r)
+                            onProceedToLobby()
+                        },
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("ruleset_use_in_lobby_button")
+                    ) {
+                        Text(tr(R.string.ruleset_use_in_lobby), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     ) { padding ->
         AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
@@ -677,15 +828,15 @@ fun RulesetEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { BoardConfigSection() }
+                    ) { QuickSetupSection() }
                     Column(
                         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { TilesAndRulesSection() }
+                    ) { AdvancedAccordionsSection() }
                 }
             } else {
                 CenteredReadableColumn {
@@ -693,12 +844,12 @@ fun RulesetEditorScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        BoardConfigSection()
+                        QuickSetupSection()
                         HorizontalDivider()
-                        TilesAndRulesSection()
+                        AdvancedAccordionsSection()
                     }
                 }
             }

@@ -1,0 +1,674 @@
+package com.competitivewords.app.firebase
+
+import android.content.Context
+import com.competitivewords.app.R
+import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.protocol.PeerMessage
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.security.SecureRandom
+
+class FirestoreMultiplayerRepository(context: Context) {
+
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
+        context.getString(R.string.firestore_database_id)
+    )
+
+    private val rng = SecureRandom()
+
+    private fun requireUserId(): String {
+        val uid = Firebase.auth.currentUser?.uid
+        check(!uid.isNullOrBlank()) { "Must be signed in with Google to use online multiplayer." }
+        return uid
+    }
+
+    suspend fun syncUserProfile(
+        displayName: String,
+        peerId: String,
+        avatarColorHex: Long
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val path = "users/$uid"
+        val docRef = db.collection("users").document(uid)
+        return try {
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    FirestorePayloadBuilders.buildUserUpdateMap(
+                        displayName = displayName,
+                        peerId = peerId,
+                        avatarColorHex = avatarColorHex
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    FirestorePayloadBuilders.buildUserCreateMap(
+                        uid = uid,
+                        displayName = displayName,
+                        peerId = peerId,
+                        avatarColorHex = avatarColorHex
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Cloud Backup Sync (/users/{uid}/backups/profile_sync) ----
+
+    suspend fun saveUserCloudBackup(
+        payloadJson: String,
+        summaryLabel: String,
+        matchesPlayed: Int,
+        wins: Int,
+        customRulesetCount: Int
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (payloadJson.length > FirestorePayloadBuilders.MAX_BACKUP_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Cloud backup payload exceeds safe size limit."))
+        }
+        val path = "users/$uid/backups/$PROFILE_BACKUP_DOC_ID"
+        val ref = db.collection("users").document(uid).collection("backups").document(PROFILE_BACKUP_DOC_ID)
+        return try {
+            ref.set(
+                FirestorePayloadBuilders.buildUserBackupMap(
+                    uid = uid,
+                    payloadJson = payloadJson,
+                    summaryLabel = summaryLabel,
+                    matchesPlayed = matchesPlayed,
+                    wins = wins,
+                    customRulesetCount = customRulesetCount
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loadUserCloudBackup(): Result<UserCloudBackupDoc?> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val path = "users/$uid/backups/$PROFILE_BACKUP_DOC_ID"
+        val ref = db.collection("users").document(uid).collection("backups").document(PROFILE_BACKUP_DOC_ID)
+        return try {
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                Result.success(null)
+            } else {
+                Result.success(
+                    snap.toObject(UserCloudBackupDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Room Queries & Lifecycle (/rooms/{roomId}) ----
+
+    fun observeMyRooms(uid: String): Flow<List<MultiplayerRoomDoc>> {
+        if (uid.isBlank()) return flowOf(emptyList())
+        val path = "rooms"
+        return db.collection("rooms")
+            .whereArrayContains("memberUids", uid)
+            .limit(20)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents
+                    .mapNotNull { it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .sortedWith(
+                        compareByDescending<MultiplayerRoomDoc> {
+                            it.status == RoomStatus.IN_PROGRESS && it.activeTurnUid == uid
+                        }
+                            .thenByDescending { it.status == RoomStatus.IN_PROGRESS }
+                            .thenByDescending { it.status == RoomStatus.WAITING }
+                            .thenByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                    )
+            }
+            .catch { e ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.LIST, path)
+                emit(emptyList())
+            }
+    }
+
+    fun observeOpenRooms(): Flow<List<MultiplayerRoomDoc>> {
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) return flowOf(emptyList())
+        val path = "rooms"
+        return db.collection("rooms")
+            .whereEqualTo("status", RoomStatus.WAITING)
+            .limit(20)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents
+                    .mapNotNull { it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .filter { it.memberUids.size < it.maxPlayers }
+                    .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+            .catch { e ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.LIST, path)
+                emit(emptyList())
+            }
+    }
+
+    fun observeRoom(roomId: String): Flow<MultiplayerRoomDoc?> {
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)
+        val path = "rooms/$roomId"
+        return db.collection("rooms").document(roomId)
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) null
+                else snapshot.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { e ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.GET, path)
+                emit(null)
+            }
+    }
+
+    suspend fun getRoom(roomId: String): Result<MultiplayerRoomDoc?> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val path = "rooms/$roomId"
+        return try {
+            val snap = db.collection("rooms").document(roomId).get().await()
+            if (!snap.exists()) Result.success(null)
+            else Result.success(snap.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createRoom(
+        hostDisplayName: String,
+        hostPeerId: String,
+        ruleset: Ruleset,
+        maxPlayers: Int = 4
+    ): Result<MultiplayerRoomDoc> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document()
+        val path = "rooms/${roomRef.id}"
+        val code = generateRoomCode()
+        val langCode = ruleset.languageCodes.firstOrNull().orEmpty().ifBlank { "en" }
+        val payload = FirestorePayloadBuilders.buildRoomCreateMap(
+            roomCode = code,
+            hostUid = uid,
+            hostName = hostDisplayName,
+            hostPeerId = hostPeerId,
+            maxPlayers = maxPlayers,
+            rulesetName = ruleset.name,
+            boardWidth = ruleset.boardWidth,
+            boardHeight = ruleset.boardHeight,
+            languageCode = langCode
+        )
+        return try {
+            roomRef.set(payload).await()
+            val created = roomRef.get().await()
+                .toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: MultiplayerRoomDoc(
+                    id = roomRef.id,
+                    roomCode = code,
+                    hostUid = uid,
+                    hostName = hostDisplayName.trim().take(40).ifBlank { "Host" },
+                    status = RoomStatus.WAITING,
+                    maxPlayers = maxPlayers.coerceIn(2, 4),
+                    rulesetName = ruleset.name.trim().take(80),
+                    boardWidth = ruleset.boardWidth,
+                    boardHeight = ruleset.boardHeight,
+                    languageCode = langCode,
+                    matchId = "",
+                    memberUids = listOf(uid),
+                    members = listOf(
+                        RoomMemberEntry(
+                            uid = uid,
+                            peerId = hostPeerId,
+                            displayName = hostDisplayName.trim().take(40).ifBlank { "Host" },
+                            ready = true
+                        )
+                    )
+                )
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinRoomByCode(
+        rawCode: String,
+        displayName: String,
+        peerId: String
+    ): Result<MultiplayerRoomDoc> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val code = rawCode.trim().uppercase()
+        if (!ROOM_CODE_REGEX.matches(code)) {
+            return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
+        }
+        val path = "rooms"
+        return try {
+            val querySnap = db.collection("rooms")
+                .whereEqualTo("roomCode", code)
+                .whereEqualTo("status", RoomStatus.WAITING)
+                .limit(1)
+                .get()
+                .await()
+            val matchDoc = querySnap.documents.firstOrNull()
+                ?: return Result.failure(IllegalStateException("No open room found for code $code."))
+            joinRoomById(matchDoc.id, displayName, peerId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinRoomById(
+        roomId: String,
+        displayName: String,
+        peerId: String
+    ): Result<MultiplayerRoomDoc> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        val cleanName = displayName.trim().take(40).ifBlank { "Player" }
+        return try {
+            val joinedRoom = db.runTransaction { tx ->
+                val snap = tx.get(roomRef)
+                if (!snap.exists()) throw IllegalStateException("Room no longer exists.")
+                val room = snap.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: throw IllegalStateException("Invalid room data.")
+
+                if (uid in room.memberUids) {
+                    return@runTransaction room
+                }
+                if (room.status != RoomStatus.WAITING) {
+                    throw IllegalStateException("Match has already started.")
+                }
+                if (room.memberUids.size >= room.maxPlayers) {
+                    throw IllegalStateException("Room is full (${room.maxPlayers}/${room.maxPlayers}).")
+                }
+
+                val newMember = RoomMemberEntry(
+                    uid = uid,
+                    peerId = peerId.take(128),
+                    displayName = cleanName,
+                    ready = true
+                )
+                val nextMemberUids = room.memberUids + uid
+                val nextMembers = room.members + newMember
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "memberUids" to nextMemberUids,
+                        "members" to nextMembers.map { it.toMap() },
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                room.copy(memberUids = nextMemberUids, members = nextMembers)
+            }.await()
+            Result.success(joinedRoom)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveWaitingRoom(roomId: String): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        return try {
+            db.runTransaction { tx ->
+                val snap = tx.get(roomRef)
+                if (!snap.exists()) return@runTransaction
+                val room = snap.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: return@runTransaction
+                if (room.status != RoomStatus.WAITING) return@runTransaction
+                if (room.hostUid == uid) {
+                    tx.delete(roomRef)
+                } else if (uid in room.memberUids) {
+                    val nextMemberUids = room.memberUids.filterNot { it == uid }
+                    val nextMembers = room.members.filterNot { it.uid == uid }
+                    tx.update(
+                        roomRef,
+                        mapOf(
+                            "memberUids" to nextMemberUids,
+                            "members" to nextMembers.map { it.toMap() },
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startRoomMatch(
+        roomId: String,
+        matchId: String,
+        ruleset: Ruleset,
+        activeTurnUid: String = "",
+        activeTurnName: String = "",
+        scoresSummary: String = ""
+    ): Result<Unit> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        val langCode = ruleset.languageCodes.firstOrNull().orEmpty().ifBlank { "en" }
+        return try {
+            roomRef.update(
+                mapOf(
+                    "status" to RoomStatus.IN_PROGRESS,
+                    "matchId" to matchId.take(80),
+                    "rulesetName" to ruleset.name.trim().take(80).ifBlank { "Classic" },
+                    "boardWidth" to ruleset.boardWidth.coerceIn(5, 31),
+                    "boardHeight" to ruleset.boardHeight.coerceIn(5, 31),
+                    "languageCode" to langCode.take(20),
+                    "activeTurnUid" to activeTurnUid.take(128),
+                    "activeTurnName" to activeTurnName.trim().take(40),
+                    "turnNumber" to 0,
+                    "scoresSummary" to scoresSummary.trim().take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateRoomTurnProgress(
+        roomId: String,
+        activeTurnUid: String,
+        activeTurnName: String,
+        turnNumber: Int,
+        scoresSummary: String,
+        finished: Boolean = false
+    ): Result<Unit> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        return try {
+            roomRef.update(
+                mapOf(
+                    "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
+                    "activeTurnUid" to if (finished) "" else activeTurnUid.take(128),
+                    "activeTurnName" to if (finished) "" else activeTurnName.trim().take(40),
+                    "turnNumber" to turnNumber.coerceIn(0, 5000),
+                    "scoresSummary" to scoresSummary.trim().take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markRoomFinished(
+        roomId: String,
+        turnNumber: Int? = null,
+        scoresSummary: String? = null
+    ): Result<Unit> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        val updates = LinkedHashMap<String, Any>().apply {
+            put("status", RoomStatus.FINISHED)
+            put("activeTurnUid", "")
+            put("activeTurnName", "")
+            if (turnNumber != null) put("turnNumber", turnNumber.coerceIn(0, 5000))
+            if (scoresSummary != null) put("scoresSummary", scoresSummary.trim().take(200))
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+        return try {
+            roomRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * One-tap Cloud Rematch: transitions a FINISHED room directly back to IN_PROGRESS
+     * with a fresh matchId so all room members play again without a new room code.
+     */
+    suspend fun rematchRoom(
+        roomId: String,
+        newMatchId: String,
+        activeTurnUid: String,
+        activeTurnName: String,
+        scoresSummary: String,
+        nextRematchCount: Int
+    ): Result<Unit> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val path = "rooms/$roomId"
+        return try {
+            roomRef.update(
+                mapOf(
+                    "status" to RoomStatus.IN_PROGRESS,
+                    "matchId" to newMatchId.take(80),
+                    "activeTurnUid" to activeTurnUid.take(128),
+                    "activeTurnName" to activeTurnName.trim().take(40),
+                    "turnNumber" to 0,
+                    "scoresSummary" to scoresSummary.trim().take(200),
+                    "rematchCount" to nextRematchCount.coerceIn(1, 1000),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Async Cloud Match Snapshots (/rooms/{roomId}/snapshots/latest) ----
+
+    suspend fun saveRoomSnapshot(
+        roomId: String,
+        memberUids: List<String>,
+        matchId: String,
+        turnNumber: Int,
+        activeTurnUid: String,
+        activeTurnName: String,
+        status: String,
+        scoresSummary: String,
+        snapshotJson: String
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Match snapshot exceeds safe size limit."))
+        }
+        val path = "rooms/$roomId/snapshots/$LATEST_SNAPSHOT_DOC_ID"
+        val ref = db.collection("rooms").document(roomId)
+            .collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+        return try {
+            ref.set(
+                FirestorePayloadBuilders.buildRoomSnapshotMap(
+                    matchId = matchId,
+                    turnNumber = turnNumber,
+                    activeTurnUid = activeTurnUid,
+                    activeTurnName = activeTurnName,
+                    status = status,
+                    scoresSummary = scoresSummary,
+                    snapshotJson = snapshotJson,
+                    memberUids = memberUids,
+                    updatedByUid = uid
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loadRoomSnapshot(roomId: String): Result<RoomMatchSnapshotDoc?> {
+        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val path = "rooms/$roomId/snapshots/$LATEST_SNAPSHOT_DOC_ID"
+        val ref = db.collection("rooms").document(roomId)
+            .collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+        return try {
+            val snap = ref.get().await()
+            if (!snap.exists()) Result.success(null)
+            else Result.success(
+                snap.toObject(RoomMatchSnapshotDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeRoomSnapshot(roomId: String): Flow<RoomMatchSnapshotDoc?> {
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)
+        val path = "rooms/$roomId/snapshots/$LATEST_SNAPSHOT_DOC_ID"
+        return db.collection("rooms").document(roomId)
+            .collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) null
+                else snap.toObject(RoomMatchSnapshotDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { e ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.GET, path)
+                emit(null)
+            }
+    }
+
+    // ---- Real-Time Protocol Messages (/rooms/{roomId}/messages/{messageId}) ----
+
+    suspend fun sendRoomMessage(
+        roomId: String,
+        memberUids: List<String>,
+        senderPeerId: String,
+        targetPeerId: String,
+        message: PeerMessage,
+        clientSeq: Long
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val msgRef = db.collection("rooms").document(roomId).collection("messages").document()
+        val path = "rooms/$roomId/messages/${msgRef.id}"
+        return try {
+            val (messageType, nativePayload) = FirestoreWirePayloadCodec.encodeToPayload(message)
+            val data = FirestorePayloadBuilders.buildRoomMessageCreateMap(
+                senderUid = uid,
+                senderPeerId = senderPeerId,
+                targetPeerId = targetPeerId,
+                messageType = messageType,
+                clientSeq = clientSeq,
+                memberUids = memberUids,
+                payload = nativePayload
+            )
+            msgRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeRoomMessages(roomId: String, uid: String): Flow<List<RoomMessageDoc>> {
+        if (uid.isBlank() || roomId.isBlank()) return flowOf(emptyList())
+        val path = "rooms/$roomId/messages"
+        return db.collection("rooms").document(roomId).collection("messages")
+            .whereArrayContains("memberUids", uid)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents
+                    .mapNotNull { it.toObject(RoomMessageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .sortedWith(
+                        compareBy<RoomMessageDoc>(
+                            { it.createdAt?.seconds ?: Long.MAX_VALUE },
+                            { it.createdAt?.nanoseconds ?: Int.MAX_VALUE },
+                            { it.clientSeq },
+                            { it.id }
+                        )
+                    )
+            }
+            .catch { e ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.LIST, path)
+                emit(emptyList())
+            }
+    }
+
+    private fun generateRoomCode(): String {
+        val chars = ROOM_CODE_ALPHABET
+        return buildString(6) {
+            repeat(6) {
+                append(chars[rng.nextInt(chars.length)])
+            }
+        }
+    }
+
+    companion object {
+        const val PROFILE_BACKUP_DOC_ID = "profile_sync"
+        const val LATEST_SNAPSHOT_DOC_ID = "latest"
+        private const val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private val ROOM_CODE_REGEX = Regex("^[A-Z0-9]{6}$")
+    }
+}

@@ -31,8 +31,6 @@ object MatchCoach {
 
     /**
      * Finds the single turn with the highest missed point delta (`bestScore - actualScore >= minGain`).
-     * Evaluates up to [maxTurnsToAnalyze] candidate turns within a bounded per-turn budget so
-     * post-game coaching finishes quickly on mobile CPUs.
      */
     fun findBestMissedPlay(
         snapshots: List<HumanTurnSnapshot>,
@@ -41,9 +39,31 @@ object MatchCoach {
         minGain: Int = 8,
         maxTurnsToAnalyze: Int = 6,
         perTurnBudgetMs: Long = 280L
-    ): MissedPlayHighlight? {
-        if (snapshots.isEmpty()) return null
-        // Prioritize turns where the human had a full-ish rack and scored comparatively low
+    ): MissedPlayHighlight? = findTopMissedPlays(
+        snapshots = snapshots,
+        lexicon = lexicon,
+        activeSymbols = activeSymbols,
+        minGain = minGain,
+        maxTurnsToAnalyze = maxTurnsToAnalyze,
+        perTurnBudgetMs = perTurnBudgetMs,
+        maxResults = 1
+    ).firstOrNull()
+
+    /**
+     * Finds up to [maxResults] turns with the highest missed point deltas (`bestScore - actualScore >= minGain`).
+     * Evaluates up to [maxTurnsToAnalyze] candidate turns within a bounded per-turn budget so
+     * post-game coaching finishes quickly on mobile CPUs.
+     */
+    fun findTopMissedPlays(
+        snapshots: List<HumanTurnSnapshot>,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
+        minGain: Int = 8,
+        maxTurnsToAnalyze: Int = 6,
+        perTurnBudgetMs: Long = 240L,
+        maxResults: Int = 3
+    ): List<MissedPlayHighlight> {
+        if (snapshots.isEmpty() || maxResults <= 0) return emptyList()
         val prioritized = snapshots
             .filter { (it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0) >= 2 }
             .sortedWith(
@@ -52,7 +72,7 @@ object MatchCoach {
             )
             .take(maxTurnsToAnalyze)
 
-        var bestHighlight: MissedPlayHighlight? = null
+        val highlights = mutableListOf<MissedPlayHighlight>()
         for (snap in prioritized) {
             val decision = AiPlayerEngine.decide(
                 state = snap.stateBeforeTurn,
@@ -66,8 +86,8 @@ object MatchCoach {
             val chosen = decision.chosen ?: continue
             if (decision.action !is TurnAction.PlayWords) continue
             val gain = chosen.rawScore - snap.actualScore
-            if (gain >= minGain && (bestHighlight == null || gain > bestHighlight.pointsMissed)) {
-                bestHighlight = MissedPlayHighlight(
+            if (gain >= minGain) {
+                highlights += MissedPlayHighlight(
                     turnNumber = snap.turnNumber,
                     actualScore = snap.actualScore,
                     actualWords = snap.actualWords,
@@ -77,6 +97,8 @@ object MatchCoach {
                 )
             }
         }
-        return bestHighlight
+        return highlights
+            .sortedWith(compareByDescending<MissedPlayHighlight> { it.pointsMissed }.thenBy { it.turnNumber })
+            .take(maxResults)
     }
 }

@@ -56,7 +56,7 @@ internal fun quickPlaySummaryText(
  * Interactive dialog for customizing & persisting Quick Play defaults (Issue #53),
  * including one-tap Reset to Defaults.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun QuickPlayCustomizeDialog(
     uiState: AppUiState,
@@ -64,6 +64,7 @@ internal fun QuickPlayCustomizeDialog(
     onDismiss: () -> Unit
 ) {
     val res = LocalAppResources.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var draft by remember(uiState.quickPlaySettings) { mutableStateOf(uiState.quickPlaySettings) }
 
     val availableRulesets = remember(uiState.savedRulesets, uiState.installedLexicons) {
@@ -77,20 +78,33 @@ internal fun QuickPlayCustomizeDialog(
         uiState.installedLexicons.map { it.languageCode }.distinct()
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        icon = { Icon(AppIcons.Tune, contentDescription = null) },
-        title = {
-            Text(
-                tr(R.string.quick_play_customize_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(AppIcons.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    tr(R.string.quick_play_customize_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -250,36 +264,37 @@ internal fun QuickPlayCustomizeDialog(
                         draft = QuickPlaySettings()
                         viewModel.resetQuickPlaySettings()
                     },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(AppIcons.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(tr(R.string.quick_play_reset_btn))
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    viewModel.updateQuickPlaySettings(draft)
-                    onDismiss()
-                },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(tr(R.string.quick_play_save_btn))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(tr(R.string.action_cancel))
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+                Button(
+                    onClick = {
+                        viewModel.updateQuickPlaySettings(draft)
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.quick_play_save_btn))
+                }
             }
         }
-    )
+    }
 }
 
 /**

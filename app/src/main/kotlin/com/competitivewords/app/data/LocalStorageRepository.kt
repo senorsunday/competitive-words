@@ -7,6 +7,7 @@ import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardTheme
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.app.ui.theme.TileTheme
+import com.competitivewords.core.ai.MatchCoach
 import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.core.engine.AchievementEngine
 import com.competitivewords.core.engine.AchievementId
@@ -41,7 +42,8 @@ data class MatchHistoryEntry(
     val initialBagTiles: List<Tile> = emptyList(),
     val rulesetSnapshot: Ruleset? = null,
     val seatsSnapshot: List<PlayerSeat> = emptyList(),
-    val isReplay: Boolean = false
+    val isReplay: Boolean = false,
+    val missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList()
 ) {
     val canReplaySameTiles: Boolean
         get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
@@ -272,7 +274,27 @@ class LocalStorageRepository(private val rootDir: File) {
                     initialBagTiles = initialBag,
                     rulesetSnapshot = rulesetSnap,
                     seatsSnapshot = seatsSnap,
-                    isReplay = o.optBoolean("isReplay", false)
+                    isReplay = o.optBoolean("isReplay", false),
+                    missedPlays = o.optJSONArray("missedPlays")?.let { mpArr ->
+                        (0 until mpArr.length()).mapNotNull { idx ->
+                            val mp = mpArr.optJSONObject(idx) ?: return@mapNotNull null
+                            val actualWords = mp.optJSONArray("actualWords")?.let { aw ->
+                                (0 until aw.length()).map { aw.optString(it) }.filter { it.isNotBlank() }
+                            }.orEmpty()
+                            val bestWords = mp.optJSONArray("bestWords")?.let { bw ->
+                                (0 until bw.length()).map { bw.optString(it) }.filter { it.isNotBlank() }
+                            }.orEmpty()
+                            if (bestWords.isEmpty()) return@mapNotNull null
+                            MatchCoach.MissedPlayHighlight(
+                                turnNumber = mp.optInt("turn", 1),
+                                actualScore = mp.optInt("actualScore", 0),
+                                actualWords = actualWords,
+                                bestWords = bestWords,
+                                bestScore = mp.optInt("bestScore", 0),
+                                pointsMissed = mp.optInt("pointsMissed", 0)
+                            )
+                        }
+                    }.orEmpty()
                 )
             }
         }.getOrDefault(emptyList())
@@ -352,10 +374,72 @@ class LocalStorageRepository(private val rootDir: File) {
                     if (e.isReplay) {
                         put("isReplay", true)
                     }
+                    if (e.missedPlays.isNotEmpty()) {
+                        put("missedPlays", encodeMissedPlays(e.missedPlays))
+                    }
                 })
             }
         }
         writeAtomic(historyFile, arr.toString(2))
+    }
+
+    fun attachMissedPlaysToHistory(matchId: String, highlights: List<MatchCoach.MissedPlayHighlight>) {
+        if (highlights.isEmpty()) return
+        val existing = loadHistory()
+        if (existing.none { it.matchId == matchId }) return
+        val updated = existing.map { entry ->
+            if (entry.matchId == matchId) entry.copy(missedPlays = highlights) else entry
+        }
+        val arr = JSONArray().apply {
+            updated.forEach { e ->
+                put(JSONObject().apply {
+                    put("matchId", e.matchId)
+                    put("rulesetName", e.rulesetName)
+                    put("boardSize", e.boardSizeLabel)
+                    put("topology", e.topologyLabel)
+                    put("completed", e.completedEpochMs)
+                    put("names", JSONObject().apply { e.playerNamesBySeat.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("pids", JSONObject().apply { e.playerIdsBySeat.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("scores", JSONObject().apply { e.finalScores.forEach { (k, v) -> put(k.toString(), v) } })
+                    put("bestWord", e.highestWord)
+                    put("bestWordScore", e.highestWordScore)
+                    put("turns", e.totalTurns)
+                    put("reason", e.endReason)
+                    e.finalBoard?.let { put("board", encodeBoardSnapshot(it)) }
+                    put("turnSummaries", JSONArray(e.turnSummaries))
+                    put("playRecords", encodePlayTurnRecords(e.playTurnRecords))
+                    put("rackSize", e.rackSize)
+                    put("fullRackBonus", e.fullRackBonus)
+                    if (e.initialBagTiles.isNotEmpty()) {
+                        put("initialBag", JSONArray().apply { e.initialBagTiles.forEach { put(encodeTile(it)) } })
+                    }
+                    e.rulesetSnapshot?.let { put("rulesetSnap", WireCodec.encodeRuleset(it)) }
+                    if (e.seatsSnapshot.isNotEmpty()) {
+                        put("seatsSnap", JSONArray().apply { e.seatsSnapshot.forEach { put(encodeSeat(it)) } })
+                    }
+                    if (e.isReplay) {
+                        put("isReplay", true)
+                    }
+                    if (e.missedPlays.isNotEmpty()) {
+                        put("missedPlays", encodeMissedPlays(e.missedPlays))
+                    }
+                })
+            }
+        }
+        writeAtomic(historyFile, arr.toString(2))
+    }
+
+    private fun encodeMissedPlays(highlights: List<MatchCoach.MissedPlayHighlight>): JSONArray = JSONArray().apply {
+        highlights.forEach { mp ->
+            put(JSONObject().apply {
+                put("turn", mp.turnNumber)
+                put("actualScore", mp.actualScore)
+                put("actualWords", JSONArray(mp.actualWords))
+                put("bestWords", JSONArray(mp.bestWords))
+                put("bestScore", mp.bestScore)
+                put("pointsMissed", mp.pointsMissed)
+            })
+        }
     }
 
     private fun encodePlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
@@ -672,6 +756,7 @@ class LocalStorageRepository(private val rootDir: File) {
                 enableAiMessages = o.optBoolean("enableAiMessages", true),
                 enableHaptics = o.optBoolean("enableHaptics", true),
                 enableSoundEffects = o.optBoolean("enableSoundEffects", false),
+                enableTurnNotifications = o.optBoolean("enableTurnNotifications", true),
                 appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
@@ -691,6 +776,7 @@ class LocalStorageRepository(private val rootDir: File) {
             put("enableAiMessages", settings.enableAiMessages)
             put("enableHaptics", settings.enableHaptics)
             put("enableSoundEffects", settings.enableSoundEffects)
+            put("enableTurnNotifications", settings.enableTurnNotifications)
             put("appLanguage", settings.appLanguageCode)
         }
         writeAtomic(file, o.toString(2))
@@ -1304,6 +1390,215 @@ class LocalStorageRepository(private val rootDir: File) {
         sections
     }
 
+    /**
+     * Produces a compact JSON backup tailored for Firestore cloud sync (< 300 KB).
+     * Includes custom rulesets, overrides, achievements, daily progress, word bank,
+     * duplicate stats, Quick Play defaults, accessibility settings, and compact match
+     * history records (enough to fully recompute Stats, Analytics, and AI Ladder).
+     */
+    fun exportCompactCloudBackupJson(maxHistoryEntries: Int = 80): String {
+        val accessibilityFile = File(rootDir, "accessibility_settings.json")
+        val bundle = JSONObject().apply {
+            put("format", "competitive-words-backup")
+            put("version", 1)
+            put("exportedAtEpochMs", System.currentTimeMillis())
+            if (rulesetsFile.exists()) runCatching { put("rulesets", JSONArray(rulesetsFile.readText())) }
+            if (overridesFile.exists()) runCatching { put("overrides", JSONArray(overridesFile.readText())) }
+            if (dailyProgressFile.exists()) runCatching { put("dailyProgress", JSONObject(dailyProgressFile.readText())) }
+            if (achievementsFile.exists()) runCatching { put("achievements", JSONObject(achievementsFile.readText())) }
+            if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
+            if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
+            if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
+            if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
+            if (historyFile.exists()) {
+                runCatching {
+                    val raw = JSONArray(historyFile.readText())
+                    val compactHistory = JSONArray()
+                    val count = minOf(raw.length(), maxHistoryEntries)
+                    for (i in 0 until count) {
+                        val src = raw.getJSONObject(i)
+                        compactHistory.put(JSONObject().apply {
+                            put("matchId", src.getString("matchId"))
+                            put("rulesetName", src.optString("rulesetName", ""))
+                            put("boardSize", src.optString("boardSize", "15×15"))
+                            put("topology", src.optString("topology", "Flat"))
+                            put("completed", src.optLong("completed", 0L))
+                            src.optJSONObject("names")?.let { put("names", it) }
+                            src.optJSONObject("pids")?.let { put("pids", it) }
+                            src.optJSONObject("scores")?.let { put("scores", it) }
+                            put("bestWord", src.optString("bestWord", "—"))
+                            put("bestWordScore", src.optInt("bestWordScore", 0))
+                            put("turns", src.optInt("turns", 0))
+                            put("reason", src.optString("reason", ""))
+                            put("rackSize", src.optInt("rackSize", 7))
+                            put("fullRackBonus", src.optInt("fullRackBonus", 50))
+                            if (src.optBoolean("isReplay", false)) put("isReplay", true)
+                        })
+                    }
+                    put("history", compactHistory)
+                }
+            }
+        }
+        return bundle.toString()
+    }
+
+    /**
+     * Merges a cloud backup JSON into local storage without discarding local-only progress:
+     * - Unions custom rulesets by id
+     * - Unions match history by matchId (preferring local fuller entries with boards/replays)
+     * - Merges daily progress, achievements, duplicate stats, and word bank non-destructively
+     * - Optionally applies Quick Play & accessibility settings when restoring or when local is fresh
+     */
+    fun mergeCloudBackupJson(
+        rawJson: String,
+        localPlayerId: String,
+        overwriteSettings: Boolean = false
+    ): Result<Int> = runCatching {
+        val o = JSONObject(rawJson)
+        require(o.optString("format") == "competitive-words-backup") {
+            "Not a Competitive Words cloud backup"
+        }
+        var mergedSections = 0
+
+        // 1. Custom Rulesets (union by id)
+        o.optJSONArray("rulesets")?.let { cloudArr ->
+            val existing = if (rulesetsFile.exists()) runCatching { JSONArray(rulesetsFile.readText()) }.getOrNull() else null
+            val byId = LinkedHashMap<String, JSONObject>()
+            if (existing != null) {
+                for (i in 0 until existing.length()) {
+                    val obj = existing.getJSONObject(i)
+                    byId[obj.optString("id", "local_$i")] = obj
+                }
+            }
+            for (i in 0 until cloudArr.length()) {
+                val obj = cloudArr.getJSONObject(i)
+                val id = obj.optString("id", "cloud_$i")
+                if (id !in byId) {
+                    byId[id] = obj
+                }
+            }
+            val merged = JSONArray().apply { byId.values.forEach { put(it) } }
+            writeAtomic(rulesetsFile, merged.toString(2))
+            mergedSections++
+        }
+
+        // 2. Match History (union by matchId; keep local full entry if present)
+        o.optJSONArray("history")?.let { cloudArr ->
+            val existing = if (historyFile.exists()) runCatching { JSONArray(historyFile.readText()) }.getOrNull() else null
+            val byId = LinkedHashMap<String, JSONObject>()
+            if (existing != null) {
+                for (i in 0 until existing.length()) {
+                    val obj = existing.getJSONObject(i)
+                    byId[obj.optString("matchId", "local_$i")] = obj
+                }
+            }
+            for (i in 0 until cloudArr.length()) {
+                val obj = cloudArr.getJSONObject(i)
+                val id = obj.optString("matchId", "")
+                if (id.isNotBlank() && id !in byId) {
+                    // Remap any cloud seat belonging to a human player without ai- prefix if this is a fresh device
+                    byId[id] = obj
+                }
+            }
+            val sorted = byId.values.sortedByDescending { it.optLong("completed", 0L) }
+            val merged = JSONArray().apply { sorted.forEach { put(it) } }
+            writeAtomic(historyFile, merged.toString(2))
+            mergedSections++
+        }
+
+        // 3. Daily Progress (union completedDates, max scores)
+        o.optJSONObject("dailyProgress")?.let { dp ->
+            val localDp = loadDailyProgress()
+            val cloudDates = buildSet {
+                val arr = dp.optJSONArray("completedDates") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val d = arr.optString(i, "")
+                    if (d.isNotBlank()) add(d)
+                }
+            }
+            val mergedDates = localDp.completedDates + cloudDates
+            val cloudLast = dp.optString("lastCompletedDate", "").ifBlank { null }
+            val latestDate = listOfNotNull(localDp.lastCompletedDate, cloudLast, mergedDates.maxOrNull()).maxOrNull()
+            val mergedDp = DailyChallengeProgress(
+                lastCompletedDate = latestDate,
+                completedDates = mergedDates,
+                bestDailyScore = maxOf(localDp.bestDailyScore, dp.optInt("bestDailyScore", 0)),
+                solitaireBestScore = maxOf(localDp.solitaireBestScore, dp.optInt("solitaireBestScore", 0))
+            )
+            saveDailyProgress(mergedDp)
+            mergedSections++
+        }
+
+        // 4. Achievements (take max counters & union unlocked badge timestamps)
+        o.optJSONObject("achievements")?.let { ach ->
+            val cloudRec = decodeAchievementsRecord(ach)
+            val localRec = loadOrBackfillAchievementRecord(localPlayerId)
+            val ls = localRec.stats
+            val cs = cloudRec.stats
+            val mergedStats = AchievementStatsSnapshot(
+                matchesPlayed = maxOf(ls.matchesPlayed, cs.matchesPlayed),
+                matchesWon = maxOf(ls.matchesWon, cs.matchesWon),
+                totalWordsPlayed = maxOf(ls.totalWordsPlayed, cs.totalWordsPlayed),
+                totalPointsScored = maxOf(ls.totalPointsScored, cs.totalPointsScored),
+                maxSingleWordScore = maxOf(ls.maxSingleWordScore, cs.maxSingleWordScore),
+                fullRackBingos = maxOf(ls.fullRackBingos, cs.fullRackBingos),
+                maxAiTierBeaten = maxOf(ls.maxAiTierBeaten, cs.maxAiTierBeaten),
+                dailyChallengesCompleted = maxOf(ls.dailyChallengesCompleted, cs.dailyChallengesCompleted),
+                bestSolitaireScore = maxOf(ls.bestSolitaireScore, cs.bestSolitaireScore),
+                wrappedBoardMatches = maxOf(ls.wrappedBoardMatches, cs.wrappedBoardMatches),
+                customRulesetsCreated = maxOf(ls.customRulesetsCreated, cs.customRulesetsCreated),
+                languagesPlayed = ls.languagesPlayed + cs.languagesPlayed
+            )
+            val mergedUnlocks = LinkedHashMap(localRec.unlockedAtById)
+            cloudRec.unlockedAtById.forEach { (id, ts) -> mergedUnlocks.putIfAbsent(id, ts) }
+            val eval = AchievementEngine.evaluate(mergedStats, mergedUnlocks)
+            saveAchievementsRecord(
+                StoredAchievementsRecord(
+                    stats = mergedStats,
+                    unlockedAtById = eval.updatedUnlockMap,
+                    processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds
+                )
+            )
+            mergedSections++
+        }
+
+        // 5. Word Bank (union by normalized word)
+        o.optJSONArray("wordBank")?.let { wb ->
+            val existing = if (wordBankFile.exists()) runCatching { JSONArray(wordBankFile.readText()) }.getOrNull() else null
+            val byWord = LinkedHashMap<String, JSONObject>()
+            if (existing != null) {
+                for (i in 0 until existing.length()) {
+                    val obj = existing.getJSONObject(i)
+                    byWord[obj.optString("word", "").uppercase()] = obj
+                }
+            }
+            for (i in 0 until wb.length()) {
+                val obj = wb.getJSONObject(i)
+                val key = obj.optString("word", "").uppercase()
+                if (key.isNotBlank() && key !in byWord) byWord[key] = obj
+            }
+            writeAtomic(wordBankFile, JSONArray().apply { byWord.values.forEach { put(it) } }.toString(2))
+            mergedSections++
+        }
+
+        // 6. Optional settings restore
+        if (overwriteSettings) {
+            o.optJSONObject("quickPlay")?.let { qp ->
+                writeAtomic(quickPlayFile, qp.toString(2))
+                mergedSections++
+            }
+            o.optJSONObject("accessibility")?.let { acc ->
+                writeAtomic(File(rootDir, "accessibility_settings.json"), acc.toString(2))
+                mergedSections++
+            }
+            o.optJSONArray("overrides")?.let { ov ->
+                writeAtomic(overridesFile, ov.toString(2))
+                mergedSections++
+            }
+        }
+        mergedSections
+    }
+
     private fun writeAtomic(target: File, content: String) {
         val tmp = File(target.parentFile, "${target.name}.tmp")
         tmp.writeText(content)
@@ -1575,7 +1870,7 @@ class LocalStorageRepository(private val rootDir: File) {
             }
         }
 
-        fun decodeActiveMatchSnapshot(o: JSONObject): ActiveMatchSnapshot? = runCatching {
+        fun decodeActiveMatchSnapshot(o: JSONObject, allowFinished: Boolean = false): ActiveMatchSnapshot? = runCatching {
             val ruleset = WireCodec.decodeRuleset(o.getJSONObject("ruleset"))
             val board = decodeBoard(o.getJSONObject("board"))
             val seats = buildList {
@@ -1621,7 +1916,9 @@ class LocalStorageRepository(private val rootDir: File) {
             }
             val status = runCatching { MatchStatus.valueOf(o.optString("status", MatchStatus.IN_PROGRESS.name)) }
                 .getOrDefault(MatchStatus.IN_PROGRESS)
-            if (status != MatchStatus.IN_PROGRESS && status != MatchStatus.PAUSED_DISCONNECTED) return@runCatching null
+            if (!allowFinished && status != MatchStatus.IN_PROGRESS && status != MatchStatus.PAUSED_DISCONNECTED) {
+                return@runCatching null
+            }
             val state = MatchState(
                 matchId = o.getString("matchId"),
                 ruleset = ruleset,

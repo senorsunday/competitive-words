@@ -16,13 +16,16 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -91,7 +95,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MatchScreen(
     uiState: AppUiState,
@@ -145,6 +149,7 @@ fun MatchScreen(
     var showPassConfirmDialog by remember { mutableStateOf(false) }
     var showWebHostDialog by remember { mutableStateOf(false) }
     var showBagHistoryDialog by remember { mutableStateOf(false) }
+    var showMatchOverflowMenu by remember { mutableStateOf(false) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
     var swapMode by remember { mutableStateOf(false) }
@@ -152,6 +157,11 @@ fun MatchScreen(
 
     val lastPlayTurn = remember(match.turnHistory) {
         match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.turnNumber
+    }
+    val lastPlayCenterCoord = remember(match.turnHistory) {
+        val play = match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.action as? TurnAction.PlayWords
+        val placements = play?.placements.orEmpty()
+        if (placements.isEmpty()) null else placements[placements.size / 2].coord
     }
     var scorePopup by remember(match.matchId) { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var lastPopupTurnNumber by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
@@ -270,6 +280,30 @@ fun MatchScreen(
         pan = Offset(finalX, finalY)
     }
 
+    fun focusOnCoord(coord: Coord, targetScale: Float) {
+        val clampedScale = targetScale.coerceIn(1f, 8f)
+        val bounds = boardBoundsInRoot
+        val (cx, cy) = BoardCoordinateMapper.panCenteringCoord(
+            board = currentBoard,
+            canvasWidth = bounds.width,
+            canvasHeight = bounds.height,
+            scale = clampedScale,
+            coord = coord
+        )
+        scale = clampedScale
+        pan = Offset(cx, cy)
+    }
+
+    fun toggleDoubleTapZoom(coord: Coord) {
+        hapticTick()
+        if (scale > defaultScale + 0.15f) {
+            scale = defaultScale
+            pan = Offset.Zero
+        } else {
+            focusOnCoord(coord, maxOf(defaultScale * 2.15f, 2.25f))
+        }
+    }
+
     fun finishTileDrag(releasePointerInRoot: Offset) {
         val tile = draggedTile ?: return
         draggedTile = null
@@ -316,11 +350,11 @@ fun MatchScreen(
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(match.seats) { seat ->
-                    SeatScoreCard(match = match, seat = seat, highContrast = highContrast)
+                    SeatScoreCard(match = match, seat = seat, highContrast = highContrast, compact = true)
                 }
             }
         }
@@ -358,7 +392,20 @@ fun MatchScreen(
                 onTransform = { zoomDelta, panDelta ->
                     zoomPreservingCursor(scale * zoomDelta, extraPanDelta = panDelta)
                 },
-                onTapSquare = { coord -> viewModel.tapBoardSquare(coord) }
+                onTapSquare = { coord -> viewModel.tapBoardSquare(coord) },
+                onDoubleTapSquare = { coord -> toggleDoubleTapZoom(coord) }
+            )
+
+            // Floating Live Score Badge anchored right beside the last placed draft tile
+            MatchFloatingScoreBadge(
+                board = board,
+                boardBoundsInRoot = boardBoundsInRoot,
+                scale = scale,
+                pan = pan,
+                anchorCoord = uiState.draftPlacements.lastOrNull()?.coord,
+                livePreview = uiState.livePreview,
+                highContrast = highContrast,
+                visible = draggedTile == null && uiState.draftPlacements.isNotEmpty()
             )
 
             // Toggleable Corner Minimap (auto-enabled on boards > 20x20)
@@ -580,451 +627,66 @@ fun MatchScreen(
 
     @Composable
     fun RackAndActionsArea(useFlowRack: Boolean) {
-        if (match.status == MatchStatus.FINISHED) {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(tr(R.string.match_game_finished), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(AppLocalization.matchEndReason(res, match), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (viewModel.canReplayCurrentMatchWithSameTiles()) {
-                            OutlinedButton(
-                                onClick = {
-                                    forceShowSummary = false
-                                    dismissedSummaryMatchId = null
-                                    viewModel.replayCurrentMatchWithSameTiles()
-                                },
-                                modifier = Modifier.defaultMinSize(minWidth = 140.dp, minHeight = 52.dp)
-                            ) {
-                                Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.replay_same_tiles_btn))
-                            }
-                        }
-                        if (viewModel.canRematch(match)) {
-                            Button(
-                                onClick = {
-                                    forceShowSummary = false
-                                    viewModel.rematchCurrentMatch()
-                                },
-                                modifier = Modifier.defaultMinSize(minWidth = 140.dp, minHeight = 52.dp)
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.match_btn_rematch))
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = { forceShowSummary = true },
-                            modifier = Modifier.defaultMinSize(minWidth = 130.dp, minHeight = 52.dp)
-                        ) {
-                            Icon(AppIcons.EmojiEvents, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.match_summary_view_btn))
-                        }
-                        OutlinedButton(
-                            onClick = onExitToHome,
-                            modifier = Modifier.defaultMinSize(minWidth = 130.dp, minHeight = 52.dp)
-                        ) { Text(tr(R.string.match_return_home)) }
-                    }
+        MatchRackAndActionsPanel(
+            match = match,
+            uiState = uiState,
+            viewModel = viewModel,
+            accessibility = accessibility,
+            highContrast = highContrast,
+            isLocalTurn = isLocalTurn,
+            activeRack = activeRack,
+            tileDp = tileDp,
+            useFlowRack = useFlowRack,
+            scale = scale,
+            defaultScale = defaultScale,
+            pan = pan,
+            lastPlayCenterCoord = lastPlayCenterCoord,
+            swapMode = swapMode,
+            selectedSwapIds = selectedSwapIds,
+            draggedTile = draggedTile,
+            rackReorderTargetTileId = rackReorderTargetTileId,
+            rackTileBounds = rackTileBounds,
+            onRackBoundsChanged = { rackBoundsInRoot = it },
+            onZoomIn = { zoomPreservingCursor(scale * 1.3f) },
+            onZoomOut = { zoomPreservingCursor(scale / 1.3f) },
+            onResetZoom = {
+                scale = defaultScale
+                pan = Offset.Zero
+            },
+            onFocusLastPlay = { focusCoord ->
+                val isZoomedOrPanned = abs(scale - defaultScale) > 0.08f || pan != Offset.Zero
+                if (isZoomedOrPanned && scale >= 1.8f) {
+                    scale = defaultScale
+                    pan = Offset.Zero
+                } else {
+                    focusOnCoord(focusCoord, maxOf(defaultScale * 1.9f, 2.0f))
                 }
-            }
-        } else if (uiState.handoffSeatName != null) {
-            // Do not render any Rack tray at all while passing device to another human player
-            Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        tr(R.string.match_handoff_hidden, uiState.handoffSeatName),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-            }
-        } else {
-            val validScore = (uiState.livePreview as? MatchEngine.MovePreviewResult.Valid)?.totalScore
-            val isZoomedOrPanned = abs(scale - defaultScale) > 0.08f || pan != Offset.Zero
-            val useReflowActionButtons = accessibility.fontScaleMultiplier >= 1.5f
-
-            Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Clean single toolbar for Zoom Controls, Shuffle Rack, and Direction Switcher
-                    if (accessibility.showZoomControls || uiState.selectedCursor != null || activeRack.size > 1) {
-                        BoardControlsBar(
-                            scale = scale,
-                            showZoomControls = accessibility.showZoomControls,
-                            isZoomedOrPanned = isZoomedOrPanned,
-                            onZoomIn = { zoomPreservingCursor(scale * 1.3f) },
-                            onZoomOut = { zoomPreservingCursor(scale / 1.3f) },
-                            onResetZoom = {
-                                scale = defaultScale
-                                pan = Offset.Zero
-                            },
-                            onShuffleRack = if (!swapMode && activeRack.size > 1) ({
-                                hapticTick()
-                                viewModel.shuffleActiveRack()
-                            }) else null,
-                            rackSortLabel = AppLocalization.rackSortLabel(res, uiState.rackSortMode),
-                            onCycleRackSort = if (!swapMode && activeRack.size > 1) ({
-                                hapticTick()
-                                viewModel.cycleRackSort()
-                            }) else null,
-                            cursorAxis = if (!swapMode && uiState.selectedCursor != null) uiState.cursorAxis else null,
-                            highContrast = highContrast,
-                            onToggleDirection = { viewModel.toggleCursorDirection() }
-                        )
-                    }
-
-                    // Plain-language Step Hint or Waiting Banner
-                    if (!isLocalTurn) {
-                        Text(
-                            tr(R.string.match_waiting_turn, match.activePlayerSeat.displayName),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else if (swapMode) {
-                        Text(
-                            tr(R.string.match_swap_instructions),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    } else if (accessibility.showStepHints) {
-                        val hintText = when {
-                            uiState.selectedCursor == null && board.placedTiles.isEmpty() ->
-                                if (accessibility.enableDragAndDrop) tr(R.string.match_hint_start_drag)
-                                else tr(R.string.match_hint_start_tap)
-                            uiState.selectedCursor == null ->
-                                if (accessibility.enableDragAndDrop) tr(R.string.match_hint_any_drag)
-                                else tr(R.string.match_hint_any_tap)
-                            uiState.draftPlacements.isEmpty() ->
-                                if (accessibility.enableDragAndDrop) tr(R.string.match_hint_cursor_drag)
-                                else tr(R.string.match_hint_cursor_tap)
-                            else ->
-                                tr(R.string.match_hint_pickup)
-                        }
-                        Text(
-                            hintText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    @Composable
-                    fun RackTileButton(tile: Tile, sizeDp: Dp, allowHorizontalScrollYield: Boolean) {
-                        val chosenForSwap = tile.id in selectedSwapIds
-                        val isBeingDragged = draggedTile?.id == tile.id
-                        val isReorderTarget = rackReorderTargetTileId == tile.id
-                        var tileOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-                        val swapSuffix = if (chosenForSwap) tr(R.string.match_a11y_selected_swap) else ""
-                        val tileDescription = (if (tile.isBlank) {
-                            tr(R.string.match_a11y_blank_tile)
-                        } else {
-                            tr(R.string.match_a11y_letter_tile, tile.symbol, tile.points)
-                        }) + swapSuffix
-                        val tileDragDesc = tr(R.string.match_a11y_tile_drag_hint, tileDescription)
-                        val placeTileLabel = tr(R.string.match_a11y_place_tile)
-                        val allowDrag = accessibility.enableDragAndDrop && !swapMode
-                        val interactionModifier = if (allowDrag) {
-                            Modifier
-                                .onGloballyPositioned { coords ->
-                                    tileOriginInRoot = coords.positionInRoot()
-                                    rackTileBounds[tile.id] = coords.boundsInRoot()
-                                }
-                                .semantics {
-                                    contentDescription = tileDragDesc
-                                    onClick(label = placeTileLabel) {
-                                        hapticTick()
-                                        viewModel.placeRackTileAtCursor(tile)
-                                        true
-                                    }
-                                }
-                                .pointerInput(tile.id, allowHorizontalScrollYield, allowDrag) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val pointerId = down.id
-                                        val startPos = down.position
-                                        val slop = viewConfiguration.touchSlop
-                                        val downTimeMs = System.currentTimeMillis()
-                                        var draggingThis = false
-                                        var yieldedToScroll = false
-                                        try {
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                                if (!change.pressed) {
-                                                    if (draggingThis) {
-                                                        change.consume()
-                                                        draggingThis = false
-                                                        finishTileDrag(tileOriginInRoot + change.position)
-                                                    } else if (!yieldedToScroll) {
-                                                        change.consume()
-                                                        hapticTick()
-                                                        viewModel.placeRackTileAtCursor(tile)
-                                                    }
-                                                    break
-                                                }
-                                                val totalDelta = change.position - startPos
-                                                if (!draggingThis && !yieldedToScroll) {
-                                                    val dist = totalDelta.getDistance()
-                                                    val heldLongEnough = (System.currentTimeMillis() - downTimeMs) >= 200L
-                                                    if (dist >= slop || heldLongEnough) {
-                                                        val horizontalSwipe = allowHorizontalScrollYield &&
-                                                            !heldLongEnough &&
-                                                            abs(totalDelta.x) > abs(totalDelta.y) * 1.45f &&
-                                                            totalDelta.y > -slop * 0.6f
-                                                        if (horizontalSwipe) {
-                                                            yieldedToScroll = true
-                                                        } else {
-                                                            draggingThis = true
-                                                            change.consume()
-                                                            hapticTick()
-                                                            draggedTile = tile
-                                                            dragPointerInRoot = tileOriginInRoot + change.position
-                                                        }
-                                                    }
-                                                } else if (draggingThis) {
-                                                    change.consume()
-                                                    dragPointerInRoot = tileOriginInRoot + change.position
-                                                }
-                                            }
-                                        } finally {
-                                            if (draggingThis) {
-                                                draggedTile = null
-                                            }
-                                        }
-                                    }
-                                }
-                        } else {
-                            Modifier
-                                .semantics { contentDescription = tileDescription }
-                                .clickable {
-                                    hapticTick()
-                                    if (swapMode) {
-                                        selectedSwapIds = if (chosenForSwap) selectedSwapIds - tile.id else selectedSwapIds + tile.id
-                                    } else {
-                                        viewModel.placeRackTileAtCursor(tile)
-                                    }
-                                }
-                        }
-
-                        val letterSp = (sizeDp.value * 0.41f).coerceIn(18f, 28f).sp
-                        val pointsSp = (sizeDp.value * 0.22f).coerceIn(10f, 15f).sp
-
-                        val tileTheme = accessibility.tileTheme
-                        val tileInkColor = when {
-                            chosenForSwap -> MaterialTheme.colorScheme.onTertiaryContainer
-                            isReorderTarget -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> BoardPalette.tileTextColor(tileTheme)
-                        }
-
-                        Surface(
-                            color = when {
-                                chosenForSwap -> MaterialTheme.colorScheme.tertiaryContainer
-                                isReorderTarget -> MaterialTheme.colorScheme.primaryContainer
-                                else -> BoardPalette.tileFaceColor(tileTheme)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            shadowElevation = if (chosenForSwap || isReorderTarget) 5.dp else 2.dp,
-                            border = BorderStroke(
-                                width = if (chosenForSwap || isReorderTarget || highContrast) 3.dp else 2.dp,
-                                color = when {
-                                    isReorderTarget -> MaterialTheme.colorScheme.primary
-                                    chosenForSwap -> MaterialTheme.colorScheme.tertiary
-                                    else -> BoardPalette.tileBorderColor(tileTheme)
-                                }
-                            ),
-                            modifier = Modifier
-                                .size(sizeDp)
-                                .graphicsLayer(alpha = if (isBeingDragged) 0.25f else 1f)
-                                .then(interactionModifier)
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                Text(
-                                    text = if (tile.isBlank) "?" else tile.symbol,
-                                    color = tileInkColor,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = letterSp,
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
-                                Text(
-                                    text = tile.points.toString(),
-                                    color = tileInkColor,
-                                    fontSize = pointsSp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 4.dp, bottom = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Adaptive Rack: fits all 7 tiles cleanly side-by-side on portrait phones (zero cutoff!),
-                    // or wraps neatly into centered rows on narrow two-pane sidebars / 150%+ huge text mode.
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { rackBoundsInRoot = it.boundsInRoot() }
-                    ) {
-                        val gap = 6.dp
-                        val count = maxOf(activeRack.size, 1)
-                        val maxSingleRowTile = ((maxWidth - gap * (count - 1)) / count)
-                        val fitSingleRow = !useFlowRack &&
-                            count <= 7 &&
-                            accessibility.fontScaleMultiplier <= 1.25f &&
-                            maxSingleRowTile >= 44.dp
-
-                        if (fitSingleRow) {
-                            val effectiveSize = minOf(tileDp, maxSingleRowTile)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
-                            ) {
-                                for (tile in activeRack) {
-                                    RackTileButton(tile = tile, sizeDp = effectiveSize, allowHorizontalScrollYield = false)
-                                }
-                            }
-                        } else {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                for (tile in activeRack) {
-                                    RackTileButton(tile = tile, sizeDp = tileDp, allowHorizontalScrollYield = false)
-                                }
-                            }
-                        }
-                    }
-
-                    // Balanced Action Buttons:
-                    // - Equal-width secondary controls (Undo, Swap, Pass) across one clean row
-                    // - Dominant full-width primary CTA (Play Word) below so it's never orphaned!
-                    if (swapMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { swapMode = false; selectedSwapIds = emptySet() },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
-                            ) { Text(tr(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Button(
-                                onClick = {
-                                    viewModel.swapAllOrSelectedTiles(selectedSwapIds.toList())
-                                    swapMode = false
-                                    selectedSwapIds = emptySet()
-                                },
-                                enabled = selectedSwapIds.isNotEmpty(),
-                                modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp)
-                            ) {
-                                Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.match_btn_swap_count, selectedSwapIds.size), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    } else {
-                        if (useReflowActionButtons) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { viewModel.recallDraftTiles() },
-                                    enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-                                ) {
-                                    Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.match_btn_undo))
-                                }
-                                OutlinedButton(
-                                    onClick = { swapMode = true; selectedSwapIds = emptySet() },
-                                    enabled = isLocalTurn && match.remainingBagCount >= match.ruleset.minBagSizeForSwap,
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-                                ) {
-                                    Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.match_btn_swap))
-                                }
-                                OutlinedButton(
-                                    onClick = { showPassConfirmDialog = true },
-                                    enabled = isLocalTurn,
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-                                ) {
-                                    Icon(AppIcons.SkipNext, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tr(R.string.match_btn_pass))
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { viewModel.recallDraftTiles() },
-                                    enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
-                                ) {
-                                    Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.match_btn_undo), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(
-                                    onClick = { swapMode = true; selectedSwapIds = emptySet() },
-                                    enabled = isLocalTurn && match.remainingBagCount >= match.ruleset.minBagSizeForSwap,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
-                                ) {
-                                    Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.match_btn_swap), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(
-                                    onClick = { showPassConfirmDialog = true },
-                                    enabled = isLocalTurn,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
-                                ) {
-                                    Icon(AppIcons.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.match_btn_pass), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                if (validScore != null) hapticConfirm() else hapticReject()
-                                viewModel.submitDraftPlay()
-                            },
-                            enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word))
-                        }
-                    }
-                }
-            }
-        }
+            },
+            onSetSwapMode = { swapMode = it },
+            onSetSelectedSwapIds = { selectedSwapIds = it },
+            onShowPassConfirm = { showPassConfirmDialog = true },
+            onStartTileDrag = { tile, pos ->
+                draggedTile = tile
+                dragPointerInRoot = pos
+            },
+            onUpdateTileDrag = { pos -> dragPointerInRoot = pos },
+            onFinishTileDrag = { pos -> finishTileDrag(pos) },
+            onCancelTileDrag = { draggedTile = null },
+            onHapticTick = { hapticTick() },
+            onHapticConfirm = { hapticConfirm() },
+            onHapticReject = { hapticReject() },
+            onShowSummary = { forceShowSummary = true },
+            onReplaySameTiles = {
+                forceShowSummary = false
+                dismissedSummaryMatchId = null
+                viewModel.replayCurrentMatchWithSameTiles()
+            },
+            onRematch = {
+                forceShowSummary = false
+                viewModel.rematchCurrentMatch()
+            },
+            onExitToHome = onExitToHome
+        )
     }
 
     val keyboardFocusRequester = remember { FocusRequester() }
@@ -1093,11 +755,17 @@ fun MatchScreen(
                 TopAppBar(
                     title = {
                         Column(modifier = Modifier.clickable { showBagHistoryDialog = true }) {
-                            Text(match.ruleset.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text(
+                                match.ruleset.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             val bagLine = tr(R.string.match_tiles_left_bag, match.remainingBagCount)
                             Text(
                                 if (uiState.isReplayingSameTiles) "$bagLine  •  ${tr(R.string.replay_same_tiles_badge)}" else bagLine,
                                 style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1105,7 +773,7 @@ fun MatchScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = onExitToHome, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.ArrowBack, tr(R.string.action_back_home))
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back_home))
                         }
                     },
                     actions = {
@@ -1127,43 +795,68 @@ fun MatchScreen(
                         ) {
                             Icon(AppIcons.History, tr(R.string.match_bag_history_btn))
                         }
-                        if (uiState.webHostRunning && uiState.webHostUrls.isNotEmpty()) {
+                        Box {
                             IconButton(
-                                onClick = { showWebHostDialog = true },
-                                modifier = Modifier.size(48.dp)
+                                onClick = { showMatchOverflowMenu = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("match_overflow_menu_button")
                             ) {
-                                Icon(AppIcons.Language, tr(R.string.match_a11y_web_address))
+                                Icon(Icons.Default.MoreVert, contentDescription = tr(R.string.match_help_btn))
                             }
-                        }
-                        if (!match.ruleset.overrideLock) {
-                            TextButton(
-                                onClick = { showOverrideDialog = true },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            DropdownMenu(
+                                expanded = showMatchOverflowMenu,
+                                onDismissRequest = { showMatchOverflowMenu = false }
                             ) {
-                                Icon(AppIcons.Rule, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr(R.string.match_words_btn))
-                            }
-                        }
-                        IconButton(
-                            onClick = onOpenGuide,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(AppIcons.MenuBook, contentDescription = tr(R.string.guide_home_btn))
-                        }
-                        TextButton(
-                            onClick = { showHelpDialog = true },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.HelpOutline, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.match_help_btn))
-                        }
-                        if (board.width > 15 || board.height > 15) {
-                            IconButton(onClick = { showMinimap = !showMinimap }, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    AppIcons.Map,
-                                    if (showMinimap) tr(R.string.match_a11y_hide_map) else tr(R.string.match_a11y_show_map)
+                                if (uiState.webHostRunning && uiState.webHostUrls.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.match_a11y_web_address)) },
+                                        leadingIcon = { Icon(AppIcons.Language, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showWebHostDialog = true
+                                        }
+                                    )
+                                }
+                                if (!match.ruleset.overrideLock) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.match_words_btn)) },
+                                        leadingIcon = { Icon(AppIcons.Rule, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showOverrideDialog = true
+                                        }
+                                    )
+                                }
+                                if (board.width > 15 || board.height > 15) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (showMinimap) tr(R.string.match_a11y_hide_map) else tr(R.string.match_a11y_show_map)
+                                            )
+                                        },
+                                        leadingIcon = { Icon(AppIcons.Map, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showMinimap = !showMinimap
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.guide_home_btn)) },
+                                    leadingIcon = { Icon(AppIcons.MenuBook, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        onOpenGuide()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.match_help_btn)) },
+                                    leadingIcon = { Icon(AppIcons.HelpOutline, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showHelpDialog = true
+                                    }
                                 )
                             }
                         }
@@ -1666,6 +1359,7 @@ fun MatchScreen(
             isSoloVsAi = viewModel.isSoloVsAiMatch(match),
             coachingLoading = uiState.coachingLoading,
             missedPlay = uiState.missedPlayCoaching,
+            missedPlays = uiState.missedPlaysCoaching,
             coachingEvaluated = uiState.coachingEvaluatedMatchId == match.matchId,
             newlyUnlockedBadges = if (uiState.newlyUnlockedMatchId == match.matchId) uiState.newlyUnlockedBadges else emptyList(),
             activeSeries = uiState.activeSeries,

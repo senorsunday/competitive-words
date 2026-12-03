@@ -389,6 +389,8 @@ class P2pMatchSession(
         nextSyntheticSlotId = expanded.size
         releasedKeysBySlot.clear()
         resignedPeerIds.clear()
+        revealedEndGameRacks.clear()
+        activeOverrideProposals.clear()
         pokerPeer = MentalPokerPeer(
             peerId = profile.publicKeyHex,
             matchId = msg.matchId,

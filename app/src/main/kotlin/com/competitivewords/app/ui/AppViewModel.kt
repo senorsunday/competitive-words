@@ -6,9 +6,16 @@ import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.competitivewords.app.R
 import com.competitivewords.app.data.*
+import com.competitivewords.app.firebase.CloudTurnNotificationManager
+import com.competitivewords.app.firebase.FirebasePeerTransport
+import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
+import com.competitivewords.app.firebase.MultiplayerRoomDoc
+import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.network.LanSocketTransport
 import com.competitivewords.app.network.LocalWebHostServer
 import com.competitivewords.app.network.LocalWebHostService
@@ -18,7 +25,7 @@ import com.competitivewords.app.network.WebActionResult
 import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.network.WebJoinResult
 import com.competitivewords.app.network.WebLobbySnapshot
-import com.competitivewords.app.network.WebRtcTransport
+import com.competitivewords.app.network.RemoteRelayTransport
 import com.competitivewords.app.playgames.PlayGamesCoordinator
 import com.competitivewords.app.playgames.PlayGamesStatus
 import com.competitivewords.core.ai.AiCommentaryEngine
@@ -63,7 +70,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
-enum class ConnectionMode { PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, INTERNET_WEBRTC }
+enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, INTERNET_WEBRTC }
 
 data class DraftPlacement(
     val coord: Coord,
@@ -87,7 +94,7 @@ data class AppUiState(
     val matchHistory: List<MatchHistoryEntry> = emptyList(),
     val stats: PlayerStatsSummary = PlayerStatsSummary(),
     val networkSettings: NetworkSettings = NetworkSettings(),
-    val connectionMode: ConnectionMode = ConnectionMode.PASS_AND_PLAY,
+    val connectionMode: ConnectionMode = ConnectionMode.FIREBASE_CLOUD,
     val roomCode: String? = null,
     val zeroServerInviteToken: String? = null,
     val zeroServerAnswerToken: String? = null,
@@ -111,6 +118,7 @@ data class AppUiState(
     val activeHint: SoloHintSuggestion? = null,
     val coachingLoading: Boolean = false,
     val missedPlayCoaching: MatchCoach.MissedPlayHighlight? = null,
+    val missedPlaysCoaching: List<MatchCoach.MissedPlayHighlight> = emptyList(),
     val coachingEvaluatedMatchId: String? = null,
     val dailyProgress: DailyChallengeProgress = DailyChallengeProgress(),
     val achievements: List<AchievementProgress> = emptyList(),
@@ -131,12 +139,38 @@ data class AppUiState(
     val savedMatches: List<ActiveMatchSnapshot> = emptyList(),
     val quickPlaySettings: QuickPlaySettings = QuickPlaySettings(),
     val playGamesStatus: PlayGamesStatus = PlayGamesStatus(),
-    val accessibilitySettings: com.competitivewords.app.ui.theme.AccessibilitySettings = com.competitivewords.app.ui.theme.AccessibilitySettings()
+    val accessibilitySettings: com.competitivewords.app.ui.theme.AccessibilitySettings = com.competitivewords.app.ui.theme.AccessibilitySettings(),
+    val authenticatedUid: String = "",
+    val authenticatedEmail: String? = null,
+    val myFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
+    val openFirebaseRooms: List<MultiplayerRoomDoc> = emptyList(),
+    val activeFirebaseRoom: MultiplayerRoomDoc? = null,
+    val firebaseBusy: Boolean = false,
+    val firebaseError: String? = null,
+    val cloudBackupSyncing: Boolean = false,
+    val cloudBackupLastSyncedEpochMs: Long? = null,
+    val cloudBackupError: String? = null,
+    val showGuestUpgradeSyncPrompt: Boolean = false
 )
 
-class AppViewModel(application: Application) : AndroidViewModel(application) {
+class AppViewModel(
+    application: Application,
+    private val authenticatedUid: String = "",
+    private val authenticatedDisplayName: String? = null,
+    private val authenticatedEmail: String? = null
+) : AndroidViewModel(application) {
     private val storage = LocalStorageRepository(application)
     private val lexiconRepo = LexiconPackRepository(application)
+    private val firestoreRepo: FirestoreMultiplayerRepository? =
+        if (authenticatedUid.isNotBlank()) FirestoreMultiplayerRepository(application) else null
+    private val firebaseCoordinator = FirebaseSessionCoordinator(
+        repo = firestoreRepo,
+        storage = storage,
+        authenticatedUid = authenticatedUid,
+        scope = viewModelScope
+    )
+    private val turnNotificationManager = CloudTurnNotificationManager(application)
+    private val soloModesCoordinator = SoloModesCoordinator(lexiconRepo)
     private val webHostCoordinator = WebHostLifecycleCoordinator(application)
     private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
     private val duplicateCoordinator = DuplicateModeCoordinator(storage, lexiconRepo)
@@ -151,7 +185,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val initialAccessibility = storage.loadAccessibilitySettings()
     private val initialQuickPlay = storage.loadQuickPlaySettings()
     private val initialResources = AppLocalization.localizedResourcesFor(application, initialAccessibility.appLanguageCode)
-    private val initialProfile = storage.loadOrCreateProfile(initialResources.getString(R.string.label_player_default))
+    private val initialProfile = storage.loadOrCreateProfile(
+        authenticatedDisplayName?.trim()?.take(40)?.ifBlank { null }
+            ?: initialResources.getString(R.string.label_player_default)
+    )
     private val initialLexicons = lexiconRepo.listInstalledPacks()
     private val initialRulesets = storage.loadRulesets()
     private val defaultRuleset = initialRulesets.first().let {
@@ -168,6 +205,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             matchHistory = storage.loadHistory(),
             stats = storage.computeStats(initialProfile.publicKeyHex),
             networkSettings = storage.loadNetworkSettings(),
+            connectionMode = if (authenticatedUid.isNotBlank()) ConnectionMode.FIREBASE_CLOUD else ConnectionMode.PASS_AND_PLAY,
             lobbySeats = defaultLobbySeats(initialProfile, initialResources, initialQuickPlay.aiTier, initialQuickPlay.aiStyle),
             dailyProgress = storage.loadDailyProgress(),
             achievements = storage.loadAchievements(initialProfile.publicKeyHex).items,
@@ -179,7 +217,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             savedMatches = initialSavedMatches,
             quickPlaySettings = initialQuickPlay,
             playGamesStatus = playGamesCoordinator.initialStatus(),
-            accessibilitySettings = initialAccessibility
+            accessibilitySettings = initialAccessibility,
+            authenticatedUid = authenticatedUid,
+            authenticatedEmail = authenticatedEmail
         )
     )
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -196,11 +236,184 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var p2pSession: P2pMatchSession? = null
     private var nearbyTransport: NearbyConnectionsTransport? = null
     private var lanTransport: LanSocketTransport? = null
-    private var webRtcTransport: WebRtcTransport? = null
+    private var remoteTransport: RemoteRelayTransport? = null
     private var clockTickerJob: Job? = null
 
     init {
-        restoreSavedMatchIfAvailable()
+        viewModelScope.launch {
+            val savedSnap = withContext(Dispatchers.IO) {
+                val snap = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex).firstOrNull()
+                if (snap != null && (snap.state.status == MatchStatus.IN_PROGRESS || snap.state.status == MatchStatus.PAUSED_DISCONNECTED)) {
+                    val ruleset = snap.state.ruleset
+                    val installed = _uiState.value.installedLexicons
+                    val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
+                        ruleset.languageCodes.mapNotNull { lang ->
+                            installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
+                        }.ifEmpty { installed.take(1).map { it.id } }
+                    }
+                    val lex = lexiconRepo.buildCompositeLexicon(
+                        lexiconIds = resolvedLexIds,
+                        splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+                        overrides = snap.state.activeOverrides
+                    )
+                    snap to lex
+                } else {
+                    if (snap != null) {
+                        storage.deleteInProgressMatch(snap.state.matchId)
+                    }
+                    runCatching { lexiconRepo.ensureBundledEnglishLoaded() }
+                    null
+                }
+            }
+            val refreshedLexicons = lexiconRepo.listInstalledPacks()
+            val refreshedById = refreshedLexicons.associateBy { it.id }
+            val currentActiveRuleset = _uiState.value.activeRuleset
+            val updatedActiveRuleset = currentActiveRuleset.copy(
+                lexiconRefs = currentActiveRuleset.lexiconRefs.map { refreshedById[it.id] ?: it }
+            )
+            _uiState.value = _uiState.value.copy(
+                installedLexicons = refreshedLexicons,
+                activeRuleset = updatedActiveRuleset,
+                savedMatches = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+            )
+            if (savedSnap != null && _uiState.value.activeMatch == null) {
+                loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
+            }
+        }
+        if (firebaseCoordinator.isEnabled) {
+            firebaseCoordinator.startAccountObservers(
+                profile = _uiState.value.profile,
+                onMyRoomsChanged = { rooms ->
+                    val current = _uiState.value
+                    turnNotificationManager.onMyRoomsUpdated(
+                        rooms = rooms,
+                        myUid = authenticatedUid,
+                        activeViewingMatchId = current.activeMatch?.matchId,
+                        notificationsEnabled = current.accessibilitySettings.enableTurnNotifications
+                    )
+                    _uiState.value = current.copy(myFirebaseRooms = rooms)
+                },
+                onOpenRoomsChanged = { rooms ->
+                    _uiState.value = _uiState.value.copy(openFirebaseRooms = rooms)
+                },
+                onCloudBackupRestored = { _ ->
+                    reloadLocalProgressIntoUiState()
+                },
+                onCloudSyncStatusChanged = { syncing, epochMs, err ->
+                    _uiState.value = _uiState.value.copy(
+                        cloudBackupSyncing = syncing,
+                        cloudBackupLastSyncedEpochMs = epochMs ?: _uiState.value.cloudBackupLastSyncedEpochMs,
+                        cloudBackupError = err
+                    )
+                }
+            )
+        }
+    }
+
+    private fun reloadLocalProgressIntoUiState(statusMessageOverride: String? = null) {
+        val acc = storage.loadAccessibilitySettings()
+        val newRes = AppLocalization.localizedResourcesFor(getApplication(), acc.appLanguageCode)
+        val prof = storage.loadOrCreateProfile(newRes.getString(R.string.label_player_default))
+        val rulesets = storage.loadRulesets()
+        val currentActive = _uiState.value.activeRuleset
+        val nextActive = rulesets.firstOrNull { it.id == currentActive.id } ?: rulesets.first().let { r ->
+            if (r.lexiconRefs.isEmpty()) r.copy(lexiconRefs = _uiState.value.installedLexicons.take(1)) else r
+        }
+        _uiState.value = _uiState.value.copy(
+            profile = prof,
+            savedRulesets = rulesets,
+            activeRuleset = nextActive,
+            matchHistory = storage.loadHistory(),
+            stats = storage.computeStats(prof.publicKeyHex),
+            analytics = storage.computeAnalytics(prof.publicKeyHex),
+            aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
+            dailyProgress = storage.loadDailyProgress(),
+            achievements = storage.loadAchievements(prof.publicKeyHex).items,
+            duplicateStats = storage.loadDuplicateStats(),
+            wordBank = storage.loadWordBank(),
+            accessibilitySettings = acc,
+            quickPlaySettings = storage.loadQuickPlaySettings(),
+            savedMatches = storage.loadInProgressMatches(prof.publicKeyHex),
+            statusMessage = statusMessageOverride ?: _uiState.value.statusMessage
+        )
+    }
+
+    fun triggerGuestUpgradePromptIfLocalDataExists() {
+        if (!firebaseCoordinator.isEnabled) return
+        val state = _uiState.value
+        val hasCustomRulesets = state.savedRulesets.any { !it.isBuiltIn }
+        val hasLocalData = state.matchHistory.isNotEmpty() ||
+            state.savedMatches.isNotEmpty() ||
+            hasCustomRulesets ||
+            state.wordBank.isNotEmpty()
+        if (hasLocalData) {
+            _uiState.value = state.copy(showGuestUpgradeSyncPrompt = true)
+        }
+    }
+
+    fun confirmGuestUpgradeSync() {
+        _uiState.value = _uiState.value.copy(showGuestUpgradeSyncPrompt = false)
+        syncCloudBackupNow(showStatus = true)
+    }
+
+    fun dismissGuestUpgradeSync() {
+        _uiState.value = _uiState.value.copy(showGuestUpgradeSyncPrompt = false)
+    }
+
+    fun syncCloudBackupNow(showStatus: Boolean = true) {
+        if (!firebaseCoordinator.isEnabled) return
+        val state = _uiState.value
+        firebaseCoordinator.scheduleCloudBackupUpload(
+            profile = state.profile,
+            matchesPlayed = state.stats.matchesPlayed,
+            wins = state.stats.wins,
+            customRulesetCount = state.savedRulesets.count { !it.isBuiltIn }
+        ) { syncing, epochMs, err ->
+            _uiState.value = _uiState.value.copy(
+                cloudBackupSyncing = syncing,
+                cloudBackupLastSyncedEpochMs = epochMs ?: _uiState.value.cloudBackupLastSyncedEpochMs,
+                cloudBackupError = err,
+                statusMessage = when {
+                    !showStatus -> _uiState.value.statusMessage
+                    !syncing && err == null && epochMs != null -> res().getString(R.string.pgs_cloud_save_ok)
+                    !syncing && err != null -> res().getString(R.string.backup_error, err)
+                    else -> _uiState.value.statusMessage
+                }
+            )
+        }
+    }
+
+    fun restoreCloudBackupNow() {
+        if (!firebaseCoordinator.isEnabled) return
+        _uiState.value = _uiState.value.copy(cloudBackupSyncing = true, cloudBackupError = null)
+        viewModelScope.launch {
+            val result = firebaseCoordinator.restoreCloudBackupNow(
+                localPlayerId = _uiState.value.profile.publicKeyHex,
+                overwriteSettings = true
+            )
+            result.onSuccess { sections ->
+                if (sections == 0) {
+                    _uiState.value = _uiState.value.copy(
+                        cloudBackupSyncing = false,
+                        statusMessage = res().getString(R.string.pgs_cloud_empty)
+                    )
+                } else {
+                    reloadLocalProgressIntoUiState(
+                        statusMessageOverride = res().getString(R.string.pgs_cloud_restore_ok, sections)
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        cloudBackupSyncing = false,
+                        cloudBackupLastSyncedEpochMs = System.currentTimeMillis()
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    cloudBackupSyncing = false,
+                    cloudBackupError = err.localizedMessage,
+                    statusMessage = res().getString(R.string.backup_error, err.localizedMessage ?: "Restore failed")
+                )
+            }
+        }
     }
 
     private fun refreshSavedMatchesList() {
@@ -266,7 +479,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadSnapshotIntoActiveState(snap: ActiveMatchSnapshot) {
+    private fun loadSnapshotIntoActiveState(
+        snap: ActiveMatchSnapshot,
+        preloadedLexicon: CompositeLexicon? = null
+    ) {
         val ruleset = snap.state.ruleset
         val installed = _uiState.value.installedLexicons
         val resolvedLexIds = ruleset.lexiconRefs.map { it.id }.ifEmpty {
@@ -274,7 +490,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }?.id
             }.ifEmpty { installed.take(1).map { it.id } }
         }
-        val lex = lexiconRepo.buildCompositeLexicon(
+        val lex = preloadedLexicon ?: lexiconRepo.buildCompositeLexicon(
             lexiconIds = resolvedLexIds,
             splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
             overrides = snap.state.activeOverrides
@@ -366,6 +582,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (seat.playerId == updated.publicKeyHex) seat.copy(displayName = cleanName) else seat
         }
         _uiState.value = _uiState.value.copy(profile = updated, lobbySeats = updatedSeats)
+        firebaseCoordinator.syncProfileUpdate(updated)
     }
 
     fun updateAccessibilitySettings(settings: com.competitivewords.app.ui.theme.AccessibilitySettings) {
@@ -434,6 +651,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             statusMessage = res().getString(R.string.status_saved_ruleset, target.name)
         )
         bumpWebStateVersion()
+        syncCloudBackupNow(showStatus = false)
     }
 
     fun deleteRuleset(rulesetId: String) {
@@ -450,6 +668,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             statusMessage = res().getString(R.string.status_deleted_ruleset)
         )
         bumpWebStateVersion()
+        syncCloudBackupNow(showStatus = false)
     }
 
     fun setConnectionMode(mode: ConnectionMode) {
@@ -804,8 +1023,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startInternetRoomCodeHost() {
         val profile = _uiState.value.profile
-        val transport = WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings)
-        webRtcTransport = transport
+        remoteTransport?.closeAll()
+        val transport = RemoteRelayTransport(profile.publicKeyHex, _uiState.value.networkSettings)
+        remoteTransport = transport
         attachP2pSession(transport)
         transport.createRoomViaSignaling(
             onRoomCreated = { code ->
@@ -817,8 +1037,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun joinInternetRoomCode(code: String) {
         val profile = _uiState.value.profile
-        val transport = WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings)
-        webRtcTransport = transport
+        remoteTransport?.closeAll()
+        val transport = RemoteRelayTransport(profile.publicKeyHex, _uiState.value.networkSettings)
+        remoteTransport = transport
         attachP2pSession(transport)
         transport.joinRoomViaSignaling(
             roomCode = code,
@@ -834,8 +1055,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createZeroServerOffer() {
         val profile = _uiState.value.profile
-        val transport = webRtcTransport ?: WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings).also {
-            webRtcTransport = it
+        val transport = remoteTransport ?: RemoteRelayTransport(profile.publicKeyHex, _uiState.value.networkSettings).also {
+            remoteTransport = it
             attachP2pSession(it)
         }
         transport.createZeroServerOfferToken("guest-1") { token ->
@@ -848,8 +1069,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun acceptZeroServerOffer(inviteToken: String) {
         val profile = _uiState.value.profile
-        val transport = webRtcTransport ?: WebRtcTransport(getApplication(), profile.publicKeyHex, _uiState.value.networkSettings).also {
-            webRtcTransport = it
+        val transport = remoteTransport ?: RemoteRelayTransport(profile.publicKeyHex, _uiState.value.networkSettings).also {
+            remoteTransport = it
             attachP2pSession(it)
         }
         runCatching {
@@ -864,13 +1085,386 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeZeroServerAnswer(answerToken: String) {
         runCatching {
-            webRtcTransport?.completeZeroServerHandshake("guest-1", answerToken)
+            remoteTransport?.completeZeroServerHandshake("guest-1", answerToken)
             postStatus(res().getString(R.string.status_connecting_webrtc))
         }.onFailure { postStatus(res().getString(R.string.status_invalid_reply, it.message.orEmpty())) }
     }
 
+    // ---- Firebase Cloud Online Multiplayer (delegated to FirebaseSessionCoordinator) ----
+
+    fun clearFirebaseError() {
+        _uiState.value = _uiState.value.copy(firebaseError = null)
+    }
+
+    fun createFirebaseRoom() {
+        if (!firebaseCoordinator.isEnabled) return
+        val state = _uiState.value
+        _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val result = firebaseCoordinator.createRoom(
+                hostDisplayName = state.profile.displayName,
+                hostPeerId = state.profile.publicKeyHex,
+                ruleset = state.activeRuleset,
+                maxPlayers = 4
+            )
+            result.onSuccess { room ->
+                attachFirebaseRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                    roomCode = room.roomCode,
+                    firebaseBusy = false,
+                    firebaseError = null,
+                    statusMessage = res().getString(R.string.fb_status_room_created, room.roomCode)
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not create online room."
+                )
+            }
+        }
+    }
+
+    fun joinFirebaseRoomByCode(rawCode: String) {
+        if (!firebaseCoordinator.isEnabled) return
+        val state = _uiState.value
+        _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val result = firebaseCoordinator.joinRoomByCode(
+                rawCode = rawCode,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachFirebaseRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                    roomCode = room.roomCode,
+                    firebaseBusy = false,
+                    firebaseError = null,
+                    statusMessage = res().getString(R.string.fb_status_room_joined, room.roomCode, room.members.size)
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    fun joinFirebaseRoomById(roomId: String) {
+        if (!firebaseCoordinator.isEnabled) return
+        val state = _uiState.value
+        _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val result = firebaseCoordinator.joinRoomById(
+                roomId = roomId,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachFirebaseRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                    roomCode = room.roomCode,
+                    firebaseBusy = false,
+                    firebaseError = null,
+                    statusMessage = res().getString(R.string.fb_status_room_joined, room.roomCode, room.members.size)
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    /**
+     * Resumes an Async "Play at Your Own Pace" Firebase Cloud match directly from Home or Lobby,
+     * even after app restarts or across devices signed into the same Google account.
+     */
+    fun resumeFirebaseCloudRoom(
+        roomId: String,
+        onReadyForMatch: () -> Unit,
+        onOpenWaitingLobby: () -> Unit
+    ) {
+        if (!firebaseCoordinator.isEnabled) return
+        val activeRoom = _uiState.value.activeFirebaseRoom
+        val activeMatch = _uiState.value.activeMatch
+        if (activeRoom != null && activeRoom.id == roomId && activeMatch != null &&
+            activeRoom.matchId.isNotBlank() && activeMatch.matchId == activeRoom.matchId
+        ) {
+            onReadyForMatch()
+            return
+        }
+        _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val loaded = firebaseCoordinator.loadRoomAndSnapshot(roomId)
+            loaded.onSuccess { (room, snapshot) ->
+                if (room.status == RoomStatus.WAITING || snapshot == null) {
+                    attachFirebaseRoom(room)
+                    _uiState.value = _uiState.value.copy(
+                        connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                        firebaseBusy = false
+                    )
+                    onOpenWaitingLobby()
+                    return@onSuccess
+                }
+                applyAsyncCloudRoomAndSnapshot(room, snapshot)
+                attachAsyncCloudObservers(room.id)
+                _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                onReadyForMatch()
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not resume cloud match."
+                )
+            }
+        }
+    }
+
+    private fun applyAsyncCloudRoomAndSnapshot(
+        room: MultiplayerRoomDoc,
+        snapshot: ActiveMatchSnapshot
+    ) {
+        p2pSession = null
+        val match = snapshot.state
+        val lex = soloModesCoordinator.buildCompositeLexicon(
+            ruleset = match.ruleset,
+            overrides = match.activeOverrides,
+            installedLexicons = _uiState.value.installedLexicons
+        )
+        synchronized(hostStateLock) {
+            activeLexicon = lex
+            activeDailyIsoDate = null
+            val restoredBag = snapshot.remainingBagTiles.ifEmpty {
+                FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
+            }
+            localBagTiles = ArrayDeque(restoredBag)
+            currentMatchInitialBag = snapshot.initialBagTiles
+            val seatsNow = room.members.mapIndexed { idx, member ->
+                PlayerSeat(idx, member.peerId, member.displayName, PlayerKind.HUMAN)
+            }
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                activeFirebaseRoom = room,
+                roomCode = room.roomCode,
+                activeRuleset = match.ruleset,
+                lobbySeats = seatsNow.ifEmpty { match.seats },
+                activeMatch = match,
+                draftPlacements = emptyList(),
+                livePreview = null,
+                selectedCursor = _uiState.value.selectedCursor ?: match.board.startZone.squares().first(),
+                handoffSeatName = null,
+                aiCommentary = null,
+                activeHint = null,
+                hintLoading = false,
+                isReplayingSameTiles = false
+            )
+        }
+    }
+
+    private fun attachAsyncCloudObservers(roomId: String) {
+        firebaseCoordinator.attachAsyncRoomObservers(
+            roomId = roomId,
+            onRoomChanged = { updatedRoom ->
+                if (updatedRoom != null) {
+                    _uiState.value = _uiState.value.copy(
+                        activeFirebaseRoom = updatedRoom,
+                        roomCode = updatedRoom.roomCode
+                    )
+                }
+            },
+            onSnapshotReceived = { snapDoc ->
+                val currentMatch = _uiState.value.activeMatch
+                val isNewerTurn = currentMatch == null ||
+                    snapDoc.matchId != currentMatch.matchId ||
+                    snapDoc.turnNumber > currentMatch.turnNumber ||
+                    (snapDoc.status == MatchStatus.FINISHED.name && currentMatch.status != MatchStatus.FINISHED)
+                if (!isNewerTurn) return@attachAsyncRoomObservers
+
+                val decoded = runCatching {
+                    LocalStorageRepository.decodeActiveMatchSnapshot(
+                        org.json.JSONObject(snapDoc.snapshotJson),
+                        allowFinished = true
+                    )
+                }.getOrNull() ?: return@attachAsyncRoomObservers
+
+                val room = _uiState.value.activeFirebaseRoom ?: return@attachAsyncRoomObservers
+                val prevMatch = _uiState.value.activeMatch
+                applyAsyncCloudRoomAndSnapshot(room, decoded)
+                if (prevMatch != null &&
+                    decoded.state.matchId == prevMatch.matchId &&
+                    decoded.state.turnNumber > prevMatch.turnNumber &&
+                    isLocalHumansTurn(decoded.state) &&
+                    sfxEnabled()
+                ) {
+                    GameSoundEffects.playTurnReady()
+                }
+                if (decoded.state.status == MatchStatus.FINISHED && prevMatch?.status != MatchStatus.FINISHED) {
+                    storage.recordCompletedMatch(decoded.state)
+                    refreshHistoryAndStats()
+                    recordMatchAchievements(decoded.state)
+                    syncCloudBackupNow(showStatus = false)
+                }
+            }
+        )
+    }
+
+    fun prepareForSignOut() {
+        turnNotificationManager.reset()
+        firebaseCoordinator.prepareForSignOut()
+        p2pSession = null
+    }
+
+    fun leaveFirebaseRoom() {
+        val room = _uiState.value.activeFirebaseRoom
+        firebaseCoordinator.leaveRoom(room)
+        p2pSession = null
+        _uiState.value = _uiState.value.copy(
+            activeFirebaseRoom = null,
+            roomCode = null,
+            firebaseError = null,
+            lobbySeats = defaultLobbySeats(
+                _uiState.value.profile,
+                res(),
+                _uiState.value.quickPlaySettings.aiTier,
+                _uiState.value.quickPlaySettings.aiStyle
+            ),
+            statusMessage = res().getString(R.string.fb_status_room_left)
+        )
+    }
+
+    fun startFirebaseOnlineMatch() {
+        if (!firebaseCoordinator.isEnabled) return
+        val room = _uiState.value.activeFirebaseRoom ?: return
+        if (room.hostUid != authenticatedUid) return
+        if (room.members.size !in 2..4) {
+            postStatus(res().getString(R.string.fb_status_need_two_players))
+            return
+        }
+        val session = p2pSession ?: return
+        val rawRuleset = _uiState.value.activeRuleset
+        val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
+        val ruleset = rawRuleset.copy(lexiconRefs = resolvedRefs)
+        val seats = room.members.mapIndexed { idx, member ->
+            PlayerSeat(
+                seatIndex = idx,
+                playerId = member.peerId,
+                displayName = member.displayName,
+                kind = PlayerKind.HUMAN
+            )
+        }
+        val peerIds = seats.map { it.playerId }.distinct()
+        val checksumErrors = session.verifyLexiconChecksums(ruleset, peerIds)
+        if (checksumErrors.isNotEmpty()) {
+            session.sendLobbyHello()
+            _uiState.value = _uiState.value.copy(
+                firebaseError = res().getString(R.string.fb_status_syncing_lexicons),
+                statusMessage = checksumErrors.first()
+            )
+            return
+        }
+
+        val newMatchId = UUID.randomUUID().toString()
+        _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val startResult = firebaseCoordinator.startRoomMatch(room, newMatchId, ruleset)
+            startResult.onSuccess {
+                withContext(Dispatchers.Default) {
+                    runCatching {
+                        session.startMatchAsLobbyCreator(newMatchId, ruleset, seats)
+                    }.onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            firebaseBusy = false,
+                            firebaseError = err.localizedMessage ?: "Failed to start online match."
+                        )
+                    }
+                }
+                _uiState.value = _uiState.value.copy(firebaseBusy = false)
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not start online match."
+                )
+            }
+        }
+    }
+
+    private fun attachFirebaseRoom(room: MultiplayerRoomDoc) {
+        if (!firebaseCoordinator.isEnabled) return
+        val mappedSeats = room.members.mapIndexed { idx, member ->
+            PlayerSeat(
+                seatIndex = idx,
+                playerId = member.peerId,
+                displayName = member.displayName,
+                kind = PlayerKind.HUMAN
+            )
+        }
+        _uiState.value = _uiState.value.copy(
+            activeFirebaseRoom = room,
+            roomCode = room.roomCode,
+            lobbySeats = mappedSeats.ifEmpty { _uiState.value.lobbySeats }
+        )
+
+        val transport = firebaseCoordinator.attachLiveRoomTransport(
+            room = room,
+            localPeerId = _uiState.value.profile.publicKeyHex,
+            onRoomUpdated = { updatedRoom, countChanged ->
+                if (updatedRoom == null) {
+                    p2pSession = null
+                    _uiState.value = _uiState.value.copy(
+                        activeFirebaseRoom = null,
+                        roomCode = null,
+                        statusMessage = res().getString(R.string.fb_status_room_closed)
+                    )
+                } else {
+                    val seatsNow = updatedRoom.members.mapIndexed { idx, member ->
+                        PlayerSeat(
+                            seatIndex = idx,
+                            playerId = member.peerId,
+                            displayName = member.displayName,
+                            kind = PlayerKind.HUMAN
+                        )
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        activeFirebaseRoom = updatedRoom,
+                        roomCode = updatedRoom.roomCode,
+                        lobbySeats = seatsNow.ifEmpty { _uiState.value.lobbySeats }
+                    )
+                    if (countChanged) {
+                        p2pSession?.sendLobbyHello()
+                    }
+                    // If another member triggered a one-tap cloud rematch while we were on the finished screen,
+                    // seamlessly transition to the async rematch snapshot!
+                    val currentMatch = _uiState.value.activeMatch
+                    if (updatedRoom.status == RoomStatus.IN_PROGRESS &&
+                        updatedRoom.matchId.isNotBlank() &&
+                        currentMatch != null &&
+                        currentMatch.status == MatchStatus.FINISHED &&
+                        updatedRoom.matchId != currentMatch.matchId
+                    ) {
+                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                    }
+                }
+            },
+            onTransportError = { err ->
+                _uiState.value = _uiState.value.copy(firebaseError = err)
+            }
+        ) ?: return
+        attachP2pSession(transport)
+        p2pSession?.sendLobbyHello()
+    }
+
     private fun attachP2pSession(transport: com.competitivewords.core.protocol.PeerTransport) {
-        val ruleset = _uiState.value.activeRuleset
+        val rawRuleset = _uiState.value.activeRuleset
+        val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
+        val ruleset = rawRuleset.copy(lexiconRefs = resolvedRefs)
+        if (ruleset != rawRuleset) {
+            _uiState.value = _uiState.value.copy(activeRuleset = ruleset)
+        }
         val lex = lexiconRepo.buildCompositeLexicon(
             ruleset.lexiconRefs.map { it.id },
             ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
@@ -890,12 +1484,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = _uiState.value.copy(
                 activeMatch = updated,
                 pendingOverrideProposals = session.activeOverrideProposals.values.toList(),
-                aiCommentary = nextCommentary
+                aiCommentary = nextCommentary,
+                selectedCursor = _uiState.value.selectedCursor ?: updated.board.startZone.squares().first()
             )
+            val fbRoom = _uiState.value.activeFirebaseRoom
+            if (fbRoom != null) {
+                firebaseCoordinator.publishCloudMatchState(
+                    room = fbRoom,
+                    state = updated,
+                    remainingBagTiles = emptyList(),
+                    initialBagTiles = emptyList()
+                )
+            }
             if (updated.status == MatchStatus.FINISHED) {
                 storage.recordCompletedMatch(updated)
                 refreshHistoryAndStats()
                 recordMatchAchievements(updated)
+                syncCloudBackupNow(showStatus = false)
             }
         }
         p2pSession = session
@@ -937,55 +1542,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         updateQuickPlaySettings(defaults)
     }
 
-    fun resolveQuickPlayRuleset(settings: QuickPlaySettings = _uiState.value.quickPlaySettings): Ruleset {
-        val state = _uiState.value
-        val installed = state.installedLexicons
-        val presets = RulesetPresets.allPresets(installed).map { it.ruleset }
-        val base = state.savedRulesets.firstOrNull { it.id == settings.rulesetId }
-            ?: presets.firstOrNull { it.id == settings.rulesetId }
-            ?: state.activeRuleset
-
-        var resolved = base
-        if (settings.languageCode.isNotBlank()) {
-            val matchedLex = installed.filter { it.languageCode.equals(settings.languageCode, ignoreCase = true) }
-            if (matchedLex.isNotEmpty()) {
-                resolved = resolved.copy(
-                    languageCodes = listOf(matchedLex.first().languageCode),
-                    lexiconRefs = listOf(matchedLex.first())
-                )
-            }
-        } else if (resolved.lexiconRefs.isEmpty() && installed.isNotEmpty()) {
-            val matched = resolved.languageCodes.mapNotNull { lang ->
-                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
-            }.ifEmpty { installed.take(1) }
-            resolved = resolved.copy(lexiconRefs = matched)
-        }
-
-        if (settings.boardSizeOverride in 4..100) {
-            resolved = resolved.copy(
-                boardWidth = settings.boardSizeOverride,
-                boardHeight = settings.boardSizeOverride
-            )
-        }
-
-        settings.clockModeOverride?.let { mode ->
-            val secs = settings.clockSecondsOverride
-            resolved = resolved.copy(
-                matchClock = when (mode) {
-                    MatchClockMode.NONE -> MatchClockConfig(mode = MatchClockMode.NONE)
-                    MatchClockMode.PER_TURN -> MatchClockConfig(
-                        mode = MatchClockMode.PER_TURN,
-                        perTurnSeconds = if (secs > 0) secs else 60
-                    )
-                    MatchClockMode.CHESS_CLOCK -> MatchClockConfig(
-                        mode = MatchClockMode.CHESS_CLOCK,
-                        chessTotalSeconds = if (secs > 0) secs else 600
-                    )
-                }
-            )
-        }
-        return resolved
-    }
+    fun resolveQuickPlayRuleset(settings: QuickPlaySettings = _uiState.value.quickPlaySettings): Ruleset =
+        soloModesCoordinator.resolveQuickPlayRuleset(
+            settings = settings,
+            savedRulesets = _uiState.value.savedRulesets,
+            installedLexicons = _uiState.value.installedLexicons,
+            activeRuleset = _uiState.value.activeRuleset
+        )
 
     // ---- Starting Local or P2P Match ----
 
@@ -996,47 +1559,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startCustomizedQuickPlay(clearSeries: Boolean = true) {
-        val qp = _uiState.value.quickPlaySettings
-        val clampedTier = qp.aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
-        val oppCount = qp.opponentCount.coerceIn(1, 3)
-        val profile = _uiState.value.profile
-        val resolvedRuleset = resolveQuickPlayRuleset(qp)
-        val baseLabel = AppLocalization.computerSeatName(res(), clampedTier)
-        val quickSeats = buildList {
-            add(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
-            for (i in 1..oppCount) {
-                val seatName = if (oppCount == 1) baseLabel else "$baseLabel #$i"
-                val botId = if (i == 1) "ai-tier-$clampedTier" else "ai-tier-$clampedTier-$i"
-                add(
-                    PlayerSeat(
-                        seatIndex = i,
-                        playerId = botId,
-                        displayName = seatName,
-                        kind = PlayerKind.AI,
-                        aiTier = clampedTier,
-                        aiRunnerPeerId = profile.publicKeyHex,
-                        aiStyle = qp.aiStyle
-                    )
-                )
-            }
-        }
+        val setup = soloModesCoordinator.buildCustomizedQuickPlay(
+            settings = _uiState.value.quickPlaySettings,
+            profile = _uiState.value.profile,
+            savedRulesets = _uiState.value.savedRulesets,
+            installedLexicons = _uiState.value.installedLexicons,
+            activeRuleset = _uiState.value.activeRuleset,
+            res = res()
+        )
         _uiState.value = _uiState.value.copy(
             connectionMode = ConnectionMode.PASS_AND_PLAY,
-            activeRuleset = resolvedRuleset,
-            lobbySeats = quickSeats,
+            activeRuleset = setup.ruleset,
+            lobbySeats = setup.seats,
             activeSeries = if (clearSeries) null else _uiState.value.activeSeries
         )
         startLocalMatch()
     }
 
     fun startQuickMatchVsAi(aiTier: Int, clearSeries: Boolean = true) {
-        val clamped = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
-        val existingStyle = _uiState.value.quickPlaySettings.aiStyle
-        val label = AppLocalization.computerSeatName(res(), clamped)
-        val profile = _uiState.value.profile
-        val quickSeats = listOf(
-            PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
-            PlayerSeat(1, "ai-tier-$clamped", label, PlayerKind.AI, aiTier = clamped, aiRunnerPeerId = profile.publicKeyHex, aiStyle = existingStyle)
+        val quickSeats = soloModesCoordinator.buildQuickMatchVsAiSeats(
+            aiTier = aiTier,
+            aiStyle = _uiState.value.quickPlaySettings.aiStyle,
+            profile = _uiState.value.profile,
+            res = res()
         )
         _uiState.value = _uiState.value.copy(
             connectionMode = ConnectionMode.PASS_AND_PLAY,
@@ -1057,69 +1602,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startDailyChallenge(isoDate: String = LocalDate.now().toString()) {
         synchronized(hostStateLock) {
-            val profile = _uiState.value.profile
-            val isDailyReplay = _uiState.value.dailyProgress.isDateCompleted(isoDate)
-            val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
-            val matchingRefs = _uiState.value.installedLexicons.filter { it.languageCode == langCode }
-                .ifEmpty { _uiState.value.installedLexicons.take(1) }
-            val spec = DailyChallengeGenerator.buildDailySpec(
+            val built = soloModesCoordinator.buildDailyChallengeMatch(
                 isoDate = isoDate,
-                languageCode = matchingRefs.firstOrNull()?.languageCode ?: "en",
-                lexiconRefs = matchingRefs
+                profile = _uiState.value.profile,
+                installedLexicons = _uiState.value.installedLexicons,
+                activeRuleset = _uiState.value.activeRuleset,
+                dailyProgress = _uiState.value.dailyProgress,
+                res = res()
             )
-            val lex = lexiconRepo.buildCompositeLexicon(
-                lexiconIds = spec.ruleset.lexiconRefs.map { it.id },
-                splitDigraphs = false,
-                overrides = spec.ruleset.wordOverrides
+            applyBuiltSoloBundle(
+                bundle = built,
+                statusMsg = res().getString(R.string.status_daily_started, built.dailyIsoDate.orEmpty())
             )
-            activeLexicon = lex
-            activeDailyIsoDate = spec.isoDate
-            recentCommentaryIds.clear()
-            soloHumanTurnSnapshots.clear()
-            latestWebCommentary = null
-
-            localBagTiles = ArrayDeque(spec.shuffledBag)
-            currentMatchInitialBag = spec.shuffledBag.toList()
-            val aiName = AppLocalization.computerSeatName(res(), spec.aiTier)
-            val seats = listOf(
-                PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
-                PlayerSeat(1, "daily-ai-${spec.isoDate}", aiName, PlayerKind.AI, aiTier = spec.aiTier, aiRunnerPeerId = profile.publicKeyHex, aiStyle = spec.aiStyle)
-            )
-            val racks = mutableMapOf<Int, List<Tile>>()
-            val counts = mutableMapOf<Int, Int>()
-            for (seat in seats) {
-                val drawn = drawFromLocalBag(spec.ruleset.rackSize)
-                racks[seat.seatIndex] = drawn
-                counts[seat.seatIndex] = drawn.size
-            }
-            val state = MatchEngine.createInitialState(
-                matchId = "daily-${spec.isoDate}-${UUID.randomUUID().toString().take(8)}",
-                ruleset = spec.ruleset,
-                seats = seats,
-                initialRacks = racks,
-                initialRackCounts = counts,
-                remainingBagCount = localBagTiles.size
-            )
-            _uiState.value = _uiState.value.copy(
-                connectionMode = ConnectionMode.PASS_AND_PLAY,
-                activeMatch = state,
-                draftPlacements = emptyList(),
-                livePreview = null,
-                selectedCursor = state.board.startZone.squares().first(),
-                inspectedTile = null,
-                aiCommentary = null,
-                hintLoading = false,
-                activeHint = null,
-                coachingLoading = false,
-                missedPlayCoaching = null,
-                coachingEvaluatedMatchId = null,
-                newlyUnlockedBadges = emptyList(),
-                newlyUnlockedMatchId = null,
-                isReplayingSameTiles = isDailyReplay,
-                statusMessage = res().getString(R.string.status_daily_started, spec.isoDate)
-            )
-            persistCurrentMatch(state)
-            bumpWebStateVersion()
         }
         ensureClockTickerRunning()
         val lexToWarm = activeLexicon
@@ -1130,55 +1624,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startSolitaireMatch() {
         synchronized(hostStateLock) {
-            val ruleset = _uiState.value.activeRuleset
-            val profile = _uiState.value.profile
-            val seats = listOf(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
-            val lex = lexiconRepo.buildCompositeLexicon(
-                lexiconIds = ruleset.lexiconRefs.map { it.id },
-                splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
-                overrides = ruleset.wordOverrides
+            val built = soloModesCoordinator.buildSolitaireMatch(
+                profile = _uiState.value.profile,
+                ruleset = _uiState.value.activeRuleset
             )
-            activeLexicon = lex
-            activeDailyIsoDate = null
-            recentCommentaryIds.clear()
-            soloHumanTurnSnapshots.clear()
-            latestWebCommentary = null
-
-            val dist = LanguageRegistry.resolveTileDistribution(ruleset)
-            val shuffled = dist.expandToBagTiles().shuffled(Random.Default)
-            localBagTiles = ArrayDeque(shuffled)
-            currentMatchInitialBag = shuffled
-            val drawn = drawFromLocalBag(ruleset.rackSize)
-            val state = MatchEngine.createInitialState(
-                matchId = "solitaire-${UUID.randomUUID().toString().take(12)}",
-                ruleset = ruleset,
-                seats = seats,
-                initialRacks = mapOf(0 to drawn),
-                initialRackCounts = mapOf(0 to drawn.size),
-                remainingBagCount = localBagTiles.size
+            applyBuiltSoloBundle(
+                bundle = built,
+                statusMsg = res().getString(R.string.status_solitaire_started)
             )
-            _uiState.value = _uiState.value.copy(
-                connectionMode = ConnectionMode.PASS_AND_PLAY,
-                activeMatch = state,
-                draftPlacements = emptyList(),
-                livePreview = null,
-                selectedCursor = state.board.startZone.squares().first(),
-                inspectedTile = null,
-                aiCommentary = null,
-                hintLoading = false,
-                activeHint = null,
-                coachingLoading = false,
-                missedPlayCoaching = null,
-                coachingEvaluatedMatchId = null,
-                newlyUnlockedBadges = emptyList(),
-                newlyUnlockedMatchId = null,
-                isReplayingSameTiles = false,
-                statusMessage = res().getString(R.string.status_solitaire_started)
-            )
-            persistCurrentMatch(state)
-            bumpWebStateVersion()
         }
         ensureClockTickerRunning()
+    }
+
+    private fun applyBuiltSoloBundle(
+        bundle: SoloModesCoordinator.BuiltMatchBundle,
+        statusMsg: String
+    ) {
+        activeLexicon = bundle.lexicon
+        activeDailyIsoDate = bundle.dailyIsoDate
+        recentCommentaryIds.clear()
+        soloHumanTurnSnapshots.clear()
+        latestWebCommentary = null
+        localBagTiles = bundle.remainingBagTiles
+        currentMatchInitialBag = bundle.initialBagTiles
+        _uiState.value = _uiState.value.copy(
+            connectionMode = ConnectionMode.PASS_AND_PLAY,
+            activeMatch = bundle.state,
+            draftPlacements = emptyList(),
+            livePreview = null,
+            selectedCursor = bundle.state.board.startZone.squares().first(),
+            inspectedTile = null,
+            aiCommentary = null,
+            hintLoading = false,
+            activeHint = null,
+            coachingLoading = false,
+            missedPlayCoaching = null,
+            coachingEvaluatedMatchId = null,
+            newlyUnlockedBadges = emptyList(),
+            newlyUnlockedMatchId = null,
+            isReplayingSameTiles = bundle.isReplay,
+            statusMessage = statusMsg
+        )
+        persistCurrentMatch(bundle.state)
+        bumpWebStateVersion()
     }
 
     fun challengeLastPlay() {
@@ -1288,20 +1776,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         maybeTriggerAiTurn()
     }
 
-    fun canRematch(match: MatchState): Boolean = p2pSession?.state == null && match.seats.size in 2..4
+    fun canRematch(match: MatchState): Boolean {
+        val fbRoom = _uiState.value.activeFirebaseRoom
+        if (fbRoom != null && fbRoom.members.size in 2..4 && firebaseCoordinator.isEnabled) {
+            return match.status == MatchStatus.FINISHED
+        }
+        return p2pSession?.state == null && match.seats.size in 2..4
+    }
 
     fun canReplayCurrentMatchWithSameTiles(): Boolean =
         p2pSession?.state == null &&
+            _uiState.value.activeFirebaseRoom == null &&
             currentMatchInitialBag.isNotEmpty() &&
             _uiState.value.activeMatch != null
 
     /**
-     * Immediately starts a fresh match with the exact same ruleset and seats (preserving all
-     * connected Local Wi-Fi browser player tokens so browsers seamlessly transition to the rematch).
+     * Immediately starts a fresh match with the exact same ruleset and seats — supporting both
+     * local/browser games AND one-tap Firebase Cloud rematches inside the same room!
      */
     fun rematchCurrentMatch() {
         val finished = _uiState.value.activeMatch ?: return
         if (!canRematch(finished)) return
+
+        val fbRoom = _uiState.value.activeFirebaseRoom
+        if (fbRoom != null && firebaseCoordinator.isEnabled) {
+            _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
+            viewModelScope.launch {
+                val resRematch = firebaseCoordinator.startOneTapCloudRematch(fbRoom, finished.ruleset)
+                resRematch.onSuccess { (newState, remainingBag, initialBag) ->
+                    val refreshedRoom = fbRoom.copy(
+                        status = RoomStatus.IN_PROGRESS,
+                        matchId = newState.matchId,
+                        turnNumber = 0,
+                        rematchCount = fbRoom.rematchCount + 1
+                    )
+                    applyAsyncCloudRoomAndSnapshot(
+                        room = refreshedRoom,
+                        snapshot = ActiveMatchSnapshot(
+                            state = newState,
+                            remainingBagTiles = remainingBag,
+                            savedEpochMs = System.currentTimeMillis(),
+                            initialBagTiles = initialBag,
+                            isReplay = false,
+                            connectionModeName = ConnectionMode.FIREBASE_CLOUD.name
+                        )
+                    )
+                    attachAsyncCloudObservers(refreshedRoom.id)
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        statusMessage = res().getString(R.string.status_rematch_started)
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        firebaseError = err.localizedMessage ?: "Could not start cloud rematch."
+                    )
+                }
+            }
+            return
+        }
+
         val dist = LanguageRegistry.resolveTileDistribution(finished.ruleset)
         val shuffledTiles = dist.expandToBagTiles().shuffled(Random.Default)
         startMatchFromOrderedBag(
@@ -1637,7 +2171,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         placeRackTileAtCoord(tile, cursor, advanceCursor = true)
     }
 
+    private fun isActiveFirebaseCloudMatch(): Boolean =
+        _uiState.value.connectionMode == ConnectionMode.FIREBASE_CLOUD && _uiState.value.activeFirebaseRoom != null
+
     fun visibleLocalSeatIndex(match: MatchState): Int {
+        if (p2pSession?.state != null || isActiveFirebaseCloudMatch()) {
+            FirebaseSessionCoordinator.resolveLocalSeatIndex(
+                room = _uiState.value.activeFirebaseRoom,
+                match = match,
+                localUid = authenticatedUid,
+                localPeerId = _uiState.value.profile.publicKeyHex
+            )?.let { return it }
+        }
         val active = match.activePlayerSeat
         if (active.kind == PlayerKind.HUMAN && !active.playerId.startsWith("web-")) {
             return active.seatIndex
@@ -1646,10 +2191,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ?: match.activeSeatIndex
     }
 
-    fun isLocalHumansTurn(match: MatchState): Boolean =
-        match.status == MatchStatus.IN_PROGRESS &&
-            match.activePlayerSeat.kind == PlayerKind.HUMAN &&
-            !match.activePlayerSeat.playerId.startsWith("web-")
+    fun isLocalHumansTurn(match: MatchState): Boolean {
+        if (match.status != MatchStatus.IN_PROGRESS) return false
+        if (match.activePlayerSeat.kind != PlayerKind.HUMAN) return false
+        if (match.activePlayerSeat.playerId.startsWith("web-")) return false
+        if (p2pSession?.state != null || isActiveFirebaseCloudMatch()) {
+            val mySeat = FirebaseSessionCoordinator.resolveLocalSeatIndex(
+                room = _uiState.value.activeFirebaseRoom,
+                match = match,
+                localUid = authenticatedUid,
+                localPeerId = _uiState.value.profile.publicKeyHex
+            )
+            return mySeat == match.activeSeatIndex
+        }
+        return true
+    }
 
     fun canDropTileAt(coord: Coord): Boolean {
         val match = _uiState.value.activeMatch ?: return false
@@ -1810,9 +2366,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val draftCoords = drafts.map { it.coord }.toSet()
         var probe: Coord? = from
         repeat(if (axis == Axis.HORIZONTAL) board.width else board.height) {
-            probe = board.topology.step(probe ?: return null, axis, 1, board.width, board.height)
-            if (probe != null && board.tileAt(probe!!) == null && probe !in draftCoords) {
-                return probe
+            val next = board.topology.step(probe ?: return null, axis, 1, board.width, board.height)
+            probe = next
+            if (next != null && board.tileAt(next) == null && next !in draftCoords) {
+                return next
             }
         }
         return from
@@ -2005,8 +2562,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             updated.status == MatchStatus.FINISHED -> null
             else -> _uiState.value.aiCommentary
         }
+        val isCloudAsync = isActiveFirebaseCloudMatch()
         val localHumans = updated.seats.count { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }
-        val showHandoff = updated.status == MatchStatus.IN_PROGRESS &&
+        val showHandoff = !isCloudAsync &&
+            updated.status == MatchStatus.IN_PROGRESS &&
             updated.activePlayerSeat.kind == PlayerKind.HUMAN &&
             !updated.activePlayerSeat.playerId.startsWith("web-") &&
             localHumans > 1
@@ -2021,6 +2580,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             handoffSeatName = if (showHandoff) updated.activePlayerSeat.displayName else null
         )
         bumpWebStateVersion()
+        val activeFbRoom = _uiState.value.activeFirebaseRoom
+        if (isCloudAsync && activeFbRoom != null) {
+            firebaseCoordinator.publishCloudMatchState(
+                room = activeFbRoom,
+                state = updated,
+                remainingBagTiles = localBagTiles.toList(),
+                initialBagTiles = currentMatchInitialBag
+            )
+        }
         if (updated.status == MatchStatus.FINISHED) {
             clockTickerJob?.cancel()
             clockTickerJob = null
@@ -2044,11 +2612,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             refreshHistoryAndStats()
             recordMatchAchievements(updated)
             launchPostGameCoaching(updated)
+            syncCloudBackupNow(showStatus = false)
         } else {
             if (prev != null && prev.activeSeatIndex != updated.activeSeatIndex && isLocalHumansTurn(updated) && sfxEnabled()) {
                 GameSoundEffects.playTurnReady()
             }
-            persistCurrentMatch(updated)
+            if (!isCloudAsync) {
+                persistCurrentMatch(updated)
+            }
             ensureClockTickerRunning()
             maybeTriggerAiTurn()
         }
@@ -2063,22 +2634,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(
             coachingLoading = true,
             missedPlayCoaching = null,
+            missedPlaysCoaching = emptyList(),
             coachingEvaluatedMatchId = null
         )
         viewModelScope.launch {
-            val highlight = withContext(Dispatchers.Default) {
-                MatchCoach.findBestMissedPlay(
+            val highlights = withContext(Dispatchers.Default) {
+                MatchCoach.findTopMissedPlays(
                     snapshots = snapshotsCopy,
                     lexicon = lex,
-                    activeSymbols = activeSymbols
+                    activeSymbols = activeSymbols,
+                    maxResults = 3
                 )
             }
+            if (highlights.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    storage.attachMissedPlaysToHistory(matchId, highlights)
+                }
+            }
+            val refreshedHistory = withContext(Dispatchers.IO) { storage.loadHistory() }
             if (_uiState.value.activeMatch?.matchId == matchId) {
                 _uiState.value = _uiState.value.copy(
                     coachingLoading = false,
-                    missedPlayCoaching = highlight,
-                    coachingEvaluatedMatchId = matchId
+                    missedPlayCoaching = highlights.firstOrNull(),
+                    missedPlaysCoaching = highlights,
+                    coachingEvaluatedMatchId = matchId,
+                    matchHistory = refreshedHistory
                 )
+            } else {
+                _uiState.value = _uiState.value.copy(matchHistory = refreshedHistory)
             }
         }
     }
@@ -2690,9 +3273,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         clockTickerJob?.cancel()
+        firebaseCoordinator.prepareForSignOut()
         webHostCoordinator.stop()
         nearbyTransport?.stopAll()
         lanTransport?.stopAll()
-        webRtcTransport?.closeAll()
+        remoteTransport?.closeAll()
+    }
+
+    companion object {
+        fun factory(
+            application: Application,
+            authenticatedUid: String,
+            authenticatedDisplayName: String?,
+            authenticatedEmail: String?
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return AppViewModel(
+                    application = application,
+                    authenticatedUid = authenticatedUid,
+                    authenticatedDisplayName = authenticatedDisplayName,
+                    authenticatedEmail = authenticatedEmail
+                ) as T
+            }
+        }
     }
 }

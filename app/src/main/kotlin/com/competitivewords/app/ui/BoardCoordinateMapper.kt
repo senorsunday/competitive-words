@@ -114,4 +114,33 @@ object BoardCoordinateMapper {
         val maxPanY = boardH * (scale - 1f) * 0.55f + baseCell * 0.75f
         return panX.coerceIn(-maxPanX, maxPanX) to panY.coerceIn(-maxPanY, maxPanY)
     }
+
+    /**
+     * Computes clamped (panX, panY) to center [coord] in the canvas at [scale].
+     * Used by double-tap-to-zoom and Smart Focus on the last opponent play.
+     */
+    fun panCenteringCoord(
+        board: Board,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        scale: Float,
+        coord: Coord
+    ): Pair<Float, Float> {
+        if (scale <= 1.02f || canvasWidth <= 0f || canvasHeight <= 0f) return 0f to 0f
+        val ghostMarginX = if (board.topology.wrapHorizontal) 1 else 0
+        val ghostMarginY = if (board.topology.wrapVertical) 1 else 0
+        val totalCols = board.width + ghostMarginX * 2
+        val totalRows = board.height + ghostMarginY * 2
+        val baseCell = minOf(canvasWidth / totalCols, canvasHeight / totalRows)
+        val u = (coord.x + ghostMarginX + 0.5f) - totalCols / 2f
+        val v = (coord.y + ghostMarginY + 0.5f) - totalRows / 2f
+        return clampPan(
+            board = board,
+            canvasWidth = canvasWidth,
+            canvasHeight = canvasHeight,
+            scale = scale,
+            panX = -u * baseCell * scale,
+            panY = -v * baseCell * scale
+        )
+    }
 }

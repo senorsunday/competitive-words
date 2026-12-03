@@ -2,10 +2,6 @@
 -keep class com.competitivewords.core.** { *; }
 -keep enum com.competitivewords.app.ui.theme.** { *; }
 
-# WebRTC native JNI bindings (stream-webrtc)
--keep class org.webrtc.** { *; }
--dontwarn org.webrtc.**
-
 # OkHttp / Okio optional platform classes
 -dontwarn okhttp3.**
 -dontwarn okio.**

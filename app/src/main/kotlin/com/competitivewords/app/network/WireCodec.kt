@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * Dependency-free JSON wire codec (using Android's built-in org.json) for transmitting
- * PeerMessage envelopes across Nearby Connections, LAN TCP sockets, and WebRTC DataChannels.
+ * PeerMessage envelopes across Nearby Connections, LAN TCP sockets, and RemoteRelayTransport.
  */
 object WireCodec {
 

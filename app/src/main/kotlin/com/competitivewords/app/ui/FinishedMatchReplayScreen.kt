@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -101,7 +103,7 @@ fun FinishedMatchBoardScreen(
                     title = { Text(tr(R.string.finished_title)) },
                     navigationIcon = {
                         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                         }
                     }
                 )
@@ -150,8 +152,19 @@ fun FinishedMatchBoardScreen(
     var pan by remember(entry.matchId) { mutableStateOf(Offset.Zero) }
     var showMinimap by remember(entry.matchId) { mutableStateOf(board != null && (board.width > 20 || board.height > 20)) }
     var showTurnLog by remember { mutableStateOf(false) }
+    var showMissedPlaysSheet by remember { mutableStateOf(false) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
     val topScore = displayedScores.values.maxOrNull() ?: 0
+
+    fun jumpToTurnInReplay(turnNumber: Int) {
+        if (replayFrames.isEmpty()) return
+        val targetIdx = replayFrames.indexOfFirst { (it.activeRecord?.turnNumber ?: 0) >= turnNumber }
+        if (targetIdx > 0) {
+            isAutoPlaying = false
+            // Show board state right before the missed turn so player can see the opening
+            replayStep = (targetIdx - 1).coerceIn(0, replayFrames.lastIndex)
+        }
+    }
 
     fun shareMatchSummary() {
         val baseText = MatchReplay.formatShareSummary(
@@ -362,7 +375,7 @@ fun FinishedMatchBoardScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, tr(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
                     }
                 },
                 actions = {
@@ -382,7 +395,7 @@ fun FinishedMatchBoardScreen(
                             onClick = { showTurnLog = !showTurnLog },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(if (showTurnLog) tr(R.string.finished_hide_log) else tr(R.string.finished_turns_btn))
                         }
@@ -437,6 +450,13 @@ fun FinishedMatchBoardScreen(
                             if (entry.endReason.isNotBlank()) "$bestSummary\n${entry.endReason}" else bestSummary,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (entry.missedPlays.isNotEmpty()) {
+                            HorizontalDivider()
+                            MissedPlaysReplayCard(
+                                missedPlays = entry.missedPlays,
+                                onJumpToTurn = { turnNum -> jumpToTurnInReplay(turnNum) }
+                            )
+                        }
                         if (entry.turnSummaries.isNotEmpty()) {
                             HorizontalDivider()
                             Text(tr(R.string.finished_turn_log), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
@@ -481,13 +501,39 @@ fun FinishedMatchBoardScreen(
                     FinishedBoardArea(Modifier.weight(1f).fillMaxWidth())
 
                     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val bestSummary = tr(R.string.finished_best_word, entry.highestWord, entry.highestWordScore)
-                            Text(
-                                if (entry.endReason.isNotBlank()) "$bestSummary • ${entry.endReason}" else bestSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val bestSummary = tr(R.string.finished_best_word, entry.highestWord, entry.highestWordScore)
+                                Text(
+                                    if (entry.endReason.isNotBlank()) "$bestSummary • ${entry.endReason}" else bestSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (entry.missedPlays.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { showMissedPlaysSheet = !showMissedPlaysSheet },
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                    ) {
+                                        Icon(AppIcons.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(tr(R.string.match_coach_top_missed_short, entry.missedPlays.size))
+                                    }
+                                }
+                            }
+                            if (showMissedPlaysSheet && entry.missedPlays.isNotEmpty()) {
+                                MissedPlaysReplayCard(
+                                    missedPlays = entry.missedPlays,
+                                    onJumpToTurn = { turnNum ->
+                                        jumpToTurnInReplay(turnNum)
+                                        showMissedPlaysSheet = false
+                                    }
+                                )
+                            }
                             if (showTurnLog && entry.turnSummaries.isNotEmpty()) {
                                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                 Column(
@@ -515,6 +561,63 @@ fun FinishedMatchBoardScreen(
             highContrast = highContrast,
             onDismiss = { inspectedTile = null }
         )
+    }
+}
+
+@Composable
+private fun MissedPlaysReplayCard(
+    missedPlays: List<MatchCoach.MissedPlayHighlight>,
+    onJumpToTurn: (Int) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    AppIcons.Lightbulb,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = tr(R.string.match_coach_top_missed_heading),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+            missedPlays.forEach { mp ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onJumpToTurn(mp.turnNumber) }
+                ) {
+                    Text(
+                        text = tr(
+                            R.string.match_coach_missed_play,
+                            mp.turnNumber,
+                            mp.bestWords.joinToString(" + "),
+                            mp.bestScore,
+                            mp.pointsMissed
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

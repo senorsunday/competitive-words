@@ -250,11 +250,48 @@ object LexiconLoader {
 
     private fun computeCanonicalSha256(sortedWords: List<String>): String {
         val md = MessageDigest.getInstance("SHA-256")
-        val nl = byteArrayOf('\n'.code.toByte())
-        for (i in sortedWords.indices) {
-            if (i > 0) md.update(nl)
-            md.update(sortedWords[i].toByteArray(Charsets.UTF_8))
+        val buf = ByteArray(8192)
+        var pos = 0
+
+        fun flush() {
+            if (pos > 0) {
+                md.update(buf, 0, pos)
+                pos = 0
+            }
         }
+
+        fun appendByte(b: Int) {
+            if (pos >= buf.size) flush()
+            buf[pos++] = b.toByte()
+        }
+
+        for (i in sortedWords.indices) {
+            if (i > 0) appendByte('\n'.code)
+            val word = sortedWords[i]
+            var isPureAscii = true
+            for (cIdx in 0 until word.length) {
+                val ch = word[cIdx].code
+                if (ch >= 0x80) {
+                    isPureAscii = false
+                    break
+                }
+            }
+            if (isPureAscii) {
+                if (pos + word.length > buf.size) flush()
+                if (word.length <= buf.size) {
+                    for (cIdx in 0 until word.length) {
+                        buf[pos++] = word[cIdx].code.toByte()
+                    }
+                } else {
+                    flush()
+                    md.update(word.toByteArray(Charsets.UTF_8))
+                }
+            } else {
+                flush()
+                md.update(word.toByteArray(Charsets.UTF_8))
+            }
+        }
+        flush()
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 

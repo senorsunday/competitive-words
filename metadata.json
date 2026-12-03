@@ -1,0 +1,6 @@
+{
+  "name": "Competitive Words",
+  "description": "Configurable offline and P2P multiplayer crossword word game with AI opponents, custom board sizes and topologies, duplicate mode, and multilingual lexicons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

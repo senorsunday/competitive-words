@@ -82,6 +82,7 @@ class LexiconPackRepository(private val context: Context) {
     private val indexFile = File(packDir, "installed_index.json")
     private val httpClient = OkHttpClient()
     private val memoryCache = HashMap<String, SingleLexicon>()
+    private val bundledRefCache = java.util.concurrent.ConcurrentHashMap<String, LexiconRef>()
 
     @Synchronized
     private fun loadBundledSpec(spec: BundledPackSpec): SingleLexicon {
@@ -98,22 +99,47 @@ class LexiconPackRepository(private val context: Context) {
             }
         }
         memoryCache[spec.id] = loaded
+        bundledRefCache[spec.id] = loaded.ref
         return loaded
     }
 
     @Synchronized
     fun ensureBundledEnglishLoaded(): SingleLexicon = loadBundledSpec(BUNDLED_BY_ID.getValue(BUNDLED_EN_ID))
 
+    /**
+     * Lists all bundled and user-installed lexicon descriptors without eagerly decompressing
+     * all 16 bundled dictionaries on the calling thread. Full word lists and canonical checksums
+     * are loaded lazily on demand.
+     */
     fun listInstalledPacks(): List<LexiconRef> {
-        val bundled = BUNDLED_SPECS.mapNotNull { spec ->
-            runCatching { loadBundledSpec(spec).ref }.getOrNull()
+        val bundled = BUNDLED_SPECS.map { spec ->
+            bundledRefCache[spec.id]
+                ?: memoryCache[spec.id]?.ref
+                ?: LexiconRef(
+                    id = spec.id,
+                    languageCode = spec.languageCode,
+                    displayName = spec.displayName,
+                    sha256 = "",
+                    isUserImported = false
+                )
         }
         val saved = readInstalledIndex()
         return (bundled + saved).distinctBy { it.id }
     }
 
-    fun installedChecksums(): Map<String, String> =
-        listInstalledPacks().associate { it.id to it.sha256 }
+    fun installedChecksums(): Map<String, String> {
+        val bundled = BUNDLED_SPECS.mapNotNull { spec ->
+            bundledRefCache[spec.id] ?: runCatching { loadBundledSpec(spec).ref }.getOrNull()
+        }
+        val saved = readInstalledIndex()
+        return (bundled + saved).distinctBy { it.id }.associate { it.id to it.sha256 }
+    }
+
+    fun resolveRefWithChecksum(ref: LexiconRef): LexiconRef {
+        if (ref.sha256.isNotBlank()) return ref
+        bundledRefCache[ref.id]?.let { return it }
+        return runCatching { loadLexicon(ref.id).ref }.getOrDefault(ref)
+    }
 
     @Synchronized
     fun loadLexicon(id: String): SingleLexicon {

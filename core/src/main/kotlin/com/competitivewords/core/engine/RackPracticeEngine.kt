@@ -170,7 +170,8 @@ object RackPracticeEngine {
             if (challenge.hasBingo || (words.size >= 6 && (words.firstOrNull()?.word?.length ?: 0) >= 5)) {
                 return challenge
             }
-            if (bestFallback == null || words.size > bestFallback!!.validWords.size) {
+            val currentBest = bestFallback
+            if (currentBest == null || words.size > currentBest.validWords.size) {
                 bestFallback = challenge
             }
         }

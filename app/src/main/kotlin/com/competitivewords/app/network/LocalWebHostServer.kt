@@ -18,6 +18,9 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Authoritative bridge connecting [LocalWebHostServer] HTTP endpoints to [com.competitivewords.app.ui.AppViewModel].
@@ -78,7 +81,8 @@ class LocalWebHostServer(
     private val bridge: WebHostBridge
 ) {
     private val executor = Executors.newCachedThreadPool()
-    private val versionLock = Object()
+    private val versionLock = ReentrantLock()
+    private val versionChanged = versionLock.newCondition()
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
 
@@ -87,8 +91,8 @@ class LocalWebHostServer(
 
     /** Wakes all long-polling `/api/state?waitMs=...` clients immediately when state changes (Issue #14). */
     fun notifyStateChanged() {
-        synchronized(versionLock) {
-            versionLock.notifyAll()
+        versionLock.withLock {
+            versionChanged.signalAll()
         }
     }
 
@@ -307,14 +311,14 @@ class LocalWebHostServer(
                 var serverVer = bridge.currentStateVersion()
                 if (clientVer != null && clientVer == serverVer && waitMs > 0L) {
                     val deadline = System.currentTimeMillis() + waitMs
-                    synchronized(versionLock) {
+                    versionLock.withLock {
                         while (running) {
                             serverVer = bridge.currentStateVersion()
                             if (serverVer != clientVer) break
                             val remaining = deadline - System.currentTimeMillis()
                             if (remaining <= 0L) break
                             try {
-                                versionLock.wait(remaining)
+                                versionChanged.await(remaining, TimeUnit.MILLISECONDS)
                             } catch (_: InterruptedException) {
                                 break
                             }
