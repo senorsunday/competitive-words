@@ -69,6 +69,24 @@ object AppIcons {
         }
     }
 
+    val ArrowUpward: ImageVector by lazy {
+        materialIcon(name = "Filled.ArrowUpward") {
+            materialPath {
+                moveTo(4f, 12f)
+                lineToRelative(1.41f, 1.41f)
+                lineTo(11f, 7.83f)
+                verticalLineTo(20f)
+                horizontalLineToRelative(2f)
+                verticalLineTo(7.83f)
+                lineToRelative(5.58f, 5.59f)
+                lineTo(20f, 12f)
+                lineToRelative(-8f, -8f)
+                lineToRelative(-8f, 8f)
+                close()
+            }
+        }
+    }
+
     val AutoAwesome: ImageVector by lazy {
         materialIcon(name = "Filled.AutoAwesome") {
             materialPath {

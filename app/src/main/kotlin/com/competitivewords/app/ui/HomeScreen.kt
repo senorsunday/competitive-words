@@ -682,8 +682,16 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                                val revDirTag = buildString {
+                                    if (preset.ruleset.allowReverseHorizontal) append("←")
+                                    if (preset.ruleset.allowReverseVertical) append("↑")
+                                }.takeIf { it.isNotEmpty() }?.let { " • $it" }.orEmpty()
+                                val houseBonusTag = buildList {
+                                    if (preset.ruleset.isBidirectionalDoubleEffective()) add("↔×2")
+                                    if (preset.ruleset.isPalindromeTripleEffective()) add("×3")
+                                }.takeIf { it.isNotEmpty() }?.joinToString(" • ")?.let { " • $it" }.orEmpty()
                                 Text(
-                                    text = "${tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, preset.ruleset.topology)}",
+                                    text = "${tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, preset.ruleset.topology)}$revDirTag$houseBonusTag",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1150,6 +1158,13 @@ fun HomeScreen(
                     add(AppLocalization.topologyLabel(res, r.topology))
                     add(tr(R.string.home_spec_tiles, r.rackSize))
                     add(bonusLabel)
+                    val revDirTag = buildString {
+                        if (r.allowReverseHorizontal) append("←")
+                        if (r.allowReverseVertical) append("↑")
+                    }
+                    if (revDirTag.isNotEmpty()) add("→↓$revDirTag")
+                    if (r.hasOppositeDirections && r.doubleBidirectionalWords) add("↔×2")
+                    if (r.hasOppositeDirections && r.triplePalindromeWords) add("×3")
                     if (r.matchClock.mode != MatchClockMode.NONE) {
                         add(
                             if (r.matchClock.mode == MatchClockMode.PER_TURN) tr(R.string.home_spec_per_turn, r.matchClock.perTurnSeconds)

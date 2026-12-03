@@ -205,17 +205,28 @@ object MatchEngine {
         val unverifiedWords = mutableListOf<String>()
 
         for (span in validGeom.spans) {
-            val candidates = span.readingCandidates()
+            val allowReverse = if (span.axis == Axis.HORIZONTAL) {
+                state.ruleset.allowReverseHorizontal
+            } else {
+                state.ruleset.allowReverseVertical
+            }
+            val candidates = span.readingCandidates(allowReverse = allowReverse)
             val chosenCandidate = if (!span.isClosedLoop) {
-                val c = candidates.first()
-                if (!acceptsWord(c.word)) {
-                    invalidWords.add(c.word)
+                val validCandidates = candidates.filter { acceptsWord(it.word) }
+                if (validCandidates.isEmpty()) {
+                    invalidWords.add(candidates.first().word)
                     continue
                 }
-                c
+                if (freePlay || challengeMode) {
+                    validCandidates.firstOrNull { lexicon.isValidWord(it.word) } ?: validCandidates.first()
+                } else {
+                    validCandidates.first()
+                }
             } else {
-                // Closed-loop wrapped row/column: check all cyclic rotations
-                val validRotations = candidates.filter { acceptsWord(it.word) }
+                // Closed-loop wrapped row/column: check all cyclic rotations (deduplicating identical readings)
+                val validRotations = candidates
+                    .filter { acceptsWord(it.word) }
+                    .distinctBy { it.word }
                 if (validRotations.isEmpty()) {
                     invalidWords.add(candidates.first().word)
                     continue
@@ -223,8 +234,10 @@ object MatchEngine {
                 val explicitChoice = action.chosenLoopStarts[span.spanKey]
                 if (explicitChoice != null) {
                     val picked = validRotations.firstOrNull { it.rotationStart == explicitChoice }
+                        ?: candidates.firstOrNull { it.rotationStart == explicitChoice && acceptsWord(it.word) }
                     if (picked == null) {
-                        invalidWords.add(candidates[explicitChoice % candidates.size].word)
+                        val fallback = candidates.firstOrNull { it.rotationStart == explicitChoice } ?: candidates.first()
+                        invalidWords.add(fallback.word)
                         continue
                     }
                     picked
@@ -241,14 +254,36 @@ object MatchEngine {
             if (challengeMode && !lexicon.isValidWord(chosenCandidate.word)) {
                 unverifiedWords.add(chosenCandidate.word)
             }
-            val wordScore = scoreWord(state.board, newPlacements, chosenCandidate.coords)
+            val oppositeWord = if (allowReverse) {
+                chosenCandidate.coords.asReversed().joinToString("") { c ->
+                    newPlacements[c]?.effectiveSymbol ?: state.board.tileAt(c)?.tile?.effectiveSymbol.orEmpty()
+                }
+            } else {
+                null
+            }
+            val bidirectionalBonus = if (allowReverse && oppositeWord != null) {
+                val isPalindrome = chosenCandidate.word == oppositeWord
+                val bothValid = isPalindrome || (lexicon.isValidWord(chosenCandidate.word) && lexicon.isValidWord(oppositeWord))
+                when {
+                    isPalindrome && state.ruleset.triplePalindromeWords -> BidirectionalWordBonus.PALINDROME_TRIPLE
+                    bothValid && state.ruleset.doubleBidirectionalWords -> BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE
+                    else -> BidirectionalWordBonus.NONE
+                }
+            } else {
+                BidirectionalWordBonus.NONE
+            }
+            val baseWordScore = scoreWord(state.board, newPlacements, chosenCandidate.coords)
+            val wordScore = baseWordScore * bidirectionalBonus.multiplier
             formedWords.add(
                 FormedWord(
                     word = chosenCandidate.word,
                     axis = span.axis,
                     coords = chosenCandidate.coords,
                     score = wordScore,
-                    isClosedLoop = span.isClosedLoop
+                    isClosedLoop = span.isClosedLoop,
+                    isReversed = chosenCandidate.isReversed,
+                    bidirectionalBonus = bidirectionalBonus,
+                    reverseWord = if (bidirectionalBonus != BidirectionalWordBonus.NONE) oppositeWord else null
                 )
             )
         }

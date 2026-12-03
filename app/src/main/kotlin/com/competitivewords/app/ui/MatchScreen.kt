@@ -380,6 +380,7 @@ fun MatchScreen(
                 draftMap = draftMap,
                 selectedCursor = uiState.selectedCursor,
                 cursorAxis = uiState.cursorAxis,
+                cursorStepDir = uiState.cursorStepDir,
                 isDark = isDark,
                 highContrast = highContrast,
                 scale = scale,
@@ -577,7 +578,7 @@ fun MatchScreen(
                             Icons.Default.CheckCircle,
                             res.getString(
                                 R.string.match_preview_valid,
-                                preview.formedWords.joinToString(" + ") { it.word },
+                                preview.formedWords.joinToString(" + ") { it.displayLabel() },
                                 preview.totalScore
                             ),
                             BoardPalette.validBadgeBg(highContrast)
@@ -762,8 +763,22 @@ fun MatchScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val bagLine = tr(R.string.match_tiles_left_bag, match.remainingBagCount)
+                            val dirTag = buildString {
+                                if (match.ruleset.allowReverseHorizontal) append("←")
+                                if (match.ruleset.allowReverseVertical) {
+                                    if (isNotEmpty()) append(" ")
+                                    append("↑")
+                                }
+                            }
+                            val subtitleParts = buildList {
+                                add(bagLine)
+                                if (dirTag.isNotEmpty()) add(dirTag)
+                                if (match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords) add("↔×2")
+                                if (match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords) add("×3")
+                                if (uiState.isReplayingSameTiles) add(tr(R.string.replay_same_tiles_badge))
+                            }.joinToString("  •  ")
                             Text(
-                                if (uiState.isReplayingSameTiles) "$bagLine  •  ${tr(R.string.replay_same_tiles_badge)}" else bagLine,
+                                subtitleParts,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

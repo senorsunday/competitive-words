@@ -1,5 +1,6 @@
 package com.competitivewords.core.engine
 
+import com.competitivewords.core.model.BidirectionalWordBonus
 import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.MatchStatus
 import com.competitivewords.core.model.PlayerKind
@@ -38,7 +39,10 @@ enum class AchievementId {
     SOLITAIRE_250,
     WRAP_NAVIGATOR,
     ARCHITECT,
-    POLYGLOT
+    POLYGLOT,
+    FOUR_WAY_THINKER,
+    MIRROR_MASTER,
+    PALINDROME_WIZARD
 }
 
 data class AchievementDefinition(
@@ -64,7 +68,10 @@ data class AchievementStatsSnapshot(
     val bestSolitaireScore: Int = 0,
     val wrappedBoardMatches: Int = 0,
     val customRulesetsCreated: Int = 0,
-    val languagesPlayed: Set<String> = emptySet()
+    val languagesPlayed: Set<String> = emptySet(),
+    val reverseWordsPlayed: Int = 0,
+    val bidirectionalDoubleWordsPlayed: Int = 0,
+    val palindromeTripleWordsPlayed: Int = 0
 )
 
 data class AchievementProgress(
@@ -111,7 +118,10 @@ object AchievementEngine {
         val highestAiTierBeaten: Int = 0,
         val isWrappedBoard: Boolean = false,
         val solitaireScore: Int = 0,
-        val languages: Set<String> = emptySet()
+        val languages: Set<String> = emptySet(),
+        val reverseWordsPlayed: Int = 0,
+        val bidirectionalDoubleWordsPlayed: Int = 0,
+        val palindromeTripleWordsPlayed: Int = 0
     )
 
     val DEFINITIONS: List<AchievementDefinition> = listOf(
@@ -136,7 +146,10 @@ object AchievementEngine {
         // Explorer
         AchievementDefinition(AchievementId.WRAP_NAVIGATOR, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
         AchievementDefinition(AchievementId.ARCHITECT, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
-        AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, targetValue = 3)
+        AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, targetValue = 3),
+        AchievementDefinition(AchievementId.FOUR_WAY_THINKER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
+        AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1)
     )
 
     fun rawValueFor(id: AchievementId, stats: AchievementStatsSnapshot): Int = when (id) {
@@ -158,6 +171,9 @@ object AchievementEngine {
         AchievementId.WRAP_NAVIGATOR -> stats.wrappedBoardMatches
         AchievementId.ARCHITECT -> stats.customRulesetsCreated
         AchievementId.POLYGLOT -> stats.languagesPlayed.size
+        AchievementId.FOUR_WAY_THINKER -> stats.reverseWordsPlayed
+        AchievementId.MIRROR_MASTER -> stats.bidirectionalDoubleWordsPlayed
+        AchievementId.PALINDROME_WIZARD -> stats.palindromeTripleWordsPlayed
     }.coerceAtLeast(0)
 
     /**
@@ -223,12 +239,21 @@ object AchievementEngine {
         var wordsPlayed = 0
         var bestWordScore = 0
         var bingos = 0
+        var reverseWords = 0
+        var bidirectionalDoubles = 0
+        var palindromeTriples = 0
         for (turn in state.turnHistory) {
             if (turn.seatIndex != mySeat.seatIndex) continue
             val play = turn.action as? TurnAction.PlayWords ?: continue
             wordsPlayed += turn.formedWords.size
             for (fw in turn.formedWords) {
                 if (fw.score > bestWordScore) bestWordScore = fw.score
+                if (fw.isReversed) reverseWords++
+                when (fw.bidirectionalBonus) {
+                    BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> bidirectionalDoubles++
+                    BidirectionalWordBonus.PALINDROME_TRIPLE -> palindromeTriples++
+                    BidirectionalWordBonus.NONE -> Unit
+                }
             }
             if (state.ruleset.fullRackBonus > 0 && play.placements.size >= state.ruleset.rackSize) {
                 bingos++
@@ -261,7 +286,10 @@ object AchievementEngine {
             highestAiTierBeaten = highestAiTierBeaten,
             isWrappedBoard = isWrapped,
             solitaireScore = solitaireScore,
-            languages = langs
+            languages = langs,
+            reverseWordsPlayed = reverseWords,
+            bidirectionalDoubleWordsPlayed = bidirectionalDoubles,
+            palindromeTripleWordsPlayed = palindromeTriples
         )
     }
 
@@ -285,7 +313,10 @@ object AchievementEngine {
                 maxAiTierBeaten = maxOf(current.maxAiTierBeaten, contribution.highestAiTierBeaten),
                 wrappedBoardMatches = current.wrappedBoardMatches + if (contribution.isWrappedBoard) 1 else 0,
                 bestSolitaireScore = maxOf(current.bestSolitaireScore, contribution.solitaireScore),
-                languagesPlayed = current.languagesPlayed + contribution.languages
+                languagesPlayed = current.languagesPlayed + contribution.languages,
+                reverseWordsPlayed = current.reverseWordsPlayed + contribution.reverseWordsPlayed,
+                bidirectionalDoubleWordsPlayed = current.bidirectionalDoubleWordsPlayed + contribution.bidirectionalDoubleWordsPlayed,
+                palindromeTripleWordsPlayed = current.palindromeTripleWordsPlayed + contribution.palindromeTripleWordsPlayed
             )
         }
         return base.copy(

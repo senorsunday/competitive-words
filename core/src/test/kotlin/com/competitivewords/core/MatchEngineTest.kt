@@ -276,4 +276,192 @@ class MatchEngineTest {
         assertEquals(MatchStatus.FINISHED, scoreless.status)
         assertEquals(MatchEndCode.CONSECUTIVE_SCORELESS_TURNS, scoreless.endCode)
     }
+
+    @Test
+    fun reverseReadingDirectionsSupportLeftAndUpWords() {
+        val lex = testLexicon(listOf("CAT", "DOG", "TO", "GO"))
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val rack0 = listOf(Tile(0, "C", 3), Tile(1, "A", 1), Tile(2, "T", 1))
+        val rack1 = listOf(Tile(3, "D", 2), Tile(4, "O", 1), Tile(5, "G", 2))
+
+        // Playing T-A-C left-to-right (reads "CAT" going Left) fails by default
+        val classicState = MatchEngine.createInitialState(
+            "rev-classic", Ruleset.classic(), seats, mapOf(0 to rack0, 1 to rack1), mapOf(0 to 3, 1 to 3), 20
+        )
+        val leftCat = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(6, 7), 2), // T
+                TilePlacementInput(Coord(7, 7), 1), // A
+                TilePlacementInput(Coord(8, 7), 0)  // C
+            )
+        )
+        val classicPreview = MatchEngine.previewPlay(classicState, 0, leftCat, lex)
+        assertTrue("Default ruleset should reject right-to-left CAT, got $classicPreview", classicPreview is MatchEngine.MovePreviewResult.Invalid)
+
+        // Enabling allowReverseHorizontal accepts T-A-C as "CAT"
+        val revRuleset = Ruleset.classic().copy(allowReverseHorizontal = true, allowReverseVertical = true)
+        var state = MatchEngine.createInitialState(
+            "rev-both", revRuleset, seats, mapOf(0 to rack0, 1 to rack1), mapOf(0 to 3, 1 to 3), 20
+        )
+        val leftPreview = MatchEngine.previewPlay(state, 0, leftCat, lex)
+        assertTrue("allowReverseHorizontal should accept right-to-left CAT, got $leftPreview", leftPreview is MatchEngine.MovePreviewResult.Valid)
+        val validLeft = leftPreview as MatchEngine.MovePreviewResult.Valid
+        assertEquals(listOf("CAT"), validLeft.formedWords.map { it.word })
+        assertEquals(listOf(true), validLeft.formedWords.map { it.isReversed })
+        assertEquals(listOf("CAT ←"), validLeft.formedWords.map { it.displayLabel() })
+        assertEquals(10, validLeft.totalScore) // (3+1+1)*2 center star
+
+        // Commit turn 1, then Bob plays O(6,6) above T(6,7) -> reads "TO" going Up!
+        state = MatchEngine.applyPlayWords(state, 0, leftCat, lex, drawnReplacementTiles = emptyList())
+        val upTo = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(6, 6), 4))) // O above T(6,7) -> bottom-to-top "TO"
+        val upPreview = MatchEngine.previewPlay(state, 1, upTo, lex)
+        assertTrue("allowReverseVertical should accept bottom-to-top TO, got $upPreview", upPreview is MatchEngine.MovePreviewResult.Valid)
+        val validUp = upPreview as MatchEngine.MovePreviewResult.Valid
+        assertEquals(listOf("TO"), validUp.formedWords.map { it.word })
+        assertEquals(listOf(true), validUp.formedWords.map { it.isReversed })
+        assertEquals(listOf("TO ↑"), validUp.formedWords.map { it.displayLabel() })
+
+        // Verify allowReverseHorizontal alone still rejects bottom-to-top TO
+        val leftOnlyState = state.copy(ruleset = revRuleset.copy(allowReverseVertical = false))
+        val rejectedUp = MatchEngine.previewPlay(leftOnlyState, 1, upTo, lex)
+        assertTrue("allowReverseVertical=false must reject bottom-to-top TO, got $rejectedUp", rejectedUp is MatchEngine.MovePreviewResult.Invalid)
+    }
+
+    @Test
+    fun bidirectionalDoubleAndPalindromeTripleHouseRulesRequireOppositeDirectionsOnAxis() {
+        val lex = testLexicon(listOf("STAR", "RATS", "RADAR", "CAT"))
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val starRack = listOf(Tile(0, "S", 1), Tile(1, "T", 1), Tile(2, "A", 1), Tile(3, "R", 1))
+        val radarRack = listOf(Tile(10, "R", 1), Tile(11, "A", 1), Tile(12, "D", 2), Tile(13, "A", 1), Tile(14, "R", 1))
+        val catRack = listOf(Tile(20, "C", 3), Tile(21, "A", 1), Tile(22, "T", 1))
+
+        val horizStar = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(6, 7), 0),
+                TilePlacementInput(Coord(7, 7), 1),
+                TilePlacementInput(Coord(8, 7), 2),
+                TilePlacementInput(Coord(9, 7), 3)
+            )
+        )
+        val vertStar = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(7, 6), 0),
+                TilePlacementInput(Coord(7, 7), 1),
+                TilePlacementInput(Coord(7, 8), 2),
+                TilePlacementInput(Coord(7, 9), 3)
+            )
+        )
+        val horizRadar = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(5, 7), 10),
+                TilePlacementInput(Coord(6, 7), 11),
+                TilePlacementInput(Coord(7, 7), 12),
+                TilePlacementInput(Coord(8, 7), 13),
+                TilePlacementInput(Coord(9, 7), 14)
+            )
+        )
+        val vertRadar = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(Coord(7, 5), 10),
+                TilePlacementInput(Coord(7, 6), 11),
+                TilePlacementInput(Coord(7, 7), 12),
+                TilePlacementInput(Coord(7, 8), 13),
+                TilePlacementInput(Coord(7, 9), 14)
+            )
+        )
+
+        // 1. Both house rules enabled, but NO opposite directions enabled -> NO multiplier applies
+        val noOppositeRules = Ruleset.classic().copy(
+            allowReverseHorizontal = false,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        val noOppStarState = MatchEngine.createInitialState(
+            "no-opp-star", noOppositeRules, seats, mapOf(0 to starRack, 1 to catRack), mapOf(0 to 4, 1 to 3), 20
+        )
+        val noOppStarPreview = MatchEngine.previewPlay(noOppStarState, 0, horizStar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(8, noOppStarPreview.totalScore) // (1+1+1+1)*2 center star = 8 (no x2)
+        assertEquals(BidirectionalWordBonus.NONE, noOppStarPreview.formedWords.single().bidirectionalBonus)
+
+        val noOppRadarState = MatchEngine.createInitialState(
+            "no-opp-radar", noOppositeRules, seats, mapOf(0 to radarRack, 1 to catRack), mapOf(0 to 5, 1 to 3), 20
+        )
+        val noOppRadarPreview = MatchEngine.previewPlay(noOppRadarState, 0, horizRadar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(12, noOppRadarPreview.totalScore) // (1+1+2+1+1)*2 center star = 12 (no x3)
+        assertEquals(BidirectionalWordBonus.NONE, noOppRadarPreview.formedWords.single().bidirectionalBonus)
+
+        // 2. Horizontal opposite directions ONLY (Read Left ON, Read Up OFF) + both house rules ON
+        val horizOnlyRules = Ruleset.classic().copy(
+            allowReverseHorizontal = true,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        // Horizontal STAR/RATS gets x2
+        val hStarState = MatchEngine.createInitialState(
+            "h-star", horizOnlyRules, seats, mapOf(0 to starRack, 1 to catRack), mapOf(0 to 4, 1 to 3), 20
+        )
+        val hStarPreview = MatchEngine.previewPlay(hStarState, 0, horizStar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(16, hStarPreview.totalScore) // 8 * 2 = 16
+        assertEquals(BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE, hStarPreview.formedWords.single().bidirectionalBonus)
+        assertEquals("STAR/RATS ×2", hStarPreview.formedWords.single().displayLabel())
+
+        // Vertical STAR does NOT get x2 because Read Up is OFF
+        val vStarPreview = MatchEngine.previewPlay(hStarState, 0, vertStar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(8, vStarPreview.totalScore)
+        assertEquals(BidirectionalWordBonus.NONE, vStarPreview.formedWords.single().bidirectionalBonus)
+
+        // Horizontal RADAR gets x3 (palindrome triple, does NOT stack with x2 to x6)
+        val hRadarState = MatchEngine.createInitialState(
+            "h-radar", horizOnlyRules, seats, mapOf(0 to radarRack, 1 to catRack), mapOf(0 to 5, 1 to 3), 20
+        )
+        val hRadarPreview = MatchEngine.previewPlay(hRadarState, 0, horizRadar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(36, hRadarPreview.totalScore) // 12 * 3 = 36
+        assertEquals(BidirectionalWordBonus.PALINDROME_TRIPLE, hRadarPreview.formedWords.single().bidirectionalBonus)
+        assertEquals("RADAR ×3", hRadarPreview.formedWords.single().displayLabel())
+
+        // Vertical RADAR does NOT get x3 because Read Up is OFF
+        val vRadarPreview = MatchEngine.previewPlay(hRadarState, 0, vertRadar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(12, vRadarPreview.totalScore)
+        assertEquals(BidirectionalWordBonus.NONE, vRadarPreview.formedWords.single().bidirectionalBonus)
+
+        // 3. Double bidirectional ONLY (triple palindrome OFF): RADAR still valid both ways -> counts x2
+        val doubleOnlyRules = horizOnlyRules.copy(triplePalindromeWords = false)
+        val doubleOnlyRadarState = hRadarState.copy(ruleset = doubleOnlyRules)
+        val doubleOnlyRadarPreview = MatchEngine.previewPlay(doubleOnlyRadarState, 0, horizRadar, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(24, doubleOnlyRadarPreview.totalScore) // 12 * 2 = 24
+        assertEquals(BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE, doubleOnlyRadarPreview.formedWords.single().bidirectionalBonus)
+        assertEquals("RADAR ×2", doubleOnlyRadarPreview.formedWords.single().displayLabel())
+
+        // 4. Non-bidirectional word CAT (TAC not in lexicon) gets normal x1
+        val catState = MatchEngine.createInitialState(
+            "h-cat", horizOnlyRules, seats, mapOf(0 to catRack, 1 to starRack), mapOf(0 to 3, 1 to 4), 20
+        )
+        val horizCat = TurnAction.PlayWords(
+            listOf(TilePlacementInput(Coord(6, 7), 20), TilePlacementInput(Coord(7, 7), 21), TilePlacementInput(Coord(8, 7), 22))
+        )
+        val catPreview = MatchEngine.previewPlay(catState, 0, horizCat, lex) as MatchEngine.MovePreviewResult.Valid
+        assertEquals(10, catPreview.totalScore) // (3+1+1)*2 = 10
+        assertEquals(BidirectionalWordBonus.NONE, catPreview.formedWords.single().bidirectionalBonus)
+
+        // 5. RulesetCodec preserves flags when opposite directions are enabled and strips them otherwise
+        val encoded = com.competitivewords.core.util.RulesetCodec.encode(horizOnlyRules)
+        val decoded = com.competitivewords.core.util.RulesetCodec.decode(encoded)
+        assertTrue(decoded.doubleBidirectionalWords)
+        assertTrue(decoded.triplePalindromeWords)
+
+        val strippedDecoded = com.competitivewords.core.util.RulesetCodec.decode(
+            com.competitivewords.core.util.RulesetCodec.encode(noOppositeRules)
+        )
+        assertFalse(strippedDecoded.doubleBidirectionalWords)
+        assertFalse(strippedDecoded.triplePalindromeWords)
+    }
 }
+

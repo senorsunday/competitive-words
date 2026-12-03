@@ -10,7 +10,7 @@ See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configurati
     <!-- Numeric Play Games Services Project ID (e.g., 123456789012) -->
     <string name="game_services_project_id" translatable="false">000000000000</string>
 
-    <!-- Achievements (18 badges mapped 1:1 with core AchievementId) -->
+    <!-- Achievements (21 badges mapped 1:1 with core AchievementId) -->
     <string name="achievement_first_victory" translatable="false">TODO_REPLACE_FIRST_VICTORY</string>
     <string name="achievement_rising_champion" translatable="false">TODO_REPLACE_RISING_CHAMPION</string>
     <string name="achievement_veteran_player" translatable="false">TODO_REPLACE_VETERAN_PLAYER</string>
@@ -29,6 +29,9 @@ See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configurati
     <string name="achievement_wrap_navigator" translatable="false">TODO_REPLACE_WRAP_NAVIGATOR</string>
     <string name="achievement_architect" translatable="false">TODO_REPLACE_ARCHITECT</string>
     <string name="achievement_polyglot" translatable="false">TODO_REPLACE_POLYGLOT</string>
+    <string name="achievement_four_way_thinker" translatable="false">TODO_REPLACE_FOUR_WAY_THINKER</string>
+    <string name="achievement_mirror_master" translatable="false">TODO_REPLACE_MIRROR_MASTER</string>
+    <string name="achievement_palindrome_wizard" translatable="false">TODO_REPLACE_PALINDROME_WIZARD</string>
 
     <!-- Leaderboards (5 competitive scoreboards) -->
     <string name="leaderboard_elo_rating" translatable="false">TODO_REPLACE_ELO_RATING</string>

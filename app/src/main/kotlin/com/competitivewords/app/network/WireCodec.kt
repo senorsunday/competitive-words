@@ -247,6 +247,10 @@ object WireCodec {
         put("ovLock", r.overrideLock)
         put("freePlay", r.freePlayHonorRules)
         put("challengePolicy", r.challengePolicy.name)
+        put("allowReverseH", r.allowReverseHorizontal)
+        put("allowReverseV", r.allowReverseVertical)
+        put("doubleBidir", r.hasOppositeDirections && r.doubleBidirectionalWords)
+        put("triplePalin", r.hasOppositeDirections && r.triplePalindromeWords)
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
@@ -319,7 +323,13 @@ object WireCodec {
             freePlayHonorRules = o.optBoolean("freePlay", false),
             challengePolicy = runCatching {
                 ChallengePolicy.valueOf(o.optString("challengePolicy", ChallengePolicy.NONE.name))
-            }.getOrDefault(ChallengePolicy.NONE)
+            }.getOrDefault(ChallengePolicy.NONE),
+            allowReverseHorizontal = o.optBoolean("allowReverseH", false),
+            allowReverseVertical = o.optBoolean("allowReverseV", false),
+            doubleBidirectionalWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
+                o.optBoolean("doubleBidir", false),
+            triplePalindromeWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
+                o.optBoolean("triplePalin", false)
         )
     }
 
@@ -375,6 +385,9 @@ object WireCodec {
             r.formedWords.forEach { w ->
                 put(JSONObject().apply {
                     put("w", w.word); put("ax", w.axis.name); put("s", w.score); put("loop", w.isClosedLoop)
+                    if (w.isReversed) put("rev", true)
+                    if (w.bidirectionalBonus != BidirectionalWordBonus.NONE) put("bb", w.bidirectionalBonus.name)
+                    if (!w.reverseWord.isNullOrEmpty()) put("rw", w.reverseWord)
                 })
             }
         })
@@ -413,7 +426,12 @@ object WireCodec {
                         axis = Axis.valueOf(wo.getString("ax")),
                         coords = emptyList(),
                         score = wo.getInt("s"),
-                        isClosedLoop = wo.optBoolean("loop", false)
+                        isClosedLoop = wo.optBoolean("loop", false),
+                        isReversed = wo.optBoolean("rev", false),
+                        bidirectionalBonus = runCatching {
+                            BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
+                        }.getOrDefault(BidirectionalWordBonus.NONE),
+                        reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
                     )
                 )
             }

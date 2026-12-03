@@ -70,6 +70,11 @@ fun RulesetEditorScreen(
     var height by remember(initial.id) { mutableIntStateOf(initial.boardHeight) }
     var wrapH by remember(initial.id) { mutableStateOf(initial.topology.wrapHorizontal) }
     var wrapV by remember(initial.id) { mutableStateOf(initial.topology.wrapVertical) }
+    var allowReverseH by remember(initial.id) { mutableStateOf(initial.allowReverseHorizontal) }
+    var allowReverseV by remember(initial.id) { mutableStateOf(initial.allowReverseVertical) }
+    var doubleBidirectional by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.doubleBidirectionalWords) }
+    var triplePalindrome by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.triplePalindromeWords) }
+    val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
     var seed by remember(initial.id) { mutableLongStateOf(initial.bonusLayout.seed) }
@@ -154,6 +159,10 @@ fun RulesetEditorScreen(
         height = imported.boardHeight
         wrapH = imported.topology.wrapHorizontal
         wrapV = imported.topology.wrapVertical
+        allowReverseH = imported.allowReverseHorizontal
+        allowReverseV = imported.allowReverseVertical
+        doubleBidirectional = imported.hasOppositeDirections && imported.doubleBidirectionalWords
+        triplePalindrome = imported.hasOppositeDirections && imported.triplePalindromeWords
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
         seed = imported.bonusLayout.seed
@@ -215,7 +224,11 @@ fun RulesetEditorScreen(
             wordOverrides = WordOverrideList(id = "custom-${System.currentTimeMillis()}", name = "Ruleset Overrides", addedWords = added, bannedWords = banned),
             overrideLock = overrideLock,
             freePlayHonorRules = freePlayHonorRules,
-            challengePolicy = if (freePlayHonorRules) ChallengePolicy.NONE else challengePolicy
+            challengePolicy = if (freePlayHonorRules) ChallengePolicy.NONE else challengePolicy,
+            allowReverseHorizontal = allowReverseH,
+            allowReverseVertical = allowReverseV,
+            doubleBidirectionalWords = hasOppositeDirs && doubleBidirectional,
+            triplePalindromeWords = hasOppositeDirs && triplePalindrome
         )
     }
 
@@ -349,8 +362,14 @@ fun RulesetEditorScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val reverseSuffix = buildString {
+                            if (allowReverseH) append(" ←")
+                            if (allowReverseV) append(" ↑")
+                            if (hasOppositeDirs && doubleBidirectional) append(" • ↔×2")
+                            if (hasOppositeDirs && triplePalindrome) append(" • ×3")
+                        }
                         Text(
-                            text = "${width}×${height} • $topologyText",
+                            text = "${width}×${height} • $topologyText$reverseSuffix",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -467,6 +486,144 @@ fun RulesetEditorScreen(
                     label = { Text(tr(R.string.ruleset_wrap_v)) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 )
+            }
+
+            // Word Reading Directions
+            Text(
+                tr(R.string.ruleset_word_directions_heading),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                tr(R.string.ruleset_word_directions_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = allowReverseH,
+                    onClick = {
+                        allowReverseH = !allowReverseH
+                        if (!allowReverseH && !allowReverseV) {
+                            doubleBidirectional = false
+                            triplePalindrome = false
+                        }
+                    },
+                    label = { Text(tr(R.string.ruleset_read_left)) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("ruleset_read_left_chip")
+                )
+                FilterChip(
+                    selected = allowReverseV,
+                    onClick = {
+                        allowReverseV = !allowReverseV
+                        if (!allowReverseH && !allowReverseV) {
+                            doubleBidirectional = false
+                            triplePalindrome = false
+                        }
+                    },
+                    label = { Text(tr(R.string.ruleset_read_up)) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("ruleset_read_up_chip")
+                )
+            }
+
+            // Opposite-Direction House Rules (only active when two opposite directions are enabled)
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.ruleset_bidirectional_house_rules_heading),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!hasOppositeDirs) {
+                        Text(
+                            text = tr(R.string.ruleset_bidirectional_requires_opposite_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.ruleset_double_bidirectional_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            )
+                            Text(
+                                text = tr(R.string.ruleset_double_bidirectional_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                        Switch(
+                            checked = hasOppositeDirs && doubleBidirectional,
+                            onCheckedChange = { doubleBidirectional = it },
+                            enabled = hasOppositeDirs,
+                            modifier = Modifier.testTag("ruleset_double_bidirectional_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.ruleset_triple_palindrome_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            )
+                            Text(
+                                text = tr(R.string.ruleset_triple_palindrome_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasOppositeDirs) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                        Switch(
+                            checked = hasOppositeDirs && triplePalindrome,
+                            onCheckedChange = { triplePalindrome = it },
+                            enabled = hasOppositeDirs,
+                            modifier = Modifier.testTag("ruleset_triple_palindrome_switch")
+                        )
+                    }
+                }
             }
 
             // Languages

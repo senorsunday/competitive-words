@@ -55,6 +55,7 @@ fun DuplicateModeScreen(
         mutableStateOf(session?.board?.startZone?.squares()?.firstOrNull() ?: Coord(7, 7))
     }
     var axis by remember(session?.sessionId) { mutableStateOf(Axis.HORIZONTAL) }
+    var stepDir by remember(session?.sessionId) { mutableIntStateOf(1) }
     var scale by remember(session?.sessionId) { mutableStateOf(1f) }
     var pan by remember(session?.sessionId) { mutableStateOf(Offset.Zero) }
     var pendingBlank by remember { mutableStateOf<Pair<Coord, Tile>?>(null) }
@@ -227,6 +228,7 @@ fun DuplicateModeScreen(
                     draftMap = draftMap,
                     selectedCursor = cursor,
                     cursorAxis = axis,
+                    cursorStepDir = stepDir,
                     isDark = isDark,
                     highContrast = a11y.highContrast,
                     scale = scale,
@@ -241,7 +243,16 @@ fun DuplicateModeScreen(
                             viewModel.removeDuplicateDraftAt(coord)
                             cursor = coord
                         } else if (cursor == coord) {
-                            axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                            val allowed = buildList {
+                                add(Axis.HORIZONTAL to 1)
+                                add(Axis.VERTICAL to 1)
+                                if (session.ruleset.allowReverseHorizontal) add(Axis.HORIZONTAL to -1)
+                                if (session.ruleset.allowReverseVertical) add(Axis.VERTICAL to -1)
+                            }
+                            val idx = allowed.indexOf(axis to stepDir)
+                            val (nextAxis, nextDir) = allowed[(idx + 1) % allowed.size]
+                            axis = nextAxis
+                            stepDir = nextDir
                         } else {
                             cursor = coord
                         }
@@ -285,7 +296,7 @@ fun DuplicateModeScreen(
                 // Live Preview Line
                 val previewText = when (preview) {
                     is MatchEngine.MovePreviewResult.Valid ->
-                        "${preview.formedWords.joinToString(" + ") { it.word }}  (+${preview.totalScore})"
+                        "${preview.formedWords.joinToString(" + ") { it.displayLabel() }}  (+${preview.totalScore})"
                     is MatchEngine.MovePreviewResult.Invalid -> preview.reason
                     else -> ""
                 }
@@ -316,8 +327,8 @@ fun DuplicateModeScreen(
                                     var target: Coord? = cursor
                                     var steps = 0
                                     while (target != null && (session.board.tileAt(target) != null || draftMap.containsKey(target)) && steps < session.board.width + session.board.height) {
-                                        val nx = if (axis == Axis.HORIZONTAL) target.x + 1 else target.x
-                                        val ny = if (axis == Axis.VERTICAL) target.y + 1 else target.y
+                                        val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
+                                        val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
                                         target = session.board.topology.normalize(nx, ny, session.board.width, session.board.height)
                                         steps++
                                     }
@@ -326,8 +337,8 @@ fun DuplicateModeScreen(
                                             pendingBlank = target to tile
                                         } else {
                                             viewModel.placeDuplicateDraft(target, tile, null)
-                                            val nx = if (axis == Axis.HORIZONTAL) target.x + 1 else target.x
-                                            val ny = if (axis == Axis.VERTICAL) target.y + 1 else target.y
+                                            val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
+                                            val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
                                             session.board.topology.normalize(nx, ny, session.board.width, session.board.height)?.let { cursor = it }
                                         }
                                     }

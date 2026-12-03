@@ -107,6 +107,7 @@ data class AppUiState(
     val livePreview: MatchEngine.MovePreviewResult? = null,
     val selectedCursor: Coord? = null,
     val cursorAxis: Axis = Axis.HORIZONTAL,
+    val cursorStepDir: Int = 1,
     val pendingBlankCoord: Pair<Coord, Tile>? = null,
     val pendingAmbiguousLoop: MatchEngine.MovePreviewResult.AmbiguousCyclicLoop? = null,
     val pendingOverrideProposals: List<MatchEngine.OverrideProposal> = emptyList(),
@@ -765,7 +766,11 @@ class AppViewModel(
                 seats = s.lobbySeats,
                 hostLanguageCode = activeLangCode(),
                 hostBoardTheme = s.accessibilitySettings.boardTheme.name,
-                hostTileTheme = s.accessibilitySettings.tileTheme.name
+                hostTileTheme = s.accessibilitySettings.tileTheme.name,
+                allowReverseHorizontal = s.activeRuleset.allowReverseHorizontal,
+                allowReverseVertical = s.activeRuleset.allowReverseVertical,
+                doubleBidirectionalWords = s.activeRuleset.isBidirectionalDoubleEffective(),
+                triplePalindromeWords = s.activeRuleset.isPalindromeTripleEffective()
             )
         }
 
@@ -2052,14 +2057,32 @@ class AppViewModel(
         val drafts = _uiState.value.draftPlacements
         val lockedAxis = lockedDraftAxis(drafts)
         val prev = _uiState.value.selectedCursor
-        val nextAxis = when {
-            lockedAxis != null -> lockedAxis
-            drafts.size == 1 && coord.y == drafts.first().coord.y && coord.x != drafts.first().coord.x -> Axis.HORIZONTAL
-            drafts.size == 1 && coord.x == drafts.first().coord.x && coord.y != drafts.first().coord.y -> Axis.VERTICAL
-            prev == coord -> if (_uiState.value.cursorAxis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
-            else -> _uiState.value.cursorAxis
+        val ruleset = match?.ruleset ?: _uiState.value.activeRuleset
+        val curAxis = _uiState.value.cursorAxis
+        val curDir = sanitizeStepDir(ruleset, curAxis, _uiState.value.cursorStepDir)
+        val (nextAxis, nextDir) = when {
+            lockedAxis != null -> {
+                val lockedDir = sanitizeStepDir(ruleset, lockedAxis, curDir)
+                val allowRev = if (lockedAxis == Axis.HORIZONTAL) ruleset.allowReverseHorizontal else ruleset.allowReverseVertical
+                if (prev == coord && allowRev) lockedAxis to -lockedDir else lockedAxis to lockedDir
+            }
+            drafts.size == 1 && coord.y == drafts.first().coord.y && coord.x != drafts.first().coord.x -> {
+                val dir = if (coord.x < drafts.first().coord.x && ruleset.allowReverseHorizontal) -1 else 1
+                Axis.HORIZONTAL to dir
+            }
+            drafts.size == 1 && coord.x == drafts.first().coord.x && coord.y != drafts.first().coord.y -> {
+                val dir = if (coord.y < drafts.first().coord.y && ruleset.allowReverseVertical) -1 else 1
+                Axis.VERTICAL to dir
+            }
+            prev == coord -> nextCursorDirection(ruleset, curAxis, curDir)
+            else -> curAxis to curDir
         }
-        _uiState.value = _uiState.value.copy(selectedCursor = coord, cursorAxis = nextAxis, statusMessage = null)
+        _uiState.value = _uiState.value.copy(
+            selectedCursor = coord,
+            cursorAxis = nextAxis,
+            cursorStepDir = nextDir,
+            statusMessage = null
+        )
     }
 
     fun dismissTileInspection() {
@@ -2071,13 +2094,40 @@ class AppViewModel(
     }
 
     fun toggleCursorDirection() {
+        val match = _uiState.value.activeMatch
+        val ruleset = match?.ruleset ?: _uiState.value.activeRuleset
         val drafts = _uiState.value.draftPlacements
-        if (lockedDraftAxis(drafts) != null) {
-            postStatus(res().getString(R.string.status_undo_before_direction))
+        val locked = lockedDraftAxis(drafts)
+        val curAxis = _uiState.value.cursorAxis
+        val curDir = sanitizeStepDir(ruleset, curAxis, _uiState.value.cursorStepDir)
+        if (locked != null) {
+            val allowRev = if (locked == Axis.HORIZONTAL) ruleset.allowReverseHorizontal else ruleset.allowReverseVertical
+            if (allowRev) {
+                val flipped = -sanitizeStepDir(ruleset, locked, curDir)
+                _uiState.value = _uiState.value.copy(cursorAxis = locked, cursorStepDir = flipped, statusMessage = null)
+            } else {
+                postStatus(res().getString(R.string.status_undo_before_direction))
+            }
             return
         }
-        val nextAxis = if (_uiState.value.cursorAxis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
-        _uiState.value = _uiState.value.copy(cursorAxis = nextAxis, statusMessage = null)
+        val (nextAxis, nextDir) = nextCursorDirection(ruleset, curAxis, curDir)
+        _uiState.value = _uiState.value.copy(cursorAxis = nextAxis, cursorStepDir = nextDir, statusMessage = null)
+    }
+
+    private fun sanitizeStepDir(ruleset: Ruleset, axis: Axis, stepDir: Int): Int {
+        val allowRev = if (axis == Axis.HORIZONTAL) ruleset.allowReverseHorizontal else ruleset.allowReverseVertical
+        return if (stepDir < 0 && allowRev) -1 else 1
+    }
+
+    private fun nextCursorDirection(ruleset: Ruleset, currentAxis: Axis, currentDir: Int): Pair<Axis, Int> {
+        val options = buildList {
+            add(Axis.HORIZONTAL to 1)
+            add(Axis.VERTICAL to 1)
+            if (ruleset.allowReverseHorizontal) add(Axis.HORIZONTAL to -1)
+            if (ruleset.allowReverseVertical) add(Axis.VERTICAL to -1)
+        }
+        val idx = options.indexOfFirst { it.first == currentAxis && it.second == currentDir }
+        return options[(idx + 1) % options.size]
     }
 
     fun recallSingleDraftTile(coord: Coord) {
@@ -2118,15 +2168,17 @@ class AppViewModel(
         val nextCoord = Coord(nx, ny)
         val drafts = _uiState.value.draftPlacements
         val locked = lockedDraftAxis(drafts)
-        val nextAxis = when {
-            locked != null -> locked
-            dx != 0 && drafts.isEmpty() -> Axis.HORIZONTAL
-            dy != 0 && drafts.isEmpty() -> Axis.VERTICAL
-            else -> _uiState.value.cursorAxis
+        val ruleset = match.ruleset
+        val (nextAxis, nextDir) = when {
+            locked != null -> locked to sanitizeStepDir(ruleset, locked, _uiState.value.cursorStepDir)
+            dx != 0 && drafts.isEmpty() -> Axis.HORIZONTAL to (if (dx < 0 && ruleset.allowReverseHorizontal) -1 else 1)
+            dy != 0 && drafts.isEmpty() -> Axis.VERTICAL to (if (dy < 0 && ruleset.allowReverseVertical) -1 else 1)
+            else -> _uiState.value.cursorAxis to sanitizeStepDir(ruleset, _uiState.value.cursorAxis, _uiState.value.cursorStepDir)
         }
         _uiState.value = _uiState.value.copy(
             selectedCursor = nextCoord,
             cursorAxis = nextAxis,
+            cursorStepDir = nextDir,
             statusMessage = null
         )
     }
@@ -2346,8 +2398,16 @@ class AppViewModel(
         val match = _uiState.value.activeMatch ?: return
         val updatedDrafts = _uiState.value.draftPlacements + draft
         val effectiveAxis = lockedDraftAxis(updatedDrafts) ?: _uiState.value.cursorAxis
+        val inferredStepDir = if (updatedDrafts.size == 2) {
+            val a = updatedDrafts[0].coord
+            val b = updatedDrafts[1].coord
+            val goingBack = if (effectiveAxis == Axis.HORIZONTAL) b.x < a.x else b.y < a.y
+            sanitizeStepDir(match.ruleset, effectiveAxis, if (goingBack) -1 else 1)
+        } else {
+            sanitizeStepDir(match.ruleset, effectiveAxis, _uiState.value.cursorStepDir)
+        }
         val nextCursor = if (advanceCursor) {
-            findNextEmptyCursor(match.board, updatedDrafts, draft.coord, effectiveAxis)
+            findNextEmptyCursor(match.board, updatedDrafts, draft.coord, effectiveAxis, inferredStepDir)
         } else {
             _uiState.value.selectedCursor
         }
@@ -2356,17 +2416,24 @@ class AppViewModel(
             draftPlacements = updatedDrafts,
             selectedCursor = nextCursor,
             cursorAxis = effectiveAxis,
+            cursorStepDir = inferredStepDir,
             livePreview = preview,
             statusMessage = null
         )
         if (sfxEnabled()) GameSoundEffects.playTileTap()
     }
 
-    private fun findNextEmptyCursor(board: Board, drafts: List<DraftPlacement>, from: Coord, axis: Axis): Coord? {
+    private fun findNextEmptyCursor(
+        board: Board,
+        drafts: List<DraftPlacement>,
+        from: Coord,
+        axis: Axis,
+        stepDir: Int = 1
+    ): Coord? {
         val draftCoords = drafts.map { it.coord }.toSet()
         var probe: Coord? = from
         repeat(if (axis == Axis.HORIZONTAL) board.width else board.height) {
-            val next = board.topology.step(probe ?: return null, axis, 1, board.width, board.height)
+            val next = board.topology.step(probe ?: return null, axis, stepDir, board.width, board.height)
             probe = next
             if (next != null && board.tileAt(next) == null && next !in draftCoords) {
                 return next

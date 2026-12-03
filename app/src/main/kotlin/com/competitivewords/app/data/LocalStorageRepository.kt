@@ -468,6 +468,9 @@ class LocalStorageRepository(private val rootDir: File) {
                             put("axis", fw.axis.name)
                             put("score", fw.score)
                             put("loop", fw.isClosedLoop)
+                            if (fw.isReversed) put("rev", true)
+                            if (fw.bidirectionalBonus != BidirectionalWordBonus.NONE) put("bb", fw.bidirectionalBonus.name)
+                            if (!fw.reverseWord.isNullOrEmpty()) put("rw", fw.reverseWord)
                             put("coords", JSONArray().apply {
                                 for (c in fw.coords) {
                                     put(JSONObject().apply { put("x", c.x); put("y", c.y) })
@@ -514,7 +517,12 @@ class LocalStorageRepository(private val rootDir: File) {
                                 axis = runCatching { Axis.valueOf(wo.getString("axis")) }.getOrDefault(Axis.HORIZONTAL),
                                 coords = coords,
                                 score = wo.getInt("score"),
-                                isClosedLoop = wo.optBoolean("loop", false)
+                                isClosedLoop = wo.optBoolean("loop", false),
+                                isReversed = wo.optBoolean("rev", false),
+                                bidirectionalBonus = runCatching {
+                                    BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
+                                }.getOrDefault(BidirectionalWordBonus.NONE),
+                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
                             )
                         )
                     }
@@ -1098,6 +1106,9 @@ class LocalStorageRepository(private val rootDir: File) {
         var maxAiBeaten = 0
         var wrappedMatches = 0
         var bestSolitaire = daily.solitaireBestScore
+        var reverseWords = 0
+        var bidirectionalDoubles = 0
+        var palindromeTriples = 0
         val processedIds = LinkedHashSet<String>()
 
         for (entry in history) {
@@ -1132,6 +1143,12 @@ class LocalStorageRepository(private val rootDir: File) {
                 totalWords += rec.formedWords.size
                 for (fw in rec.formedWords) {
                     if (fw.score > maxWordScore) maxWordScore = fw.score
+                    if (fw.isReversed) reverseWords++
+                    when (fw.bidirectionalBonus) {
+                        BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> bidirectionalDoubles++
+                        BidirectionalWordBonus.PALINDROME_TRIPLE -> palindromeTriples++
+                        BidirectionalWordBonus.NONE -> Unit
+                    }
                 }
                 if (entry.fullRackBonus > 0 && play.placements.size >= entry.rackSize) {
                     bingos++
@@ -1151,7 +1168,10 @@ class LocalStorageRepository(private val rootDir: File) {
             bestSolitaireScore = bestSolitaire,
             wrappedBoardMatches = wrappedMatches,
             customRulesetsCreated = customRulesetCount,
-            languagesPlayed = if (matchesPlayed > 0) setOf("en") else emptySet()
+            languagesPlayed = if (matchesPlayed > 0) setOf("en") else emptySet(),
+            reverseWordsPlayed = reverseWords,
+            bidirectionalDoubleWordsPlayed = bidirectionalDoubles,
+            palindromeTripleWordsPlayed = palindromeTriples
         )
         val eval = AchievementEngine.evaluate(stats)
         val record = StoredAchievementsRecord(
@@ -1249,6 +1269,9 @@ class LocalStorageRepository(private val rootDir: File) {
             put("wrappedBoardMatches", s.wrappedBoardMatches)
             put("customRulesetsCreated", s.customRulesetsCreated)
             put("languagesPlayed", JSONArray(s.languagesPlayed.sorted()))
+            put("reverseWordsPlayed", s.reverseWordsPlayed)
+            put("bidirectionalDoubleWordsPlayed", s.bidirectionalDoubleWordsPlayed)
+            put("palindromeTripleWordsPlayed", s.palindromeTripleWordsPlayed)
             put("unlocked", JSONObject().apply {
                 record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
             })
@@ -1295,7 +1318,10 @@ class LocalStorageRepository(private val rootDir: File) {
             bestSolitaireScore = o.optInt("bestSolitaireScore", 0),
             wrappedBoardMatches = o.optInt("wrappedBoardMatches", 0),
             customRulesetsCreated = o.optInt("customRulesetsCreated", 0),
-            languagesPlayed = langs
+            languagesPlayed = langs,
+            reverseWordsPlayed = o.optInt("reverseWordsPlayed", 0),
+            bidirectionalDoubleWordsPlayed = o.optInt("bidirectionalDoubleWordsPlayed", 0),
+            palindromeTripleWordsPlayed = o.optInt("palindromeTripleWordsPlayed", 0)
         )
         return StoredAchievementsRecord(
             stats = stats,
@@ -1547,7 +1573,10 @@ class LocalStorageRepository(private val rootDir: File) {
                 bestSolitaireScore = maxOf(ls.bestSolitaireScore, cs.bestSolitaireScore),
                 wrappedBoardMatches = maxOf(ls.wrappedBoardMatches, cs.wrappedBoardMatches),
                 customRulesetsCreated = maxOf(ls.customRulesetsCreated, cs.customRulesetsCreated),
-                languagesPlayed = ls.languagesPlayed + cs.languagesPlayed
+                languagesPlayed = ls.languagesPlayed + cs.languagesPlayed,
+                reverseWordsPlayed = maxOf(ls.reverseWordsPlayed, cs.reverseWordsPlayed),
+                bidirectionalDoubleWordsPlayed = maxOf(ls.bidirectionalDoubleWordsPlayed, cs.bidirectionalDoubleWordsPlayed),
+                palindromeTripleWordsPlayed = maxOf(ls.palindromeTripleWordsPlayed, cs.palindromeTripleWordsPlayed)
             )
             val mergedUnlocks = LinkedHashMap(localRec.unlockedAtById)
             cloudRec.unlockedAtById.forEach { (id, ts) -> mergedUnlocks.putIfAbsent(id, ts) }
@@ -1736,6 +1765,9 @@ class LocalStorageRepository(private val rootDir: File) {
                                     put("axis", fw.axis.name)
                                     put("score", fw.score)
                                     put("loop", fw.isClosedLoop)
+                                    if (fw.isReversed) put("rev", true)
+                                    if (fw.bidirectionalBonus != BidirectionalWordBonus.NONE) put("bb", fw.bidirectionalBonus.name)
+                                    if (!fw.reverseWord.isNullOrEmpty()) put("rw", fw.reverseWord)
                                     put("coords", JSONArray().apply {
                                         for (c in fw.coords) put(JSONObject().apply { put("x", c.x); put("y", c.y) })
                                     })
@@ -1797,7 +1829,12 @@ class LocalStorageRepository(private val rootDir: File) {
                                 axis = runCatching { Axis.valueOf(wo.getString("axis")) }.getOrDefault(Axis.HORIZONTAL),
                                 coords = coords,
                                 score = wo.getInt("score"),
-                                isClosedLoop = wo.optBoolean("loop", false)
+                                isClosedLoop = wo.optBoolean("loop", false),
+                                isReversed = wo.optBoolean("rev", false),
+                                bidirectionalBonus = runCatching {
+                                    BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
+                                }.getOrDefault(BidirectionalWordBonus.NONE),
+                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
                             )
                         )
                     }

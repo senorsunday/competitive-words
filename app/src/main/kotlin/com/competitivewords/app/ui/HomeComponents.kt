@@ -1,8 +1,6 @@
 package com.competitivewords.app.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,24 +11,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
-import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.TileTheme
 
 /**
- * Editorial tabletop artwork banner displayed at the top of the Home Quick Play card.
+ * High-contrast Corporate Memphis banner displayed at the top of the Home Quick Play card.
  */
 @Composable
 internal fun HomeHeroBannerHeader(
@@ -38,95 +28,11 @@ internal fun HomeHeroBannerHeader(
     activeRulesetName: String,
     tileTheme: TileTheme
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(112.dp)
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_hero_tabletop),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.20f),
-                            Color.Black.copy(alpha = 0.72f)
-                        )
-                    )
-                )
-        )
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = tr(R.string.home_welcome, displayName),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Text(
-                    text = tr(R.string.home_rules_prefix, activeRulesetName),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.90f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                val emblemTiles = listOf("P" to 3, "L" to 1, "A" to 1, "Y" to 4)
-                val emblemFace = BoardPalette.tileFaceColor(tileTheme)
-                val emblemText = BoardPalette.tileTextColor(tileTheme)
-                val emblemBorder = BoardPalette.tileBorderColor(tileTheme)
-                for ((sym, pts) in emblemTiles) {
-                    Surface(
-                        color = emblemFace,
-                        shape = RoundedCornerShape(5.dp),
-                        shadowElevation = 2.dp,
-                        border = BorderStroke(1.dp, emblemBorder),
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
-                            Text(
-                                text = sym,
-                                color = emblemText,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                            Text(
-                                text = pts.toString(),
-                                color = emblemText,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 7.sp,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 2.dp, bottom = 0.5.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    HomeCorporateMemphisBanner(
+        displayName = displayName,
+        activeRulesetName = activeRulesetName,
+        tileTheme = tileTheme
+    )
 }
 
 @Composable

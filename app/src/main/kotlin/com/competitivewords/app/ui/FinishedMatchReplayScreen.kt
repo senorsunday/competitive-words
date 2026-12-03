@@ -203,7 +203,7 @@ fun FinishedMatchBoardScreen(
             tr(R.string.replay_start_board)
         } else {
             val actor = entry.playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
-            val words = rec.formedWords.joinToString(" + ") { it.word }
+            val words = rec.formedWords.joinToString(" + ") { it.displayLabel() }
             tr(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
         }
         Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {

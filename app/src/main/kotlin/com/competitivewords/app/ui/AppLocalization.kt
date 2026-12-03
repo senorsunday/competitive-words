@@ -341,6 +341,9 @@ object AppLocalization {
         AchievementId.WRAP_NAVIGATOR -> res.getString(R.string.ach_wrap_navigator_title)
         AchievementId.ARCHITECT -> res.getString(R.string.ach_architect_title)
         AchievementId.POLYGLOT -> res.getString(R.string.ach_polyglot_title)
+        AchievementId.FOUR_WAY_THINKER -> res.getString(R.string.ach_four_way_thinker_title)
+        AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_title)
+        AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_title)
     }
 
     fun achievementDesc(res: Resources, id: AchievementId): String = when (id) {
@@ -362,6 +365,9 @@ object AppLocalization {
         AchievementId.WRAP_NAVIGATOR -> res.getString(R.string.ach_wrap_navigator_desc)
         AchievementId.ARCHITECT -> res.getString(R.string.ach_architect_desc)
         AchievementId.POLYGLOT -> res.getString(R.string.ach_polyglot_desc)
+        AchievementId.FOUR_WAY_THINKER -> res.getString(R.string.ach_four_way_thinker_desc)
+        AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_desc)
+        AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_desc)
     }
 
     fun boardThemeLabel(res: Resources, theme: BoardTheme): String = when (theme) {
@@ -395,6 +401,15 @@ object AppLocalization {
         com.competitivewords.core.engine.RulesetPresets.PresetId.MEGA_25 -> res.getString(R.string.preset_mega_25)
         com.competitivewords.core.engine.RulesetPresets.PresetId.TOURNAMENT -> res.getString(R.string.preset_tournament)
         com.competitivewords.core.engine.RulesetPresets.PresetId.BILINGUAL_EN_ES -> res.getString(R.string.preset_bilingual)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.FOUR_WAY_WORDS -> res.getString(R.string.preset_four_way)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.MIRROR_PALINDROMES -> res.getString(R.string.preset_mirror_palindromes)
+    }
+
+    fun cursorDirectionLabel(res: Resources, axis: com.competitivewords.core.model.Axis, stepDir: Int): String = when {
+        axis == com.competitivewords.core.model.Axis.HORIZONTAL && stepDir < 0 -> res.getString(R.string.label_left)
+        axis == com.competitivewords.core.model.Axis.HORIZONTAL -> res.getString(R.string.label_across)
+        stepDir < 0 -> res.getString(R.string.label_up)
+        else -> res.getString(R.string.label_down)
     }
 
     fun formatClockMillis(ms: Long): String {

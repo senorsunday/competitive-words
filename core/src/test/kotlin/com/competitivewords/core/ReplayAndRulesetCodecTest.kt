@@ -147,7 +147,9 @@ class ReplayAndRulesetCodecTest {
                 bannedWords = setOf("QI")
             ),
             overrideLock = true,
-            freePlayHonorRules = true
+            freePlayHonorRules = true,
+            allowReverseHorizontal = true,
+            allowReverseVertical = true
         )
 
         val code = RulesetCodec.encode(original)
@@ -175,6 +177,8 @@ class ReplayAndRulesetCodecTest {
         assertEquals(original.wordOverrides.bannedWords, decoded.wordOverrides.bannedWords)
         assertEquals(original.overrideLock, decoded.overrideLock)
         assertEquals(original.freePlayHonorRules, decoded.freePlayHonorRules)
+        assertEquals(original.allowReverseHorizontal, decoded.allowReverseHorizontal)
+        assertEquals(original.allowReverseVertical, decoded.allowReverseVertical)
 
         // Compact procedural ruleset share code should fit inside QrCodeEncoder (<= 106 bytes)
         val compactCode = RulesetCodec.encode(Ruleset.classic().copy(name = "Club Classic"))

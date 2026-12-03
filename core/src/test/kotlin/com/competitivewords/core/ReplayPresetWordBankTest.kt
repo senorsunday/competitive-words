@@ -57,6 +57,17 @@ class ReplayPresetWordBankTest {
             val bag = LanguageRegistry.resolveTileDistribution(r).expandToBagTiles()
             assertTrue("Bag size >= 20 for ${preset.id}", bag.size >= 20)
         }
+        val fourWay = presets.first { it.id == RulesetPresets.PresetId.FOUR_WAY_WORDS }.ruleset
+        assertTrue(fourWay.allowReverseHorizontal)
+        assertTrue(fourWay.allowReverseVertical)
+        assertFalse(fourWay.isBidirectionalDoubleEffective())
+        assertFalse(fourWay.isPalindromeTripleEffective())
+
+        val mirror = presets.first { it.id == RulesetPresets.PresetId.MIRROR_PALINDROMES }.ruleset
+        assertTrue(mirror.allowReverseHorizontal)
+        assertTrue(mirror.allowReverseVertical)
+        assertTrue(mirror.isBidirectionalDoubleEffective())
+        assertTrue(mirror.isPalindromeTripleEffective())
     }
 
     @Test

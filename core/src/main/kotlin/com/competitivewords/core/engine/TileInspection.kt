@@ -33,7 +33,11 @@ data class WordScoreBreakdown(
     val wordMultipliersApplied: List<Int>,
     val totalWordScore: Int,
     val turnFullRackBonus: Int,
-    val turnTotalScore: Int
+    val turnTotalScore: Int,
+    val bidirectionalBonus: BidirectionalWordBonus = BidirectionalWordBonus.NONE,
+    val reverseWord: String? = null,
+    val rawWord: String = word,
+    val isReversed: Boolean = false
 ) {
     /**
      * Plain-English equation explaining how this word's score was calculated,
@@ -48,8 +52,16 @@ data class WordScoreBreakdown(
                 else -> "${part.symbol}(${part.basePoints})"
             }
         }
-        return if (wordMultipliersApplied.isNotEmpty()) {
-            val multExpr = wordMultipliersApplied.joinToString(" × ") { "${it}W" }
+        val multTokens = buildList {
+            for (m in wordMultipliersApplied) add("${m}W")
+            when (bidirectionalBonus) {
+                BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> add("×2 ↔")
+                BidirectionalWordBonus.PALINDROME_TRIPLE -> add("×3 ↔")
+                BidirectionalWordBonus.NONE -> Unit
+            }
+        }
+        return if (multTokens.isNotEmpty()) {
+            val multExpr = multTokens.joinToString(" × ")
             "$lettersExpr = $letterSum × $multExpr = $totalWordScore pts"
         } else {
             "$lettersExpr = $totalWordScore pts"
@@ -197,16 +209,20 @@ object TileInspector {
             turnNumber = turnNumber,
             seatIndex = seatIndex,
             playerName = playerName,
-            word = formedWord.word,
+            word = formedWord.displayLabel(),
             axis = formedWord.axis,
             isClosedLoop = formedWord.isClosedLoop,
             letterParts = parts,
             letterSum = letterSum,
-            wordMultiplier = wordMultiplier,
+            wordMultiplier = wordMultiplier * formedWord.bidirectionalBonus.multiplier,
             wordMultipliersApplied = wordMultipliersApplied,
             totalWordScore = formedWord.score,
             turnFullRackBonus = turnFullRackBonus,
-            turnTotalScore = turnTotalScore
+            turnTotalScore = turnTotalScore,
+            bidirectionalBonus = formedWord.bidirectionalBonus,
+            reverseWord = formedWord.reverseWord,
+            rawWord = formedWord.word,
+            isReversed = formedWord.isReversed
         )
     }
 }

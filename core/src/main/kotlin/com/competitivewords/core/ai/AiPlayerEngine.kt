@@ -671,6 +671,12 @@ object AiPlayerEngine {
         private val maxTiles = minOf(limits.maxTiles, rack.size)
         private val rackSize = state.ruleset.rackSize
         private val fullRackBonus = state.ruleset.fullRackBonus
+        private val allowReverseH = state.ruleset.allowReverseHorizontal
+        private val allowReverseV = state.ruleset.allowReverseVertical
+        private val doubleBidirectional = state.ruleset.doubleBidirectionalWords
+        private val triplePalindrome = state.ruleset.triplePalindromeWords
+        private val trackWordSymbols = (allowReverseH || allowReverseV) && (doubleBidirectional || triplePalindrome)
+        private val wordSymbols = ArrayList<String>(16)
         private val axes = if (flipAxes) AXES_VH else AXES_HV
 
         fun generate(
@@ -702,7 +708,11 @@ object AiPlayerEngine {
             for (anchor in prioritized) {
                 for (axis in axes) {
                     if (timeUp() || (!trackOnlyBest && rawResults.size >= rawGlobalCap)) return
-                    generateAt(anchor, axis)
+                    generateAt(anchor, axis, stepDir = 1)
+                    val allowRev = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+                    if (allowRev && !timeUp() && (trackOnlyBest || rawResults.size < rawGlobalCap)) {
+                        generateAt(anchor, axis, stepDir = -1)
+                    }
                 }
             }
         }
@@ -710,10 +720,11 @@ object AiPlayerEngine {
         private fun timeUp() = System.nanoTime() >= deadlineNs
         private fun offsetCapReached() = offsetAdded >= perOffsetCap || (!trackOnlyBest && rawResults.size >= rawGlobalCap)
 
-        private fun generateAt(anchor: Coord, axis: Axis) {
+        private fun generateAt(anchor: Coord, axis: Axis, stepDir: Int) {
             val axisLength = if (axis == Axis.HORIZONTAL) board.width else board.height
             val wraps = if (axis == Axis.HORIZONTAL) board.topology.wrapHorizontal else board.topology.wrapVertical
-            val prev = board.topology.step(anchor, axis, -1, board.width, board.height)
+            val backDir = -stepDir
+            val prev = board.topology.step(anchor, axis, backDir, board.width, board.height)
 
             if (prev != null && board.tileAt(prev) != null) {
                 // Existing tiles immediately before the anchor form a forced prefix
@@ -727,7 +738,7 @@ object AiPlayerEngine {
                     prefix.add(0, t.effectiveSymbol)
                     prefixSum += t.points
                     start = walk
-                    walk = board.topology.step(walk, axis, -1, board.width, board.height)
+                    walk = board.topology.step(walk, axis, backDir, board.width, board.height)
                     guard++
                 }
                 var node: TrieNode? = lexicon.root
@@ -737,19 +748,19 @@ object AiPlayerEngine {
                 }
                 offsetAdded = 0
                 extend(
-                    axis, axisLength, wraps, start, anchor, node!!, anchor, false, prefix.size,
+                    axis, stepDir, axisLength, wraps, start, anchor, node!!, anchor, false, prefix.size,
                     prefixSum, 1, 0, totalSingleLeave, false
                 )
                 return
             }
 
-            // Left part: only empty, non-anchor squares (moves covering an earlier anchor are generated from it)
+            // Left/leading part: only empty, non-anchor squares (moves covering an earlier anchor are generated from it)
             val maxBack = minOf(maxTiles - 1, axisLength - 1)
             val starts = ArrayList<Coord>(maxBack + 1)
             starts.add(anchor)
             var probe = anchor
             while (starts.size <= maxBack) {
-                val p = board.topology.step(probe, axis, -1, board.width, board.height) ?: break
+                val p = board.topology.step(probe, axis, backDir, board.width, board.height) ?: break
                 if (p == anchor || board.tileAt(p) != null || p in allAnchorSet) break
                 starts.add(p)
                 probe = p
@@ -758,7 +769,7 @@ object AiPlayerEngine {
                 if (timeUp() || (!trackOnlyBest && rawResults.size >= rawGlobalCap)) return
                 offsetAdded = 0
                 extend(
-                    axis, axisLength, wraps, start, start, lexicon.root, anchor, false, 0,
+                    axis, stepDir, axisLength, wraps, start, start, lexicon.root, anchor, false, 0,
                     0, 1, 0, totalSingleLeave, false
                 )
             }
@@ -772,6 +783,7 @@ object AiPlayerEngine {
 
         private fun extend(
             axis: Axis,
+            stepDir: Int,
             axisLength: Int,
             wraps: Boolean,
             startCoord: Coord,
@@ -798,26 +810,29 @@ object AiPlayerEngine {
             // For easy tiers, collect shorter words before going deeper; for strong tiers, explore
             // deeper first (post-order) so bingos and longer plays are always discovered before any cap.
             if (!preferLongerFirst && canTerminate) {
-                recordRaw(mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
+                recordRaw(axis, mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
             }
 
             if (curr != null && steps < axisLength && !(wraps && steps > 0 && curr == startCoord) && steps + 1 <= limits.maxWordLength) {
                 val existing = board.tileAt(curr)
                 if (existing != null) {
-                    val next = node.children[existing.tile.effectiveSymbol]
+                    val sym = existing.tile.effectiveSymbol
+                    val next = node.children[sym]
                     if (next != null && subtreeHasKnownWord(next, steps + 1)) {
+                        if (trackWordSymbols) wordSymbols.add(sym)
                         extend(
-                            axis, axisLength, wraps, startCoord,
-                            board.topology.step(curr, axis, 1, board.width, board.height),
+                            axis, stepDir, axisLength, wraps, startCoord,
+                            board.topology.step(curr, axis, stepDir, board.width, board.height),
                             next, anchor, usedAnchor || curr == anchor, steps + 1,
                             mainLetterSum + existing.tile.points, mainWordMult, crossWordTotal,
                             remainingLeaveHint, closedLoopRisk
                         )
+                        if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                     }
                 } else if (placed.size < maxTiles) {
                     val crossInfo = crossInfo(curr, axis)
                     if (crossInfo == null || crossInfo.allowed.isNotEmpty()) {
-                        val nextCoord = board.topology.step(curr, axis, 1, board.width, board.height)
+                        val nextCoord = board.topology.step(curr, axis, stepDir, board.width, board.height)
                         val nowUsesAnchor = usedAnchor || curr == anchor
                         val bonus = board.bonusAt(curr)
                         val letterMult = bonus.letterMultiplier
@@ -840,11 +855,13 @@ object AiPlayerEngine {
                                 val crossDelta = if (crossInfo != null) (crossInfo.neighborPointSum + pts) * wordMult else 0
                                 used[i] = true
                                 placed.add(TilePlacementInput(curr, tile.id))
+                                if (trackWordSymbols) wordSymbols.add(sym)
                                 extend(
-                                    axis, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
+                                    axis, stepDir, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
                                     mainLetterSum + pts, mainWordMult * wordMult, crossWordTotal + crossDelta,
                                     remainingLeaveHint - singleTileLeave[i], nextClosedRisk
                                 )
+                                if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                                 placed.removeAt(placed.lastIndex)
                                 used[i] = false
                             } else {
@@ -862,11 +879,13 @@ object AiPlayerEngine {
                                         if (!subtreeHasKnownWord(next, steps + 1)) continue
                                         used[i] = true
                                         placed.add(TilePlacementInput(curr, tile.id, assignedBlankSymbol = sym))
+                                        if (trackWordSymbols) wordSymbols.add(sym)
                                         extend(
-                                            axis, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
+                                            axis, stepDir, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
                                             mainLetterSum, mainWordMult * wordMult, crossWordTotal + crossDelta,
                                             nextLeave, nextClosedRisk
                                         )
+                                        if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                                         placed.removeAt(placed.lastIndex)
                                         used[i] = false
                                     }
@@ -878,11 +897,13 @@ object AiPlayerEngine {
                                         if (!subtreeHasKnownWord(next, steps + 1)) continue
                                         used[i] = true
                                         placed.add(TilePlacementInput(curr, tile.id, assignedBlankSymbol = sym))
+                                        if (trackWordSymbols) wordSymbols.add(sym)
                                         extend(
-                                            axis, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
+                                            axis, stepDir, axisLength, wraps, startCoord, nextCoord, next, anchor, nowUsesAnchor, steps + 1,
                                             mainLetterSum, mainWordMult * wordMult, crossWordTotal + crossDelta,
                                             nextLeave, nextClosedRisk
                                         )
+                                        if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                                         placed.removeAt(placed.lastIndex)
                                         used[i] = false
                                     }
@@ -894,11 +915,38 @@ object AiPlayerEngine {
             }
 
             if (preferLongerFirst && canTerminate && !timeUp() && !offsetCapReached()) {
-                recordRaw(mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
+                recordRaw(axis, mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
             }
         }
 
+        private fun bidirectionalMultiplier(): Int {
+            val n = wordSymbols.size
+            if (n < 2) return 1
+            var isPalin = true
+            var i = 0
+            var j = n - 1
+            while (i < j) {
+                if (wordSymbols[i] != wordSymbols[j]) {
+                    isPalin = false
+                    break
+                }
+                i++
+                j--
+            }
+            if (isPalin) {
+                if (triplePalindrome) return 3
+                if (doubleBidirectional) return 2
+                return 1
+            }
+            if (!doubleBidirectional) return 1
+            val rev = buildString(n) {
+                for (k in n - 1 downTo 0) append(wordSymbols[k])
+            }
+            return if (lexicon.isValidWord(rev)) 2 else 1
+        }
+
         private fun recordRaw(
+            axis: Axis,
             mainLetterSum: Int,
             mainWordMult: Int,
             crossWordTotal: Int,
@@ -908,7 +956,9 @@ object AiPlayerEngine {
             isClosedLoop: Boolean
         ) {
             val bingo = if (placed.size == rackSize) fullRackBonus else 0
-            val quickScore = mainLetterSum * mainWordMult + crossWordTotal + bingo
+            val axisHasOpposite = (axis == Axis.HORIZONTAL && allowReverseH) || (axis == Axis.VERTICAL && allowReverseV)
+            val houseMult = if (trackWordSymbols && axisHasOpposite) bidirectionalMultiplier() else 1
+            val quickScore = mainLetterSum * mainWordMult * houseMult + crossWordTotal + bingo
 
             if (trackOnlyBest) {
                 offsetAdded++
@@ -1071,22 +1121,50 @@ object AiPlayerEngine {
 
             val crossLength = prefix.size + 1 + suffix.size
             val isClosedLoopRisk = crossWraps && crossLength >= axisLen
-
-            var node: TrieNode? = lexicon.root
-            for (sym in prefix) {
-                node = node?.children?.get(sym) ?: return CrossInfo(emptySet(), neighborSum, isClosedLoopRisk)
-            }
+            val allowReverseCross = if (crossAxis == Axis.HORIZONTAL) allowReverseH else allowReverseV
             val allowed = HashSet<String>()
-            for ((sym, child) in node!!.children) {
-                var tail: TrieNode? = child
-                for (s in suffix) {
-                    tail = tail?.children?.get(s)
-                    if (tail == null) break
-                }
-                if (tail != null && tail.isTerminal && known(tail.frequencyRank, crossLength)) {
-                    allowed.add(sym)
+
+            // Forward cross-word: prefix + sym + suffix
+            var fwdNode: TrieNode? = lexicon.root
+            for (sym in prefix) {
+                fwdNode = fwdNode?.children?.get(sym)
+                if (fwdNode == null) break
+            }
+            if (fwdNode != null) {
+                for ((sym, child) in fwdNode.children) {
+                    var tail: TrieNode? = child
+                    for (s in suffix) {
+                        tail = tail?.children?.get(s)
+                        if (tail == null) break
+                    }
+                    if (tail != null && tail.isTerminal && known(tail.frequencyRank, crossLength)) {
+                        allowed.add(sym)
+                    }
                 }
             }
+
+            // Reverse cross-word: suffix.reversed() + sym + prefix.reversed()
+            if (allowReverseCross) {
+                var revNode: TrieNode? = lexicon.root
+                for (i in suffix.lastIndex downTo 0) {
+                    revNode = revNode?.children?.get(suffix[i])
+                    if (revNode == null) break
+                }
+                if (revNode != null) {
+                    for ((sym, child) in revNode.children) {
+                        if (sym in allowed) continue
+                        var tail: TrieNode? = child
+                        for (i in prefix.lastIndex downTo 0) {
+                            tail = tail?.children?.get(prefix[i])
+                            if (tail == null) break
+                        }
+                        if (tail != null && tail.isTerminal && known(tail.frequencyRank, crossLength)) {
+                            allowed.add(sym)
+                        }
+                    }
+                }
+            }
+
             return CrossInfo(allowed, neighborSum, isClosedLoopRisk)
         }
 

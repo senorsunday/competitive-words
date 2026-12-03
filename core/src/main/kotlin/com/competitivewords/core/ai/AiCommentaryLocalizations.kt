@@ -15,7 +15,9 @@ internal data class CommentaryVars(
     val hookBonusLabel: String?,
     val rareLetter: String?,
     val wordCount: Int,
-    val swapCount: Int
+    val swapCount: Int,
+    val mirrorWord: String? = null,
+    val reverseWord: String? = null
 )
 
 /**
@@ -127,6 +129,32 @@ internal object AiCommentaryLocalizations {
         CommentaryTemplate(id, cat, render)
 
     private val spanish: List<CommentaryTemplate> = listOf(
+        t("es_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "¡Un palíndromo triple con «$w»! Igual del derecho que del revés: ¡pura magia!"
+        },
+        t("es_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "¡«$w» ×3! Un palíndromo de puntos triples (+${v.scoreDelta} pts) es difícil de superar."
+        },
+        t("es_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "¡Simetría perfecta! «$w» se lleva el bono triple de palíndromo."
+        },
+        t("es_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "¡Dos palabras en una! «$pair» vale el doble (+${v.scoreDelta} pts)."
+        },
+        t("es_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» y «$it»" } ?: "«$w»"
+            "¡Jugada espejo! Leer $pair en ambos sentidos duplica la puntuación."
+        },
+        t("es_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "¡Combo bidireccional ×2 con «$w»! Muy buen ojo para las inversiones."
+        },
         t("es_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "¡Vaya jugada completa con «${it.primaryWord}» por ${it.scoreDelta} puntos! ¡Me quito el sombrero!" },
         t("es_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "¿Vaciar todo el atril con «${it.primaryWord}»? ¡Qué espectáculo!" },
         t("es_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} puntos de un solo golpe — «${it.primaryWord}» sacudió el tablero." },
@@ -207,6 +235,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val french: List<CommentaryTemplate> = listOf(
+        t("fr_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Un palindrome triple avec « $w » ! Identique dans les deux sens — quel art !"
+        },
+        t("fr_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "« $w » ×3 ! Décrocher un palindrome pour triple score (+${v.scoreDelta} pts), chapeau !"
+        },
+        t("fr_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Symétrie parfaite ! « $w » empoche le bonus palindrome ×3."
+        },
+        t("fr_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Deux mots en un ! « $pair » compte double (+${v.scoreDelta} pts) !"
+        },
+        t("fr_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "« $w » et « $it »" } ?: "« $w »"
+            "Joli coup miroir ! Lire $pair dans les deux sens double les points."
+        },
+        t("fr_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Bonus bidirectionnel ×2 avec « $w » — quel coup d'œil !"
+        },
         t("fr_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wouah, un scrabble complet avec « ${it.primaryWord} » pour ${it.scoreDelta} points ! Chapeau bas !" },
         t("fr_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Vider tout le chevalet avec « ${it.primaryWord} » ? Quel coup d'éclat !" },
         t("fr_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} points d'un seul coup — « ${it.primaryWord} » bouleverse le plateau !" },
@@ -287,6 +341,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val german: List<CommentaryTemplate> = listOf(
+        t("de_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Ein dreifaches Palindrom mit „$w“! Vorwärts wie rückwärts — reine Wortkunst!"
+        },
+        t("de_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "„$w“ ×3! Ein Palindrom für dreifache Punkte (+${v.scoreDelta} Pkt.) — stark!"
+        },
+        t("de_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Perfekte Symmetrie! „$w“ schnappt sich den ×3-Palindrom-Bonus."
+        },
+        t("de_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Zwei Wörter in einem! „$pair“ zählt doppelt (+${v.scoreDelta} Pkt.)!"
+        },
+        t("de_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "„$w“ und „$it“" } ?: "„$w“"
+            "Cleverer Spiegelzug! $pair in beiden Richtungen verdoppelt die Punkte."
+        },
+        t("de_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Doppelter Wert für „$w“ dank Beidrichtungs-Bonus ×2 — scharfes Auge!"
+        },
         t("de_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wow, alle Steine auf einmal mit „${it.primaryWord}“ für ${it.scoreDelta} Punkte! Hut ab!" },
         t("de_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Die ganze Bank mit „${it.primaryWord}“ geleert? Was für ein Zug!" },
         t("de_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} Punkte auf einen Schlag — „${it.primaryWord}“ wirbelt das Brett auf!" },
@@ -367,6 +447,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val italian: List<CommentaryTemplate> = listOf(
+        t("it_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Un palindromo triplo con «$w»! Identico avanti e indietro — pura arte!"
+        },
+        t("it_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "«$w» ×3! Piazzare un palindromo da triplo punteggio (+${v.scoreDelta} pt) è magistrale."
+        },
+        t("it_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Simmetria perfetta! «$w» incassa il bonus palindromo ×3."
+        },
+        t("it_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Due parole in una! «$pair» raddoppia il punteggio (+${v.scoreDelta} pt)!"
+        },
+        t("it_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» e «$it»" } ?: "«$w»"
+            "Mossa a specchio! Leggere $pair in entrambi i versi vale doppio."
+        },
+        t("it_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Bonus bidirezionale ×2 con «$w» — che colpo d'occhio!"
+        },
         t("it_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wow, leggio svuotato con «${it.primaryWord}» per ${it.scoreDelta} punti! Tanto di cappello!" },
         t("it_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Tutte le lettere in una volta con «${it.primaryWord}»? Che spettacolo!" },
         t("it_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} punti in un colpo solo — «${it.primaryWord}» ha scosso la plancia!" },
@@ -447,6 +553,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val portuguese: List<CommentaryTemplate> = listOf(
+        t("pt_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Um palíndromo triplo com «$w»! Igual de frente e de trás — pura arte!"
+        },
+        t("pt_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "«$w» ×3! Encaixar um palíndromo valendo o triplo (+${v.scoreDelta} pts) é genial."
+        },
+        t("pt_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Simetria perfeita! «$w» levou o bônus triplo de palíndromo."
+        },
+        t("pt_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Duas palavras em uma! «$pair» conta em dobro (+${v.scoreDelta} pts)!"
+        },
+        t("pt_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» e «$it»" } ?: "«$w»"
+            "Jogada espelhada! Ler $pair nos dois sentidos dobra os pontos."
+        },
+        t("pt_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Combo bidirecional ×2 com «$w» — ótimo olho para inversões!"
+        },
         t("pt_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Uau, todas as peças de uma vez com «${it.primaryWord}» por ${it.scoreDelta} pontos! Tirou onda!" },
         t("pt_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Esvaziar toda a bandeja com «${it.primaryWord}»? Que espetáculo!" },
         t("pt_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} pontos numa só jogada — «${it.primaryWord}» sacudiu o tabuleiro!" },
@@ -527,6 +659,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val dutch: List<CommentaryTemplate> = listOf(
+        t("nl_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Een driedubbel palindroom met „$w”! Vooruit en achteruit hetzelfde — pure klasse!"
+        },
+        t("nl_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "„$w” ×3! Een palindroom voor driedubbele punten (+${v.scoreDelta} pt) is meesterlijk."
+        },
+        t("nl_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Spiegelsymmetrie! „$w” pakt de ×3-palindroombonus."
+        },
+        t("nl_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Twee woorden in één! „$pair” telt dubbel (+${v.scoreDelta} pt)!"
+        },
+        t("nl_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "„$w” en „$it”" } ?: "„$w”"
+            "Slimme spiegelzet! $pair in beide richtingen verdubbelt de score."
+        },
+        t("nl_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Tweerichtingsbonus ×2 met „$w” — scherp gezien!"
+        },
         t("nl_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wauw, het hele rekje leeg met „${it.primaryWord}” voor ${it.scoreDelta} punten! Petje af!" },
         t("nl_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Alle letters in één keer met „${it.primaryWord}”? Wat een topzet!" },
         t("nl_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} punten in één beurt — „${it.primaryWord}” zet het bord op scherp!" },
@@ -607,6 +765,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val polish: List<CommentaryTemplate> = listOf(
+        t("pl_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Potrójny palindrom „$w”! Tak samo od przodu i od tyłu — mistrzostwo!"
+        },
+        t("pl_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "„$w” ×3! Palindrom za potrójne punkty (+${v.scoreDelta} pkt) robi wrażenie."
+        },
+        t("pl_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Idealna symetria! „$w” zgarnia premię palindromową ×3."
+        },
+        t("pl_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Dwa słowa w jednym! „$pair” liczy się podwójnie (+${v.scoreDelta} pkt)!"
+        },
+        t("pl_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "„$w” i „$it”" } ?: "„$w”"
+            "Sprytne lustrzane zagranie! $pair w obie strony podwaja wynik."
+        },
+        t("pl_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Dwukierunkowa premia ×2 ze słowem „$w” — świetne oko!"
+        },
         t("pl_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wow, cały stojak w jednym ruchu ze słowem „${it.primaryWord}” za ${it.scoreDelta} pkt! Czapki z głów!" },
         t("pl_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Wszystkie litery naraz z „${it.primaryWord}”? Co za popis!" },
         t("pl_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} punktów w jednym ruchu — „${it.primaryWord}” wstrząsnęło planszą!" },
@@ -687,6 +871,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val swedish: List<CommentaryTemplate> = listOf(
+        t("sv_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "En trippelpalindrom med ”$w”! Samma framlänges och baklänges — ren konst!"
+        },
+        t("sv_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "”$w” ×3! Att sätta en palindrom för trippelpoäng (+${v.scoreDelta} p) är vasst."
+        },
+        t("sv_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Perfekt symmetri! ”$w” kammar hem ×3-palindrombonusen."
+        },
+        t("sv_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Två ord i ett! ”$pair” ger dubbla poäng (+${v.scoreDelta} p)!"
+        },
+        t("sv_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "”$w” och ”$it”" } ?: "”$w”"
+            "Snyggt spegeldrag! $pair åt båda hållen dubblar poängen."
+        },
+        t("sv_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Dubbelriktad bonus ×2 med ”$w” — skarpt öga!"
+        },
         t("sv_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Oj, hela brickstället tömt med ”${it.primaryWord}” för ${it.scoreDelta} poäng! Hatten av!" },
         t("sv_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Alla bokstäver på en gång med ”${it.primaryWord}”? Vilket drag!" },
         t("sv_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} poäng i ett svep — ”${it.primaryWord}” skakade om brädet!" },
@@ -767,6 +977,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val russian: List<CommentaryTemplate> = listOf(
+        t("ru_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Тройной палиндром «$w»! Читается одинаково туда и обратно — высший пилотаж!"
+        },
+        t("ru_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "«$w» ×3! Палиндром за тройные очки (+${v.scoreDelta}) — блестящий ход!"
+        },
+        t("ru_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Идеальная симметрия! «$w» забирает тройной бонус палиндрома."
+        },
+        t("ru_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Два слова в одном! «$pair» приносит двойные очки (+${v.scoreDelta})!"
+        },
+        t("ru_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» и «$it»" } ?: "«$w»"
+            "Хитрый зеркальный ход! $pair в обе стороны удваивают счёт."
+        },
+        t("ru_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Двойной бонус ×2 за слово в оба конца «$w» — отличный взгляд!"
+        },
         t("ru_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Вот это да — все буквы сразу со словом «${it.primaryWord}» на ${it.scoreDelta} очков! Снимаю шляпу!" },
         t("ru_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Опустошить всю подставку словом «${it.primaryWord}»? Настоящий шедевр!" },
         t("ru_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} очков за один ход — «${it.primaryWord}» встряхнуло поле!" },
@@ -847,6 +1083,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val greek: List<CommentaryTemplate> = listOf(
+        t("el_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Τριπλό παλίνδρομο με «$w»! Ίδιο μπρος και πίσω — σκέτη μαγεία!"
+        },
+        t("el_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "«$w» ×3! Παλίνδρομο για τριπλούς πόντους (+${v.scoreDelta}) — εντυπωσιακό!"
+        },
+        t("el_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Τέλεια συμμετρία! Το «$w» κερδίζει το τριπλό μπόνους παλινδρόμου."
+        },
+        t("el_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Δύο λέξεις σε μία! «$pair» μετράει διπλά (+${v.scoreDelta} πόντοι)!"
+        },
+        t("el_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» και «$it»" } ?: "«$w»"
+            "Έξυπνη κατοπτρική κίνηση! $pair και προς τις δύο κατευθύνσεις διπλασιάζουν το σκορ."
+        },
+        t("el_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Αμφίδρομο μπόνους ×2 με «$w» — εξαιρετική παρατηρητικότητα!"
+        },
         t("el_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Ουάου, όλα τα γράμματα μαζί με τη λέξη «${it.primaryWord}» για ${it.scoreDelta} πόντους! Μπράβο σου!" },
         t("el_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Άδειασες όλο το αναλόγιο με το «${it.primaryWord}»; Τι κίνηση!" },
         t("el_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} πόντοι σε έναν γύρο — το «${it.primaryWord}» άλλαξε το παιχνίδι!" },
@@ -927,6 +1189,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val ukrainian: List<CommentaryTemplate> = listOf(
+        t("uk_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Потрійний паліндром «$w»! Однаково в обидва боки — справжня майстерність!"
+        },
+        t("uk_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "«$w» ×3! Паліндром за потрійні бали (+${v.scoreDelta}) — блискучий хід!"
+        },
+        t("uk_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Ідеальна симетрія! «$w» забирає потрійний бонус паліндрома."
+        },
+        t("uk_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Два слова в одному! «$pair» рахується вдвічі (+${v.scoreDelta} балів)!"
+        },
+        t("uk_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "«$w» та «$it»" } ?: "«$w»"
+            "Хитрий дзеркальний хід! $pair в обидва боки подвоюють рахунок."
+        },
+        t("uk_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Двосторонній бонус ×2 зі словом «$w» — гостре око!"
+        },
         t("uk_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Ого! Усі фішки за один хід словом «${it.primaryWord}» на ${it.scoreDelta} балів — знімаю капелюха!" },
         t("uk_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Спорожнити всю підставку словом «${it.primaryWord}»? Оце майстерність!" },
         t("uk_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} балів за один хід — «${it.primaryWord}» просто приголомшує!" },
@@ -1011,6 +1299,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val mandarin: List<CommentaryTemplate> = listOf(
+        t("zh_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "三倍回文词“$w”！正读反读都一样，太惊艳了！"
+        },
+        t("zh_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "“$w” ×3！打出回文拿三倍分（+${v.scoreDelta} 分），真是高手！"
+        },
+        t("zh_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "完美对称！“$w”直接拿下 ×3 回文加成！"
+        },
+        t("zh_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "一词两读！“$pair”双倍得分（+${v.scoreDelta} 分）！"
+        },
+        t("zh_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "“$w”和“$it”" } ?: "“$w”"
+            "好巧妙的镜像走法！$pair 正反成词直接翻倍！"
+        },
+        t("zh_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "双向成词 ×2 加成到手，“$w”这一步太敏锐了！"
+        },
         t("zh_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "哇！一口气用“${it.primaryWord}”清空整副牌架，拿下 ${it.scoreDelta} 分，佩服！" },
         t("zh_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "用“${it.primaryWord}”把所有牌全打出去？太精彩了！" },
         t("zh_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "这一步直接拿了 ${it.scoreDelta} 分，“${it.primaryWord}”真是惊艳全场！" },
@@ -1088,6 +1402,32 @@ internal object AiCommentaryLocalizations {
     )
 
     private val cantonese: List<CommentaryTemplate> = listOf(
+        t("yue_pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "三倍回文「$w」！順讀倒讀都一樣，真係犀利！"
+        },
+        t("yue_pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "「$w」×3！砌到回文拎三倍分（+${v.scoreDelta} 分），服咗你！"
+        },
+        t("yue_pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "完美對稱！「$w」直接食晒 ×3 回文加分！"
+        },
+        t("yue_bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "一箭雙鵰！「$pair」正反都成字，即刻雙倍（+${v.scoreDelta} 分）！"
+        },
+        t("yue_bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "「$w」同「$it」" } ?: "「$w」"
+            "好聰明嘅鏡像步法！$pair 兩邊都讀得，分數即刻 ×2！"
+        },
+        t("yue_bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "雙向成字 ×2 加分都俾你捉到，「$w」真係好眼力！"
+        },
         t("yue_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "嘩！一嘢用「${it.primaryWord}」清晒成手牌拎咗 ${it.scoreDelta} 分，真係佩服！" },
         t("yue_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "用「${it.primaryWord}」一次過出晒全部牌？好犀利呀！" },
         t("yue_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "一手拎咗 ${it.scoreDelta} 分，「${it.primaryWord}」真係震驚全場！" },

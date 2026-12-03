@@ -278,9 +278,18 @@ data class Ruleset(
     val wordOverrides: WordOverrideList = WordOverrideList(id = "default", name = "Default"),
     val overrideLock: Boolean = false,
     val freePlayHonorRules: Boolean = false,
-    val challengePolicy: ChallengePolicy = ChallengePolicy.NONE
+    val challengePolicy: ChallengePolicy = ChallengePolicy.NONE,
+    val allowReverseHorizontal: Boolean = false,
+    val allowReverseVertical: Boolean = false,
+    val doubleBidirectionalWords: Boolean = false,
+    val triplePalindromeWords: Boolean = false
 ) {
     val isBuiltIn: Boolean get() = id == CLASSIC_ID
+    val hasOppositeDirections: Boolean get() = allowReverseHorizontal || allowReverseVertical
+    fun hasOppositeDirectionsOn(axis: Axis): Boolean =
+        if (axis == Axis.HORIZONTAL) allowReverseHorizontal else allowReverseVertical
+    fun isBidirectionalDoubleEffective(): Boolean = hasOppositeDirections && doubleBidirectionalWords
+    fun isPalindromeTripleEffective(): Boolean = hasOppositeDirections && triplePalindromeWords
 
     init {
         require(name.isNotBlank()) { "Ruleset name must not be blank" }
@@ -402,13 +411,39 @@ sealed class TurnAction {
     object Resign : TurnAction()
 }
 
+enum class BidirectionalWordBonus(val multiplier: Int) {
+    NONE(1),
+    BIDIRECTIONAL_DOUBLE(2),
+    PALINDROME_TRIPLE(3)
+}
+
 data class FormedWord(
     val word: String,
     val axis: Axis,
     val coords: List<Coord>,
     val score: Int,
-    val isClosedLoop: Boolean = false
-)
+    val isClosedLoop: Boolean = false,
+    val isReversed: Boolean = false,
+    val bidirectionalBonus: BidirectionalWordBonus = BidirectionalWordBonus.NONE,
+    val reverseWord: String? = null
+) {
+    val directionArrow: String
+        get() = when {
+            axis == Axis.HORIZONTAL && !isReversed -> "→"
+            axis == Axis.HORIZONTAL && isReversed -> "←"
+            axis == Axis.VERTICAL && !isReversed -> "↓"
+            else -> "↑"
+        }
+
+    fun displayLabel(): String = when (bidirectionalBonus) {
+        BidirectionalWordBonus.PALINDROME_TRIPLE -> "$word ×3"
+        BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> {
+            val rev = reverseWord
+            if (!rev.isNullOrEmpty() && rev != word) "$word/$rev ×2" else "$word ×2"
+        }
+        BidirectionalWordBonus.NONE -> if (isReversed) "$word $directionArrow" else word
+    }
+}
 
 data class TurnRecord(
     val turnNumber: Int,

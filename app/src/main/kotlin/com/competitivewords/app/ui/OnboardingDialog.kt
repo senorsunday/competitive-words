@@ -53,6 +53,11 @@ internal fun FirstTimeOnboardingDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                OnboardingCorporateMemphisHero(
+                    step = step,
+                    tileTheme = a11y.tileTheme
+                )
+
                 Text(
                     tr(R.string.onboarding_welcome_body),
                     style = MaterialTheme.typography.bodySmall,

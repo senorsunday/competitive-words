@@ -207,7 +207,10 @@ fun MatchHistoryScreen(
             CenteredReadableColumn {
                 if (uiState.matchHistory.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(tr(R.string.history_empty), style = MaterialTheme.typography.bodyLarge)
+                        EmptyStateBoardIllustration(
+                            message = tr(R.string.history_empty),
+                            tileTheme = uiState.accessibilitySettings.tileTheme
+                        )
                     }
                 } else {
                     LazyColumn(

@@ -214,4 +214,74 @@ class AchievementEngineTest {
         assertFalse(AchievementId.FIRST_VICTORY in unlockedIds)
         assertTrue(AchievementId.SOLITAIRE_250 in unlockedIds)
     }
+
+    @Test
+    fun reverseMirrorAndPalindromeAchievementsUnlockFromTurnHistory() {
+        val localId = "player-local"
+        val ruleset = Ruleset.classic().copy(
+            allowReverseHorizontal = true,
+            allowReverseVertical = true,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        val state = MatchState(
+            matchId = "mirror-1",
+            ruleset = ruleset,
+            board = MatchEngine.createBoard(ruleset),
+            seats = listOf(
+                PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+                PlayerSeat(1, "ai-tier-5", "Computer", PlayerKind.AI, aiTier = 5)
+            ),
+            scores = mapOf(0 to 150, 1 to 100),
+            racks = emptyMap(),
+            rackCounts = mapOf(0 to 0, 1 to 0),
+            remainingBagCount = 0,
+            activeSeatIndex = 0,
+            turnNumber = 4,
+            consecutiveScorelessTurns = 0,
+            turnHistory = listOf(
+                TurnRecord(
+                    turnNumber = 1,
+                    seatIndex = 0,
+                    playerId = localId,
+                    action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 7), 1))),
+                    formedWords = listOf(
+                        FormedWord(
+                            word = "STAR",
+                            axis = Axis.HORIZONTAL,
+                            coords = listOf(Coord(7, 7)),
+                            score = 16,
+                            isReversed = true,
+                            bidirectionalBonus = BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE,
+                            reverseWord = "RATS"
+                        ),
+                        FormedWord(
+                            word = "RADAR",
+                            axis = Axis.VERTICAL,
+                            coords = listOf(Coord(7, 7)),
+                            score = 36,
+                            isReversed = false,
+                            bidirectionalBonus = BidirectionalWordBonus.PALINDROME_TRIPLE,
+                            reverseWord = "RADAR"
+                        )
+                    ),
+                    scoreDelta = 52,
+                    timestampEpochMs = 100L
+                )
+            ),
+            status = MatchStatus.FINISHED
+        )
+
+        val contrib = AchievementEngine.extractMatchContribution(state, localId)
+        assertEquals(1, contrib.reverseWordsPlayed)
+        assertEquals(1, contrib.bidirectionalDoubleWordsPlayed)
+        assertEquals(1, contrib.palindromeTripleWordsPlayed)
+
+        val updated = AchievementEngine.applyMatchContribution(AchievementStatsSnapshot(), contrib)
+        val eval = AchievementEngine.evaluate(updated, nowEpochMs = 777L)
+        val unlocked = eval.newlyUnlocked.map { it.id }.toSet()
+        assertTrue(AchievementId.FOUR_WAY_THINKER in unlocked)
+        assertTrue(AchievementId.MIRROR_MASTER in unlocked)
+        assertTrue(AchievementId.PALINDROME_WIZARD in unlocked)
+    }
 }

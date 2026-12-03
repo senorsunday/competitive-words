@@ -7,6 +7,8 @@ import kotlin.random.Random
 
 enum class CommentaryCategory {
     FULL_RACK_BINGO,
+    PALINDROME_TRIPLE,
+    BIDIRECTIONAL_DOUBLE,
     BLOCKED_TRIPLE_WORD,
     OPENED_TRIPLE_WORD,
     SETUP_EASY_PLURAL_OR_HOOK,
@@ -117,6 +119,13 @@ object AiCommentaryEngine {
                     ?: turnRecord.formedWords.firstOrNull()?.word
                     ?: AiCommentaryLocalizations.fallbackWordLabel(lang)
 
+                val palindromeWord = turnRecord.formedWords
+                    .filter { it.bidirectionalBonus == BidirectionalWordBonus.PALINDROME_TRIPLE }
+                    .maxByOrNull { it.score }
+                val bidirectionalWord = turnRecord.formedWords
+                    .filter { it.bidirectionalBonus == BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE }
+                    .maxByOrNull { it.score }
+
                 val hookInfo = findPublicPluralOrHookSetup(afterBoard, turnRecord.formedWords, lexicon, lang)
                 val rareLetter = findRarePlayedSymbol(afterBoard, placedCoords)
                 val blockedTw = didBlockOrClaimTripleWord(prevBoard, afterBoard, placedCoords)
@@ -142,11 +151,15 @@ object AiCommentaryEngine {
                     hookBonusLabel = hookInfo?.second,
                     rareLetter = rareLetter,
                     wordCount = turnRecord.formedWords.size,
-                    swapCount = 0
+                    swapCount = 0,
+                    mirrorWord = palindromeWord?.word ?: bidirectionalWord?.word,
+                    reverseWord = bidirectionalWord?.reverseWord
                 )
 
                 val tier1 = buildList {
                     if (isBingo) add(CommentaryCategory.FULL_RACK_BINGO)
+                    if (palindromeWord != null) add(CommentaryCategory.PALINDROME_TRIPLE)
+                    if (bidirectionalWord != null) add(CommentaryCategory.BIDIRECTIONAL_DOUBLE)
                     if (blockedTw) add(CommentaryCategory.BLOCKED_TRIPLE_WORD)
                     if (openedTw) add(CommentaryCategory.OPENED_TRIPLE_WORD)
                     if (hookInfo != null) add(CommentaryCategory.SETUP_EASY_PLURAL_OR_HOOK)
@@ -356,6 +369,67 @@ object AiCommentaryEngine {
         },
         CommentaryTemplate("bingo_9", CommentaryCategory.FULL_RACK_BINGO) { v ->
             "A classic bingo with \"${v.primaryWord}\" (${v.scoreDelta} pts)! Take a bow."
+        },
+
+        // ---- PALINDROME_TRIPLE (6) ----
+        CommentaryTemplate("pal_1", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "A triple-score palindrome with \"$w\"! Same forward and backward — pure artistry!"
+        },
+        CommentaryTemplate("pal_2", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "\"$w\" ×3! Landing a palindrome for triple points is next-level wordcraft."
+        },
+        CommentaryTemplate("pal_3", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Whoa, symmetrical perfection! \"$w\" scores triple (+${v.scoreDelta} pts)!"
+        },
+        CommentaryTemplate("pal_4", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Front to back, back to front — \"$w\" just cashed in that ×3 palindrome bonus!"
+        },
+        CommentaryTemplate("pal_5", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "A mirror-perfect palindrome! \"$w\" for ${v.scoreDelta} points is hard to beat."
+        },
+        CommentaryTemplate("pal_6", CommentaryCategory.PALINDROME_TRIPLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "You spotted \"$w\" as a palindrome! Triple points well earned."
+        },
+
+        // ---- BIDIRECTIONAL_DOUBLE (6) ----
+        CommentaryTemplate("bidir_1", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Two words in one! \"$pair\" scores double (+${v.scoreDelta} pts)!"
+        },
+        CommentaryTemplate("bidir_2", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "\"$w\" and \"$it\"" } ?: "\"$w\""
+            "Sneaky mirror play! Reading $pair both ways doubles the score!"
+        },
+        CommentaryTemplate("bidir_3", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w/$it" } ?: w
+            "A bidirectional ×2 combo with \"$pair\"! Great eye for reversals."
+        },
+        CommentaryTemplate("bidir_4", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val rev = v.reverseWord
+            if (rev != null) {
+                "\"$w\" forward, \"$rev\" backward — double points in one clean move!"
+            } else {
+                "Valid both ways! \"$w\" just doubled up for ${v.scoreDelta} points!"
+            }
+        },
+        CommentaryTemplate("bidir_5", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            "Cashing in the both-ways ×2 house rule with \"$w\" — sharp thinking!"
+        },
+        CommentaryTemplate("bidir_6", CommentaryCategory.BIDIRECTIONAL_DOUBLE) { v ->
+            val w = v.mirrorWord ?: v.primaryWord
+            val pair = v.reverseWord?.let { "$w / $it" } ?: w
+            "Double value for \"$pair\"! Playing both directions pays off big."
         },
 
         // ---- BLOCKED_TRIPLE_WORD (9) ----

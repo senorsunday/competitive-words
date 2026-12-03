@@ -604,6 +604,8 @@ const I18N = {
     shuffle: "Shuffle",
     across: "Across",
     down: "Down",
+    leftDir: "Left",
+    upDir: "Up",
     undo: "Undo",
     swap: "Swap",
     swapCount: "Swap ({0})",
@@ -752,6 +754,8 @@ const I18N = {
     shuffle: "Barajar",
     across: "Horizontal",
     down: "Vertical",
+    leftDir: "Izquierda",
+    upDir: "Arriba",
     undo: "Deshacer",
     swap: "Cambiar",
     swapCount: "Cambiar ({0})",
@@ -900,6 +904,8 @@ const I18N = {
     shuffle: "Mélanger",
     across: "Horizontal",
     down: "Vertical",
+    leftDir: "Gauche",
+    upDir: "Haut",
     undo: "Annuler",
     swap: "Échanger",
     swapCount: "Échanger ({0})",
@@ -1048,6 +1054,8 @@ const I18N = {
     shuffle: "Mischen",
     across: "Waagerecht",
     down: "Senkrecht",
+    leftDir: "Links",
+    upDir: "Oben",
     undo: "Rückgängig",
     swap: "Tauschen",
     swapCount: "Tauschen ({0})",
@@ -1196,6 +1204,8 @@ const I18N = {
     shuffle: "Mescola",
     across: "Orizzontale",
     down: "Verticale",
+    leftDir: "Sinistra",
+    upDir: "Su",
     undo: "Annulla",
     swap: "Cambia",
     swapCount: "Cambia ({0})",
@@ -1344,6 +1354,8 @@ const I18N = {
     shuffle: "Embaralhar",
     across: "Horizontal",
     down: "Vertical",
+    leftDir: "Esquerda",
+    upDir: "Cima",
     undo: "Desfazer",
     swap: "Trocar",
     swapCount: "Trocar ({0})",
@@ -1492,6 +1504,8 @@ const I18N = {
     shuffle: "Husselen",
     across: "Horizontaal",
     down: "Verticaal",
+    leftDir: "Links",
+    upDir: "Omhoog",
     undo: "Ongedaan",
     swap: "Ruilen",
     swapCount: "Ruilen ({0})",
@@ -1640,6 +1654,8 @@ const I18N = {
     shuffle: "Pomieszaj",
     across: "Poziomo",
     down: "Pionowo",
+    leftDir: "W lewo",
+    upDir: "W górę",
     undo: "Cofnij",
     swap: "Wymień",
     swapCount: "Wymień ({0})",
@@ -1788,6 +1804,8 @@ const I18N = {
     shuffle: "Blanda",
     across: "Vågrätt",
     down: "Lodrätt",
+    leftDir: "Vänster",
+    upDir: "Upp",
     undo: "Ångra",
     swap: "Byt",
     swapCount: "Byt ({0})",
@@ -1936,6 +1954,8 @@ const I18N = {
     shuffle: "Перемешать",
     across: "По горизонтали",
     down: "По вертикали",
+    leftDir: "Влево",
+    upDir: "Вверх",
     undo: "Отмена",
     swap: "Обмен",
     swapCount: "Обмен ({0})",
@@ -2084,6 +2104,8 @@ const I18N = {
     shuffle: "Ανακάτεμα",
     across: "Οριζόντια",
     down: "Κάθετα",
+    leftDir: "Αριστερά",
+    upDir: "Πάνω",
     undo: "Αναίρεση",
     swap: "Αλλαγή",
     swapCount: "Αλλαγή ({0})",
@@ -2232,6 +2254,8 @@ const I18N = {
     shuffle: "Перемішати",
     across: "Горизонтально",
     down: "Вертикально",
+    leftDir: "Ліворуч",
+    upDir: "Вгору",
     undo: "Скасувати",
     swap: "Обмін",
     swapCount: "Обмін ({0})",
@@ -2380,6 +2404,8 @@ const I18N = {
     shuffle: "洗牌",
     across: "横向",
     down: "纵向",
+    leftDir: "向左",
+    upDir: "向上",
     undo: "撤回",
     swap: "换牌",
     swapCount: "换牌（{0}）",
@@ -2528,6 +2554,8 @@ const I18N = {
     shuffle: "洗牌",
     across: "橫向",
     down: "直向",
+    leftDir: "向左",
+    upDir: "向上",
     undo: "還原",
     swap: "換牌",
     swapCount: "換牌（{0}）",
@@ -2651,6 +2679,43 @@ let drafts = []; // { x, y, tile, assignedBlankSymbol? }
 let rackOrderIds = [];
 let selectedCursor = null; // { x, y }
 let cursorAxis = "HORIZONTAL";
+let cursorStepDir = 1;
+
+function allowedDirections(m) {
+  const dirs = [
+    { axis: "HORIZONTAL", dir: 1 },
+    { axis: "VERTICAL", dir: 1 }
+  ];
+  if (m && m.allowReverseHorizontal) dirs.push({ axis: "HORIZONTAL", dir: -1 });
+  if (m && m.allowReverseVertical) dirs.push({ axis: "VERTICAL", dir: -1 });
+  return dirs;
+}
+
+function sanitizeStepDir(m, axis, dir) {
+  if (dir >= 0) return 1;
+  if (axis === "HORIZONTAL" && m && m.allowReverseHorizontal) return -1;
+  if (axis === "VERTICAL" && m && m.allowReverseVertical) return -1;
+  return 1;
+}
+
+function nextCursorDirection(m, axis, dir) {
+  const dirs = allowedDirections(m);
+  const effDir = sanitizeStepDir(m, axis, dir);
+  const idx = dirs.findIndex(d => d.axis === axis && d.dir === effDir);
+  return dirs[(idx >= 0 ? idx + 1 : 0) % dirs.length];
+}
+
+function cursorArrowGlyph(m, axis, dir) {
+  const effDir = sanitizeStepDir(m, axis, dir);
+  if (axis === "HORIZONTAL") return effDir < 0 ? "←" : "→";
+  return effDir < 0 ? "↑" : "↓";
+}
+
+function cursorButtonLabel(m, axis, dir) {
+  const effDir = sanitizeStepDir(m, axis, dir);
+  if (axis === "HORIZONTAL") return effDir < 0 ? `← ${t("leftDir")}` : `→ ${t("across")}`;
+  return effDir < 0 ? `↑ ${t("upDir")}` : `↓ ${t("down")}`;
+}
 let zoom = 1;
 let swapMode = false;
 let swapSelected = new Set();
@@ -2921,8 +2986,16 @@ function renderAll() {
     document.getElementById("topSub").textContent = state.lobby
       ? t("hostedByTop", state.lobby.rulesetName, state.lobby.hostName)
       : t("localWifiHost");
+    const lobbyRev = state.lobby
+      ? ((state.lobby.allowReverseHorizontal ? "←" : "") + (state.lobby.allowReverseVertical ? "↑" : ""))
+      : "";
+    const lobbyRuleTags = [];
+    if (lobbyRev) lobbyRuleTags.push(`→↓${lobbyRev}`);
+    if (lobbyRev && state.lobby.doubleBidirectionalWords) lobbyRuleTags.push("↔×2");
+    if (lobbyRev && state.lobby.triplePalindromeWords) lobbyRuleTags.push("×3");
+    const lobbyRuleSuffix = lobbyRuleTags.length ? ` • ${lobbyRuleTags.join(" • ")}` : "";
     document.getElementById("lobbyMeta").textContent = state.lobby
-      ? t("hostedByMeta", state.lobby.hostName, state.lobby.rulesetName, state.lobby.boardWidth, state.lobby.boardHeight)
+      ? t("hostedByMeta", state.lobby.hostName, state.lobby.rulesetName, state.lobby.boardWidth, state.lobby.boardHeight) + lobbyRuleSuffix
       : t("readyToJoin");
 
     const joined = !!state.you;
@@ -2935,7 +3008,7 @@ function renderAll() {
       document.getElementById("waitingHeading").textContent = joined
         ? t("joinedAs", state.you.displayName)
         : t("spectateBadge") + " — " + t("waitingHost");
-      document.getElementById("waitingRules").textContent = `${state.lobby.rulesetName} • ${state.lobby.boardWidth}×${state.lobby.boardHeight} ${state.lobby.topology}`;
+      document.getElementById("waitingRules").textContent = `${state.lobby.rulesetName} • ${state.lobby.boardWidth}×${state.lobby.boardHeight} ${state.lobby.topology}${lobbyRuleSuffix}`;
       const list = document.getElementById("lobbySeats");
       list.innerHTML = "";
       for (const s of state.lobby.seats) {
@@ -2968,8 +3041,13 @@ function renderAll() {
   matchView.classList.remove("hidden");
   const m = state.match;
   const largeBoard = m.boardWidth > 15 || m.boardHeight > 15;
+  const revTag = (m.allowReverseHorizontal ? "←" : "") + (m.allowReverseVertical ? "↑" : "");
+  const houseTags = [];
+  if (revTag) houseTags.push(`→↓${revTag}`);
+  if (revTag && m.doubleBidirectionalWords) houseTags.push("↔×2");
+  if (revTag && m.triplePalindromeWords) houseTags.push("×3");
   document.getElementById("topTitle").textContent = m.rulesetName;
-  document.getElementById("topSub").textContent = t("tilesLeftTurn", m.remainingBagCount, m.turnNumber);
+  document.getElementById("topSub").textContent = t("tilesLeftTurn", m.remainingBagCount, m.turnNumber) + (houseTags.length ? ` • ${houseTags.join(" • ")}` : "");
   wordsBtn.classList.toggle("hidden", isSpectating || !!m.overrideLock || m.status === "FINISHED");
   bagLogBtn.classList.remove("hidden");
   minimapBtn.classList.toggle("hidden", !largeBoard);
@@ -3171,7 +3249,7 @@ function renderBoard() {
         cell.classList.add("selected");
         const pill = document.createElement("span");
         pill.className = "dir-pill";
-        pill.textContent = cursorAxis === "HORIZONTAL" ? "→" : "↓";
+        pill.textContent = cursorArrowGlyph(m, cursorAxis, cursorStepDir);
         cell.appendChild(pill);
       }
 
@@ -3418,7 +3496,8 @@ function renderTray() {
 
   document.getElementById("zoomLabel").textContent = `${Math.round(zoom * 100)}%`;
   document.getElementById("resetZoomBtn").classList.toggle("hidden", Math.abs(zoom - 1) < 0.05);
-  document.getElementById("dirBtn").textContent = cursorAxis === "HORIZONTAL" ? `→ ${t("across")}` : `↓ ${t("down")}`;
+  cursorStepDir = sanitizeStepDir(m, cursorAxis, cursorStepDir);
+  document.getElementById("dirBtn").textContent = cursorButtonLabel(m, cursorAxis, cursorStepDir);
   const playerControls = document.getElementById("playerControlsGroup");
   if (playerControls) playerControls.classList.toggle("hidden", isSpectating);
 
@@ -3547,16 +3626,28 @@ async function onTapSquare(x, y) {
     await inspectTile(x, y);
     return;
   }
-  // 3. Select empty square / toggle axis
+  // 3. Select empty square / cycle direction
   const locked = lockedAxis();
   if (locked) {
     cursorAxis = locked;
+    if (selectedCursor && selectedCursor.x === x && selectedCursor.y === y) {
+      const canRev = locked === "HORIZONTAL" ? !!m.allowReverseHorizontal : !!m.allowReverseVertical;
+      if (canRev) cursorStepDir = cursorStepDir < 0 ? 1 : -1;
+    } else {
+      cursorStepDir = sanitizeStepDir(m, cursorAxis, cursorStepDir);
+    }
   } else if (drafts.length === 1 && y === drafts[0].y && x !== drafts[0].x) {
     cursorAxis = "HORIZONTAL";
+    cursorStepDir = (x < drafts[0].x && m.allowReverseHorizontal) ? -1 : 1;
   } else if (drafts.length === 1 && x === drafts[0].x && y !== drafts[0].y) {
     cursorAxis = "VERTICAL";
+    cursorStepDir = (y < drafts[0].y && m.allowReverseVertical) ? -1 : 1;
   } else if (selectedCursor && selectedCursor.x === x && selectedCursor.y === y) {
-    cursorAxis = cursorAxis === "HORIZONTAL" ? "VERTICAL" : "HORIZONTAL";
+    const next = nextCursorDirection(m, cursorAxis, cursorStepDir);
+    cursorAxis = next.axis;
+    cursorStepDir = next.dir;
+  } else {
+    cursorStepDir = sanitizeStepDir(m, cursorAxis, cursorStepDir);
   }
   selectedCursor = { x, y };
   renderBoard(); renderTray();
@@ -3568,11 +3659,22 @@ function lockedAxis() {
 }
 
 function toggleAxis() {
-  if (lockedAxis()) {
+  const m = state && state.match;
+  const locked = lockedAxis();
+  if (locked) {
+    const canRev = locked === "HORIZONTAL" ? !!(m && m.allowReverseHorizontal) : !!(m && m.allowReverseVertical);
+    if (canRev) {
+      cursorAxis = locked;
+      cursorStepDir = cursorStepDir < 0 ? 1 : -1;
+      renderBoard(); renderTray();
+      return;
+    }
     renderStatusPill(t("undoFirstDir"), "warn");
     return;
   }
-  cursorAxis = cursorAxis === "HORIZONTAL" ? "VERTICAL" : "HORIZONTAL";
+  const next = nextCursorDirection(m, cursorAxis, cursorStepDir);
+  cursorAxis = next.axis;
+  cursorStepDir = next.dir;
   renderBoard(); renderTray();
 }
 
@@ -3587,12 +3689,13 @@ function stepCoord(x, y, axis, delta) {
   return { x: nx, y: ny };
 }
 
-function nextEmptyCursor(x, y, axis) {
+function nextEmptyCursor(x, y, axis, dir = 1) {
   const m = state.match;
+  const delta = sanitizeStepDir(m, axis, dir);
   const maxSteps = axis === "HORIZONTAL" ? m.boardWidth : m.boardHeight;
   let cur = { x, y };
   for (let i = 0; i < maxSteps; i++) {
-    cur = stepCoord(cur.x, cur.y, axis, 1);
+    cur = stepCoord(cur.x, cur.y, axis, delta);
     if (!cur) return { x, y };
     const occ = m.placedTiles.some(p => p.x === cur.x && p.y === cur.y) || drafts.some(d => d.x === cur.x && d.y === cur.y);
     if (!occ) return cur;
@@ -3610,9 +3713,12 @@ async function placeTileAt(tile, x, y, advance) {
     return;
   }
   drafts.push({ x, y, tile });
+  const m = state && state.match;
   const effAxis = lockedAxis() || cursorAxis;
+  const effDir = sanitizeStepDir(m, effAxis, cursorStepDir);
   cursorAxis = effAxis;
-  if (advance) selectedCursor = nextEmptyCursor(x, y, effAxis);
+  cursorStepDir = effDir;
+  if (advance) selectedCursor = nextEmptyCursor(x, y, effAxis, effDir);
   await refreshPreview();
   renderBoard(); renderTray();
 }
@@ -3674,9 +3780,12 @@ async function assignBlank(tileId, x, y, sym) {
   const tile = findRackTileById(tileId);
   if (!tile) return;
   drafts.push({ x, y, tile, assignedBlankSymbol: sym });
+  const m = state && state.match;
   const effAxis = lockedAxis() || cursorAxis;
+  const effDir = sanitizeStepDir(m, effAxis, cursorStepDir);
   cursorAxis = effAxis;
-  selectedCursor = nextEmptyCursor(x, y, effAxis);
+  cursorStepDir = effDir;
+  selectedCursor = nextEmptyCursor(x, y, effAxis, effDir);
   await refreshPreview();
   renderBoard(); renderTray();
 }
@@ -4008,9 +4117,16 @@ function moveCursorBy(dx, dy) {
   if (m.wrapVertical) ny = ((ny % m.boardHeight) + m.boardHeight) % m.boardHeight;
   else ny = Math.max(0, Math.min(m.boardHeight - 1, ny));
   const locked = lockedAxis();
-  if (locked) cursorAxis = locked;
-  else if (drafts.length === 0 && dx !== 0) cursorAxis = "HORIZONTAL";
-  else if (drafts.length === 0 && dy !== 0) cursorAxis = "VERTICAL";
+  if (locked) {
+    cursorAxis = locked;
+    cursorStepDir = sanitizeStepDir(m, locked, cursorStepDir);
+  } else if (drafts.length === 0 && dx !== 0) {
+    cursorAxis = "HORIZONTAL";
+    cursorStepDir = (dx < 0 && m.allowReverseHorizontal) ? -1 : 1;
+  } else if (drafts.length === 0 && dy !== 0) {
+    cursorAxis = "VERTICAL";
+    cursorStepDir = (dy < 0 && m.allowReverseVertical) ? -1 : 1;
+  }
   selectedCursor = { x: nx, y: ny };
   renderBoard(); renderTray();
 }
@@ -4072,8 +4188,10 @@ async function handleKeyboardKeyDown(e) {
       }
       drafts.push({ x: cursor.x, y: cursor.y, tile: blank, assignedBlankSymbol: matchedSym });
       const effAxis = lockedAxis() || cursorAxis;
+      const effDir = sanitizeStepDir(m, effAxis, cursorStepDir);
       cursorAxis = effAxis;
-      selectedCursor = nextEmptyCursor(cursor.x, cursor.y, effAxis);
+      cursorStepDir = effDir;
+      selectedCursor = nextEmptyCursor(cursor.x, cursor.y, effAxis, effDir);
       await refreshPreview();
       renderBoard(); renderTray();
     }

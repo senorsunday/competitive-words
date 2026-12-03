@@ -238,8 +238,8 @@ internal fun PlayedTileInspectionDialog(
                             breakdown = word,
                             tappedCoord = inspection.coord,
                             highContrast = highContrast,
-                            bookmarked = isWordBookmarked?.invoke(word.word) == true,
-                            onBookmark = onBookmarkWord?.let { cb -> { cb(word.word, word.totalWordScore) } }
+                            bookmarked = isWordBookmarked?.invoke(word.rawWord) == true,
+                            onBookmark = onBookmarkWord?.let { cb -> { cb(word.rawWord, word.totalWordScore) } }
                         )
                     }
                 }
@@ -265,7 +265,12 @@ private fun WordBreakdownCard(
     bookmarked: Boolean = false,
     onBookmark: (() -> Unit)? = null
 ) {
-    val directionLabel = if (breakdown.axis == Axis.HORIZONTAL) tr(R.string.label_across) else tr(R.string.label_down)
+    val res = LocalAppResources.current
+    val directionLabel = AppLocalization.cursorDirectionLabel(
+        res = res,
+        axis = breakdown.axis,
+        stepDir = if (breakdown.isReversed) -1 else 1
+    )
     OutlinedCard(
         border = BorderStroke(
             width = if (highContrast) 2.5.dp else 1.5.dp,
@@ -301,7 +306,12 @@ private fun WordBreakdownCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (onBookmark != null) {
-                        IconButton(onClick = onBookmark, modifier = Modifier.size(36.dp)) {
+                        IconButton(
+                            onClick = onBookmark,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("inspect_bookmark_${breakdown.rawWord}")
+                        ) {
                             Icon(
                                 imageVector = if (bookmarked) AppIcons.Bookmark else AppIcons.BookmarkBorder,
                                 contentDescription = tr(if (bookmarked) R.string.wordbank_saved_badge else R.string.wordbank_save_btn),
@@ -319,6 +329,48 @@ private fun WordBreakdownCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (breakdown.bidirectionalBonus != BidirectionalWordBonus.NONE) {
+                val isPalindrome = breakdown.bidirectionalBonus == BidirectionalWordBonus.PALINDROME_TRIPLE
+                val badgeText = if (isPalindrome) {
+                    tr(R.string.inspect_palindrome_bonus_badge)
+                } else {
+                    tr(
+                        R.string.inspect_bidirectional_bonus_badge,
+                        breakdown.rawWord,
+                        breakdown.reverseWord ?: breakdown.rawWord.reversed()
+                    )
+                }
+                Surface(
+                    color = if (isPalindrome) MaterialTheme.colorScheme.tertiaryContainer
+                    else MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inspect_house_bonus_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (isPalindrome) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPalindrome) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -479,19 +531,51 @@ internal fun BagAndHistoryDialog(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    label = { Text(tr(R.string.match_tab_tile_bag, unseen.totalUnseen)) },
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    label = {
+                        Text(
+                            tr(R.string.match_tab_tile_bag, unseen.totalUnseen),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("match_tab_tile_bag")
                 )
                 FilterChip(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    label = { Text(tr(R.string.match_tab_turn_history, match.turnHistory.size)) },
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    label = {
+                        Text(
+                            tr(R.string.match_tab_turn_history, match.turnHistory.size),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("match_tab_turn_history")
+                )
+                FilterChip(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    label = {
+                        Text(
+                            tr(R.string.match_tab_rules),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("match_tab_rules")
                 )
             }
 
@@ -551,19 +635,19 @@ internal fun BagAndHistoryDialog(
                             }
                         }
                     }
-                } else {
+                } else if (selectedTab == 1) {
                     if (match.turnHistory.isEmpty()) {
-                        Text(
-                            tr(R.string.match_history_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        EmptyStateBoardIllustration(
+                            message = tr(R.string.match_history_empty),
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         )
                     } else {
                         for (rec in match.turnHistory.asReversed()) {
                             val actor = namesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
                             val summaryText = when (val act = rec.action) {
                                 is TurnAction.PlayWords -> {
-                                    val words = rec.formedWords.joinToString(" + ") { it.word }
+                                    val words = rec.formedWords.joinToString(" + ") { it.displayLabel() }
                                     res.getString(R.string.match_history_play, rec.turnNumber, actor, words, rec.scoreDelta)
                                 }
                                 is TurnAction.TileSwap ->
@@ -586,6 +670,8 @@ internal fun BagAndHistoryDialog(
                             }
                         }
                     }
+                } else {
+                    ActiveRulesSummaryContent(ruleset = match.ruleset)
                 }
             }
 
@@ -593,6 +679,98 @@ internal fun BagAndHistoryDialog(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
             ) { Text(tr(R.string.action_close)) }
+        }
+    }
+}
+
+@Composable
+private fun ActiveRulesSummaryContent(ruleset: Ruleset) {
+    val res = LocalAppResources.current
+    val directionsList = buildList {
+        add("→ ${res.getString(R.string.label_across)}")
+        add("↓ ${res.getString(R.string.label_down)}")
+        if (ruleset.allowReverseHorizontal) add("← ${res.getString(R.string.label_left)}")
+        if (ruleset.allowReverseVertical) add("↑ ${res.getString(R.string.label_up)}")
+    }
+    val houseBonusLines = buildList {
+        if (ruleset.isBidirectionalDoubleEffective()) {
+            add("↔×2 • ${res.getString(R.string.ruleset_double_bidirectional_title)}")
+        }
+        if (ruleset.isPalindromeTripleEffective()) {
+            add("×3 • ${res.getString(R.string.ruleset_triple_palindrome_title)}")
+        }
+    }
+    val languagesText = ruleset.languageCodes.joinToString(", ") { AppLocalization.nativeLanguageName(it) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_rules_summary"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = ruleset.name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        ActiveRuleRow(
+            label = tr(R.string.match_rules_board_label),
+            value = "${tr(R.string.home_spec_board, ruleset.boardWidth, ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, ruleset.topology)} • $languagesText"
+        )
+        ActiveRuleRow(
+            label = tr(R.string.match_rules_directions_label),
+            value = directionsList.joinToString("  •  ")
+        )
+        ActiveRuleRow(
+            label = tr(R.string.match_rules_house_bonuses_label),
+            value = if (houseBonusLines.isEmpty()) {
+                tr(R.string.match_rules_house_bonuses_standard)
+            } else {
+                houseBonusLines.joinToString("\n")
+            },
+            highlighted = houseBonusLines.isNotEmpty()
+        )
+        ActiveRuleRow(
+            label = tr(R.string.match_rules_rack_label),
+            value = "${ruleset.rackSize} • +${ruleset.fullRackBonus} pts"
+        )
+        ActiveRuleRow(
+            label = tr(R.string.match_rules_clock_label),
+            value = "${AppLocalization.clockModeLabel(res, ruleset.matchClock.mode)} • ${AppLocalization.challengePolicyLabel(res, ruleset.challengePolicy)}"
+        )
+    }
+}
+
+@Composable
+private fun ActiveRuleRow(
+    label: String,
+    value: String,
+    highlighted: Boolean = false
+) {
+    Surface(
+        color = if (highlighted) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

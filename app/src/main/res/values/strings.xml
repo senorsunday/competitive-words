@@ -841,5 +841,34 @@
     <string name="lobby_tag_no_internet">No internet needed</string>
     <string name="lobby_tag_cloud_account">Google account • Play at your own pace</string>
     <string name="lobby_tag_no_account_live">No account needed • Live code</string>
+    <string name="ruleset_word_directions_heading">Word Reading Directions</string>
+    <string name="ruleset_word_directions_hint">Right and Down are always enabled. Optionally allow words to also read Left or Up.</string>
+    <string name="ruleset_read_left">Read Left (←)</string>
+    <string name="ruleset_read_up">Read Up (↑)</string>
+    <string name="preset_four_way">4-Way Words 15×15 (→↓←↑)</string>
+    <string name="label_left">Left</string>
+    <string name="label_up">Up</string>
+    <string name="ruleset_bidirectional_house_rules_heading">Opposite-Direction House Rules</string>
+    <string name="ruleset_bidirectional_requires_opposite_hint">Enable Read Left (←) or Read Up (↑) to unlock opposite-direction scoring bonuses.</string>
+    <string name="ruleset_double_bidirectional_title">Forward &amp; backward words count double (×2)</string>
+    <string name="ruleset_double_bidirectional_desc">Words valid both forward and backward along a two-way axis score ×2.</string>
+    <string name="ruleset_triple_palindrome_title">Palindromes count triple (×3)</string>
+    <string name="ruleset_triple_palindrome_desc">Words spelled the same forward and backward along a two-way axis score ×3.</string>
+    <string name="preset_mirror_palindromes">Mirror &amp; Palindromes</string>
+    <string name="inspect_palindrome_bonus_badge">Palindrome Bonus (×3)</string>
+    <string name="inspect_bidirectional_bonus_badge">Valid Both Ways: %1$s / %2$s (×2)</string>
+    <string name="match_tab_rules">Rules</string>
+    <string name="match_rules_board_label">Board &amp; Layout</string>
+    <string name="match_rules_directions_label">Word Directions</string>
+    <string name="match_rules_house_bonuses_label">House Rules</string>
+    <string name="match_rules_house_bonuses_standard">Standard scoring</string>
+    <string name="match_rules_rack_label">Rack &amp; Bingo</string>
+    <string name="match_rules_clock_label">Clock &amp; Challenge</string>
+    <string name="ach_four_way_thinker_title">Four-Way Thinker</string>
+    <string name="ach_four_way_thinker_desc">Play a word reading Left (←) or Up (↑).</string>
+    <string name="ach_mirror_master_title">Mirror Master</string>
+    <string name="ach_mirror_master_desc">Score a ×2 bonus with a word valid both forward and backward.</string>
+    <string name="ach_palindrome_wizard_title">Palindrome Wizard</string>
+    <string name="ach_palindrome_wizard_desc">Score a ×3 bonus by playing a palindrome on a two-way axis.</string>
 </resources>
 

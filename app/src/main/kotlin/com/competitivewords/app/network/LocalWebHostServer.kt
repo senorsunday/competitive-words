@@ -51,7 +51,11 @@ data class WebLobbySnapshot(
     val seats: List<PlayerSeat>,
     val hostLanguageCode: String = "en",
     val hostBoardTheme: String = "CLASSIC_IVORY",
-    val hostTileTheme: String = "CLASSIC_IVORY"
+    val hostTileTheme: String = "CLASSIC_IVORY",
+    val allowReverseHorizontal: Boolean = false,
+    val allowReverseVertical: Boolean = false,
+    val doubleBidirectionalWords: Boolean = false,
+    val triplePalindromeWords: Boolean = false
 )
 
 data class WebJoinResult(
@@ -285,6 +289,10 @@ class LocalWebHostServer(
                     put("boardWidth", match?.board?.width ?: lobby.boardWidth)
                     put("boardHeight", match?.board?.height ?: lobby.boardHeight)
                     put("topology", match?.board?.topology?.label ?: lobby.topologyLabel)
+                    put("allowReverseHorizontal", match?.ruleset?.allowReverseHorizontal ?: lobby.allowReverseHorizontal)
+                    put("allowReverseVertical", match?.ruleset?.allowReverseVertical ?: lobby.allowReverseVertical)
+                    put("doubleBidirectionalWords", match?.ruleset?.isBidirectionalDoubleEffective() ?: lobby.doubleBidirectionalWords)
+                    put("triplePalindromeWords", match?.ruleset?.isPalindromeTripleEffective() ?: lobby.triplePalindromeWords)
                     put("openSlots", (4 - lobby.seats.size).coerceAtLeast(0))
                     put("seats", encodeSeats(match?.seats ?: lobby.seats))
                 }
@@ -350,7 +358,12 @@ class LocalWebHostServer(
                         put("fullRackBonus", preview.fullRackBonusAwarded)
                         put("formedWords", JSONArray().apply {
                             for (fw in preview.formedWords) {
-                                put(JSONObject().put("word", fw.word).put("score", fw.score))
+                                put(
+                                    JSONObject()
+                                        .put("word", fw.displayLabel())
+                                        .put("score", fw.score)
+                                        .put("isReversed", fw.isReversed)
+                                )
                             }
                         })
                     }
@@ -469,6 +482,10 @@ class LocalWebHostServer(
             put("boardWidth", lobby.boardWidth)
             put("boardHeight", lobby.boardHeight)
             put("topology", lobby.topologyLabel)
+            put("allowReverseHorizontal", lobby.allowReverseHorizontal)
+            put("allowReverseVertical", lobby.allowReverseVertical)
+            put("doubleBidirectionalWords", lobby.doubleBidirectionalWords)
+            put("triplePalindromeWords", lobby.triplePalindromeWords)
             put("seats", encodeSeats(lobby.seats))
         })
         if (match != null) {
@@ -488,6 +505,10 @@ class LocalWebHostServer(
                 put("overrideLock", match.ruleset.overrideLock)
                 put("freePlayHonorRules", match.ruleset.freePlayHonorRules)
                 put("challengePolicy", match.ruleset.challengePolicy.name)
+                put("allowReverseHorizontal", match.ruleset.allowReverseHorizontal)
+                put("allowReverseVertical", match.ruleset.allowReverseVertical)
+                put("doubleBidirectionalWords", match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords)
+                put("triplePalindromeWords", match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords)
                 match.pendingChallenge?.let { pc ->
                     put("pendingChallenge", JSONObject().apply {
                         put("turnNumber", pc.turnNumber)
@@ -587,7 +608,7 @@ class LocalWebHostServer(
                             when (val act = rec.action) {
                                 is TurnAction.PlayWords -> {
                                     put("kind", "PLAY")
-                                    put("words", JSONArray(rec.formedWords.map { it.word }))
+                                    put("words", JSONArray(rec.formedWords.map { it.displayLabel() }))
                                 }
                                 is TurnAction.TileSwap -> {
                                     put("kind", "SWAP")
@@ -618,7 +639,7 @@ class LocalWebHostServer(
         val actor = match.seats.firstOrNull { it.seatIndex == last.seatIndex }?.displayName ?: "Player"
         return when (val a = last.action) {
             is TurnAction.PlayWords -> {
-                val words = last.formedWords.joinToString(" + ") { it.word }
+                val words = last.formedWords.joinToString(" + ") { it.displayLabel() }
                 "$actor played $words (+${last.scoreDelta} pts)"
             }
             is TurnAction.TileSwap -> "$actor swapped ${a.tileIds.size} tile(s)"

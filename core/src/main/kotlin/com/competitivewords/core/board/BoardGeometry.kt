@@ -21,27 +21,39 @@ object BoardGeometry {
     ) {
         /**
          * Returns all valid reading candidates as (startIndexInCoords, wordString, orderedCoords).
-         * For non-closed-loop spans, returns a single unambiguous candidate.
+         * For non-closed-loop spans, returns the standard forward reading (left-to-right / top-to-bottom),
+         * plus the reverse reading (right-to-left / bottom-to-top) when [allowReverse] is enabled.
          * For closed-loop wrapped spans (where every square along the axis is filled),
-         * returns all cyclic rotations in reading order (left-to-right / top-to-bottom).
+         * returns all cyclic rotations in forward reading order, plus reverse cyclic rotations when [allowReverse] is enabled.
          */
-        fun readingCandidates(): List<ReadingCandidate> {
+        fun readingCandidates(allowReverse: Boolean = false): List<ReadingCandidate> {
             if (!isClosedLoop) {
-                return listOf(ReadingCandidate(0, symbols.joinToString(""), coords))
+                val forward = ReadingCandidate(0, symbols.joinToString(""), coords, isReversed = false)
+                if (!allowReverse) return listOf(forward)
+                val reversed = ReadingCandidate(-1, symbols.asReversed().joinToString(""), coords.asReversed(), isReversed = true)
+                return listOf(forward, reversed)
             }
             val n = coords.size
-            return (0 until n).map { start ->
+            val forward = (0 until n).map { start ->
                 val rotatedCoords = (0 until n).map { i -> coords[(start + i) % n] }
                 val rotatedSymbols = (0 until n).map { i -> symbols[(start + i) % n] }
-                ReadingCandidate(start, rotatedSymbols.joinToString(""), rotatedCoords)
+                ReadingCandidate(start, rotatedSymbols.joinToString(""), rotatedCoords, isReversed = false)
             }
+            if (!allowReverse) return forward
+            val reversed = (0 until n).map { start ->
+                val rotatedCoords = (0 until n).map { i -> coords[(start - i + n) % n] }
+                val rotatedSymbols = (0 until n).map { i -> symbols[(start - i + n) % n] }
+                ReadingCandidate(n + start, rotatedSymbols.joinToString(""), rotatedCoords, isReversed = true)
+            }
+            return forward + reversed
         }
     }
 
     data class ReadingCandidate(
         val rotationStart: Int,
         val word: String,
-        val coords: List<Coord>
+        val coords: List<Coord>,
+        val isReversed: Boolean = false
     )
 
     enum class PlacementGeometryError {

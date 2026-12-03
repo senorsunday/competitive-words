@@ -431,4 +431,99 @@ class AiPlayerTest {
         )
         assertNull("MatchCoach must return null when no play exceeds minGain", noneMissed)
     }
+
+    @Test
+    fun aiFindsReverseLeftAndUpPlaysWhenEnabled() {
+        val lex = CompositeLexicon(
+            listOf(LexiconLoader.loadFromText("en", "en", "English", "AT\nTAZ")),
+            splitDigraphs = true
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Human", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai1", "Expert", PlayerKind.AI, aiTier = 9, aiRunnerPeerId = "local")
+        )
+        val baseRuleset = Ruleset(
+            id = "rev-ai",
+            name = "Reverse Mini",
+            boardWidth = 5,
+            boardHeight = 5
+        )
+        val humanRack = listOf(Tile(0, "A", 1), Tile(1, "T", 1), Tile(9, "X", 8))
+        val aiRack = listOf(Tile(2, "Z", 10))
+        val symbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+
+        // 1. Vertical AT at (2,2)-(2,3): placing Z at (2,1) forms "TAZ" strictly going UP (forward is "ZAT")
+        val upBase = MatchEngine.createInitialState(
+            "ai-rev-up", baseRuleset.copy(allowReverseVertical = true), seats,
+            mapOf(0 to humanRack, 1 to aiRack), mapOf(0 to 3, 1 to 1), remainingBagCount = 0
+        )
+        val afterVertAt = MatchEngine.applyPlayWords(
+            upBase, 0,
+            TurnAction.PlayWords(listOf(TilePlacementInput(Coord(2, 2), 0), TilePlacementInput(Coord(2, 3), 1))),
+            lex, drawnReplacementTiles = emptyList()
+        )
+        assertEquals(MatchStatus.IN_PROGRESS, afterVertAt.status)
+        val upAction = AiPlayerEngine.chooseTurn(afterVertAt, 1, lex, tier = 9, activeSymbols = symbols, rng = Random(3))
+        assertTrue("AI should find reverse-vertical UP play TAZ, got $upAction", upAction is TurnAction.PlayWords)
+        val upPreview = MatchEngine.previewPlay(afterVertAt, 1, upAction as TurnAction.PlayWords, lex)
+        assertTrue("AI UP play must be valid, got $upPreview", upPreview is MatchEngine.MovePreviewResult.Valid)
+        assertEquals(listOf("TAZ"), (upPreview as MatchEngine.MovePreviewResult.Valid).formedWords.map { it.word })
+        assertEquals(listOf(Coord(2, 1)), upAction.placements.map { it.coord })
+
+        // With allowReverseVertical=false, no legal play exists -> AI must pass
+        val noUpState = afterVertAt.copy(ruleset = baseRuleset.copy(allowReverseVertical = false))
+        val noUpAction = AiPlayerEngine.chooseTurn(noUpState, 1, lex, tier = 9, activeSymbols = symbols, rng = Random(3))
+        assertTrue("Without allowReverseVertical, AI should pass, got $noUpAction", noUpAction is TurnAction.Pass)
+
+        // 2. Horizontal AT at (2,2)-(3,2): placing Z at (1,2) forms "TAZ" strictly going LEFT (forward is "ZAT")
+        val leftBase = MatchEngine.createInitialState(
+            "ai-rev-left", baseRuleset.copy(allowReverseHorizontal = true), seats,
+            mapOf(0 to humanRack, 1 to aiRack), mapOf(0 to 3, 1 to 1), remainingBagCount = 0
+        )
+        val afterHorizAt = MatchEngine.applyPlayWords(
+            leftBase, 0,
+            TurnAction.PlayWords(listOf(TilePlacementInput(Coord(2, 2), 0), TilePlacementInput(Coord(3, 2), 1))),
+            lex, drawnReplacementTiles = emptyList()
+        )
+        val leftAction = AiPlayerEngine.chooseTurn(afterHorizAt, 1, lex, tier = 9, activeSymbols = symbols, rng = Random(3))
+        assertTrue("AI should find reverse-horizontal LEFT play TAZ, got $leftAction", leftAction is TurnAction.PlayWords)
+        val leftPreview = MatchEngine.previewPlay(afterHorizAt, 1, leftAction as TurnAction.PlayWords, lex)
+        assertTrue("AI LEFT play must be valid, got $leftPreview", leftPreview is MatchEngine.MovePreviewResult.Valid)
+        assertEquals(listOf("TAZ"), (leftPreview as MatchEngine.MovePreviewResult.Valid).formedWords.map { it.word })
+        assertEquals(listOf(Coord(1, 2)), leftAction.placements.map { it.coord })
+    }
+
+    @Test
+    fun aiPrefersTriplePalindromeOnTwoWayAxis() {
+        val lex = CompositeLexicon(
+            listOf(LexiconLoader.loadFromText("en", "en", "English", "RADAR\nCAT")),
+            splitDigraphs = true
+        )
+        val ruleset = Ruleset.classic().copy(
+            allowReverseHorizontal = true,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        val seats = listOf(
+            PlayerSeat(0, "ai0", "AI", PlayerKind.AI, aiTier = 9, aiRunnerPeerId = "local"),
+            PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
+        )
+        val rack = listOf(
+            Tile(0, "R", 1), Tile(1, "A", 1), Tile(2, "D", 2), Tile(3, "A", 1), Tile(4, "R", 1),
+            Tile(5, "C", 3), Tile(6, "T", 1)
+        )
+        val state = MatchEngine.createInitialState(
+            "ai-palin", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to 7, 1 to 7), 40
+        )
+        val symbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        val decision = AiPlayerEngine.decide(state, 0, lex, tier = 9, activeSymbols = symbols, rng = Random(7))
+        assertEquals(AiPlayerEngine.DecisionKind.PLAY, decision.kind)
+        val chosen = decision.chosen!!
+        assertEquals(listOf("RADAR"), chosen.words)
+        assertEquals(Axis.HORIZONTAL, chosen.formedWords.single().axis)
+        assertEquals(BidirectionalWordBonus.PALINDROME_TRIPLE, chosen.formedWords.single().bidirectionalBonus)
+        assertTrue("Expected triple palindrome score >= 36, got ${chosen.rawScore}", chosen.rawScore >= 36)
+    }
 }
+

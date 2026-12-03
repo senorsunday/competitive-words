@@ -61,6 +61,10 @@ object RulesetCodec {
         if (ruleset.challengePolicy != ChallengePolicy.NONE) {
             add("cp", ruleset.challengePolicy.ordinal.toString())
         }
+        if (ruleset.allowReverseHorizontal) add("rl", "1")
+        if (ruleset.allowReverseVertical) add("ru", "1")
+        if (ruleset.hasOppositeDirections && ruleset.doubleBidirectionalWords) add("bd", "1")
+        if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) add("pt", "1")
         if (ruleset.wordOverrides.addedWords.isNotEmpty()) {
             add("aw", ruleset.wordOverrides.addedWords.sorted().joinToString(","))
         }
@@ -137,6 +141,11 @@ object RulesetCodec {
         val overrideLock = kv["ol"] == "1"
         val challengePolicies = ChallengePolicy.values()
         val challengePolicy = kv["cp"]?.toIntOrNull()?.let { challengePolicies.getOrNull(it) } ?: ChallengePolicy.NONE
+        val allowReverseH = kv["rl"] == "1"
+        val allowReverseV = kv["ru"] == "1"
+        val hasOppositeDirs = allowReverseH || allowReverseV
+        val doubleBidirectional = hasOppositeDirs && kv["bd"] == "1"
+        val triplePalindrome = hasOppositeDirs && kv["pt"] == "1"
         val addedWords = kv["aw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
         val bannedWords = kv["bw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
 
@@ -178,7 +187,11 @@ object RulesetCodec {
             ),
             overrideLock = overrideLock,
             freePlayHonorRules = freePlay,
-            challengePolicy = challengePolicy
+            challengePolicy = challengePolicy,
+            allowReverseHorizontal = allowReverseH,
+            allowReverseVertical = allowReverseV,
+            doubleBidirectionalWords = doubleBidirectional,
+            triplePalindromeWords = triplePalindrome
         )
     }
 

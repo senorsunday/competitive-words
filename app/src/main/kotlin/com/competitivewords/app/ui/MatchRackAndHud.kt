@@ -315,6 +315,7 @@ internal fun MatchRackAndActionsPanel(
                             viewModel.cycleRackSort()
                         }) else null,
                         cursorAxis = if (!swapMode && uiState.selectedCursor != null) uiState.cursorAxis else null,
+                        cursorStepDir = uiState.cursorStepDir,
                         highContrast = highContrast,
                         onToggleDirection = { viewModel.toggleCursorDirection() }
                     )

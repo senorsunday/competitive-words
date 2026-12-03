@@ -437,4 +437,155 @@ class TileInspectionAndCommentaryTest {
         assertTrue(fallback!!.templateId.startsWith("pass_"))
         assertTrue(seenNonEnglishTexts.size >= 52)
     }
+
+    @Test
+    fun palindromeAndBidirectionalCommentaryAcrossAllLanguages() {
+        val lex = testLexicon(listOf("RADAR", "STAR", "RATS"))
+        val ruleset = Ruleset.classic().copy(
+            allowReverseHorizontal = true,
+            allowReverseVertical = true,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai-6", "Computer", PlayerKind.AI, aiTier = 6, aiRunnerPeerId = "p0")
+        )
+        val baseBoard = MatchEngine.createBoard(ruleset)
+        val palBoard = baseBoard.withPlacements(
+            listOf(
+                PlacedTile(Coord(6, 7), Tile(0, "R", 1), placedOnTurn = 1),
+                PlacedTile(Coord(7, 7), Tile(1, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(8, 7), Tile(2, "D", 2), placedOnTurn = 1),
+                PlacedTile(Coord(9, 7), Tile(3, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(10, 7), Tile(4, "R", 1), placedOnTurn = 1)
+            )
+        )
+        val palTurn = TurnRecord(
+            turnNumber = 1,
+            seatIndex = 0,
+            playerId = "p0",
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(6, 7), 0),
+                    TilePlacementInput(Coord(7, 7), 1),
+                    TilePlacementInput(Coord(8, 7), 2),
+                    TilePlacementInput(Coord(9, 7), 3),
+                    TilePlacementInput(Coord(10, 7), 4)
+                )
+            ),
+            formedWords = listOf(
+                FormedWord(
+                    word = "RADAR",
+                    axis = Axis.HORIZONTAL,
+                    coords = listOf(Coord(6, 7), Coord(7, 7), Coord(8, 7), Coord(9, 7), Coord(10, 7)),
+                    score = 36,
+                    bidirectionalBonus = BidirectionalWordBonus.PALINDROME_TRIPLE,
+                    reverseWord = "RADAR"
+                )
+            ),
+            scoreDelta = 36,
+            timestampEpochMs = 1L
+        )
+        val bidirTurn = TurnRecord(
+            turnNumber = 1,
+            seatIndex = 0,
+            playerId = "p0",
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(6, 7), 0),
+                    TilePlacementInput(Coord(7, 7), 1),
+                    TilePlacementInput(Coord(8, 7), 2),
+                    TilePlacementInput(Coord(9, 7), 3)
+                )
+            ),
+            formedWords = listOf(
+                FormedWord(
+                    word = "STAR",
+                    axis = Axis.HORIZONTAL,
+                    coords = listOf(Coord(6, 7), Coord(7, 7), Coord(8, 7), Coord(9, 7)),
+                    score = 16,
+                    bidirectionalBonus = BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE,
+                    reverseWord = "RATS"
+                )
+            ),
+            scoreDelta = 16,
+            timestampEpochMs = 2L
+        )
+
+        for (lang in com.competitivewords.core.tiles.LanguageRegistry.UI_LANGUAGE_CODES) {
+            val palMsg = AiCommentaryEngine.reactToHumanTurn(
+                prevBoard = baseBoard,
+                afterBoard = palBoard,
+                scoresBefore = mapOf(0 to 0, 1 to 0),
+                scoresAfter = mapOf(0 to 36, 1 to 0),
+                ruleset = ruleset,
+                aiSeat = seats[1],
+                turnRecord = palTurn,
+                lexicon = lex,
+                rng = Random(5),
+                languageCode = lang
+            )
+            assertNotNull("Expected palindrome commentary for $lang", palMsg)
+            assertEquals(CommentaryCategory.PALINDROME_TRIPLE, palMsg!!.category)
+            assertTrue("Expected RADAR in palindrome commentary for $lang: ${palMsg.text}", palMsg.text.contains("RADAR"))
+
+            val bidirMsg = AiCommentaryEngine.reactToHumanTurn(
+                prevBoard = baseBoard,
+                afterBoard = palBoard,
+                scoresBefore = mapOf(0 to 0, 1 to 0),
+                scoresAfter = mapOf(0 to 16, 1 to 0),
+                ruleset = ruleset,
+                aiSeat = seats[1],
+                turnRecord = bidirTurn,
+                lexicon = lex,
+                rng = Random(7),
+                languageCode = lang
+            )
+            assertNotNull("Expected bidirectional commentary for $lang", bidirMsg)
+            assertEquals(CommentaryCategory.BIDIRECTIONAL_DOUBLE, bidirMsg!!.category)
+            assertTrue("Expected STAR in bidirectional commentary for $lang: ${bidirMsg.text}", bidirMsg.text.contains("STAR"))
+        }
+    }
+
+    @Test
+    fun tileInspectionPreservesRawWordAndReversedDirection() {
+        val ruleset = Ruleset.classic().copy(
+            allowReverseHorizontal = true,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+        val board = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(
+                PlacedTile(Coord(9, 7), Tile(1, "S", 1), placedOnTurn = 1),
+                PlacedTile(Coord(8, 7), Tile(2, "T", 1), placedOnTurn = 1),
+                PlacedTile(Coord(7, 7), Tile(3, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(6, 7), Tile(4, "R", 1), placedOnTurn = 1)
+            )
+        )
+        val fw = FormedWord(
+            word = "STAR",
+            axis = Axis.HORIZONTAL,
+            coords = listOf(Coord(9, 7), Coord(8, 7), Coord(7, 7), Coord(6, 7)),
+            score = 16,
+            isReversed = true,
+            bidirectionalBonus = BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE,
+            reverseWord = "RATS"
+        )
+        val breakdown = TileInspector.buildWordBreakdown(
+            board = board,
+            turnNumber = 1,
+            seatIndex = 0,
+            playerName = "Alice",
+            formedWord = fw,
+            newlyPlacedCoords = fw.coords.toSet(),
+            turnFullRackBonus = 0,
+            turnTotalScore = 16
+        )
+        assertEquals("STAR/RATS ×2", breakdown.word)
+        assertEquals("STAR", breakdown.rawWord)
+        assertEquals("RATS", breakdown.reverseWord)
+        assertTrue(breakdown.isReversed)
+        assertEquals(BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE, breakdown.bidirectionalBonus)
+    }
 }

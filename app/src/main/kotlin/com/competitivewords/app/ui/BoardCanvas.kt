@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -112,6 +113,7 @@ internal fun BoardControlsBar(
     rackSortLabel: String? = null,
     onCycleRackSort: (() -> Unit)? = null,
     cursorAxis: Axis? = null,
+    cursorStepDir: Int = 1,
     highContrast: Boolean = false,
     onToggleDirection: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -196,7 +198,13 @@ internal fun BoardControlsBar(
                 }
             }
             if (cursorAxis != null && onToggleDirection != null) {
-                val isHorizontal = cursorAxis == Axis.HORIZONTAL
+                val dirIcon = when {
+                    cursorAxis == Axis.HORIZONTAL && cursorStepDir < 0 -> Icons.AutoMirrored.Filled.ArrowBack
+                    cursorAxis == Axis.HORIZONTAL -> Icons.AutoMirrored.Filled.ArrowForward
+                    cursorStepDir < 0 -> AppIcons.ArrowUpward
+                    else -> AppIcons.ArrowDownward
+                }
+                val dirLabel = AppLocalization.cursorDirectionLabel(LocalAppResources.current, cursorAxis, cursorStepDir)
                 OutlinedButton(
                     onClick = onToggleDirection,
                     border = BorderStroke(
@@ -207,13 +215,13 @@ internal fun BoardControlsBar(
                     modifier = Modifier.heightIn(min = 38.dp)
                 ) {
                     Icon(
-                        imageVector = if (isHorizontal) Icons.AutoMirrored.Filled.ArrowForward else AppIcons.ArrowDownward,
+                        imageVector = dirIcon,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        if (isHorizontal) tr(R.string.label_across) else tr(R.string.label_down),
+                        dirLabel,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -385,6 +393,7 @@ internal fun InteractiveBoardCanvas(
     draftMap: Map<Coord, DraftPlacement>,
     selectedCursor: Coord?,
     cursorAxis: Axis,
+    cursorStepDir: Int = 1,
     isDark: Boolean,
     highContrast: Boolean,
     scale: Float,
@@ -419,18 +428,18 @@ internal fun InteractiveBoardCanvas(
             )
         )
         if (selectedCursor != null) {
-            val dir = if (cursorAxis == Axis.HORIZONTAL) res.getString(R.string.label_across) else res.getString(R.string.label_down)
+            val dir = AppLocalization.cursorDirectionLabel(res, cursorAxis, cursorStepDir)
             append(res.getString(R.string.match_a11y_board_cursor, selectedCursor.y + 1, selectedCursor.x + 1, dir))
         }
     }
 
-    // Preview next 2 empty squares in the active typing direction so players immediately see Across vs Down
-    val directionLaneCoords: Set<Coord> = remember(selectedCursor, cursorAxis, board.width, board.height, board.topology) {
+    // Preview next 2 empty squares in the active typing direction (→, ↓, ←, or ↑)
+    val directionLaneCoords: Set<Coord> = remember(selectedCursor, cursorAxis, cursorStepDir, board.width, board.height, board.topology) {
         if (selectedCursor == null) emptySet()
         else buildSet {
             var cur: Coord = selectedCursor
             for (i in 0 until 2) {
-                val next = board.topology.step(cur, cursorAxis, 1, board.width, board.height) ?: break
+                val next = board.topology.step(cur, cursorAxis, cursorStepDir, board.width, board.height) ?: break
                 if (next == selectedCursor) break
                 add(next)
                 cur = next
@@ -733,8 +742,14 @@ internal fun InteractiveBoardCanvas(
                 textPaint.color = android.graphics.Color.rgb(255, 234, 0)
                 textPaint.textSize = badgeRadius * 1.38f
                 textPaint.isFakeBoldText = true
+                val arrowGlyph = when {
+                    cursorAxis == Axis.HORIZONTAL && cursorStepDir < 0 -> "←"
+                    cursorAxis == Axis.HORIZONTAL -> "→"
+                    cursorStepDir < 0 -> "↑"
+                    else -> "↓"
+                }
                 drawContext.canvas.nativeCanvas.drawText(
-                    if (cursorAxis == Axis.HORIZONTAL) "→" else "↓",
+                    arrowGlyph,
                     badgeCenter.x,
                     badgeCenter.y + badgeRadius * 0.46f,
                     textPaint

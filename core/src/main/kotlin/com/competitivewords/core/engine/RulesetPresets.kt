@@ -22,7 +22,9 @@ object RulesetPresets {
         CYLINDER_WRAP("preset-cylinder-15x15"),
         MEGA_25("preset-mega-25x25"),
         TOURNAMENT("preset-tournament-15x15"),
-        BILINGUAL_EN_ES("preset-bilingual-en-es")
+        BILINGUAL_EN_ES("preset-bilingual-en-es"),
+        FOUR_WAY_WORDS("preset-four-way-15x15"),
+        MIRROR_PALINDROMES("preset-mirror-palindromes-15x15")
     }
 
     data class PresetDescriptor(
@@ -148,6 +150,42 @@ object RulesetPresets {
                     languageCodes = listOf("en", "es"),
                     splitDigraphsInMixedLanguage = true,
                     lexiconRefs = bilingualLex
+                )
+            ),
+            PresetDescriptor(
+                id = PresetId.FOUR_WAY_WORDS,
+                ruleset = Ruleset(
+                    id = PresetId.FOUR_WAY_WORDS.rulesetId,
+                    name = "4-Way Words",
+                    boardWidth = 15,
+                    boardHeight = 15,
+                    topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+                    bonusLayout = BonusLayoutSpec(BonusLayoutKind.SCALED_CLASSIC, seed = 4400L),
+                    rackSize = 7,
+                    fullRackBonus = 50,
+                    languageCodes = listOf("en"),
+                    lexiconRefs = enLex,
+                    allowReverseHorizontal = true,
+                    allowReverseVertical = true
+                )
+            ),
+            PresetDescriptor(
+                id = PresetId.MIRROR_PALINDROMES,
+                ruleset = Ruleset(
+                    id = PresetId.MIRROR_PALINDROMES.rulesetId,
+                    name = "Mirror & Palindromes",
+                    boardWidth = 15,
+                    boardHeight = 15,
+                    topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+                    bonusLayout = BonusLayoutSpec(BonusLayoutKind.SCALED_CLASSIC, seed = 5500L),
+                    rackSize = 7,
+                    fullRackBonus = 50,
+                    languageCodes = listOf("en"),
+                    lexiconRefs = enLex,
+                    allowReverseHorizontal = true,
+                    allowReverseVertical = true,
+                    doubleBidirectionalWords = true,
+                    triplePalindromeWords = true
                 )
             )
         )
