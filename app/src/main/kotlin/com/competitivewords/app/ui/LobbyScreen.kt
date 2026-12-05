@@ -64,6 +64,8 @@ fun LobbyScreen(
     var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
     var showCapacityWarning by remember { mutableStateOf(false) }
     var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
+    var showNfcJoinDialog by remember { mutableStateOf(false) }
+    var showUhfJoinDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -133,6 +135,34 @@ fun LobbyScreen(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showNfcJoinDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("lobby_nfc_join_btn")
+                        ) {
+                            Icon(AppIcons.Nfc, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.lobby_nfc_join_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { showUhfJoinDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("lobby_uhf_join_btn")
+                        ) {
+                            Icon(AppIcons.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.lobby_uhf_join_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
                     Text(
                         tr(R.string.lobby_how_to_play),
                         style = MaterialTheme.typography.titleSmall,
@@ -143,9 +173,11 @@ fun LobbyScreen(
                         ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
                         ConnectionMode.LAN_WIFI,
                         ConnectionMode.LOCAL_WEB_HOST,
-                        ConnectionMode.NEARBY_OFFLINE -> LobbyCategory.SAME_ROOM_WIFI
+                        ConnectionMode.NEARBY_OFFLINE,
+                        ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
                         ConnectionMode.FIREBASE_CLOUD,
-                        ConnectionMode.INTERNET_WEBRTC -> LobbyCategory.ONLINE
+                        ConnectionMode.INTERNET_WEBRTC,
+                        ConnectionMode.SMS_MMS_RCS -> LobbyCategory.ONLINE
                     }
 
                     SingleChoiceSegmentedButtonRow(
@@ -198,11 +230,13 @@ fun LobbyScreen(
                         LobbyCategory.SAME_ROOM_WIFI -> listOf(
                             ConnectionMode.LAN_WIFI,
                             ConnectionMode.LOCAL_WEB_HOST,
-                            ConnectionMode.NEARBY_OFFLINE
+                            ConnectionMode.NEARBY_OFFLINE,
+                            ConnectionMode.UHF_RADIO
                         )
                         LobbyCategory.ONLINE -> listOf(
                             ConnectionMode.FIREBASE_CLOUD,
-                            ConnectionMode.INTERNET_WEBRTC
+                            ConnectionMode.INTERNET_WEBRTC,
+                            ConnectionMode.SMS_MMS_RCS
                         )
                     }
                     if (subModes.isNotEmpty()) {
@@ -219,6 +253,8 @@ fun LobbyScreen(
                                     ConnectionMode.NEARBY_OFFLINE -> Icons.Default.Phone
                                     ConnectionMode.LAN_WIFI -> AppIcons.SwapHoriz
                                     ConnectionMode.INTERNET_WEBRTC -> Icons.Default.Share
+                                    ConnectionMode.SMS_MMS_RCS -> Icons.Default.Email
+                                    ConnectionMode.UHF_RADIO -> AppIcons.Sensors
                                     ConnectionMode.PASS_AND_PLAY -> AppIcons.Groups
                                 }
                                 val tagText = when (mode) {
@@ -227,6 +263,8 @@ fun LobbyScreen(
                                     ConnectionMode.NEARBY_OFFLINE -> tr(R.string.lobby_tag_no_internet)
                                     ConnectionMode.FIREBASE_CLOUD -> tr(R.string.lobby_tag_cloud_account)
                                     ConnectionMode.INTERNET_WEBRTC -> tr(R.string.lobby_tag_no_account_live)
+                                    ConnectionMode.SMS_MMS_RCS -> tr(R.string.lobby_tag_sms_rcs)
+                                    ConnectionMode.UHF_RADIO -> tr(R.string.lobby_tag_uhf_radio)
                                     ConnectionMode.PASS_AND_PLAY -> ""
                                 }
                                 OutlinedCard(
@@ -517,7 +555,204 @@ fun LobbyScreen(
                                 }
                             }
                         }
+                        ConnectionMode.SMS_MMS_RCS -> {
+                            var showImportTurnDialog by remember { mutableStateOf(false) }
+                            ElevatedCard(
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Email,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            tr(R.string.sms_turn_lobby_card_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        tr(R.string.sms_turn_lobby_card_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                tr(R.string.sms_turn_auto_import_title),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                tr(R.string.sms_turn_auto_import_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.networkSettings.autoImportMessageTurns,
+                                            onCheckedChange = { viewModel.setAutoImportMessageTurns(it) },
+                                            modifier = Modifier.testTag("lobby_sms_auto_import_switch")
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showImportTurnDialog = true },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_sms_import_turn_btn")
+                                    ) {
+                                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(tr(R.string.sms_turn_import_btn))
+                                    }
+                                }
+                            }
+                            if (showImportTurnDialog) {
+                                MessageTurnImportDialog(
+                                    onImport = { raw ->
+                                        val ok = viewModel.importMessageTurn(raw)
+                                        if (ok) onMatchStarted()
+                                        ok
+                                    },
+                                    onDismiss = { showImportTurnDialog = false }
+                                )
+                            }
+                        }
+                        ConnectionMode.UHF_RADIO -> {
+                            ElevatedCard(
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            AppIcons.Sensors,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            tr(R.string.uhf_lobby_card_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        tr(R.string.uhf_lobby_card_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+                                            onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) },
+                                            label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilterChip(
+                                            selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+                                            onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK) },
+                                            label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showUhfJoinDialog = true },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_uhf_beacon_btn")
+                                    ) {
+                                        Icon(AppIcons.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(tr(R.string.uhf_lobby_beacon_btn))
+                                    }
+                                }
+                            }
+                        }
                         ConnectionMode.PASS_AND_PLAY -> Unit
+                    }
+
+                    if (showNfcJoinDialog) {
+                        val invite = remember(
+                            uiState.connectionMode,
+                            uiState.activeFirebaseRoom?.roomCode,
+                            uiState.roomCode,
+                            uiState.webHostUrls,
+                            uiState.activeRuleset,
+                            uiState.uhfBand
+                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        val code = remember(invite) { com.competitivewords.core.util.JoinInviteCodec.encode(invite) }
+                        val uri = remember(code) { com.competitivewords.core.util.JoinInviteCodec.buildDeepLink(code) }
+                        NfcJoinAndHandoffDialog(
+                            title = tr(R.string.nfc_join_dialog_title),
+                            outboundPayloadText = uri,
+                            outboundDeepLinkUri = uri,
+                            onPayloadReceived = { payload ->
+                                val route = viewModel.applyJoinInvitePayload(payload)
+                                if (route == "match") onMatchStarted()
+                                route != null
+                            },
+                            onDismiss = { showNfcJoinDialog = false }
+                        )
+                    }
+
+                    if (showUhfJoinDialog) {
+                        val invite = remember(
+                            uiState.connectionMode,
+                            uiState.activeFirebaseRoom?.roomCode,
+                            uiState.roomCode,
+                            uiState.webHostUrls,
+                            uiState.activeRuleset,
+                            uiState.uhfBand
+                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        UhfJoinDialog(
+                            selectedBand = uiState.uhfBand,
+                            onSelectBand = { viewModel.setUhfBand(it) },
+                            outboundInvite = invite,
+                            onInviteReceived = { decoded ->
+                                val route = viewModel.applyJoinInvite(decoded)
+                                if (route == "match") onMatchStarted()
+                            },
+                            onTurnBytesReceived = { bytes ->
+                                if (viewModel.importUhfTurnBytes(bytes)) {
+                                    onMatchStarted()
+                                }
+                            },
+                            onDismiss = { showUhfJoinDialog = false }
+                        )
                     }
 
                     if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {

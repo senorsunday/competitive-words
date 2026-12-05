@@ -5,7 +5,9 @@ import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
+import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomMatchSnapshotDoc
+import com.competitivewords.app.firebase.RoomReactionEvent
 import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.model.MatchState
@@ -39,6 +41,8 @@ class FirebaseSessionCoordinator(
     private var openRoomsObserverJob: Job? = null
     private var asyncRoomObserverJob: Job? = null
     private var asyncSnapshotObserverJob: Job? = null
+    private var reactionObserverJob: Job? = null
+    private var lastObservedReactionId: String? = null
     private var firebaseTransport: FirebasePeerTransport? = null
     private var lastMemberCount: Int = 0
     private var cloudBackupUploadJob: Job? = null
@@ -253,7 +257,8 @@ class FirebaseSessionCoordinator(
     fun attachAsyncRoomObservers(
         roomId: String,
         onRoomChanged: (MultiplayerRoomDoc?) -> Unit,
-        onSnapshotReceived: (RoomMatchSnapshotDoc) -> Unit
+        onSnapshotReceived: (RoomMatchSnapshotDoc) -> Unit,
+        onReactionReceived: (RoomReactionEvent) -> Unit = {}
     ) {
         val activeRepo = repo ?: return
         detachRoomObserversOnly()
@@ -269,6 +274,44 @@ class FirebaseSessionCoordinator(
                 }
             }
         }
+        attachReactionObserver(roomId, onReactionReceived)
+    }
+
+    fun attachReactionObserver(
+        roomId: String,
+        onReactionReceived: (RoomReactionEvent) -> Unit
+    ) {
+        val activeRepo = repo ?: return
+        if (authenticatedUid.isBlank() || roomId.isBlank()) return
+        reactionObserverJob?.cancel()
+        lastObservedReactionId = null
+        val attachTimeMs = System.currentTimeMillis()
+        reactionObserverJob = scope.launch {
+            activeRepo.observeRoomReactions(roomId, authenticatedUid).collect { event ->
+                if (event == null || event.id == lastObservedReactionId) return@collect
+                lastObservedReactionId = event.id
+                // Ignore stale historical reactions older than 20 seconds on initial attach
+                if (event.createdEpochMs >= attachTimeMs - 20_000L) {
+                    onReactionReceived(event)
+                }
+            }
+        }
+    }
+
+    suspend fun sendRoomReaction(
+        room: MultiplayerRoomDoc,
+        senderPeerId: String,
+        senderName: String,
+        reactionId: QuickReactionId
+    ): Result<Unit> {
+        val activeRepo = repo ?: return Result.failure(IllegalStateException("Not signed in"))
+        return activeRepo.sendRoomReaction(
+            roomId = room.id,
+            memberUids = room.memberUids,
+            senderPeerId = senderPeerId,
+            senderName = senderName,
+            reactionId = reactionId
+        )
     }
 
     suspend fun loadRoomAndSnapshot(roomId: String): Result<Pair<MultiplayerRoomDoc, ActiveMatchSnapshot?>> {
@@ -440,6 +483,9 @@ class FirebaseSessionCoordinator(
         asyncRoomObserverJob = null
         asyncSnapshotObserverJob?.cancel()
         asyncSnapshotObserverJob = null
+        reactionObserverJob?.cancel()
+        reactionObserverJob = null
+        lastObservedReactionId = null
         firebaseTransport?.close()
         firebaseTransport = null
         lastMemberCount = 0

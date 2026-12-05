@@ -77,6 +77,48 @@ object AiPlayerEngine {
         style: AiStyle = AiStyle.BALANCED
     ): TurnAction = decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, rng, style).action
 
+    /**
+     * Fast, deterministic check for whether [seatIndex] has at least one legal word placement
+     * on [state.board] using their current rack. Does not expose move details or hints.
+     */
+    fun hasAnyLegalPlay(
+        state: MatchState,
+        seatIndex: Int,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
+        budgetMs: Long = 900L
+    ): Boolean {
+        val rack = state.racks[seatIndex].orEmpty()
+        if (rack.isEmpty()) return false
+        lexicon.root
+        val allAnchors = BoardGeometry.findAnchorSquares(state.board)
+        if (allAnchors.isEmpty()) return false
+        val deadlineNs = System.nanoTime() + budgetMs * 1_000_000L
+        val blankChoices = prioritizeBlankSymbols(activeSymbols)
+        val genResult = MoveGenerator(
+            state = state,
+            seatIndex = seatIndex,
+            rack = rack,
+            lexicon = lexicon,
+            blankChoices = blankChoices,
+            limits = MoveGenerator.Limits.UNLIMITED,
+            deadlineNs = deadlineNs,
+            perOffsetCap = 120,
+            rawGlobalCap = 2_000,
+            englishValues = false,
+            leaveWeightHint = 0.0,
+            preferLongerFirst = false,
+            flipAxes = false
+        ).generate(
+            anchors = allAnchors,
+            allAnchors = allAnchors,
+            stratifiedForTarget = false,
+            preferWordsmith = false,
+            maxFinalists = 16
+        )
+        return genResult.candidates.isNotEmpty()
+    }
+
     fun decide(
         state: MatchState,
         seatIndex: Int,
@@ -85,7 +127,8 @@ object AiPlayerEngine {
         activeSymbols: List<String>,
         budgetMs: Long = 2_000L,
         rng: Random = Random.Default,
-        style: AiStyle = AiStyle.BALANCED
+        style: AiStyle = AiStyle.BALANCED,
+        coachMode: RackLeaveEvaluator.CoachMode? = null
     ): AiDecision {
         require(tier in AiDifficulty.MIN_LEVEL..AiDifficulty.MAX_LEVEL) {
             "AI level must be in ${AiDifficulty.MIN_LEVEL}..${AiDifficulty.MAX_LEVEL}"
@@ -252,7 +295,36 @@ object AiPlayerEngine {
             c.leaveValue = leave
             c.styleValue = styleBonus(c, style, profile, lexicon)
             c.endgameValue = if (bag == 0 && profile.endgameSkill >= 1) endgameValue(c, situation, profile) else 0.0
-            c.equity = c.rawScore + profile.leaveWeight * c.leaveValue + c.styleValue + c.endgameValue
+            c.equity = when (coachMode) {
+                RackLeaveEvaluator.CoachMode.MAX_POINTS -> c.rawScore.toDouble()
+                RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> c.rawScore + 1.15 * c.leaveValue + c.endgameValue
+                null -> c.rawScore + profile.leaveWeight * c.leaveValue + c.styleValue + c.endgameValue
+            }
+        }
+
+        if (coachMode == RackLeaveEvaluator.CoachMode.MAX_POINTS) {
+            val bestRaw = candidates.maxWith(
+                compareBy<ScoredCandidate> { it.rawScore }.thenBy { it.leaveValue }
+            )
+            return AiDecision(
+                bestRaw.action,
+                DecisionKind.PLAY,
+                bestRaw,
+                totalFound,
+                "Max points play: ${bestRaw.words.joinToString("/")} for ${bestRaw.rawScore} pts"
+            )
+        }
+        if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) {
+            val bestStrategic = candidates.maxWith(
+                compareBy<ScoredCandidate> { it.equity }.thenBy { it.rawScore }
+            )
+            return AiDecision(
+                bestStrategic.action,
+                DecisionKind.PLAY,
+                bestStrategic,
+                totalFound,
+                "Strategic leave play: ${bestStrategic.words.joinToString("/")} for ${bestStrategic.rawScore} pts (leave ${"%.1f".format(bestStrategic.leaveValue)})"
+            )
         }
 
         // ---- 3. Board defense on the most promising moves ----
@@ -815,7 +887,7 @@ object AiPlayerEngine {
             var probe = anchor
             while (starts.size <= maxBack) {
                 val p = board.topology.step(probe, axis, backDir, board.width, board.height) ?: break
-                if (p == anchor || board.tileAt(p) != null || p in allAnchorSet) break
+                if (p == anchor || board.tileAt(p) != null || board.isBlocked(p) || p in allAnchorSet) break
                 starts.add(p)
                 probe = p
             }
@@ -883,7 +955,7 @@ object AiPlayerEngine {
                         )
                         if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                     }
-                } else if (placed.size < maxTiles) {
+                } else if (placed.size < maxTiles && !board.isBlocked(curr)) {
                     val crossInfo = crossInfo(curr, axis)
                     if (crossInfo == null || crossInfo.allowed.isNotEmpty()) {
                         val nextCoord = board.topology.step(curr, axis, stepDir, board.width, board.height)
@@ -1223,6 +1295,7 @@ object AiPlayerEngine {
         }
 
         private fun anchorBonusPotential(coord: Coord): Int {
+            if (state.ruleset.mysteryBonusSquares) return 1
             var score = bonusPotential(board.bonusAt(coord), 30, 18, 12, 6, 1)
             for (n in BoardGeometry.orthogonalNeighbors(board, coord)) {
                 if (board.tileAt(n) == null) score += bonusPotential(board.bonusAt(n), 10, 6, 4, 2, 0)
@@ -1235,7 +1308,7 @@ object AiPlayerEngine {
             BonusSquareType.DOUBLE_WORD -> dw
             BonusSquareType.TRIPLE_LETTER -> tl
             BonusSquareType.DOUBLE_LETTER -> dl
-            BonusSquareType.NONE -> none
+            BonusSquareType.NONE, BonusSquareType.BLOCKED -> none
         }
 
         companion object {

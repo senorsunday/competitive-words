@@ -1,0 +1,494 @@
+package com.competitivewords.core.util
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Pure-Kotlin 4-FSK UHF Acoustic Modem & Multi-Chunk Packet Reassembler.
+ *
+ * Designed for zero-internet, zero-pairing phone-to-phone game joining and turn-by-turn
+ * UHF multiplayer over standard Android audio hardware (`44,100 Hz` PCM 16-bit):
+ *  - [UhfBand.UHF_NEAR_ULTRASONIC]: `18.0 – 19.44 kHz` (inaudible to most adults, high-frequency acoustic link)
+ *  - [UhfBand.AUDIBLE_FALLBACK]: `2.76 – 4.20 kHz` (high-band audible fallback for devices whose hardware
+ *    low-pass filters attenuate >17 kHz)
+ *
+ * Every tone sits on an exact integer DFT bin of [SYMBOL_SAMPLES] = 735 (`fs/N = 60 Hz`, 8 bins / 480 Hz apart),
+ * guaranteeing zero inter-tone spectral leakage in the Goertzel detector.
+ *
+ * Frame layout:
+ *  - Preamble: 8 alternating symbols `[0, 3, 0, 3, 0, 3, 0, 3]`
+ *  - Sync word: 8 symbols `[1, 2, 3, 0, 2, 1, 0, 3]` (`0x6C, 0x93`)
+ *  - Header (6 bytes): `[0x55, packetType, packetId, chunkIdx, totalChunks, payloadLen]`
+ *  - Payload: `0..MAX_CHUNK_BYTES` bytes (typically protobuf `CWJ2` invite or compressed `CWT2` turn)
+ *  - Checksum: 2-byte big-endian CRC-16/CCITT-FALSE over header + payload
+ */
+object UhfAcousticModem {
+    const val SAMPLE_RATE: Int = 44_100
+    const val SYMBOL_SAMPLES: Int = 735 // Exact 16.67 ms at 44100 Hz -> 60 Hz DFT bin spacing
+    const val MAX_CHUNK_BYTES: Int = 48
+    const val MAX_TOTAL_CHUNKS: Int = 64
+
+    private const val FRAME_MAGIC: Byte = 0x55
+    private const val HEADER_BYTES: Int = 6
+    private const val CRC_BYTES: Int = 2
+    private const val TAPER_SAMPLES: Int = 64
+    private const val AMPLITUDE: Double = 24_500.0
+
+    private val PREAMBLE_SYMBOLS = intArrayOf(0, 3, 0, 3, 0, 3, 0, 3)
+    private val SYNC_SYMBOLS = intArrayOf(1, 2, 3, 0, 2, 1, 0, 3)
+
+    enum class UhfBand(val freqsHz: DoubleArray) {
+        UHF_NEAR_ULTRASONIC(doubleArrayOf(18_000.0, 18_480.0, 18_960.0, 19_440.0)),
+        AUDIBLE_FALLBACK(doubleArrayOf(2_760.0, 3_240.0, 3_720.0, 4_200.0))
+    }
+
+    enum class PacketType(val code: Byte) {
+        JOIN_INVITE(1),
+        TURN_STATE(2),
+        ACK(3);
+
+        companion object {
+            fun fromCode(code: Byte): PacketType? = entries.firstOrNull { it.code == code }
+        }
+    }
+
+    data class DecodedFrame(
+        val type: PacketType,
+        val packetId: Int,
+        val chunkIndex: Int,
+        val totalChunks: Int,
+        val payload: ByteArray
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is DecodedFrame) return false
+            return type == other.type &&
+                packetId == other.packetId &&
+                chunkIndex == other.chunkIndex &&
+                totalChunks == other.totalChunks &&
+                payload.contentEquals(other.payload)
+        }
+
+        override fun hashCode(): Int {
+            var r = type.hashCode()
+            r = 31 * r + packetId
+            r = 31 * r + chunkIndex
+            r = 31 * r + totalChunks
+            r = 31 * r + payload.contentHashCode()
+            return r
+        }
+    }
+
+    data class DecodedPacket(
+        val type: PacketType,
+        val packetId: Int,
+        val payload: ByteArray
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is DecodedPacket) return false
+            return type == other.type && packetId == other.packetId && payload.contentEquals(other.payload)
+        }
+
+        override fun hashCode(): Int {
+            var r = type.hashCode()
+            r = 31 * r + packetId
+            r = 31 * r + payload.contentHashCode()
+            return r
+        }
+    }
+
+    /**
+     * Splits [payload] into chunks of at most [MAX_CHUNK_BYTES] bytes and modulates each chunk
+     * into a standalone 16-bit PCM burst (`ShortArray`).
+     */
+    fun modulatePacket(
+        type: PacketType,
+        payload: ByteArray,
+        band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC,
+        packetId: Int = 1
+    ): List<ShortArray> {
+        val id = ((packetId - 1) and 0x7F) + 1
+        if (payload.isEmpty()) {
+            return listOf(
+                modulateSingleFrame(
+                    type = type,
+                    packetId = id,
+                    chunkIndex = 0,
+                    totalChunks = 1,
+                    chunkPayload = ByteArray(0),
+                    band = band
+                )
+            )
+        }
+        val totalChunks = ((payload.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES)
+            .coerceIn(1, MAX_TOTAL_CHUNKS)
+        require(payload.size <= MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES) {
+            "UHF payload too large (${payload.size} bytes, max ${MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES})"
+        }
+        return (0 until totalChunks).map { idx ->
+            val start = idx * MAX_CHUNK_BYTES
+            val end = minOf(payload.size, start + MAX_CHUNK_BYTES)
+            modulateSingleFrame(
+                type = type,
+                packetId = id,
+                chunkIndex = idx,
+                totalChunks = totalChunks,
+                chunkPayload = payload.copyOfRange(start, end),
+                band = band
+            )
+        }
+    }
+
+    fun modulateAck(
+        packetId: Int,
+        band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC
+    ): ShortArray = modulateSingleFrame(
+        type = PacketType.ACK,
+        packetId = ((packetId - 1) and 0x7F) + 1,
+        chunkIndex = 0,
+        totalChunks = 1,
+        chunkPayload = byteArrayOf(0x4F, 0x4B), // "OK"
+        band = band
+    )
+
+    fun modulateSingleFrame(
+        type: PacketType,
+        packetId: Int,
+        chunkIndex: Int,
+        totalChunks: Int,
+        chunkPayload: ByteArray,
+        band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC
+    ): ShortArray {
+        require(chunkPayload.size <= MAX_CHUNK_BYTES) { "Chunk payload exceeds $MAX_CHUNK_BYTES bytes" }
+        require(totalChunks in 1..MAX_TOTAL_CHUNKS) { "Invalid totalChunks: $totalChunks" }
+        require(chunkIndex in 0 until totalChunks) { "Invalid chunkIndex: $chunkIndex" }
+
+        val frameBody = ByteArray(HEADER_BYTES + chunkPayload.size + CRC_BYTES)
+        frameBody[0] = FRAME_MAGIC
+        frameBody[1] = type.code
+        frameBody[2] = (packetId and 0xFF).toByte()
+        frameBody[3] = (chunkIndex and 0xFF).toByte()
+        frameBody[4] = (totalChunks and 0xFF).toByte()
+        frameBody[5] = (chunkPayload.size and 0xFF).toByte()
+        chunkPayload.copyInto(frameBody, destinationOffset = HEADER_BYTES)
+
+        val crc = crc16Ccitt(frameBody, 0, HEADER_BYTES + chunkPayload.size)
+        frameBody[HEADER_BYTES + chunkPayload.size] = ((crc ushr 8) and 0xFF).toByte()
+        frameBody[HEADER_BYTES + chunkPayload.size + 1] = (crc and 0xFF).toByte()
+
+        val totalSymbols = PREAMBLE_SYMBOLS.size + SYNC_SYMBOLS.size + frameBody.size * 4
+        val symbols = IntArray(totalSymbols)
+        var sIdx = 0
+        for (sym in PREAMBLE_SYMBOLS) symbols[sIdx++] = sym
+        for (sym in SYNC_SYMBOLS) symbols[sIdx++] = sym
+        for (b in frameBody) {
+            val v = b.toInt() and 0xFF
+            symbols[sIdx++] = (v ushr 6) and 0x03
+            symbols[sIdx++] = (v ushr 4) and 0x03
+            symbols[sIdx++] = (v ushr 2) and 0x03
+            symbols[sIdx++] = v and 0x03
+        }
+
+        // Add small leading/trailing silence guards (1 symbol each) for clean AudioTrack playback
+        val guardSamples = SYMBOL_SAMPLES
+        val out = ShortArray(guardSamples + totalSymbols * SYMBOL_SAMPLES + guardSamples)
+        val freqs = band.freqsHz
+        var outOffset = guardSamples
+        for (sym in symbols) {
+            val freq = freqs[sym]
+            val omega = 2.0 * PI * freq / SAMPLE_RATE.toDouble()
+            for (n in 0 until SYMBOL_SAMPLES) {
+                val env = when {
+                    n < TAPER_SAMPLES -> 0.5 * (1.0 - cos(PI * n / TAPER_SAMPLES.toDouble()))
+                    n >= SYMBOL_SAMPLES - TAPER_SAMPLES ->
+                        0.5 * (1.0 - cos(PI * (SYMBOL_SAMPLES - 1 - n) / TAPER_SAMPLES.toDouble()))
+                    else -> 1.0
+                }
+                val sample = (AMPLITUDE * env * sin(omega * n)).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                out[outOffset + n] = sample.toShort()
+            }
+            outOffset += SYMBOL_SAMPLES
+        }
+        return out
+    }
+
+    fun crc16Ccitt(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Int {
+        var crc = 0xFFFF
+        for (i in offset until offset + length) {
+            crc = crc xor ((data[i].toInt() and 0xFF) shl 8)
+            for (bit in 0 until 8) {
+                crc = if ((crc and 0x8000) != 0) {
+                    ((crc shl 1) xor 0x1021) and 0xFFFF
+                } else {
+                    (crc shl 1) and 0xFFFF
+                }
+            }
+        }
+        return crc and 0xFFFF
+    }
+
+    /**
+     * Convenience helper that demodulates a complete PCM buffer into all valid frames.
+     */
+    fun demodulateBuffer(samples: ShortArray, band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC): List<DecodedFrame> {
+        val demod = StreamDemodulator(band)
+        val frames = mutableListOf<DecodedFrame>()
+        demod.feed(samples, onFrame = { frames.add(it) })
+        // Flush tail with silence guard so the final frame can finish cleanly
+        demod.feed(ShortArray(SYMBOL_SAMPLES * 2), onFrame = { frames.add(it) })
+        return frames
+    }
+
+    /**
+     * Stateful streaming Goertzel FSK demodulator + multi-chunk packet reassembler.
+     * Safe to feed arbitrary-size `AudioRecord` PCM chunks continuously.
+     */
+    class StreamDemodulator(
+        val band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC
+    ) {
+        private val coeffs = DoubleArray(4) { i ->
+            2.0 * cos(2.0 * PI * band.freqsHz[i] / SAMPLE_RATE.toDouble())
+        }
+        private var buffer = ShortArray(0)
+        private var pendingPacketKey: Long = -1L
+        private var pendingTotalChunks: Int = 0
+        private val receivedChunks = LinkedHashMap<Int, ByteArray>()
+
+        @Volatile
+        var lastSignalLevel: Float = 0f
+            private set
+
+        val chunkProgress: Pair<Int, Int>
+            get() = receivedChunks.size to pendingTotalChunks
+
+        fun reset() {
+            buffer = ShortArray(0)
+            pendingPacketKey = -1L
+            pendingTotalChunks = 0
+            receivedChunks.clear()
+            lastSignalLevel = 0f
+        }
+
+        fun feed(
+            chunk: ShortArray,
+            length: Int = chunk.size,
+            onFrame: (DecodedFrame) -> Unit = {},
+            onPacket: (DecodedPacket) -> Unit = {}
+        ) {
+            if (length <= 0) return
+            val merged = ShortArray(buffer.size + length)
+            buffer.copyInto(merged, 0, 0, buffer.size)
+            chunk.copyInto(merged, buffer.size, 0, length)
+            buffer = merged
+
+            updateSignalLevel(chunk, length)
+
+            val minFrameSymbols = SYNC_SYMBOLS.size + (HEADER_BYTES + CRC_BYTES) * 4
+            val minFrameSamples = minFrameSymbols * SYMBOL_SAMPLES
+            val coarseStep = SYMBOL_SAMPLES / 6 // ~122 samples
+
+            var pos = 0
+            while (pos + minFrameSamples <= buffer.size) {
+                val syncMatch = matchSyncAt(pos)
+                if (syncMatch) {
+                    val refinedPos = refineSyncPosition(pos, coarseStep)
+                    val headerStart = refinedPos + SYNC_SYMBOLS.size * SYMBOL_SAMPLES
+                    val headerEnd = headerStart + HEADER_BYTES * 4 * SYMBOL_SAMPLES
+                    if (headerEnd > buffer.size) {
+                        break // Wait for more samples
+                    }
+                    val header = decodeBytes(headerStart, HEADER_BYTES)
+                    val magic = header[0]
+                    val pType = PacketType.fromCode(header[1])
+                    val pId = header[2].toInt() and 0xFF
+                    val cIdx = header[3].toInt() and 0xFF
+                    val cTotal = header[4].toInt() and 0xFF
+                    val pLen = header[5].toInt() and 0xFF
+
+                    if (magic == FRAME_MAGIC &&
+                        pType != null &&
+                        cTotal in 1..MAX_TOTAL_CHUNKS &&
+                        cIdx in 0 until cTotal &&
+                        pLen in 0..MAX_CHUNK_BYTES
+                    ) {
+                        val bodyBytes = HEADER_BYTES + pLen + CRC_BYTES
+                        val frameEnd = headerStart + bodyBytes * 4 * SYMBOL_SAMPLES
+                        if (frameEnd > buffer.size) {
+                            // Valid header locked — keep buffer from `pos` and wait for remaining PCM
+                            break
+                        }
+                        val fullBody = decodeBytes(headerStart, bodyBytes)
+                        val expectedCrc = crc16Ccitt(fullBody, 0, HEADER_BYTES + pLen)
+                        val receivedCrc = ((fullBody[HEADER_BYTES + pLen].toInt() and 0xFF) shl 8) or
+                            (fullBody[HEADER_BYTES + pLen + 1].toInt() and 0xFF)
+                        if (expectedCrc == receivedCrc) {
+                            val payload = fullBody.copyOfRange(HEADER_BYTES, HEADER_BYTES + pLen)
+                            val frame = DecodedFrame(pType, pId, cIdx, cTotal, payload)
+                            onFrame(frame)
+                            assembleChunk(frame)?.let(onPacket)
+                            pos = frameEnd
+                            continue
+                        }
+                    }
+                }
+                pos += coarseStep
+            }
+
+            if (pos > 0) {
+                val keepFrom = pos.coerceAtMost(buffer.size)
+                buffer = if (keepFrom < buffer.size) {
+                    buffer.copyOfRange(keepFrom, buffer.size)
+                } else {
+                    ShortArray(0)
+                }
+            }
+            // Cap buffer memory (~10 seconds max) if continuous noise never yields a frame
+            val maxBufferSamples = SAMPLE_RATE * 10
+            if (buffer.size > maxBufferSamples) {
+                buffer = buffer.copyOfRange(buffer.size - maxBufferSamples / 2, buffer.size)
+            }
+        }
+
+        private fun assembleChunk(frame: DecodedFrame): DecodedPacket? {
+            if (frame.totalChunks == 1) {
+                return DecodedPacket(frame.type, frame.packetId, frame.payload)
+            }
+            val key = (frame.type.code.toLong() shl 16) or (frame.packetId.toLong() shl 8) or frame.totalChunks.toLong()
+            if (key != pendingPacketKey) {
+                pendingPacketKey = key
+                pendingTotalChunks = frame.totalChunks
+                receivedChunks.clear()
+            }
+            receivedChunks[frame.chunkIndex] = frame.payload
+            if (receivedChunks.size == frame.totalChunks) {
+                val totalLen = (0 until frame.totalChunks).sumOf { receivedChunks[it]?.size ?: 0 }
+                val combined = ByteArray(totalLen)
+                var offset = 0
+                for (i in 0 until frame.totalChunks) {
+                    val part = receivedChunks[i] ?: return null
+                    part.copyInto(combined, offset)
+                    offset += part.size
+                }
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                receivedChunks.clear()
+                return DecodedPacket(frame.type, frame.packetId, combined)
+            }
+            return null
+        }
+
+        private fun matchSyncAt(startPos: Int): Boolean {
+            for (i in SYNC_SYMBOLS.indices) {
+                val symStart = startPos + i * SYMBOL_SAMPLES
+                val det = detectSymbol(symStart)
+                if (det != SYNC_SYMBOLS[i]) return false
+            }
+            return true
+        }
+
+        private fun refineSyncPosition(approxPos: Int, radius: Int): Int {
+            val minP = (approxPos - radius).coerceAtLeast(0)
+            val maxP = (approxPos + radius).coerceAtMost(buffer.size - SYNC_SYMBOLS.size * SYMBOL_SAMPLES)
+            var bestPos = approxPos
+            var bestScore = -1.0
+            var p = minP
+            while (p <= maxP) {
+                var score = 0.0
+                var allMatched = true
+                for (i in SYNC_SYMBOLS.indices) {
+                    val expected = SYNC_SYMBOLS[i]
+                    val mags = goertzelPowers(p + i * SYMBOL_SAMPLES)
+                    var bestIdx = 0
+                    var sum = 0.0
+                    for (t in 0 until 4) {
+                        sum += mags[t]
+                        if (mags[t] > mags[bestIdx]) bestIdx = t
+                    }
+                    if (bestIdx != expected) {
+                        allMatched = false
+                        break
+                    }
+                    score += if (sum > 1e-9) mags[expected] / sum else 0.0
+                }
+                if (allMatched && score > bestScore) {
+                    bestScore = score
+                    bestPos = p
+                }
+                p += 24
+            }
+            return bestPos
+        }
+
+        private fun decodeBytes(startPos: Int, byteCount: Int): ByteArray {
+            val out = ByteArray(byteCount)
+            var pos = startPos
+            for (i in 0 until byteCount) {
+                val s0 = detectSymbol(pos)
+                val s1 = detectSymbol(pos + SYMBOL_SAMPLES)
+                val s2 = detectSymbol(pos + SYMBOL_SAMPLES * 2)
+                val s3 = detectSymbol(pos + SYMBOL_SAMPLES * 3)
+                out[i] = ((s0 shl 6) or (s1 shl 4) or (s2 shl 2) or s3).toByte()
+                pos += SYMBOL_SAMPLES * 4
+            }
+            return out
+        }
+
+        private fun detectSymbol(startPos: Int): Int {
+            val powers = goertzelPowers(startPos)
+            var best = 0
+            for (i in 1 until 4) {
+                if (powers[i] > powers[best]) best = i
+            }
+            return best
+        }
+
+        private fun goertzelPowers(startPos: Int): DoubleArray {
+            val powers = DoubleArray(4)
+            val end = startPos + SYMBOL_SAMPLES
+            for (t in 0 until 4) {
+                val c = coeffs[t]
+                var sPrev = 0.0
+                var sPrev2 = 0.0
+                var idx = startPos
+                while (idx < end) {
+                    val x = buffer[idx].toDouble()
+                    val s = x + c * sPrev - sPrev2
+                    sPrev2 = sPrev
+                    sPrev = s
+                    idx++
+                }
+                powers[t] = sPrev2 * sPrev2 + sPrev * sPrev - c * sPrev * sPrev2
+            }
+            return powers
+        }
+
+        private fun updateSignalLevel(chunk: ShortArray, length: Int) {
+            if (length < SYMBOL_SAMPLES) return
+            val offset = length - SYMBOL_SAMPLES
+            var maxTone = 0.0
+            for (t in 0 until 4) {
+                val c = coeffs[t]
+                var sPrev = 0.0
+                var sPrev2 = 0.0
+                var idx = offset
+                val end = offset + SYMBOL_SAMPLES
+                while (idx < end) {
+                    val x = chunk[idx].toDouble() / 32768.0
+                    val s = x + c * sPrev - sPrev2
+                    sPrev2 = sPrev
+                    sPrev = s
+                    idx++
+                }
+                val mag = sqrt((sPrev2 * sPrev2 + sPrev * sPrev - c * sPrev * sPrev2).coerceAtLeast(0.0)) / (SYMBOL_SAMPLES / 2.0)
+                if (mag > maxTone) maxTone = mag
+            }
+            // Boost slightly for visual meter clarity and smooth
+            val normalized = (maxTone * 2.5).toFloat().coerceIn(0f, 1f)
+            lastSignalLevel = lastSignalLevel * 0.4f + normalized * 0.6f
+        }
+    }
+}

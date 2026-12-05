@@ -650,3 +650,107 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
     aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
   );
 });
+
+test("Room quick sportsmanship reactions: allowlisted presets succeed in active and FINISHED rooms; invalid/outsider denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+
+  const aliceMember = { uid: ALICE_UID, peerId: "peer_alice_hex", displayName: "Alice", ready: true };
+  const bobMember = { uid: BOB_UID, peerId: "peer_bob_hex", displayName: "Bob", ready: true };
+  const roomAlice = aliceDb.collection("rooms").doc("room_react");
+  const roomBob = bobDb.collection("rooms").doc("room_react");
+
+  await assertSucceeds(roomAlice.set(buildRoomCreate(ALICE_UID, "R3C7PQ")));
+  await assertSucceeds(
+    roomBob.update({
+      memberUids: [ALICE_UID, BOB_UID],
+      members: [aliceMember, bobMember],
+      updatedAt: pastTimestamp(3000),
+    })
+  );
+  await assertSucceeds(
+    roomAlice.update({
+      status: "IN_PROGRESS",
+      matchId: "match_r1",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 0,
+      scoresSummary: "Alice: 0 • Bob: 0",
+      updatedAt: pastTimestamp(2500),
+    })
+  );
+
+  const validReaction = {
+    senderUid: ALICE_UID,
+    senderPeerId: "peer_alice_hex",
+    targetPeerId: "",
+    messageType: "reaction",
+    clientSeq: 1001,
+    memberUids: [ALICE_UID, BOB_UID],
+    payload: {
+      reactionId: "NICE_PLAY",
+      senderName: "Alice",
+    },
+    createdAt: pastTimestamp(1500),
+  };
+
+  // Allowed while IN_PROGRESS
+  await assertSucceeds(roomAlice.collection("messages").doc("react_1").set(validReaction));
+
+  // Unlisted / free-text reaction payload denied
+  await assertFails(
+    roomAlice.collection("messages").doc("react_bad").set({
+      ...validReaction,
+      payload: { reactionId: "FREE_TEXT_SPAM", senderName: "Alice" },
+    })
+  );
+  await assertFails(
+    roomAlice.collection("messages").doc("react_extra").set({
+      ...validReaction,
+      payload: { reactionId: "NICE_PLAY", senderName: "Alice", text: "custom" },
+    })
+  );
+
+  // Mark room FINISHED
+  await assertSucceeds(
+    roomBob.update({
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      turnNumber: 12,
+      scoresSummary: "Alice: 180 • Bob: 195",
+      updatedAt: pastTimestamp(1200),
+    })
+  );
+
+  // Post-game sportsmanship reaction ("GOOD_GAME") succeeds even when FINISHED
+  await assertSucceeds(
+    roomBob.collection("messages").doc("react_gg").set({
+      ...validReaction,
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      payload: { reactionId: "GOOD_GAME", senderName: "Bob" },
+      createdAt: pastTimestamp(900),
+    })
+  );
+
+  // Regular protocol message still blocked once FINISHED
+  await assertFails(
+    roomAlice.collection("messages").doc("turn_after_end").set({
+      ...validReaction,
+      messageType: "turn",
+      payload: { t: "turn" },
+    })
+  );
+
+  // Outsider Charlie denied
+  await assertFails(
+    charlieDb.collection("rooms").doc("room_react").collection("messages").doc("react_c").set({
+      ...validReaction,
+      senderUid: CHARLIE_UID,
+      payload: { reactionId: "GOOD_GAME", senderName: "Charlie" },
+    })
+  );
+});
+

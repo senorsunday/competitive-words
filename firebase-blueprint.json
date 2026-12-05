@@ -298,9 +298,10 @@
             "resign",
             "ov_prop",
             "ov_vote",
-            "end_reveal"
+            "end_reveal",
+            "reaction"
           ],
-          "description": "Wire protocol message type."
+          "description": "Wire protocol message type or safe sportsmanship reaction."
         },
         "clientSeq": {
           "type": "integer",

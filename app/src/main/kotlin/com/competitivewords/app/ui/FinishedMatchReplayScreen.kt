@@ -96,6 +96,7 @@ fun FinishedMatchBoardScreen(
     accessibility: AccessibilitySettings,
     onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
     onBranchFromHere: ((entry: MatchHistoryEntry, board: Board, scores: Map<Int, Int>, turnNumber: Int) -> Unit)? = null,
+    onCloudRematch: ((MatchHistoryEntry) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     if (entry == null) {
@@ -152,9 +153,15 @@ fun FinishedMatchBoardScreen(
     val defaultScale = if (board != null && board.width > 20) 1.5f else 1f
     var scale by remember(entry.matchId) { mutableFloatStateOf(defaultScale) }
     var pan by remember(entry.matchId) { mutableStateOf(Offset.Zero) }
+    val analytics = remember(replayFrames) {
+        MatchReplay.computeAnalytics(replayFrames, focusSeatIndex = 0)
+    }
+    var showHeatmap by remember(entry.matchId) { mutableStateOf(false) }
+    var showMomentumSheet by remember(entry.matchId) { mutableStateOf(false) }
     var showMinimap by remember(entry.matchId) { mutableStateOf(board != null && (board.width > 20 || board.height > 20)) }
     var showTurnLog by remember { mutableStateOf(false) }
     var showMissedPlaysSheet by remember { mutableStateOf(false) }
+    var showExportDialog by remember(entry.matchId) { mutableStateOf(false) }
     var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
     val topScore = displayedScores.values.maxOrNull() ?: 0
@@ -349,6 +356,8 @@ fun FinishedMatchBoardScreen(
                         pan = pan,
                         lastPlayTurn = activeFrame?.highlightedTurnNumber,
                         coachGhostTiles = coachGhostTiles,
+                        mysteryBonusSquares = false,
+                        heatmapScores = if (showHeatmap) analytics.squareScoreHeatmap else emptyMap(),
                         onTransform = { zoomDelta, panDelta ->
                             val nextScale = (scale * zoomDelta).coerceIn(1f, 8f)
                             scale = nextScale
@@ -473,7 +482,24 @@ fun FinishedMatchBoardScreen(
                     }
                 },
                 actions = {
-                    if (entry.canReplaySameTiles && onReplaySameTiles != null) {
+                    if (analytics.squareScoreHeatmap.isNotEmpty()) {
+                        FilterChip(
+                            selected = showHeatmap,
+                            onClick = { showHeatmap = !showHeatmap },
+                            label = { Text(tr(R.string.replay_heatmap_btn), maxLines = 1) },
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .testTag("replay_heatmap_toggle_btn")
+                        )
+                    }
+                    if (entry.cloudRoomId != null && onCloudRematch != null) {
+                        IconButton(
+                            onClick = { onCloudRematch(entry) },
+                            modifier = Modifier.size(48.dp).testTag("replay_cloud_rematch_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, tr(R.string.replay_cloud_rematch_btn))
+                        }
+                    } else if (entry.canReplaySameTiles && onReplaySameTiles != null) {
                         IconButton(
                             onClick = { onReplaySameTiles(entry) },
                             modifier = Modifier.size(48.dp)
@@ -481,7 +507,24 @@ fun FinishedMatchBoardScreen(
                             Icon(AppIcons.Replay, tr(R.string.replay_same_tiles_btn))
                         }
                     }
-                    IconButton(onClick = { shareMatchSummary() }, modifier = Modifier.size(48.dp)) {
+                    IconButton(
+                        onClick = {
+                            ShareCardRenderer.shareMatchHistoryCard(
+                                context = context,
+                                entry = entry,
+                                boardTheme = accessibility.boardTheme,
+                                tileTheme = accessibility.tileTheme,
+                                suitEmblem = accessibility.playerSuitEmblem.ifBlank { null }
+                            )
+                        },
+                        modifier = Modifier.size(48.dp).testTag("replay_share_png_btn")
+                    ) {
+                        Icon(AppIcons.Image, tr(R.string.share_card_image_btn))
+                    }
+                    IconButton(
+                        onClick = { showExportDialog = true },
+                        modifier = Modifier.size(48.dp).testTag("replay_export_share_btn")
+                    ) {
                         Icon(Icons.Default.Share, tr(R.string.finished_share_btn))
                     }
                     if (entry.turnSummaries.isNotEmpty()) {
@@ -544,6 +587,18 @@ fun FinishedMatchBoardScreen(
                             if (entry.endReason.isNotBlank()) "$bestSummary\n${entry.endReason}" else bestSummary,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (analytics.momentumPoints.size > 1) {
+                            HorizontalDivider()
+                            MomentumGraphCard(
+                                analytics = analytics,
+                                currentStep = replayStep,
+                                onJumpToStep = { targetStep ->
+                                    isAutoPlaying = false
+                                    activeCoachGhost = null
+                                    replayStep = targetStep.coerceIn(0, replayFrames.lastIndex)
+                                }
+                            )
+                        }
                         if (entry.missedPlays.isNotEmpty()) {
                             HorizontalDivider()
                             MissedPlaysReplayCard(
@@ -609,6 +664,14 @@ fun FinishedMatchBoardScreen(
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
                                 )
+                                if (analytics.momentumPoints.size > 1) {
+                                    TextButton(
+                                        onClick = { showMomentumSheet = !showMomentumSheet },
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("replay_momentum_toggle_btn")
+                                    ) {
+                                        Text(tr(R.string.replay_momentum_title), maxLines = 1)
+                                    }
+                                }
                                 if (entry.missedPlays.isNotEmpty()) {
                                     TextButton(
                                         onClick = { showMissedPlaysSheet = !showMissedPlaysSheet },
@@ -619,6 +682,17 @@ fun FinishedMatchBoardScreen(
                                         Text(tr(R.string.match_coach_top_missed_short, entry.missedPlays.size))
                                     }
                                 }
+                            }
+                            if (showMomentumSheet && analytics.momentumPoints.size > 1) {
+                                MomentumGraphCard(
+                                    analytics = analytics,
+                                    currentStep = replayStep,
+                                    onJumpToStep = { targetStep ->
+                                        isAutoPlaying = false
+                                        activeCoachGhost = null
+                                        replayStep = targetStep.coerceIn(0, replayFrames.lastIndex)
+                                    }
+                                )
                             }
                             if (showMissedPlaysSheet && entry.missedPlays.isNotEmpty()) {
                                 MissedPlaysReplayCard(
@@ -658,6 +732,145 @@ fun FinishedMatchBoardScreen(
             onDismiss = { inspectedTile = null }
         )
     }
+
+    if (showExportDialog) {
+        ReplayExportDialog(
+            entry = entry,
+            onDismiss = { showExportDialog = false },
+            onShareImageCard = {
+                ShareCardRenderer.shareMatchHistoryCard(
+                    context = context,
+                    entry = entry,
+                    boardTheme = accessibility.boardTheme,
+                    tileTheme = accessibility.tileTheme,
+                    suitEmblem = accessibility.playerSuitEmblem.ifBlank { null }
+                )
+            },
+            onShareTextSummary = { shareMatchSummary() }
+        )
+    }
+}
+
+@Composable
+private fun MomentumGraphCard(
+    analytics: MatchReplay.ReplayAnalytics,
+    currentStep: Int,
+    onJumpToStep: (Int) -> Unit
+) {
+    val points = analytics.momentumPoints
+    if (points.size <= 1) return
+    val swing = analytics.biggestSwingPoint
+    val positiveColor = MaterialTheme.colorScheme.primary
+    val negativeColor = MaterialTheme.colorScheme.error
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val highlightColor = MaterialTheme.colorScheme.tertiary
+
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("replay_momentum_graph_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = tr(R.string.replay_momentum_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (swing != null) {
+                    Text(
+                        text = tr(R.string.replay_momentum_swing_label, swing.turnNumber, swing.scoreDelta),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = highlightColor
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clickable {
+                        if (swing != null) onJumpToStep(swing.stepIndex)
+                    }
+                    .pointerInput(points) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val idx = (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                            onJumpToStep(points[idx].stepIndex)
+                        }
+                    }
+            ) {
+                val maxAbs = points.maxOfOrNull { abs(it.lead) }?.coerceAtLeast(10) ?: 10
+                val padX = 12f
+                val padY = 12f
+                val w = (size.width - padX * 2f).coerceAtLeast(1f)
+                val h = (size.height - padY * 2f).coerceAtLeast(1f)
+                val midY = padY + h / 2f
+
+                // Zero baseline
+                drawLine(
+                    color = gridColor,
+                    start = Offset(padX, midY),
+                    end = Offset(padX + w, midY),
+                    strokeWidth = 2f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                )
+
+                val coords = points.mapIndexed { idx, pt ->
+                    val x = padX + (idx.toFloat() / (points.size - 1).coerceAtLeast(1)) * w
+                    val y = midY - (pt.lead.toFloat() / maxAbs.toFloat()) * (h * 0.44f)
+                    Offset(x, y)
+                }
+
+                for (i in 0 until coords.lastIndex) {
+                    val segColor = if (points[i + 1].lead >= 0) positiveColor else negativeColor
+                    drawLine(
+                        color = segColor,
+                        start = coords[i],
+                        end = coords[i + 1],
+                        strokeWidth = 5f,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Current step marker
+                val curIdx = points.indexOfFirst { it.stepIndex == currentStep }.takeIf { it >= 0 }
+                if (curIdx != null) {
+                    drawCircle(
+                        color = positiveColor,
+                        radius = 7f,
+                        center = coords[curIdx]
+                    )
+                }
+
+                // Biggest swing marker
+                if (swing != null) {
+                    val sIdx = points.indexOfFirst { it.stepIndex == swing.stepIndex }
+                    if (sIdx >= 0) {
+                        drawCircle(
+                            color = highlightColor,
+                            radius = 9f,
+                            center = coords[sIdx],
+                            style = Stroke(width = 3.5f)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = tr(R.string.replay_momentum_tap_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
@@ -666,6 +879,7 @@ private fun MissedPlaysReplayCard(
     activeTurnNumber: Int? = null,
     onSelectMissedPlay: (MatchCoach.MissedPlayHighlight) -> Unit
 ) {
+    val res = LocalAppResources.current
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         shape = RoundedCornerShape(12.dp),
@@ -704,18 +918,36 @@ private fun MissedPlaysReplayCard(
                         .testTag("replay_missed_play_turn_${mp.turnNumber}")
                         .clickable { onSelectMissedPlay(mp) }
                 ) {
-                    Text(
-                        text = tr(
-                            R.string.match_coach_missed_play,
-                            mp.turnNumber,
-                            mp.bestWords.joinToString(" + "),
-                            mp.bestScore,
-                            mp.pointsMissed
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = tr(
+                                R.string.match_coach_missed_play,
+                                mp.turnNumber,
+                                mp.bestWords.joinToString(" + "),
+                                mp.bestScore,
+                                mp.pointsMissed
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                        val leaveCode = mp.leaveReasonCode
+                        if (leaveCode != null) {
+                            val leaveReason = AppLocalization.leaveReasonLabel(res, leaveCode, mp.keptLeaveSymbols)
+                            val sign = if (mp.leaveEquity >= 0.0) "+" else ""
+                            Text(
+                                text = tr(
+                                    R.string.coach_leave_summary_line,
+                                    leaveReason,
+                                    "$sign${String.format("%.1f", mp.leaveEquity)}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }

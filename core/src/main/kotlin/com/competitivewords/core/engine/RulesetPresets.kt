@@ -3,7 +3,9 @@ package com.competitivewords.core.engine
 import com.competitivewords.core.model.BoardTopology
 import com.competitivewords.core.model.BonusLayoutKind
 import com.competitivewords.core.model.BonusLayoutSpec
+import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.ChallengePolicy
+import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.LexiconRef
 import com.competitivewords.core.model.MatchClockConfig
 import com.competitivewords.core.model.MatchClockMode
@@ -24,7 +26,9 @@ object RulesetPresets {
         TOURNAMENT("preset-tournament-15x15"),
         BILINGUAL_EN_ES("preset-bilingual-en-es"),
         FOUR_WAY_WORDS("preset-four-way-15x15"),
-        MIRROR_PALINDROMES("preset-mirror-palindromes-15x15")
+        MIRROR_PALINDROMES("preset-mirror-palindromes-15x15"),
+        CROSSWORD_ISLANDS("preset-crossword-islands-15x15"),
+        MYSTERY_BONUSES("preset-mystery-bonuses-15x15")
     }
 
     data class PresetDescriptor(
@@ -186,6 +190,49 @@ object RulesetPresets {
                     allowReverseVertical = true,
                     doubleBidirectionalWords = true,
                     triplePalindromeWords = true
+                )
+            ),
+            PresetDescriptor(
+                id = PresetId.CROSSWORD_ISLANDS,
+                ruleset = Ruleset(
+                    id = PresetId.CROSSWORD_ISLANDS.rulesetId,
+                    name = "Crossword Islands 15×15",
+                    boardWidth = 15,
+                    boardHeight = 15,
+                    topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+                    bonusLayout = BonusLayoutSpec(
+                        kind = BonusLayoutKind.SCALED_CLASSIC,
+                        seed = 6600L,
+                        customOverrides = buildMap {
+                            val blocks = listOf(
+                                Coord(4, 4), Coord(10, 4), Coord(4, 10), Coord(10, 10),
+                                Coord(7, 2), Coord(7, 12), Coord(2, 7), Coord(12, 7),
+                                Coord(3, 5), Coord(11, 5), Coord(3, 9), Coord(11, 9),
+                                Coord(5, 3), Coord(9, 3), Coord(5, 11), Coord(9, 11)
+                            )
+                            for (c in blocks) put(c, BonusSquareType.BLOCKED)
+                        }
+                    ),
+                    rackSize = 7,
+                    fullRackBonus = 50,
+                    languageCodes = listOf("en"),
+                    lexiconRefs = enLex
+                )
+            ),
+            PresetDescriptor(
+                id = PresetId.MYSTERY_BONUSES,
+                ruleset = Ruleset(
+                    id = PresetId.MYSTERY_BONUSES.rulesetId,
+                    name = "Mystery Bonuses 15×15",
+                    boardWidth = 15,
+                    boardHeight = 15,
+                    topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+                    bonusLayout = BonusLayoutSpec(BonusLayoutKind.SYMMETRIC_RANDOM, seed = 7700L),
+                    rackSize = 7,
+                    fullRackBonus = 50,
+                    languageCodes = listOf("en"),
+                    lexiconRefs = enLex,
+                    mysteryBonusSquares = true
                 )
             )
         )

@@ -29,7 +29,8 @@ data class NetworkSettings(
     ),
     val turnUrl: String = "",
     val turnUsername: String = "",
-    val turnCredential: String = ""
+    val turnCredential: String = "",
+    val autoImportMessageTurns: Boolean = false
 )
 
 /**

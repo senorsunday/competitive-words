@@ -75,6 +75,7 @@ fun RulesetEditorScreen(
     var doubleBidirectional by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.doubleBidirectionalWords) }
     var triplePalindrome by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.triplePalindromeWords) }
     var allowStealBlank by remember(initial.id) { mutableStateOf(initial.allowStealBlank) }
+    var mysteryBonusSquares by remember(initial.id) { mutableStateOf(initial.mysteryBonusSquares) }
     val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
@@ -165,6 +166,7 @@ fun RulesetEditorScreen(
         doubleBidirectional = imported.hasOppositeDirections && imported.doubleBidirectionalWords
         triplePalindrome = imported.hasOppositeDirections && imported.triplePalindromeWords
         allowStealBlank = imported.allowStealBlank
+        mysteryBonusSquares = imported.mysteryBonusSquares
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
         seed = imported.bonusLayout.seed
@@ -231,7 +233,8 @@ fun RulesetEditorScreen(
             allowReverseVertical = allowReverseV,
             doubleBidirectionalWords = hasOppositeDirs && doubleBidirectional,
             triplePalindromeWords = hasOppositeDirs && triplePalindrome,
-            allowStealBlank = allowStealBlank
+            allowStealBlank = allowStealBlank,
+            mysteryBonusSquares = mysteryBonusSquares
         )
     }
 
@@ -371,6 +374,7 @@ fun RulesetEditorScreen(
                             if (hasOppositeDirs && doubleBidirectional) append(" • ↔×2")
                             if (hasOppositeDirs && triplePalindrome) append(" • ×3")
                             if (allowStealBlank) append(" • ⇄")
+                            if (mysteryBonusSquares) append(" • ?")
                         }
                         Text(
                             text = "${width}×${height} • $topologyText$reverseSuffix",
@@ -658,6 +662,37 @@ fun RulesetEditorScreen(
                             modifier = Modifier.testTag("ruleset_steal_blank_switch")
                         )
                     }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.ruleset_mystery_bonuses_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.ruleset_mystery_bonuses_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = mysteryBonusSquares,
+                            onCheckedChange = { mysteryBonusSquares = it },
+                            modifier = Modifier.testTag("ruleset_mystery_bonus_switch")
+                        )
+                    }
                 }
             }
 
@@ -809,6 +844,7 @@ fun RulesetEditorScreen(
                                     BonusSquareType.TRIPLE_LETTER to "3L",
                                     BonusSquareType.DOUBLE_WORD to "2W",
                                     BonusSquareType.TRIPLE_WORD to "3W",
+                                    BonusSquareType.BLOCKED to "■ ${tr(R.string.ruleset_painter_block)}",
                                     BonusSquareType.NONE to tr(R.string.ruleset_painter_erase)
                                 )
                                 for ((brush, label) in brushes) {

@@ -264,6 +264,23 @@ fun DailyPuzzleScreen(
                                 Text(tr(R.string.daily_puzzle_try_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        FilledTonalButton(
+                            onClick = {
+                                ShareCardRenderer.shareDailyPuzzleCard(
+                                    context = context,
+                                    spec = spec,
+                                    attempt = attempt,
+                                    boardTheme = uiState.accessibilitySettings.boardTheme,
+                                    tileTheme = tileTheme,
+                                    suitEmblem = uiState.accessibilitySettings.playerSuitEmblem.ifBlank { null }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("daily_puzzle_share_png_btn")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.share_card_image_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             } else {

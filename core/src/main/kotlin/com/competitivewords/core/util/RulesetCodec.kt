@@ -9,17 +9,246 @@ import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /**
- * Pure-Kotlin, zero-dependency compact share-code codec for [Ruleset] export/import and QR sharing (Issue #19).
+ * Pure-Kotlin, zero-dependency compact share-code codec for [Ruleset] export/import and QR/NFC sharing.
  *
- * Wire format: `CW1:<base64url(raw-deflate(utf8-key-value-lines))>`
- * Typical custom rulesets compress to ~55–95 characters, fitting easily into a Version 4–6 QR code.
+ * - Current v2 wire format (Protocol Buffers v3): `CW2:<base64url(raw-deflate(protobuf-bytes))>`
+ * - Legacy v1 wire format (key-value text):       `CW1:<base64url(raw-deflate(utf8-key-value-lines))>`
+ *
+ * Both `CW2:` (forward-compatible proto3 with unknown-field skipping) and legacy `CW1:` decode
+ * transparently so shared codes never break across app versions.
  */
 object RulesetCodec {
 
-    private const val PREFIX = "CW1:"
+    const val PREFIX_V2 = "CW2:"
+    const val PREFIX_V1 = "CW1:"
+    const val PREFIX = PREFIX_V2
     private const val MAX_DECOMPRESSED_BYTES = 128 * 1024
 
+    private const val FLAG_FREE_PLAY = 1 shl 0
+    private const val FLAG_OVERRIDE_LOCK = 1 shl 1
+    private const val FLAG_REV_H = 1 shl 2
+    private const val FLAG_REV_V = 1 shl 3
+    private const val FLAG_BIDIR = 1 shl 4
+    private const val FLAG_PALINDROME = 1 shl 5
+    private const val FLAG_STEAL_BLANK = 1 shl 6
+    private const val FLAG_MYSTERY_BONUS = 1 shl 7
+
     fun encode(ruleset: Ruleset): String {
+        val protoBytes = encodeProtoBytes(ruleset)
+        val compressed = deflateRaw(protoBytes)
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
+        return PREFIX_V2 + encoded
+    }
+
+    fun encodeProtoBytes(ruleset: Ruleset): ByteArray = ProtoWire.encode {
+        writeString(1, Ruleset.sanitizeName(ruleset.name))
+        writeUInt32(2, ruleset.boardWidth)
+        writeUInt32(3, ruleset.boardHeight)
+        writeBool(4, ruleset.topology.wrapHorizontal)
+        writeBool(5, ruleset.topology.wrapVertical)
+        writeUInt32(6, ruleset.bonusLayout.kind.ordinal)
+        if (ruleset.bonusLayout.kind == BonusLayoutKind.REPEATING_GEOMETRIC) {
+            writeUInt32(7, ruleset.bonusLayout.geometricPattern.ordinal)
+        }
+        if (ruleset.bonusLayout.seed != 42L) {
+            writeSInt64(8, ruleset.bonusLayout.seed)
+        }
+        for ((coord, bonus) in ruleset.bonusLayout.customOverrides.entries
+            .sortedWith(compareBy<Map.Entry<Coord, BonusSquareType>> { it.key.y }.thenBy { it.key.x })
+        ) {
+            writeMessage(9) {
+                writeUInt32(1, coord.x)
+                writeUInt32(2, coord.y)
+                writeUInt32(3, bonus.ordinal)
+            }
+        }
+        for (lang in ruleset.languageCodes) {
+            writeString(10, lang)
+        }
+        writeBool(11, !ruleset.splitDigraphsInMixedLanguage)
+        writeBool(12, !ruleset.autoScaleTileBag)
+        if (!ruleset.autoScaleTileBag) {
+            ruleset.targetTileBagSize?.let { writeUInt32(13, it) }
+        }
+        if (ruleset.rackSize != 7) writeUInt32(14, ruleset.rackSize)
+        if (ruleset.fullRackBonus != 50) writeUInt32(15, ruleset.fullRackBonus, omitIfDefault = false)
+        if (ruleset.minBagSizeForSwap != 7) writeUInt32(16, ruleset.minBagSizeForSwap)
+        if (ruleset.matchClock.mode != MatchClockMode.NONE) {
+            writeUInt32(17, ruleset.matchClock.mode.ordinal)
+            writeUInt32(18, ruleset.matchClock.perTurnSeconds)
+            writeUInt32(19, ruleset.matchClock.chessTotalSeconds)
+            writeUInt32(20, ruleset.matchClock.overtimePolicy.ordinal)
+        }
+        var flags = 0
+        if (ruleset.freePlayHonorRules) flags = flags or FLAG_FREE_PLAY
+        if (ruleset.overrideLock) flags = flags or FLAG_OVERRIDE_LOCK
+        if (ruleset.allowReverseHorizontal) flags = flags or FLAG_REV_H
+        if (ruleset.allowReverseVertical) flags = flags or FLAG_REV_V
+        if (ruleset.hasOppositeDirections && ruleset.doubleBidirectionalWords) flags = flags or FLAG_BIDIR
+        if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) flags = flags or FLAG_PALINDROME
+        if (ruleset.allowStealBlank) flags = flags or FLAG_STEAL_BLANK
+        if (ruleset.mysteryBonusSquares) flags = flags or FLAG_MYSTERY_BONUS
+        writeUInt32(21, flags)
+        writeUInt32(22, ruleset.challengePolicy.ordinal)
+        for (w in ruleset.wordOverrides.addedWords.sorted()) {
+            writeString(23, w)
+        }
+        for (w in ruleset.wordOverrides.bannedWords.sorted()) {
+            writeString(24, w)
+        }
+    }
+
+    fun decodeProtoBytes(bytes: ByteArray, newId: String = UUID.randomUUID().toString()): Ruleset {
+        val reader = ProtoWire.ProtoReader(bytes)
+        var rawName = ""
+        var w = 15
+        var h = 15
+        var wrapH = false
+        var wrapV = false
+        var bonusKind = BonusLayoutKind.SCALED_CLASSIC
+        var geoPattern = GeometricPattern.RINGS
+        var seed = 42L
+        val customOverrides = LinkedHashMap<Coord, BonusSquareType>()
+        val langs = ArrayList<String>()
+        var keepDigraphsUnsplit = false
+        var disableAutoScale = false
+        var targetBag: Int? = null
+        var rackSize = 7
+        var fullRackBonus = 50
+        var minSwap = 7
+        var clockMode = MatchClockMode.NONE
+        var perTurnSec = 90
+        var chessTotalSec = 900
+        var overtimePolicy = ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
+        var flags = 0
+        var challengePolicy = ChallengePolicy.NONE
+        val addedWords = LinkedHashSet<String>()
+        val bannedWords = LinkedHashSet<String>()
+
+        val bonusKinds = BonusLayoutKind.entries
+        val geoPatterns = GeometricPattern.entries
+        val bonusTypes = BonusSquareType.entries
+        val clockModes = MatchClockMode.entries
+        val overtimePolicies = ChessOvertimePolicy.entries
+        val challengePolicies = ChallengePolicy.entries
+
+        while (reader.hasRemaining()) {
+            val tag = reader.readTag()
+            val field = reader.fieldNumber(tag)
+            val wire = reader.wireType(tag)
+            when (field) {
+                1 -> rawName = reader.readString()
+                2 -> w = reader.readUInt32().coerceIn(4, 100)
+                3 -> h = reader.readUInt32().coerceIn(4, 100)
+                4 -> wrapH = reader.readBool()
+                5 -> wrapV = reader.readBool()
+                6 -> bonusKind = bonusKinds.getOrElse(reader.readUInt32()) { BonusLayoutKind.SCALED_CLASSIC }
+                7 -> geoPattern = geoPatterns.getOrElse(reader.readUInt32()) { GeometricPattern.RINGS }
+                8 -> seed = reader.readSInt64()
+                9 -> {
+                    val sub = reader.readSubMessage()
+                    var cx = 0
+                    var cy = 0
+                    var bt = BonusSquareType.NONE
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        when (sub.fieldNumber(st)) {
+                            1 -> cx = sub.readUInt32()
+                            2 -> cy = sub.readUInt32()
+                            3 -> bt = bonusTypes.getOrElse(sub.readUInt32()) { BonusSquareType.NONE }
+                            else -> sub.skipField(sub.wireType(st))
+                        }
+                    }
+                    customOverrides[Coord(cx, cy)] = bt
+                }
+                10 -> reader.readString().trim().takeIf { it.isNotEmpty() }?.let { langs += it }
+                11 -> keepDigraphsUnsplit = reader.readBool()
+                12 -> disableAutoScale = reader.readBool()
+                13 -> targetBag = reader.readUInt32().coerceIn(12, 10_000)
+                14 -> rackSize = reader.readUInt32().coerceIn(3, 12)
+                15 -> fullRackBonus = reader.readUInt32().coerceAtLeast(0)
+                16 -> minSwap = reader.readUInt32().coerceAtLeast(1)
+                17 -> clockMode = clockModes.getOrElse(reader.readUInt32()) { MatchClockMode.NONE }
+                18 -> perTurnSec = reader.readUInt32().coerceIn(15, 300)
+                19 -> chessTotalSec = reader.readUInt32().coerceIn(60, 7200)
+                20 -> overtimePolicy = overtimePolicies.getOrElse(reader.readUInt32()) { ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE }
+                21 -> flags = reader.readUInt32()
+                22 -> challengePolicy = challengePolicies.getOrElse(reader.readUInt32()) { ChallengePolicy.NONE }
+                23 -> reader.readString().trim().uppercase().takeIf { it.length >= 2 }?.let { addedWords += it }
+                24 -> reader.readString().trim().uppercase().takeIf { it.length >= 2 }?.let { bannedWords += it }
+                else -> reader.skipField(wire)
+            }
+        }
+
+        val finalOverrides = customOverrides.filterKeys { it.x in 0 until w && it.y in 0 until h }
+        val finalLangs = langs.ifEmpty { listOf("en") }
+        val topology = BoardTopology(wrapHorizontal = wrapH, wrapVertical = wrapV)
+        val allowRevH = (flags and FLAG_REV_H) != 0
+        val allowRevV = (flags and FLAG_REV_V) != 0
+        val hasOpp = allowRevH || allowRevV
+        val cleanName = Ruleset.sanitizeName(rawName).ifBlank {
+            Ruleset.autoGeneratedName(w, h, topology, bonusKind, finalLangs)
+        }
+        val autoScaleBag = !disableAutoScale
+        return Ruleset(
+            id = newId,
+            name = cleanName,
+            boardWidth = w,
+            boardHeight = h,
+            topology = topology,
+            bonusLayout = BonusLayoutSpec(
+                kind = bonusKind,
+                geometricPattern = geoPattern,
+                seed = seed,
+                customOverrides = finalOverrides
+            ),
+            languageCodes = finalLangs,
+            splitDigraphsInMixedLanguage = !keepDigraphsUnsplit,
+            autoScaleTileBag = autoScaleBag,
+            targetTileBagSize = if (autoScaleBag) null else targetBag,
+            rackSize = rackSize,
+            fullRackBonus = fullRackBonus,
+            minBagSizeForSwap = minSwap,
+            matchClock = MatchClockConfig(
+                mode = clockMode,
+                perTurnSeconds = perTurnSec,
+                chessTotalSeconds = chessTotalSec,
+                overtimePolicy = overtimePolicy
+            ),
+            wordOverrides = WordOverrideList(
+                id = "imported-$newId",
+                name = "Imported Overrides",
+                addedWords = addedWords,
+                bannedWords = bannedWords
+            ),
+            overrideLock = (flags and FLAG_OVERRIDE_LOCK) != 0,
+            freePlayHonorRules = (flags and FLAG_FREE_PLAY) != 0,
+            challengePolicy = challengePolicy,
+            allowReverseHorizontal = allowRevH,
+            allowReverseVertical = allowRevV,
+            doubleBidirectionalWords = hasOpp && (flags and FLAG_BIDIR) != 0,
+            triplePalindromeWords = hasOpp && (flags and FLAG_PALINDROME) != 0,
+            allowStealBlank = (flags and FLAG_STEAL_BLANK) != 0,
+            mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0
+        )
+    }
+
+    fun decode(shareCode: String, newId: String = UUID.randomUUID().toString()): Ruleset {
+        val trimmed = shareCode.trim()
+        return when {
+            trimmed.startsWith(PREFIX_V2) -> {
+                val payload = trimmed.removePrefix(PREFIX_V2).replace("\\s+".toRegex(), "")
+                val compressed = Base64.getUrlDecoder().decode(payload)
+                val raw = inflateRaw(compressed)
+                decodeProtoBytes(raw, newId)
+            }
+            trimmed.startsWith(PREFIX_V1) -> decodeLegacyV1(trimmed, newId)
+            else -> throw IllegalArgumentException("Ruleset share code must start with $PREFIX_V2 or $PREFIX_V1")
+        }
+    }
+
+    /** Legacy v1 encoder retained for cross-version compatibility testing. */
+    internal fun encodeLegacyV1(ruleset: Ruleset): String {
         val sb = StringBuilder()
         fun add(k: String, v: String) {
             sb.append(k).append('=').append(escapeValue(v)).append('\n')
@@ -66,6 +295,7 @@ object RulesetCodec {
         if (ruleset.hasOppositeDirections && ruleset.doubleBidirectionalWords) add("bd", "1")
         if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) add("pt", "1")
         if (ruleset.allowStealBlank) add("sb", "1")
+        if (ruleset.mysteryBonusSquares) add("mb", "1")
         if (ruleset.wordOverrides.addedWords.isNotEmpty()) {
             add("aw", ruleset.wordOverrides.addedWords.sorted().joinToString(","))
         }
@@ -76,13 +306,11 @@ object RulesetCodec {
         val raw = sb.toString().toByteArray(StandardCharsets.UTF_8)
         val compressed = deflateRaw(raw)
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
-        return PREFIX + encoded
+        return PREFIX_V1 + encoded
     }
 
-    fun decode(shareCode: String, newId: String = UUID.randomUUID().toString()): Ruleset {
-        val trimmed = shareCode.trim()
-        require(trimmed.startsWith(PREFIX)) { "Ruleset share code must start with $PREFIX" }
-        val payload = trimmed.removePrefix(PREFIX).replace("\\s+".toRegex(), "")
+    private fun decodeLegacyV1(trimmed: String, newId: String): Ruleset {
+        val payload = trimmed.removePrefix(PREFIX_V1).replace("\\s+".toRegex(), "")
         val compressed = Base64.getUrlDecoder().decode(payload)
         val raw = inflateRaw(compressed)
         val text = String(raw, StandardCharsets.UTF_8)
@@ -102,13 +330,13 @@ object RulesetCodec {
         val wrapV = topoStr.getOrNull(1) == '1'
         val topology = BoardTopology(wrapHorizontal = wrapH, wrapVertical = wrapV)
 
-        val bonusKinds = BonusLayoutKind.values()
+        val bonusKinds = BonusLayoutKind.entries
         val bonusKind = kv["bk"]?.toIntOrNull()?.let { bonusKinds.getOrNull(it) } ?: BonusLayoutKind.SCALED_CLASSIC
-        val geoPatterns = GeometricPattern.values()
+        val geoPatterns = GeometricPattern.entries
         val geoPattern = kv["gp"]?.toIntOrNull()?.let { geoPatterns.getOrNull(it) } ?: GeometricPattern.RINGS
         val seed = kv["sd"]?.toLongOrNull() ?: 42L
 
-        val bonusTypes = BonusSquareType.values()
+        val bonusTypes = BonusSquareType.entries
         val customOverrides = LinkedHashMap<Coord, BonusSquareType>()
         kv["co"]?.takeIf { it.isNotBlank() }?.split(';')?.forEach { entry ->
             val parts = entry.split(':')
@@ -131,16 +359,16 @@ object RulesetCodec {
         val fullRackBonus = (kv["frb"]?.toIntOrNull() ?: 50).coerceAtLeast(0)
         val minSwap = (kv["msb"]?.toIntOrNull() ?: 7).coerceAtLeast(1)
 
-        val clockModes = MatchClockMode.values()
+        val clockModes = MatchClockMode.entries
         val clockMode = kv["cm"]?.toIntOrNull()?.let { clockModes.getOrNull(it) } ?: MatchClockMode.NONE
         val perTurnSec = (kv["pts"]?.toIntOrNull() ?: 90).coerceIn(15, 300)
         val chessTotalSec = (kv["cts"]?.toIntOrNull() ?: 900).coerceIn(60, 7200)
-        val overtimePolicies = ChessOvertimePolicy.values()
+        val overtimePolicies = ChessOvertimePolicy.entries
         val overtimePolicy = kv["op"]?.toIntOrNull()?.let { overtimePolicies.getOrNull(it) } ?: ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
 
         val freePlay = kv["fp"] == "1"
         val overrideLock = kv["ol"] == "1"
-        val challengePolicies = ChallengePolicy.values()
+        val challengePolicies = ChallengePolicy.entries
         val challengePolicy = kv["cp"]?.toIntOrNull()?.let { challengePolicies.getOrNull(it) } ?: ChallengePolicy.NONE
         val allowReverseH = kv["rl"] == "1"
         val allowReverseV = kv["ru"] == "1"
@@ -148,6 +376,7 @@ object RulesetCodec {
         val doubleBidirectional = hasOppositeDirs && kv["bd"] == "1"
         val triplePalindrome = hasOppositeDirs && kv["pt"] == "1"
         val allowStealBlank = kv["sb"] == "1"
+        val mysteryBonuses = kv["mb"] == "1"
         val addedWords = kv["aw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
         val bannedWords = kv["bw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
 
@@ -194,7 +423,8 @@ object RulesetCodec {
             allowReverseVertical = allowReverseV,
             doubleBidirectionalWords = doubleBidirectional,
             triplePalindromeWords = triplePalindrome,
-            allowStealBlank = allowStealBlank
+            allowStealBlank = allowStealBlank,
+            mysteryBonusSquares = mysteryBonuses
         )
     }
 

@@ -44,7 +44,9 @@ data class MatchHistoryEntry(
     val seatsSnapshot: List<PlayerSeat> = emptyList(),
     val isReplay: Boolean = false,
     val usedHints: Boolean = false,
-    val missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList()
+    val missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList(),
+    val isFavorite: Boolean = false,
+    val cloudRoomId: String? = null
 ) {
     val canReplaySameTiles: Boolean
         get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
@@ -58,7 +60,8 @@ data class ActiveMatchSnapshot(
     val isReplay: Boolean = false,
     val usedHints: Boolean = false,
     val connectionModeName: String = "PASS_AND_PLAY",
-    val dailyIsoDate: String? = null
+    val dailyIsoDate: String? = null,
+    val localRemoteSeatIndex: Int? = null
 ) {
     fun hasHumanOpponent(localPlayerId: String): Boolean =
         state.seats.any { it.kind == PlayerKind.HUMAN && it.playerId != localPlayerId }
@@ -100,7 +103,8 @@ data class DailyChallengeProgress(
     val bestDailyScore: Int = 0,
     val solitaireBestScore: Int = 0,
     val puzzleStarsByDate: Map<String, Int> = emptyMap(),
-    val puzzleBestScoreByDate: Map<String, Int> = emptyMap()
+    val puzzleBestScoreByDate: Map<String, Int> = emptyMap(),
+    val blitzBestScore: Int = 0
 ) {
     val totalCompleted: Int get() = completedDates.size
     fun isDateCompleted(isoDate: String): Boolean = isoDate in completedDates || lastCompletedDate == isoDate
@@ -306,6 +310,15 @@ class LocalStorageRepository(private val rootDir: File) {
                                     )
                                 }
                             }.orEmpty()
+                            val leaveReason = mp.optString("leaveReason", "").takeIf { it.isNotBlank() }?.let { code ->
+                                runCatching { com.competitivewords.core.ai.RackLeaveEvaluator.LeaveReasonCode.valueOf(code) }.getOrNull()
+                            }
+                            val coachMode = mp.optString("coachMode", "").takeIf { it.isNotBlank() }?.let { mode ->
+                                runCatching { com.competitivewords.core.ai.RackLeaveEvaluator.CoachMode.valueOf(mode) }.getOrNull()
+                            } ?: com.competitivewords.core.ai.RackLeaveEvaluator.CoachMode.MAX_POINTS
+                            val keptSymbols = mp.optJSONArray("keptLeave")?.let { kl ->
+                                (0 until kl.length()).map { kl.optString(it) }.filter { it.isNotBlank() }
+                            }.orEmpty()
                             MatchCoach.MissedPlayHighlight(
                                 turnNumber = mp.optInt("turn", 1),
                                 actualScore = mp.optInt("actualScore", 0),
@@ -314,10 +327,16 @@ class LocalStorageRepository(private val rootDir: File) {
                                 bestScore = mp.optInt("bestScore", 0),
                                 pointsMissed = mp.optInt("pointsMissed", 0),
                                 hasHouseRuleBonus = mp.optBoolean("houseBonus", false),
-                                suggestedPlacements = suggested
+                                suggestedPlacements = suggested,
+                                leaveEquity = mp.optDouble("leaveEq", 0.0),
+                                leaveReasonCode = leaveReason,
+                                keptLeaveSymbols = keptSymbols,
+                                coachMode = coachMode
                             )
                         }
-                    }.orEmpty()
+                    }.orEmpty(),
+                    isFavorite = o.optBoolean("isFavorite", false),
+                    cloudRoomId = o.optString("cloudRoomId", "").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrDefault(emptyList())
@@ -327,7 +346,8 @@ class LocalStorageRepository(private val rootDir: File) {
         state: MatchState,
         initialBagTiles: List<Tile> = emptyList(),
         isReplay: Boolean = false,
-        usedHints: Boolean = false
+        usedHints: Boolean = false,
+        cloudRoomId: String? = null
     ) {
         val bestWord = state.turnHistory.flatMap { it.formedWords }.maxByOrNull { it.score }
         val namesBySeat = state.seats.associate { it.seatIndex to it.displayName }
@@ -344,6 +364,8 @@ class LocalStorageRepository(private val rootDir: File) {
             }
         }
         val playRecords = state.turnHistory.filter { it.action is TurnAction.PlayWords }
+        val existingHistory = loadHistory()
+        val prevFav = existingHistory.firstOrNull { it.matchId == state.matchId }?.isFavorite == true
         val entry = MatchHistoryEntry(
             matchId = state.matchId,
             rulesetName = state.ruleset.name,
@@ -366,49 +388,29 @@ class LocalStorageRepository(private val rootDir: File) {
             rulesetSnapshot = state.ruleset,
             seatsSnapshot = state.seats,
             isReplay = isReplay,
-            usedHints = usedHints
+            usedHints = usedHints,
+            isFavorite = prevFav,
+            cloudRoomId = cloudRoomId
         )
-        val updated = listOf(entry) + loadHistory().filterNot { it.matchId == entry.matchId }
-        val arr = JSONArray().apply {
-            updated.forEach { e ->
-                put(JSONObject().apply {
-                    put("matchId", e.matchId)
-                    put("rulesetName", e.rulesetName)
-                    put("boardSize", e.boardSizeLabel)
-                    put("topology", e.topologyLabel)
-                    put("completed", e.completedEpochMs)
-                    put("names", JSONObject().apply { e.playerNamesBySeat.forEach { (k, v) -> put(k.toString(), v) } })
-                    put("pids", JSONObject().apply { e.playerIdsBySeat.forEach { (k, v) -> put(k.toString(), v) } })
-                    put("scores", JSONObject().apply { e.finalScores.forEach { (k, v) -> put(k.toString(), v) } })
-                    put("bestWord", e.highestWord)
-                    put("bestWordScore", e.highestWordScore)
-                    put("turns", e.totalTurns)
-                    put("reason", e.endReason)
-                    e.finalBoard?.let { put("board", encodeBoardSnapshot(it)) }
-                    put("turnSummaries", JSONArray(e.turnSummaries))
-                    put("playRecords", encodePlayTurnRecords(e.playTurnRecords))
-                    put("rackSize", e.rackSize)
-                    put("fullRackBonus", e.fullRackBonus)
-                    if (e.initialBagTiles.isNotEmpty()) {
-                        put("initialBag", JSONArray().apply { e.initialBagTiles.forEach { put(encodeTile(it)) } })
-                    }
-                    e.rulesetSnapshot?.let { put("rulesetSnap", WireCodec.encodeRuleset(it)) }
-                    if (e.seatsSnapshot.isNotEmpty()) {
-                        put("seatsSnap", JSONArray().apply { e.seatsSnapshot.forEach { put(encodeSeat(it)) } })
-                    }
-                    if (e.isReplay) {
-                        put("isReplay", true)
-                    }
-                    if (e.usedHints) {
-                        put("usedHints", true)
-                    }
-                    if (e.missedPlays.isNotEmpty()) {
-                        put("missedPlays", encodeMissedPlays(e.missedPlays))
-                    }
-                })
-            }
+        val updated = listOf(entry) + existingHistory.filterNot { it.matchId == entry.matchId }
+        writeHistoryEntries(updated)
+    }
+
+    fun saveMatchHistoryEntry(entry: MatchHistoryEntry): List<MatchHistoryEntry> {
+        val existingHistory = loadHistory()
+        val updated = listOf(entry) + existingHistory.filterNot { it.matchId == entry.matchId }
+        writeHistoryEntries(updated)
+        return updated
+    }
+
+    fun toggleFavoriteMatch(matchId: String): List<MatchHistoryEntry> {
+        val existing = loadHistory()
+        if (existing.none { it.matchId == matchId }) return existing
+        val updated = existing.map { entry ->
+            if (entry.matchId == matchId) entry.copy(isFavorite = !entry.isFavorite) else entry
         }
-        writeAtomic(historyFile, arr.toString(2))
+        writeHistoryEntries(updated)
+        return updated
     }
 
     fun attachMissedPlaysToHistory(matchId: String, highlights: List<MatchCoach.MissedPlayHighlight>) {
@@ -418,8 +420,12 @@ class LocalStorageRepository(private val rootDir: File) {
         val updated = existing.map { entry ->
             if (entry.matchId == matchId) entry.copy(missedPlays = highlights) else entry
         }
+        writeHistoryEntries(updated)
+    }
+
+    private fun writeHistoryEntries(entries: List<MatchHistoryEntry>) {
         val arr = JSONArray().apply {
-            updated.forEach { e ->
+            entries.forEach { e ->
                 put(JSONObject().apply {
                     put("matchId", e.matchId)
                     put("rulesetName", e.rulesetName)
@@ -445,15 +451,11 @@ class LocalStorageRepository(private val rootDir: File) {
                     if (e.seatsSnapshot.isNotEmpty()) {
                         put("seatsSnap", JSONArray().apply { e.seatsSnapshot.forEach { put(encodeSeat(it)) } })
                     }
-                    if (e.isReplay) {
-                        put("isReplay", true)
-                    }
-                    if (e.usedHints) {
-                        put("usedHints", true)
-                    }
-                    if (e.missedPlays.isNotEmpty()) {
-                        put("missedPlays", encodeMissedPlays(e.missedPlays))
-                    }
+                    if (e.isReplay) put("isReplay", true)
+                    if (e.usedHints) put("usedHints", true)
+                    if (e.missedPlays.isNotEmpty()) put("missedPlays", encodeMissedPlays(e.missedPlays))
+                    if (e.isFavorite) put("isFavorite", true)
+                    e.cloudRoomId?.let { put("cloudRoomId", it) }
                 })
             }
         }
@@ -470,6 +472,10 @@ class LocalStorageRepository(private val rootDir: File) {
                 put("bestScore", mp.bestScore)
                 put("pointsMissed", mp.pointsMissed)
                 if (mp.hasHouseRuleBonus) put("houseBonus", true)
+                put("leaveEq", mp.leaveEquity)
+                mp.leaveReasonCode?.let { put("leaveReason", it.name) }
+                put("coachMode", mp.coachMode.name)
+                if (mp.keptLeaveSymbols.isNotEmpty()) put("keptLeave", JSONArray(mp.keptLeaveSymbols))
                 if (mp.suggestedPlacements.isNotEmpty()) {
                     put("sp", JSONArray().apply {
                         mp.suggestedPlacements.forEach { sp ->
@@ -705,7 +711,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 stunUrls = stuns,
                 turnUrl = o.optString("turnUrl", ""),
                 turnUsername = o.optString("turnUser", ""),
-                turnCredential = o.optString("turnCred", "")
+                turnCredential = o.optString("turnCred", ""),
+                autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false)
             )
         }.getOrDefault(NetworkSettings())
     }
@@ -717,6 +724,7 @@ class LocalStorageRepository(private val rootDir: File) {
             put("turnUrl", settings.turnUrl)
             put("turnUser", settings.turnUsername)
             put("turnCred", settings.turnCredential)
+            put("autoImportMessageTurns", settings.autoImportMessageTurns)
         }
         writeAtomic(networkFile, o.toString(2))
     }
@@ -840,7 +848,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 enableHaptics = o.optBoolean("enableHaptics", true),
                 enableSoundEffects = o.optBoolean("enableSoundEffects", false),
                 enableTurnNotifications = o.optBoolean("enableTurnNotifications", true),
-                appLanguageCode = o.optString("appLanguage", "")
+                appLanguageCode = o.optString("appLanguage", ""),
+                playerSuitEmblem = o.optString("playerSuitEmblem", "")
             )
         }.getOrDefault(AccessibilitySettings())
     }
@@ -861,6 +870,7 @@ class LocalStorageRepository(private val rootDir: File) {
             put("enableSoundEffects", settings.enableSoundEffects)
             put("enableTurnNotifications", settings.enableTurnNotifications)
             put("appLanguage", settings.appLanguageCode)
+            put("playerSuitEmblem", settings.playerSuitEmblem)
         }
         writeAtomic(file, o.toString(2))
     }
@@ -997,7 +1007,8 @@ class LocalStorageRepository(private val rootDir: File) {
         isReplay: Boolean = false,
         usedHints: Boolean = false,
         connectionModeName: String = "PASS_AND_PLAY",
-        dailyIsoDate: String? = null
+        dailyIsoDate: String? = null,
+        localRemoteSeatIndex: Int? = null
     ) {
         if (state.status == MatchStatus.FINISHED || state.status == MatchStatus.ABORTED) {
             deleteInProgressMatch(state.matchId)
@@ -1012,7 +1023,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 isReplay = isReplay,
                 usedHints = usedHints,
                 connectionModeName = connectionModeName,
-                dailyIsoDate = dailyIsoDate
+                dailyIsoDate = dailyIsoDate,
+                localRemoteSeatIndex = localRemoteSeatIndex
             )
         )
     }
@@ -1042,7 +1054,10 @@ class LocalStorageRepository(private val rootDir: File) {
                     languageCode = o.optString("lang", "en"),
                     bestScore = o.optInt("bestScore", 0),
                     note = o.optString("note", ""),
-                    addedEpochMs = o.optLong("added", 0L)
+                    addedEpochMs = o.optLong("added", 0L),
+                    masteryLevel = o.optInt("mastery", 0).coerceIn(0, 5),
+                    reviewCount = o.optInt("reviews", 0).coerceAtLeast(0),
+                    nextReviewEpochMs = o.optLong("nextReview", 0L)
                 )
             }
         }.getOrDefault(emptyList())
@@ -1057,6 +1072,9 @@ class LocalStorageRepository(private val rootDir: File) {
                     put("bestScore", e.bestScore)
                     put("note", e.note)
                     put("added", e.addedEpochMs)
+                    put("mastery", e.masteryLevel)
+                    put("reviews", e.reviewCount)
+                    put("nextReview", e.nextReviewEpochMs)
                 })
             }
         }
@@ -1136,7 +1154,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 bestDailyScore = o.optInt("bestDailyScore", 0),
                 solitaireBestScore = o.optInt("solitaireBestScore", 0),
                 puzzleStarsByDate = puzzleStars,
-                puzzleBestScoreByDate = puzzleScores
+                puzzleBestScoreByDate = puzzleScores,
+                blitzBestScore = o.optInt("blitzBestScore", 0)
             )
         }.getOrDefault(DailyChallengeProgress())
     }
@@ -1171,12 +1190,20 @@ class LocalStorageRepository(private val rootDir: File) {
         return updated
     }
 
+    fun recordBlitzScore(score: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val updated = cur.copy(blitzBestScore = maxOf(cur.blitzBestScore, score.coerceAtLeast(0)))
+        saveDailyProgress(updated)
+        return updated
+    }
+
     private fun saveDailyProgress(progress: DailyChallengeProgress) {
         val o = JSONObject().apply {
             progress.lastCompletedDate?.let { put("lastCompletedDate", it) }
             put("completedDates", JSONArray(progress.completedDates.sorted()))
             put("bestDailyScore", progress.bestDailyScore)
             put("solitaireBestScore", progress.solitaireBestScore)
+            put("blitzBestScore", progress.blitzBestScore)
             if (progress.puzzleStarsByDate.isNotEmpty()) {
                 put("puzzleStars", JSONObject().apply {
                     progress.puzzleStarsByDate.forEach { (d, s) -> put(d, s) }
@@ -2022,6 +2049,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 if (snapshot.usedHints) put("usedHints", true)
                 put("connMode", snapshot.connectionModeName)
                 snapshot.dailyIsoDate?.let { put("dailyIsoDate", it) }
+                s.bagSeed?.let { put("bagSeed", it) }
+                snapshot.localRemoteSeatIndex?.let { put("localRemoteSeat", it) }
             }
         }
 
@@ -2093,7 +2122,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 status = status,
                 endReason = o.optString("endReason").takeIf { it.isNotEmpty() },
                 endCode = o.optString("endCode").takeIf { it.isNotEmpty() }?.let { runCatching { MatchEndCode.valueOf(it) }.getOrNull() },
-                endActorName = o.optString("endActor").takeIf { it.isNotEmpty() }
+                endActorName = o.optString("endActor").takeIf { it.isNotEmpty() },
+                bagSeed = if (o.has("bagSeed")) o.optLong("bagSeed") else null
             )
             ActiveMatchSnapshot(
                 state = state,
@@ -2103,7 +2133,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 isReplay = o.optBoolean("isReplay", false),
                 usedHints = o.optBoolean("usedHints", false),
                 connectionModeName = o.optString("connMode", "PASS_AND_PLAY").ifBlank { "PASS_AND_PLAY" },
-                dailyIsoDate = o.optString("dailyIsoDate", "").takeIf { it.isNotBlank() }
+                dailyIsoDate = o.optString("dailyIsoDate", "").takeIf { it.isNotBlank() },
+                localRemoteSeatIndex = if (o.has("localRemoteSeat")) o.optInt("localRemoteSeat") else null
             )
         }.getOrNull()
     }

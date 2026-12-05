@@ -70,6 +70,7 @@ fun HomeScreen(
     onOpenPractice: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenDuplicate: () -> Unit,
+    onOpenGrowingBoard: () -> Unit = {},
     onOpenDailyPuzzle: () -> Unit = {},
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
@@ -627,6 +628,68 @@ fun HomeScreen(
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
+            }
+
+            // Growing Board Mode Card (Solo, Cooperative, Competitive)
+            OutlinedCard(
+                border = BorderStroke(
+                    width = if (highContrast) 2.dp else 1.dp,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                ),
+                colors = CardDefaults.outlinedCardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_growing_board_card")
+                    .clickable(onClick = onOpenGrowingBoard)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondary,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                AppIcons.TrendingUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.gb_home_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = tr(R.string.gb_home_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             // Curated 1-Tap Featured Game Presets Strip (Issue #40)

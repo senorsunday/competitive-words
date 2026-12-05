@@ -252,6 +252,7 @@ object WireCodec {
         put("doubleBidir", r.hasOppositeDirections && r.doubleBidirectionalWords)
         put("triplePalin", r.hasOppositeDirections && r.triplePalindromeWords)
         put("stealBlank", r.allowStealBlank)
+        put("mysteryBonuses", r.mysteryBonusSquares)
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
@@ -331,7 +332,8 @@ object WireCodec {
                 o.optBoolean("doubleBidir", false),
             triplePalindromeWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
                 o.optBoolean("triplePalin", false),
-            allowStealBlank = o.optBoolean("stealBlank", false)
+            allowStealBlank = o.optBoolean("stealBlank", false),
+            mysteryBonusSquares = o.optBoolean("mysteryBonuses", false)
         )
     }
 

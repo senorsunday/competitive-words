@@ -76,13 +76,20 @@ sealed interface AuthSignInOutcome {
 object GoogleAuthManager {
     private const val TAG = "Auth"
 
+    private fun resolveDefaultWebClientId(context: Context): String {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId == 0) return ""
+        val value = runCatching { context.getString(resId) }.getOrDefault("")
+        return if (value.startsWith("000000000000-")) "" else value
+    }
+
     /**
      * Attempts silent auto sign-in for returning users who already authorized this app.
      * Uses a dedicated GetCredentialRequest with only GetGoogleIdOption (API 36 safe).
      */
     suspend fun attemptAutoSignIn(context: Context): Boolean {
         if (Firebase.auth.currentUser != null) return true
-        val webClientId = context.getString(R.string.default_web_client_id)
+        val webClientId = resolveDefaultWebClientId(context)
         if (webClientId.isBlank()) return false
 
         return try {
@@ -122,7 +129,7 @@ object GoogleAuthManager {
      * Uses GetSignInWithGoogleOption exclusively (never combined with GetGoogleIdOption).
      */
     suspend fun signInWithGoogle(context: Context): AuthSignInOutcome {
-        val webClientId = context.getString(R.string.default_web_client_id)
+        val webClientId = resolveDefaultWebClientId(context)
         if (webClientId.isBlank()) {
             return AuthSignInOutcome.Error(context.getString(R.string.auth_error_missing_client_id))
         }

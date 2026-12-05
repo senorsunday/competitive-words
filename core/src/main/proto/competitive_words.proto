@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package com.competitivewords.proto;
+
+// Canonical Proto3 wire schemas for Competitive Words version-safe portable payloads.
+// Rules for permanent cross-version compatibility:
+//   1. Never reuse or renumber an existing field tag.
+//   2. Never change a field's wire type.
+//   3. Decoders MUST skip unknown field tags cleanly (handled by ProtoWire.ProtoReader.skipField).
+//   4. Legacy v1 prefixes (CW1:, CWR1:, CWT1:) remain supported alongside v2 protobuf prefixes (CW2:, CWR2:, CWT2:, CWJ2:).
+
+message RulesetProto {
+  string name = 1;
+  uint32 board_width = 2;
+  uint32 board_height = 3;
+  bool wrap_horizontal = 4;
+  bool wrap_vertical = 5;
+  uint32 bonus_layout_kind = 6;
+  uint32 geometric_pattern = 7;
+  sint64 bonus_seed = 8;
+  repeated BonusSquareProto custom_overrides = 9;
+  repeated string language_codes = 10;
+  bool keep_digraphs_unsplit = 11;
+  bool disable_auto_scale_bag = 12;
+  uint32 target_tile_bag_size = 13;
+  uint32 rack_size = 14;
+  uint32 full_rack_bonus = 15;
+  uint32 min_bag_size_for_swap = 16;
+  uint32 clock_mode = 17;
+  uint32 per_turn_seconds = 18;
+  uint32 chess_total_seconds = 19;
+  uint32 overtime_policy = 20;
+  uint32 rule_flags = 21; // bitmask: freePlay, overrideLock, revH, revV, bidir, palindrome, stealBlank, mystery
+  uint32 challenge_policy = 22;
+  repeated string added_words = 23;
+  repeated string banned_words = 24;
+}
+
+message BonusSquareProto {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 bonus_type = 3;
+}
+
+message TileProto {
+  uint32 id = 1;
+  string symbol = 2;
+  uint32 points = 3;
+  bool is_blank = 4;
+  string assigned_blank_symbol = 5;
+}
+
+message PlacedTileProto {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 placed_on_turn = 3;
+  TileProto tile = 4;
+}
+
+message FormedWordProto {
+  string word = 1;
+  uint32 axis = 2;
+  sint32 score = 3;
+  bool is_reversed = 4;
+  uint32 bidirectional_bonus = 5;
+  repeated uint32 packed_coords = 6; // alternating x, y
+}
+
+message PlacementInputProto {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 tile_id = 3;
+  string assigned_blank_symbol = 4;
+}
+
+message TurnRecordProto {
+  uint32 turn_number = 1;
+  uint32 seat_index = 2;
+  uint32 action_kind = 3; // 0=PlayWords, 1=TileSwap, 2=Pass, 3=Resign
+  sint32 score_delta = 4;
+  repeated FormedWordProto formed_words = 5;
+  repeated PlacementInputProto placements = 6;
+  repeated uint32 swapped_tile_ids = 7;
+}
+
+message SeatSummaryProto {
+  uint32 seat_index = 1;
+  string name = 2;
+  sint32 score = 3;
+}
+
+message ReplayProto {
+  string ruleset_name = 1;
+  uint32 board_width = 2;
+  uint32 board_height = 3;
+  uint32 topology_bits = 4;
+  string highest_word = 5;
+  sint32 highest_word_score = 6;
+  uint32 total_turns = 7;
+  string end_reason = 8;
+  uint64 completed_epoch_ms = 9;
+  repeated SeatSummaryProto seats = 10;
+  repeated BonusSquareProto bonus_squares = 11;
+  repeated PlacedTileProto placed_tiles = 12;
+  repeated TurnRecordProto turn_records = 13;
+}
+
+message PlayerSeatProto {
+  uint32 seat_index = 1;
+  string player_id = 2;
+  string display_name = 3;
+  uint32 kind = 4;
+  uint32 ai_tier = 5;
+  uint32 ai_style = 6;
+  sint32 score = 7;
+  repeated TileProto rack = 8;
+}
+
+message TurnPacketProto {
+  string match_id = 1;
+  string ruleset_id = 2;
+  string ruleset_name = 3;
+  uint32 board_width = 4;
+  uint32 board_height = 5;
+  uint32 topology_bits = 6;
+  uint32 rack_size = 7;
+  uint32 full_rack_bonus = 8;
+  uint32 min_bag_for_swap = 9;
+  uint32 scoreless_multiplier = 10;
+  uint32 rule_flags = 11;
+  repeated string language_codes = 12;
+  uint32 active_seat_index = 13;
+  uint32 turn_number = 14;
+  uint32 consecutive_scoreless = 15;
+  uint32 status = 16;
+  sint32 end_code = 17;
+  string end_reason = 18;
+  repeated uint32 resigned_seats = 19;
+  repeated PlayerSeatProto seats = 20;
+  repeated TileProto remaining_bag = 21;
+  repeated BonusSquareProto bonus_squares = 22;
+  repeated PlacedTileProto placed_tiles = 23;
+  repeated TurnRecordProto turn_history = 24;
+}
+
+message JoinInviteProto {
+  uint32 channel = 1; // JoinChannel ordinal
+  string host_name = 2;
+  string room_code = 3;
+  string web_url = 4;
+  string lan_host = 5;
+  uint32 lan_port = 6;
+  string ruleset_name = 7;
+  string ruleset_code = 8;
+  string turn_code = 9;
+  uint32 uhf_band = 10;
+  string session_id = 11;
+}

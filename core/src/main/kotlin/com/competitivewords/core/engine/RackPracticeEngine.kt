@@ -391,4 +391,68 @@ object RackPracticeEngine {
             reverseWord = revWord
         )
     }
+
+    enum class CuratedDeckKind {
+        TWO_LETTER,
+        Q_WITHOUT_U
+    }
+
+    fun buildCuratedDeck(
+        lexicon: CompositeLexicon,
+        kind: CuratedDeckKind,
+        maxResults: Int = 200
+    ): List<String> = when (kind) {
+        CuratedDeckKind.TWO_LETTER -> findTwoLetterWords(lexicon, maxResults)
+        CuratedDeckKind.Q_WITHOUT_U -> findQWithoutUWords(lexicon, maxResults)
+    }
+
+    fun findTwoLetterWords(
+        lexicon: CompositeLexicon,
+        maxResults: Int = 200
+    ): List<String> {
+        val out = mutableListOf<String>()
+        for ((s1, n1) in lexicon.root.children.entries.sortedBy { it.key }) {
+            for ((s2, n2) in n1.children.entries.sortedBy { it.key }) {
+                if (n2.isTerminal) {
+                    val word = s1 + s2
+                    if (word.length == 2 && lexicon.isValidWord(word)) {
+                        out += word
+                        if (out.size >= maxResults) return out
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    fun findQWithoutUWords(
+        lexicon: CompositeLexicon,
+        maxResults: Int = 200
+    ): List<String> {
+        val out = mutableListOf<String>()
+        val buf = StringBuilder()
+        fun dfs(node: com.competitivewords.core.lexicon.TrieNode, hasQ: Boolean, hasU: Boolean, depth: Int) {
+            if (out.size >= maxResults || depth > 8) return
+            if (node.isTerminal && depth >= 2 && hasQ && !hasU) {
+                val word = buf.toString()
+                if (lexicon.isValidWord(word)) {
+                    out += word
+                    if (out.size >= maxResults) return
+                }
+            }
+            if (depth == 8) return
+            for ((sym, child) in node.children.entries.sortedBy { it.key }) {
+                val nextHasU = hasU || sym.contains('U', ignoreCase = true)
+                if (nextHasU) continue
+                val nextHasQ = hasQ || sym.contains('Q', ignoreCase = true)
+                val prevLen = buf.length
+                buf.append(sym)
+                dfs(child, nextHasQ, false, depth + 1)
+                buf.setLength(prevLen)
+                if (out.size >= maxResults) return
+            }
+        }
+        dfs(lexicon.root, hasQ = false, hasU = false, depth = 0)
+        return out.sortedWith(compareBy<String> { it.length }.thenBy { it })
+    }
 }

@@ -110,6 +110,68 @@ object RackLeaveEvaluator {
         return value
     }
 
+    enum class CoachMode {
+        MAX_POINTS,
+        STRATEGIC_LEAVE
+    }
+
+    enum class LeaveReasonCode {
+        KEEPS_BLANK,
+        KEEPS_S,
+        STRONG_STEM,
+        DUMPS_HEAVY,
+        AVOIDS_DUPLICATES,
+        BALANCED_RACK,
+        HIGH_SCORE
+    }
+
+    data class LeaveAnalysis(
+        val leaveEquity: Double,
+        val reasonCode: LeaveReasonCode,
+        val keptSymbols: List<String>
+    )
+
+    fun analyzeLeave(
+        rackBefore: List<Tile>,
+        leave: List<Tile>,
+        englishValues: Boolean
+    ): LeaveAnalysis {
+        val equity = evaluate(leave, englishValues)
+        val keptSymbols = leave.map { if (it.isBlank) "?" else it.symbol }
+        val keptIds = leave.map { it.id }.toSet()
+        val played = rackBefore.filterNot { it.id in keptIds }
+
+        val keepsBlank = leave.any { it.isBlank }
+        val keepsS = englishValues && leave.any { !it.isBlank && it.symbol == "S" }
+        val dumpedHeavy = played.any { !it.isBlank && it.points >= 6 }
+
+        val countsBefore = rackBefore.filterNot { it.isBlank }.groupingBy { it.symbol }.eachCount()
+        val dupesBefore = countsBefore.values.sumOf { (it - 1).coerceAtLeast(0) }
+        val countsAfter = leave.filterNot { it.isBlank }.groupingBy { it.symbol }.eachCount()
+        val dupesAfter = countsAfter.values.sumOf { (it - 1).coerceAtLeast(0) }
+        val clearedDupes = dupesBefore > dupesAfter && dupesAfter == 0
+
+        val vowels = leave.count { !it.isBlank && isVowel(it.symbol) }
+        val consonants = leave.count { !it.isBlank && !isVowel(it.symbol) && !isIdeograph(it.symbol) }
+        val friendly = leave.count { it.isBlank || (englishValues && it.symbol in BINGO_FRIENDLY) || (!englishValues && it.points <= 1) }
+        val strongStem = leave.size >= 4 && friendly >= leave.size - 1 && dupesAfter <= 1 && vowels in 1..3 && consonants >= 1
+
+        val reason = when {
+            keepsBlank && equity >= 12.0 -> LeaveReasonCode.KEEPS_BLANK
+            strongStem && equity >= 5.0 -> LeaveReasonCode.STRONG_STEM
+            keepsS && equity >= 4.0 -> LeaveReasonCode.KEEPS_S
+            dumpedHeavy && equity >= -1.0 -> LeaveReasonCode.DUMPS_HEAVY
+            clearedDupes && equity >= 0.0 -> LeaveReasonCode.AVOIDS_DUPLICATES
+            vowels >= 1 && consonants >= 1 && equity >= 0.0 -> LeaveReasonCode.BALANCED_RACK
+            else -> LeaveReasonCode.HIGH_SCORE
+        }
+        return LeaveAnalysis(
+            leaveEquity = equity,
+            reasonCode = reason,
+            keptSymbols = keptSymbols
+        )
+    }
+
     private fun genericTileValue(t: Tile): Double = when {
         isVowel(t.symbol) && t.points <= 1 -> 0.5
         t.points <= 1 -> 0.8

@@ -75,12 +75,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.core.ai.AiCommentaryMessage
 import com.competitivewords.core.ai.MatchCoach
+import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.engine.LetterScorePart
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.MatchReplay
@@ -151,6 +153,9 @@ fun MatchScreen(
     var showBagHistoryDialog by remember { mutableStateOf(false) }
     var showDraftBreakdownDialog by remember { mutableStateOf(false) }
     var showMatchOverflowMenu by remember { mutableStateOf(false) }
+    var showSmsSendTurnDialog by remember { mutableStateOf(false) }
+    var showSmsImportTurnDialog by remember { mutableStateOf(false) }
+    var showNfcTurnDialog by remember { mutableStateOf(false) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
     var swapMode by remember { mutableStateOf(false) }
@@ -482,6 +487,7 @@ fun MatchScreen(
                 hintAnchorCoord = hintAnchorCoord,
                 hintDirectionGlyph = hintDirectionGlyph,
                 stealableBlankCoords = stealableBlankCoords,
+                mysteryBonusSquares = match.ruleset.mysteryBonusSquares,
                 onTransform = { zoomDelta, panDelta ->
                     zoomPreservingCursor(scale * zoomDelta, extraPanDelta = panDelta)
                 },
@@ -635,12 +641,104 @@ fun MatchScreen(
                                     }
                                 }
                             }
+                            val hint = uiState.activeHint
+                            if (!uiState.hintLoading && hint != null && !hint.isSwapOrPass && hint.stage >= 2 && hint.leaveReasonCode != null) {
+                                val reasonLine = AppLocalization.leaveReasonLabel(res, hint.leaveReasonCode, hint.keptLeaveSymbols)
+                                val equityStr = if (hint.leaveEquity >= 0.0) "+%.1f".format(hint.leaveEquity) else "%.1f".format(hint.leaveEquity)
+                                Text(
+                                    text = tr(R.string.coach_leave_summary_line, reasonLine, equityStr),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FilterChip(
+                                    selected = uiState.coachMode == RackLeaveEvaluator.CoachMode.MAX_POINTS,
+                                    onClick = {
+                                        hapticTick()
+                                        viewModel.setCoachMode(RackLeaveEvaluator.CoachMode.MAX_POINTS)
+                                    },
+                                    label = {
+                                        Text(
+                                            tr(R.string.coach_mode_max_points),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("coach_mode_max_points_chip")
+                                )
+                                FilterChip(
+                                    selected = uiState.coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
+                                    onClick = {
+                                        hapticTick()
+                                        viewModel.setCoachMode(RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE)
+                                    },
+                                    label = {
+                                        Text(
+                                            tr(R.string.coach_mode_strategic_leave),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("coach_mode_strategic_chip")
+                                )
+                            }
                             if (uiState.usedHintsInActiveMatch) {
                                 Text(
                                     text = tr(R.string.match_hint_elo_frozen_note),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                    }
+                } else if (uiState.activeCloudReaction != null) {
+                    val reactionEvent = uiState.activeCloudReaction
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp, start = 16.dp, end = if (showMinimap) 126.dp else 16.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("cloud_reaction_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ThumbUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = tr(
+                                    R.string.reaction_banner_format,
+                                    reactionEvent.senderName,
+                                    AppLocalization.quickReactionLabel(res, reactionEvent.reactionId)
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            IconButton(
+                                onClick = { viewModel.dismissCloudReaction() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = tr(R.string.action_close),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -678,9 +776,13 @@ fun MatchScreen(
                         )
                     }
                     dragHoverCoord != null -> {
+                        val blocked = board.isBlocked(dragHoverCoord)
                         val occupied = board.tileAt(dragHoverCoord) != null || dragHoverCoord in draftMap
-                        val reason = if (occupied) res.getString(R.string.match_drag_square_occupied)
-                        else res.getString(R.string.match_drag_single_line)
+                        val reason = when {
+                            blocked -> res.getString(R.string.err_move_square_blocked)
+                            occupied -> res.getString(R.string.match_drag_square_occupied)
+                            else -> res.getString(R.string.match_drag_single_line)
+                        }
                         Triple(
                             AppIcons.Block,
                             res.getString(R.string.match_drag_move_open, reason),
@@ -819,7 +921,8 @@ fun MatchScreen(
 
     val keyboardFocusRequester = remember { FocusRequester() }
     val anyModalOpen = showOverrideDialog || showHelpDialog || showPassConfirmDialog ||
-        showBagHistoryDialog || showDraftBreakdownDialog || showWebHostDialog || uiState.pendingBlankCoord != null ||
+        showBagHistoryDialog || showDraftBreakdownDialog || showWebHostDialog ||
+        showSmsSendTurnDialog || showSmsImportTurnDialog || showNfcTurnDialog || uiState.pendingBlankCoord != null ||
         uiState.pendingAmbiguousLoop != null || uiState.inspectedTile != null ||
         uiState.handoffSeatName != null || (match.status == MatchStatus.FINISHED && (dismissedSummaryMatchId != match.matchId || forceShowSummary))
 
@@ -964,6 +1067,42 @@ fun MatchScreen(
                                         }
                                     )
                                 }
+                                if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.sms_turn_send_btn)) },
+                                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showSmsSendTurnDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.sms_turn_import_btn)) },
+                                        leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showSmsImportTurnDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.nfc_turn_handoff_title)) },
+                                        leadingIcon = { Icon(AppIcons.Nfc, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showNfcTurnDialog = true
+                                        }
+                                    )
+                                    if (uiState.connectionMode != ConnectionMode.UHF_RADIO) {
+                                        DropdownMenuItem(
+                                            text = { Text(tr(R.string.uhf_enable_in_match_btn)) },
+                                            leadingIcon = { Icon(AppIcons.Sensors, contentDescription = null) },
+                                            onClick = {
+                                                showMatchOverflowMenu = false
+                                                viewModel.setConnectionMode(ConnectionMode.UHF_RADIO)
+                                            }
+                                        )
+                                    }
+                                }
                                 if (!match.ruleset.overrideLock) {
                                     DropdownMenuItem(
                                         text = { Text(tr(R.string.match_words_btn)) },
@@ -1012,6 +1151,106 @@ fun MatchScreen(
         ) { padding ->
             AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
                 Column(Modifier.fillMaxSize()) {
+                    // SMS / MMS / RCS Turn-by-Turn Action Bar
+                    if (uiState.connectionMode == ConnectionMode.SMS_MMS_RCS) {
+                        val waitingForRemote = !isLocalTurn && match.status == MatchStatus.IN_PROGRESS
+                        Surface(
+                            color = if (waitingForRemote) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("match_sms_turn_bar")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Email,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = tr(
+                                        if (waitingForRemote) R.string.sms_turn_waiting_bar_label else R.string.sms_turn_bar_label,
+                                        match.activePlayerSeat.displayName
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (waitingForRemote) {
+                                    Button(
+                                        onClick = { showSmsSendTurnDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .testTag("match_sms_send_turn_btn")
+                                    ) {
+                                        Text(
+                                            tr(R.string.sms_turn_send_short_btn),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { showSmsSendTurnDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .testTag("match_sms_send_turn_btn")
+                                    ) {
+                                        Text(
+                                            tr(R.string.sms_turn_send_short_btn),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { showSmsImportTurnDialog = true },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .testTag("match_sms_import_turn_btn")
+                                ) {
+                                    Text(
+                                        tr(R.string.sms_turn_import_short_btn),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // UHF Acoustic Multiplayer Transceiver Bar
+                    if (uiState.connectionMode == ConnectionMode.UHF_RADIO) {
+                        UhfMatchTransceiverBar(
+                            activePlayerName = match.activePlayerSeat.displayName,
+                            selectedBand = uiState.uhfBand,
+                            onToggleBand = {
+                                val next = if (uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) {
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
+                                } else {
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
+                                }
+                                viewModel.setUhfBand(next)
+                            },
+                            onExportTurnBytes = { viewModel.exportActiveMatchUhfBytes() },
+                            onImportTurnBytes = { bytes -> viewModel.importUhfTurnBytes(bytes) },
+                            onOpenNfcHandoff = { showNfcTurnDialog = true }
+                        )
+                    }
+
                     // Best-of-3 Series Tracker Banner (Issue #34)
                     uiState.activeSeries?.let { series ->
                         Surface(
@@ -1152,6 +1391,14 @@ fun MatchScreen(
                     } else {
                         // Compact Portrait Phone Layout
                         ScoreboardSection(verticalList = false)
+                        if (uiState.activeFirebaseRoom != null) {
+                            CloudQuickReactionsBar(
+                                onSendReaction = { reaction ->
+                                    hapticTick()
+                                    viewModel.sendCloudReaction(reaction)
+                                }
+                            )
+                        }
                         BoardArea(
                             modifier = Modifier
                                 .weight(1f)
@@ -1562,5 +1809,84 @@ fun MatchScreen(
             }
         )
     }
+
+    if (showSmsSendTurnDialog) {
+        val exported = remember(match.matchId, match.turnNumber, match.activeSeatIndex, match.status) {
+            viewModel.exportActiveMatchMessageTurn()
+        }
+        if (exported != null) {
+            MessageTurnSendDialog(
+                match = match,
+                turnCode = exported.first,
+                smsBody = exported.second,
+                boardTheme = accessibility.boardTheme,
+                tileTheme = accessibility.tileTheme,
+                onDismiss = { showSmsSendTurnDialog = false }
+            )
+        } else {
+            showSmsSendTurnDialog = false
+        }
+    }
+
+    if (showSmsImportTurnDialog) {
+        MessageTurnImportDialog(
+            onImport = { raw -> viewModel.importMessageTurn(raw) },
+            onDismiss = { showSmsImportTurnDialog = false }
+        )
+    }
+
+    if (showNfcTurnDialog) {
+        val exported = remember(match.matchId, match.turnNumber, match.activeSeatIndex, match.status) {
+            viewModel.exportActiveMatchMessageTurn()
+        }
+        val turnCode = exported?.first.orEmpty()
+        val deepLink = remember(turnCode) {
+            if (turnCode.isNotBlank()) com.competitivewords.core.util.MessageTurnCodec.buildDeepLink(turnCode) else ""
+        }
+        if (turnCode.isNotBlank()) {
+            NfcJoinAndHandoffDialog(
+                title = tr(R.string.nfc_turn_handoff_title),
+                outboundPayloadText = deepLink,
+                outboundDeepLinkUri = deepLink,
+                onPayloadReceived = { raw -> viewModel.applyJoinInvitePayload(raw) != null },
+                onDismiss = { showNfcTurnDialog = false }
+            )
+        } else {
+            showNfcTurnDialog = false
+        }
+    }
 }
+
+@Composable
+private fun CloudQuickReactionsBar(
+    onSendReaction: (QuickReactionId) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val res = LocalAppResources.current
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .testTag("cloud_quick_reactions_bar"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items(QuickReactionId.entries) { reaction ->
+            AssistChip(
+                onClick = { onSendReaction(reaction) },
+                label = {
+                    Text(
+                        text = AppLocalization.quickReactionLabel(res, reaction),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .testTag("reaction_chip_${reaction.name.lowercase()}")
+            )
+        }
+    }
+}
+
 

@@ -656,6 +656,60 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
+    suspend fun sendRoomReaction(
+        roomId: String,
+        memberUids: List<String>,
+        senderPeerId: String,
+        senderName: String,
+        reactionId: QuickReactionId
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val msgRef = db.collection("rooms").document(roomId).collection("messages").document()
+        val path = "rooms/$roomId/messages/${msgRef.id}"
+        return try {
+            val cleanName = senderName.trim().take(40).ifBlank { "Player" }
+            val data = FirestorePayloadBuilders.buildRoomMessageCreateMap(
+                senderUid = uid,
+                senderPeerId = senderPeerId.ifBlank { uid },
+                targetPeerId = "",
+                messageType = RoomMessageType.REACTION,
+                clientSeq = System.currentTimeMillis().coerceAtLeast(1L),
+                memberUids = memberUids,
+                payload = mapOf(
+                    "reactionId" to reactionId.name,
+                    "senderName" to cleanName
+                )
+            )
+            msgRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeRoomReactions(roomId: String, uid: String): Flow<RoomReactionEvent?> {
+        if (uid.isBlank() || roomId.isBlank()) return flowOf(null)
+        return observeRoomMessages(roomId, uid).map { docs ->
+            val latest = docs.lastOrNull { it.messageType == RoomMessageType.REACTION }
+                ?: return@map null
+            val reaction = QuickReactionId.fromWire(latest.payload["reactionId"] as? String)
+                ?: return@map null
+            val senderName = (latest.payload["senderName"] as? String).orEmpty().ifBlank { "Player" }
+            val createdMs = latest.createdAt?.toDate()?.time ?: latest.clientSeq
+            RoomReactionEvent(
+                id = latest.id,
+                roomId = roomId,
+                senderUid = latest.senderUid,
+                senderName = senderName,
+                reactionId = reaction,
+                createdEpochMs = createdMs
+            )
+        }
+    }
+
     private fun generateRoomCode(): String {
         val chars = ROOM_CODE_ALPHABET
         return buildString(6) {

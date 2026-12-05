@@ -888,6 +888,13 @@ private fun ActiveRulesSummaryContent(ruleset: Ruleset) {
         if (ruleset.allowStealBlank) {
             add("⇄ • ${res.getString(R.string.ruleset_steal_blank_title)}")
         }
+        if (ruleset.mysteryBonusSquares) {
+            add("? • ${res.getString(R.string.ruleset_mystery_bonuses_title)}")
+        }
+        val blockedCount = ruleset.bonusLayout.customOverrides.values.count { it == BonusSquareType.BLOCKED }
+        if (blockedCount > 0) {
+            add("■ • ${res.getString(R.string.ruleset_blocked_count_label, blockedCount)}")
+        }
     }
     val languagesText = ruleset.languageCodes.joinToString(", ") { AppLocalization.nativeLanguageName(it) }
 
@@ -1008,6 +1015,7 @@ internal fun MatchSummaryDialog(
             if (rest.length >= 10) rest.take(10) else null
         } else null
     }
+    var showExportReplay by remember(match.matchId) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onInspectBoard,
@@ -1223,6 +1231,20 @@ internal fun MatchSummaryDialog(
                                                     )
                                                 }
                                             }
+                                            val leaveCode = mp.leaveReasonCode
+                                            if (leaveCode != null) {
+                                                val leaveReason = AppLocalization.leaveReasonLabel(res, leaveCode, mp.keptLeaveSymbols)
+                                                val sign = if (mp.leaveEquity >= 0.0) "+" else ""
+                                                Text(
+                                                    text = tr(
+                                                        R.string.coach_leave_summary_line,
+                                                        leaveReason,
+                                                        "$sign${String.format("%.1f", mp.leaveEquity)}"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1234,6 +1256,31 @@ internal fun MatchSummaryDialog(
         },
         confirmButton = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val a11y = LocalAccessibilitySettings.current
+                OutlinedButton(
+                    onClick = {
+                        ShareCardRenderer.shareMatchStateCard(
+                            context = context,
+                            match = match,
+                            boardTheme = a11y.boardTheme,
+                            tileTheme = a11y.tileTheme,
+                            suitEmblem = a11y.playerSuitEmblem.ifBlank { null }
+                        )
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("match_summary_share_png_btn")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.share_card_image_btn))
+                }
+                OutlinedButton(
+                    onClick = { showExportReplay = true },
+                    modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("match_summary_export_replay_btn")
+                ) {
+                    Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.replay_export_btn))
+                }
                 OutlinedButton(
                     onClick = {
                         val card = MatchShareCardFormatter.format(
@@ -1290,6 +1337,34 @@ internal fun MatchSummaryDialog(
             ) { Text(tr(R.string.match_return_home)) }
         }
     )
+
+    if (showExportReplay) {
+        val replayEntry = remember(match.matchId, match.turnHistory.size) {
+            val playRecords = match.turnHistory.filter { it.action is TurnAction.PlayWords }
+            com.competitivewords.app.data.MatchHistoryEntry(
+                matchId = match.matchId,
+                rulesetName = match.ruleset.name,
+                boardSizeLabel = "${match.board.width}×${match.board.height}",
+                topologyLabel = match.board.topology.label,
+                completedEpochMs = System.currentTimeMillis(),
+                playerNamesBySeat = namesBySeat,
+                playerIdsBySeat = match.seats.associate { it.seatIndex to it.playerId },
+                finalScores = match.scores,
+                highestWord = bestPlay?.first?.word ?: "—",
+                highestWordScore = bestPlay?.first?.score ?: 0,
+                totalTurns = match.turnHistory.size,
+                endReason = AppLocalization.matchEndReason(res, match),
+                finalBoard = match.board,
+                playTurnRecords = playRecords,
+                rackSize = match.ruleset.rackSize,
+                fullRackBonus = match.ruleset.fullRackBonus
+            )
+        }
+        ReplayExportDialog(
+            entry = replayEntry,
+            onDismiss = { showExportReplay = false }
+        )
+    }
 }
 
 

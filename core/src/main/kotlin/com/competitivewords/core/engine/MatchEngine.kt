@@ -36,6 +36,7 @@ object MatchEngine {
         WORDS_NOT_IN_DICTIONARY,
         WORDS_BANNED,
         STEAL_BLANK_INVALID,
+        SQUARE_BLOCKED,
         UNKNOWN
     }
 
@@ -213,6 +214,7 @@ object MatchEngine {
         BoardGeometry.PlacementGeometryError.MUST_CONNECT_EXISTING -> InvalidMoveCode.MUST_CONNECT_EXISTING
         BoardGeometry.PlacementGeometryError.NOT_CONTIGUOUS -> InvalidMoveCode.MUST_BE_CONTIGUOUS
         BoardGeometry.PlacementGeometryError.NO_WORD_FORMED -> InvalidMoveCode.NO_WORDS_FORMED
+        BoardGeometry.PlacementGeometryError.SQUARE_BLOCKED -> InvalidMoveCode.SQUARE_BLOCKED
     }
 
     /**

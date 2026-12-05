@@ -1,0 +1,68 @@
+name: Cleanup Old Artifacts
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_run:
+    workflows: ["Android & Signaling Server CI"]
+    types:
+      - completed
+  workflow_dispatch:
+
+jobs:
+  remove-old-artifacts:
+    name: Keep latest 2 per artifact type, remove older than 1 day
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+
+    steps:
+      - name: Prune artifacts older than 1 day while keeping newest 2 of each type
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const KEEP_PER_TYPE = 2;
+            const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+            const cutoff = Date.now() - MAX_AGE_MS;
+
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100,
+              }
+            );
+
+            // Group non-expired artifacts by artifact name (build type)
+            const byType = new Map();
+            for (const art of artifacts) {
+              if (art.expired) continue;
+              const list = byType.get(art.name) || [];
+              list.push(art);
+              byType.set(art.name, list);
+            }
+
+            let deleted = 0;
+            for (const [name, list] of byType.entries()) {
+              // Sort newest first
+              list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+              const kept = list.slice(0, KEEP_PER_TYPE);
+              const candidates = list.slice(KEEP_PER_TYPE);
+              core.info(`Artifact type "${name}": total=${list.length}, always keeping newest ${kept.length}`);
+
+              for (const art of candidates) {
+                const createdMs = new Date(art.created_at).getTime();
+                if (createdMs < cutoff) {
+                  core.info(`Deleting "${name}" id=${art.id} created_at=${art.created_at}`);
+                  await github.rest.actions.deleteArtifact({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    artifact_id: art.id,
+                  });
+                  deleted++;
+                }
+              }
+            }
+            core.info(`Cleanup complete. Deleted ${deleted} artifact(s).`);

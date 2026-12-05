@@ -58,7 +58,7 @@ internal object AiCommentaryLocalizations {
     }
 
     fun bonusFriendlyName(bonus: BonusSquareType, lang: String): String? = when (bonus) {
-        BonusSquareType.NONE -> null
+        BonusSquareType.NONE, BonusSquareType.BLOCKED -> null
         BonusSquareType.TRIPLE_WORD -> when (lang) {
             "es" -> "Palabra Triple"
             "fr" -> "Mot Compte Triple"

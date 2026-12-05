@@ -1,0 +1,675 @@
+package com.competitivewords.app.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.competitivewords.app.R
+import com.competitivewords.app.network.NfcHcePayloadStore
+import com.competitivewords.app.network.NfcJoinManager
+import com.competitivewords.app.network.UhfTransceiver
+import com.competitivewords.core.util.JoinInviteCodec
+import com.competitivewords.core.util.UhfAcousticModem
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private enum class NfcDialogMode {
+    BROADCAST_HCE,
+    SCAN_READ,
+    WRITE_TAG
+}
+
+/**
+ * Interactive NFC Tap-to-Join & Turn Handoff dialog supporting:
+ * - Phone-to-Phone HCE broadcast ([com.competitivewords.app.network.CompetitiveWordsNfcHceService])
+ * - ReaderMode scan for another phone (HCE) or NDEF sticker/tag
+ * - Writing a reusable `competitivewords://join` or `competitivewords://turn` NFC sticker/tag
+ */
+@Composable
+fun NfcJoinAndHandoffDialog(
+    title: String,
+    outboundPayloadText: String,
+    outboundDeepLinkUri: String,
+    onPayloadReceived: (String) -> Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val nfcSupported = remember(context) { NfcJoinManager.isNfcSupported(context) }
+    val nfcEnabled = remember(context) { NfcJoinManager.isNfcEnabled(context) }
+    var mode by remember { mutableStateOf(NfcDialogMode.BROADCAST_HCE) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    val res = LocalAppResources.current
+
+    DisposableEffect(mode, outboundPayloadText, outboundDeepLinkUri, activity, nfcEnabled) {
+        if (nfcSupported && nfcEnabled) {
+            when (mode) {
+                NfcDialogMode.BROADCAST_HCE -> {
+                    activity?.let { NfcJoinManager.stopReaderMode(it) }
+                    NfcHcePayloadStore.setPayloadText(outboundPayloadText) {
+                        activity?.runOnUiThread {
+                            feedbackIsError = false
+                            feedbackMessage = res.getString(R.string.nfc_hce_sent_status)
+                        }
+                    }
+                }
+                NfcDialogMode.SCAN_READ -> {
+                    NfcHcePayloadStore.clear()
+                    activity?.let { act ->
+                        NfcJoinManager.startReaderMode(
+                            activity = act,
+                            writeUriPayload = null,
+                            onPayloadRead = { payload ->
+                                val ok = onPayloadReceived(payload)
+                                if (ok) {
+                                    onDismiss()
+                                } else {
+                                    feedbackIsError = true
+                                    feedbackMessage = res.getString(R.string.nfc_invalid_payload_error)
+                                }
+                            },
+                            onError = {
+                                feedbackIsError = true
+                                feedbackMessage = res.getString(R.string.nfc_read_error)
+                            }
+                        )
+                    }
+                }
+                NfcDialogMode.WRITE_TAG -> {
+                    NfcHcePayloadStore.clear()
+                    activity?.let { act ->
+                        NfcJoinManager.startReaderMode(
+                            activity = act,
+                            writeUriPayload = outboundDeepLinkUri,
+                            onPayloadRead = {},
+                            onTagWritten = {
+                                feedbackIsError = false
+                                feedbackMessage = res.getString(R.string.nfc_tag_written_status)
+                            },
+                            onError = {
+                                feedbackIsError = true
+                                feedbackMessage = res.getString(R.string.nfc_write_error)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        onDispose {
+            NfcHcePayloadStore.clear()
+            activity?.let { NfcJoinManager.stopReaderMode(it) }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(AppIcons.Nfc, contentDescription = null) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!nfcSupported) {
+                    Text(
+                        tr(R.string.nfc_not_supported_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (!nfcEnabled) {
+                    Text(
+                        tr(R.string.nfc_disabled_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = mode == NfcDialogMode.BROADCAST_HCE,
+                            onClick = {
+                                mode = NfcDialogMode.BROADCAST_HCE
+                                feedbackMessage = null
+                            },
+                            label = { Text(tr(R.string.nfc_mode_share), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("nfc_mode_share_chip")
+                        )
+                        FilterChip(
+                            selected = mode == NfcDialogMode.SCAN_READ,
+                            onClick = {
+                                mode = NfcDialogMode.SCAN_READ
+                                feedbackMessage = null
+                            },
+                            label = { Text(tr(R.string.nfc_mode_receive), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("nfc_mode_receive_chip")
+                        )
+                        FilterChip(
+                            selected = mode == NfcDialogMode.WRITE_TAG,
+                            onClick = {
+                                mode = NfcDialogMode.WRITE_TAG
+                                feedbackMessage = null
+                            },
+                            label = { Text(tr(R.string.nfc_mode_write_tag), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("nfc_mode_write_tag_chip")
+                        )
+                    }
+
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val instructionRes = when (mode) {
+                                NfcDialogMode.BROADCAST_HCE -> R.string.nfc_instruction_share
+                                NfcDialogMode.SCAN_READ -> R.string.nfc_instruction_receive
+                                NfcDialogMode.WRITE_TAG -> R.string.nfc_instruction_write_tag
+                            }
+                            Text(
+                                tr(instructionRes),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                tr(R.string.nfc_payload_size_hint, outboundPayloadText.length),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    feedbackMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("nfc_dialog_close_btn")
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+
+/**
+ * Interactive UHF Acoustic Modem Join Dialog for broadcasting or listening for `CWJ2` protobuf
+ * join invites over `18.0–19.44 kHz` near-ultrasonic UHF or `2.76–4.20 kHz` audible fallback.
+ */
+@Composable
+fun UhfJoinDialog(
+    selectedBand: UhfAcousticModem.UhfBand,
+    onSelectBand: (UhfAcousticModem.UhfBand) -> Unit,
+    outboundInvite: JoinInviteCodec.JoinInvite,
+    onInviteReceived: (JoinInviteCodec.JoinInvite) -> Unit,
+    onTurnBytesReceived: (ByteArray) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val res = LocalAppResources.current
+    val transceiver = remember(context) { UhfTransceiver(context.applicationContext, scope) }
+    val status by transceiver.status.collectAsState()
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    val startListeningAction: () -> Unit = {
+        feedbackMessage = null
+        transceiver.startListening(selectedBand) { packet ->
+            when (packet.type) {
+                UhfAcousticModem.PacketType.JOIN_INVITE -> {
+                    val decoded = runCatching { JoinInviteCodec.decodeBytes(packet.payload) }.getOrNull()
+                    if (decoded != null) {
+                        transceiver.stopListening()
+                        transceiver.transmitAck(packet.packetId, selectedBand)
+                        onInviteReceived(decoded)
+                        onDismiss()
+                    } else {
+                        feedbackIsError = true
+                        feedbackMessage = res.getString(R.string.uhf_decode_error)
+                    }
+                }
+                UhfAcousticModem.PacketType.TURN_STATE -> {
+                    transceiver.stopListening()
+                    transceiver.transmitAck(packet.packetId, selectedBand)
+                    onTurnBytesReceived(packet.payload)
+                    onDismiss()
+                }
+                UhfAcousticModem.PacketType.ACK -> {
+                    feedbackIsError = false
+                    feedbackMessage = res.getString(R.string.uhf_ack_received)
+                }
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startListeningAction()
+        } else {
+            feedbackIsError = true
+            feedbackMessage = res.getString(R.string.uhf_mic_permission_denied)
+        }
+    }
+
+    DisposableEffect(transceiver) {
+        onDispose { transceiver.stopAll() }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            transceiver.stopAll()
+            onDismiss()
+        },
+        icon = { Icon(AppIcons.Sensors, contentDescription = null) },
+        title = { Text(tr(R.string.uhf_join_dialog_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    tr(R.string.uhf_join_dialog_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    tr(R.string.uhf_band_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+                        onClick = {
+                            if (status.isListening) transceiver.stopListening()
+                            onSelectBand(UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
+                        },
+                        label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("uhf_band_ultrasonic_chip")
+                    )
+                    FilterChip(
+                        selected = selectedBand == UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+                        onClick = {
+                            if (status.isListening) transceiver.stopListening()
+                            onSelectBand(UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK)
+                        },
+                        label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("uhf_band_audible_chip")
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        feedbackMessage = null
+                        val bytes = JoinInviteCodec.encodeBytes(outboundInvite)
+                        transceiver.transmitPacket(
+                            type = UhfAcousticModem.PacketType.JOIN_INVITE,
+                            payload = bytes,
+                            band = selectedBand
+                        ) { ok ->
+                            feedbackIsError = !ok
+                            feedbackMessage = res.getString(
+                                if (ok) R.string.uhf_broadcast_sent else R.string.uhf_transmit_error
+                            )
+                        }
+                    },
+                    enabled = !status.isTransmitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("uhf_broadcast_invite_btn")
+                ) {
+                    Icon(AppIcons.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (status.isTransmitting) {
+                            tr(R.string.uhf_transmitting_chunk, status.transmitChunkIndex, status.transmitChunkTotal.coerceAtLeast(1))
+                        } else {
+                            tr(R.string.uhf_broadcast_invite_btn)
+                        }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (status.isListening) {
+                            transceiver.stopListening()
+                        } else if (transceiver.hasRecordAudioPermission()) {
+                            startListeningAction()
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("uhf_listen_invite_btn")
+                ) {
+                    Text(
+                        if (status.isListening) tr(R.string.uhf_stop_listening_btn)
+                        else tr(R.string.uhf_listen_invite_btn)
+                    )
+                }
+
+                if (status.isListening) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (status.chunksExpected > 1) {
+                                tr(R.string.uhf_receiving_chunks, status.chunksReceived, status.chunksExpected)
+                            } else {
+                                tr(R.string.uhf_listening_signal_label)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        LinearProgressIndicator(
+                            progress = { status.signalLevel.coerceIn(0.04f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                        )
+                    }
+                }
+
+                feedbackMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    transceiver.stopAll()
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("uhf_join_close_btn")
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+
+/**
+ * Compact live UHF Audio Transceiver bar rendered inside [MatchScreen] when playing in
+ * [ConnectionMode.UHF_RADIO]. Transmits compressed protobuf turns via 4-FSK audio bursts and
+ * listens continuously for opponent turns with automatic ACK chirp.
+ */
+@Composable
+fun UhfMatchTransceiverBar(
+    activePlayerName: String,
+    selectedBand: UhfAcousticModem.UhfBand,
+    onToggleBand: () -> Unit,
+    onExportTurnBytes: () -> ByteArray?,
+    onImportTurnBytes: (ByteArray) -> Boolean,
+    onOpenNfcHandoff: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val res = LocalAppResources.current
+    val transceiver = remember(context) { UhfTransceiver(context.applicationContext, scope) }
+    val status by transceiver.status.collectAsState()
+    var inlineNote by remember { mutableStateOf<String?>(null) }
+
+    val startListen: () -> Unit = {
+        inlineNote = null
+        transceiver.startListening(selectedBand) { packet ->
+            when (packet.type) {
+                UhfAcousticModem.PacketType.TURN_STATE -> {
+                    val ok = onImportTurnBytes(packet.payload)
+                    if (ok) {
+                        transceiver.transmitAck(packet.packetId, selectedBand)
+                        inlineNote = res.getString(R.string.uhf_turn_synced_short)
+                    } else {
+                        inlineNote = res.getString(R.string.uhf_decode_error)
+                    }
+                }
+                UhfAcousticModem.PacketType.ACK -> {
+                    inlineNote = res.getString(R.string.uhf_ack_received)
+                }
+                UhfAcousticModem.PacketType.JOIN_INVITE -> Unit
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startListen()
+        } else {
+            inlineNote = res.getString(R.string.uhf_mic_permission_denied)
+        }
+    }
+
+    DisposableEffect(transceiver) {
+        onDispose { transceiver.stopAll() }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("match_uhf_transceiver_bar")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    AppIcons.Sensors,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr(R.string.uhf_match_bar_label, activePlayerName),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitle = inlineNote ?: if (status.isTransmitting) {
+                        tr(R.string.uhf_transmitting_chunk, status.transmitChunkIndex, status.transmitChunkTotal.coerceAtLeast(1))
+                    } else if (status.isListening && status.chunksExpected > 1) {
+                        tr(R.string.uhf_receiving_chunks, status.chunksReceived, status.chunksExpected)
+                    } else if (selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) {
+                        tr(R.string.uhf_band_ultrasonic)
+                    } else {
+                        tr(R.string.uhf_band_audible)
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                TextButton(
+                    onClick = {
+                        if (status.isListening) transceiver.stopListening()
+                        onToggleBand()
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag("match_uhf_band_toggle_btn")
+                ) {
+                    Text(
+                        text = if (selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) "18k" else "3k",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        val bytes = onExportTurnBytes() ?: return@FilledTonalButton
+                        inlineNote = null
+                        transceiver.transmitPacket(
+                            type = UhfAcousticModem.PacketType.TURN_STATE,
+                            payload = bytes,
+                            band = selectedBand
+                        ) { ok ->
+                            inlineNote = res.getString(
+                                if (ok) R.string.uhf_turn_sent_short else R.string.uhf_transmit_error
+                            )
+                        }
+                    },
+                    enabled = !status.isTransmitting,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag("match_uhf_tx_btn")
+                ) {
+                    Text(tr(R.string.uhf_tx_short_btn), style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (status.isListening) {
+                            transceiver.stopListening()
+                        } else if (transceiver.hasRecordAudioPermission()) {
+                            startListen()
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag("match_uhf_rx_btn")
+                ) {
+                    Text(
+                        if (status.isListening) tr(R.string.uhf_rx_stop_short_btn) else tr(R.string.uhf_rx_short_btn),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenNfcHandoff,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("match_uhf_nfc_btn")
+                ) {
+                    Icon(
+                        AppIcons.Nfc,
+                        contentDescription = tr(R.string.nfc_turn_handoff_title),
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (status.isListening) {
+                LinearProgressIndicator(
+                    progress = { status.signalLevel.coerceIn(0.05f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            }
+        }
+    }
+}

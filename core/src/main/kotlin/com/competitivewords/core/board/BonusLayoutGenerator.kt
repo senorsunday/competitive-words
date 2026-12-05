@@ -71,9 +71,10 @@ object BonusLayoutGenerator {
             }
         }.toMutableMap()
 
-        // Apply any custom per-square overrides
+        // Apply any custom per-square overrides (never allow blocking the Start Zone)
         for ((coord, bonus) in spec.customOverrides) {
             if (coord.x in 0 until width && coord.y in 0 until height) {
+                if (bonus == BonusSquareType.BLOCKED && startZone.contains(coord)) continue
                 if (bonus == BonusSquareType.NONE) generated.remove(coord) else generated[coord] = bonus
             }
         }

@@ -35,7 +35,11 @@ object MatchCoach {
         val bestScore: Int,
         val pointsMissed: Int,
         val hasHouseRuleBonus: Boolean = false,
-        val suggestedPlacements: List<SuggestedTilePlacement> = emptyList()
+        val suggestedPlacements: List<SuggestedTilePlacement> = emptyList(),
+        val leaveEquity: Double = 0.0,
+        val leaveReasonCode: RackLeaveEvaluator.LeaveReasonCode? = null,
+        val keptLeaveSymbols: List<String> = emptyList(),
+        val coachMode: RackLeaveEvaluator.CoachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
     )
 
     /**
@@ -47,7 +51,8 @@ object MatchCoach {
         activeSymbols: List<String>,
         minGain: Int = 8,
         maxTurnsToAnalyze: Int = 6,
-        perTurnBudgetMs: Long = 280L
+        perTurnBudgetMs: Long = 280L,
+        coachMode: RackLeaveEvaluator.CoachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
     ): MissedPlayHighlight? = findTopMissedPlays(
         snapshots = snapshots,
         lexicon = lexicon,
@@ -55,11 +60,12 @@ object MatchCoach {
         minGain = minGain,
         maxTurnsToAnalyze = maxTurnsToAnalyze,
         perTurnBudgetMs = perTurnBudgetMs,
-        maxResults = 1
+        maxResults = 1,
+        coachMode = coachMode
     ).firstOrNull()
 
     /**
-     * Finds up to [maxResults] turns with the highest missed point deltas (`bestScore - actualScore >= minGain`).
+     * Finds up to [maxResults] turns with the highest missed point or equity deltas.
      * Evaluates up to [maxTurnsToAnalyze] candidate turns within a bounded per-turn budget so
      * post-game coaching finishes quickly on mobile CPUs.
      */
@@ -70,7 +76,8 @@ object MatchCoach {
         minGain: Int = 8,
         maxTurnsToAnalyze: Int = 6,
         perTurnBudgetMs: Long = 240L,
-        maxResults: Int = 3
+        maxResults: Int = 3,
+        coachMode: RackLeaveEvaluator.CoachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
     ): List<MissedPlayHighlight> {
         if (snapshots.isEmpty() || maxResults <= 0) return emptyList()
         val prioritized = snapshots
@@ -90,11 +97,20 @@ object MatchCoach {
                 tier = 11,
                 activeSymbols = activeSymbols,
                 budgetMs = perTurnBudgetMs,
-                rng = Random(snap.turnNumber.toLong() * 31L + 7L)
+                rng = Random(snap.turnNumber.toLong() * 31L + 7L),
+                coachMode = coachMode
             )
             val chosen = decision.chosen ?: continue
             if (decision.action !is TurnAction.PlayWords) continue
-            val gain = chosen.rawScore - snap.actualScore
+            val rackBefore = snap.stateBeforeTurn.racks[snap.humanSeatIndex].orEmpty()
+            val englishValues = snap.stateBeforeTurn.ruleset.languageCodes == listOf("en") &&
+                activeSymbols.isNotEmpty() && activeSymbols.all { it.length == 1 && it[0] in 'A'..'Z' }
+            val leaveAnalysis = RackLeaveEvaluator.analyzeLeave(rackBefore, chosen.leave, englishValues)
+            val gain = if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) {
+                (chosen.rawScore + leaveAnalysis.leaveEquity - snap.actualScore).toInt()
+            } else {
+                chosen.rawScore - snap.actualScore
+            }
             if (gain >= minGain) {
                 highlights += MissedPlayHighlight(
                     turnNumber = snap.turnNumber,
@@ -102,7 +118,7 @@ object MatchCoach {
                     actualWords = snap.actualWords,
                     bestWords = chosen.displayWords,
                     bestScore = chosen.rawScore,
-                    pointsMissed = gain,
+                    pointsMissed = (chosen.rawScore - snap.actualScore).coerceAtLeast(0),
                     hasHouseRuleBonus = chosen.hasHouseRuleBonus,
                     suggestedPlacements = chosen.placedTiles.map { pt ->
                         SuggestedTilePlacement(
@@ -111,12 +127,21 @@ object MatchCoach {
                             points = pt.tile.points,
                             isBlank = pt.tile.isBlank
                         )
-                    }
+                    },
+                    leaveEquity = leaveAnalysis.leaveEquity,
+                    leaveReasonCode = leaveAnalysis.reasonCode,
+                    keptLeaveSymbols = leaveAnalysis.keptSymbols,
+                    coachMode = coachMode
                 )
             }
         }
         return highlights
-            .sortedWith(compareByDescending<MissedPlayHighlight> { it.pointsMissed }.thenBy { it.turnNumber })
+            .sortedWith(
+                compareByDescending<MissedPlayHighlight> {
+                    if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) it.bestScore + it.leaveEquity - it.actualScore
+                    else it.pointsMissed.toDouble()
+                }.thenBy { it.turnNumber }
+            )
             .take(maxResults)
     }
 }

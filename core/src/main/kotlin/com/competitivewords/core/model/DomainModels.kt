@@ -68,7 +68,10 @@ enum class BonusSquareType(
     DOUBLE_LETTER("2L", 2, 1),
     TRIPLE_LETTER("3L", 3, 1),
     DOUBLE_WORD("2W", 1, 2),
-    TRIPLE_WORD("3W", 1, 3)
+    TRIPLE_WORD("3W", 1, 3),
+    BLOCKED("■", 1, 1);
+
+    val isBlocked: Boolean get() = this == BLOCKED
 }
 
 enum class BonusLayoutKind {
@@ -191,6 +194,7 @@ data class Board(
     fun isEmpty(): Boolean = placedTiles.isEmpty()
     fun tileAt(coord: Coord): PlacedTile? = placedTiles[coord]
     fun bonusAt(coord: Coord): BonusSquareType = bonusSquares[coord] ?: BonusSquareType.NONE
+    fun isBlocked(coord: Coord): Boolean = bonusAt(coord) == BonusSquareType.BLOCKED
 
     fun withPlacements(placements: List<PlacedTile>): Board {
         val updated = placedTiles.toMutableMap()
@@ -283,7 +287,8 @@ data class Ruleset(
     val allowReverseVertical: Boolean = false,
     val doubleBidirectionalWords: Boolean = false,
     val triplePalindromeWords: Boolean = false,
-    val allowStealBlank: Boolean = false
+    val allowStealBlank: Boolean = false,
+    val mysteryBonusSquares: Boolean = false
 ) {
     val isBuiltIn: Boolean get() = id == CLASSIC_ID
     val hasOppositeDirections: Boolean get() = allowReverseHorizontal || allowReverseVertical
@@ -509,7 +514,8 @@ data class MatchState(
     val endReason: String? = null,
     val endCode: MatchEndCode? = null,
     val endActorName: String? = null,
-    val pendingChallenge: PendingChallenge? = null
+    val pendingChallenge: PendingChallenge? = null,
+    val bagSeed: Long? = null
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 }

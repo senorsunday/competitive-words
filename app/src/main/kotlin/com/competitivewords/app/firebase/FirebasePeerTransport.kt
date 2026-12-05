@@ -108,6 +108,7 @@ class FirebasePeerTransport(
             repo.observeRoomMessages(roomId, localUid).collect { docs ->
                 for (doc in docs) {
                     if (doc.id.isBlank() || !seenMessageIds.add(doc.id)) continue
+                    if (doc.messageType == RoomMessageType.REACTION) continue
                     if (doc.senderPeerId == localPeerId) continue
                     if (doc.targetPeerId.isNotBlank() && doc.targetPeerId != localPeerId) continue
 

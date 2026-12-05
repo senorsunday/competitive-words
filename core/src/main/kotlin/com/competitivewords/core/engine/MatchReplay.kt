@@ -66,6 +66,73 @@ object MatchReplay {
         return frames
     }
 
+    data class MomentumPoint(
+        val stepIndex: Int,
+        val turnNumber: Int,
+        val lead: Int,
+        val seatIndex: Int,
+        val scoreDelta: Int,
+        val primaryWord: String
+    )
+
+    data class ReplayAnalytics(
+        val momentumPoints: List<MomentumPoint>,
+        val biggestSwingPoint: MomentumPoint?,
+        val squareScoreHeatmap: Map<com.competitivewords.core.model.Coord, Int>,
+        val maxSquareScore: Int
+    )
+
+    fun computeAnalytics(
+        frames: List<ReplayFrame>,
+        focusSeatIndex: Int = 0
+    ): ReplayAnalytics {
+        if (frames.isEmpty()) {
+            return ReplayAnalytics(emptyList(), null, emptyMap(), 0)
+        }
+        val points = ArrayList<MomentumPoint>(frames.size)
+        val heatmap = HashMap<com.competitivewords.core.model.Coord, Int>()
+        var biggestSwing: MomentumPoint? = null
+        var bestSwingMag = -1
+
+        for (frame in frames) {
+            val myScore = frame.scoresBySeat[focusSeatIndex] ?: 0
+            val oppBest = frame.scoresBySeat.entries
+                .filter { it.key != focusSeatIndex }
+                .maxOfOrNull { it.value } ?: 0
+            val lead = if (frame.scoresBySeat.size <= 1) myScore else myScore - oppBest
+            val rec = frame.activeRecord
+            val primaryWord = rec?.formedWords?.firstOrNull()?.word.orEmpty()
+            val pt = MomentumPoint(
+                stepIndex = frame.stepIndex,
+                turnNumber = frame.turnNumber,
+                lead = lead,
+                seatIndex = rec?.seatIndex ?: focusSeatIndex,
+                scoreDelta = rec?.scoreDelta ?: 0,
+                primaryWord = primaryWord
+            )
+            points += pt
+            if (rec != null) {
+                val mag = kotlin.math.abs(rec.scoreDelta)
+                if (mag > bestSwingMag) {
+                    bestSwingMag = mag
+                    biggestSwing = pt
+                }
+                for (fw in rec.formedWords) {
+                    for (c in fw.coords) {
+                        heatmap[c] = (heatmap[c] ?: 0) + fw.score
+                    }
+                }
+            }
+        }
+        val maxHeat = heatmap.values.maxOrNull() ?: 0
+        return ReplayAnalytics(
+            momentumPoints = points,
+            biggestSwingPoint = biggestSwing,
+            squareScoreHeatmap = heatmap,
+            maxSquareScore = maxHeat
+        )
+    }
+
     /**
      * Formats a clean plain-text match summary suitable for sharing via Android's share sheet or clipboard.
      */

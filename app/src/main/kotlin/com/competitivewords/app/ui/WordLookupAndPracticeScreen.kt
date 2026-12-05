@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.core.engine.RackPracticeEngine
+import com.competitivewords.core.engine.WordBankEngine
 import com.competitivewords.core.engine.WordBankEntry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -49,12 +51,41 @@ fun WordLookupAndPracticeScreen(
     // Drill tab state
     var challenge by remember { mutableStateOf<RackPracticeEngine.PracticeChallenge?>(null) }
     var practiceMode by remember { mutableStateOf(RackPracticeEngine.PracticeMode.STANDARD) }
+    var blitzMode by remember { mutableStateOf(false) }
+    var blitzRunning by remember { mutableStateOf(false) }
+    var blitzFinished by remember { mutableStateOf(false) }
+    var blitzSecondsLeft by remember { mutableIntStateOf(60) }
+    var blitzScore by remember { mutableIntStateOf(0) }
+    var blitzWordsFound by remember { mutableIntStateOf(0) }
+    var blitzStreak by remember { mutableIntStateOf(0) }
     var loadingRack by remember { mutableStateOf(false) }
     var guessInput by remember { mutableStateOf("") }
     var foundWords by remember { mutableStateOf<List<RackPracticeEngine.ScoredPracticeWord>>(emptyList()) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
     var feedbackPositive by remember { mutableStateOf(true) }
     var revealTop by remember { mutableStateOf(false) }
+
+    // Spaced-Repetition & Curated Study Decks state (Tab 2)
+    var activeDeckKind by remember { mutableStateOf<RackPracticeEngine.CuratedDeckKind?>(null) }
+    var activeDeckWords by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingDeck by remember { mutableStateOf(false) }
+    var flashcardRevealed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(blitzMode, blitzRunning) {
+        if (blitzMode && blitzRunning) {
+            while (blitzRunning && blitzSecondsLeft > 0) {
+                delay(1_000L)
+                blitzSecondsLeft = (blitzSecondsLeft - 1).coerceAtLeast(0)
+            }
+            if (blitzRunning && blitzSecondsLeft == 0) {
+                blitzRunning = false
+                blitzFinished = true
+                if (blitzScore > 0) {
+                    viewModel.recordBlitzScore(blitzScore)
+                }
+            }
+        }
+    }
 
     fun loadNewRack(lexId: String, mode: RackPracticeEngine.PracticeMode = practiceMode) {
         if (lexId.isBlank()) return
@@ -421,9 +452,12 @@ fun WordLookupAndPracticeScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             FilterChip(
-                                selected = practiceMode == RackPracticeEngine.PracticeMode.STANDARD,
+                                selected = !blitzMode && practiceMode == RackPracticeEngine.PracticeMode.STANDARD,
                                 onClick = {
-                                    if (practiceMode != RackPracticeEngine.PracticeMode.STANDARD) {
+                                    blitzMode = false
+                                    blitzRunning = false
+                                    blitzFinished = false
+                                    if (practiceMode != RackPracticeEngine.PracticeMode.STANDARD || challenge == null) {
                                         practiceMode = RackPracticeEngine.PracticeMode.STANDARD
                                         loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
                                     }
@@ -434,9 +468,12 @@ fun WordLookupAndPracticeScreen(
                                     .testTag("practice_mode_standard_chip")
                             )
                             FilterChip(
-                                selected = practiceMode == RackPracticeEngine.PracticeMode.MIRROR_PALINDROME,
+                                selected = !blitzMode && practiceMode == RackPracticeEngine.PracticeMode.MIRROR_PALINDROME,
                                 onClick = {
-                                    if (practiceMode != RackPracticeEngine.PracticeMode.MIRROR_PALINDROME) {
+                                    blitzMode = false
+                                    blitzRunning = false
+                                    blitzFinished = false
+                                    if (practiceMode != RackPracticeEngine.PracticeMode.MIRROR_PALINDROME || challenge == null) {
                                         practiceMode = RackPracticeEngine.PracticeMode.MIRROR_PALINDROME
                                         loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.MIRROR_PALINDROME)
                                     }
@@ -446,9 +483,95 @@ fun WordLookupAndPracticeScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("practice_mode_mirror_chip")
                             )
+                            FilterChip(
+                                selected = blitzMode,
+                                onClick = {
+                                    if (!blitzMode) {
+                                        blitzMode = true
+                                        blitzRunning = false
+                                        blitzFinished = false
+                                        blitzSecondsLeft = 60
+                                        blitzScore = 0
+                                        blitzWordsFound = 0
+                                        blitzStreak = 0
+                                    }
+                                },
+                                label = { Text(tr(R.string.blitz_sprint_title), fontWeight = FontWeight.SemiBold) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("practice_mode_blitz_chip")
+                            )
                         }
 
-                        if (loadingRack || challenge == null) {
+                        if (blitzMode) {
+                            Surface(
+                                color = if (blitzSecondsLeft <= 10 && blitzRunning) MaterialTheme.colorScheme.errorContainer
+                                else MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("blitz_hud_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = tr(R.string.blitz_timer_seconds, blitzSecondsLeft),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (blitzSecondsLeft <= 10 && blitzRunning) MaterialTheme.colorScheme.onErrorContainer
+                                            else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = tr(R.string.blitz_score_summary, blitzScore, blitzWordsFound, uiState.dailyProgress.blitzBestScore),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (blitzSecondsLeft <= 10 && blitzRunning) MaterialTheme.colorScheme.onErrorContainer
+                                            else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    if (!blitzRunning) {
+                                        Text(
+                                            text = if (blitzFinished) {
+                                                tr(R.string.blitz_finished_summary, blitzScore, blitzWordsFound)
+                                            } else {
+                                                tr(R.string.blitz_sprint_desc)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Button(
+                                            onClick = {
+                                                blitzSecondsLeft = 60
+                                                blitzScore = 0
+                                                blitzWordsFound = 0
+                                                blitzStreak = 0
+                                                blitzFinished = false
+                                                blitzRunning = true
+                                                loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("blitz_start_button")
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (blitzFinished) tr(R.string.blitz_play_again_btn) else tr(R.string.blitz_start_btn))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (blitzMode && !blitzRunning) {
+                            // Waiting for user to tap Start Blitz or Play Again
+                        } else if (loadingRack || challenge == null) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                                 contentAlignment = Alignment.Center
@@ -532,15 +655,29 @@ fun WordLookupAndPracticeScreen(
                                                 )
                                                 if (foundWords.none { it.word == item.word }) {
                                                     foundWords = (listOf(item) + foundWords).sortedByDescending { it.score }
+                                                    if (blitzMode && blitzRunning) {
+                                                        val timeBonus = if (eval.isBingo) 10 else 3
+                                                        blitzSecondsLeft = (blitzSecondsLeft + timeBonus).coerceAtMost(99)
+                                                        blitzScore += eval.score
+                                                        blitzWordsFound += 1
+                                                        blitzStreak += 1
+                                                        if (blitzStreak % 2 == 0) {
+                                                            loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                                        }
+                                                    }
                                                 }
                                                 feedbackPositive = true
-                                                feedbackMsg = if (eval.isBingo) {
+                                                feedbackMsg = if (blitzMode && blitzRunning) {
+                                                    val bonusSec = if (eval.isBingo) 10 else 3
+                                                    res.getString(R.string.blitz_bonus_feedback, eval.normalizedWord, eval.score, bonusSec)
+                                                } else if (eval.isBingo) {
                                                     res.getString(R.string.practice_drill_bingo, eval.normalizedWord, eval.score)
                                                 } else {
                                                     res.getString(R.string.practice_drill_good, eval.normalizedWord, eval.score)
                                                 }
                                                 guessInput = ""
                                             } else {
+                                                if (blitzMode && blitzRunning) blitzStreak = 0
                                                 feedbackPositive = false
                                                 feedbackMsg = when (eval.rejectReason) {
                                                     RackPracticeEngine.GuessRejectReason.CANNOT_FORM_FROM_RACK ->
@@ -643,7 +780,225 @@ fun WordLookupAndPracticeScreen(
                     }
                 }
             } else {
-                // --- Personal Word Bank Tab (Issue #41) ---
+                // --- Personal Word Bank + Spaced-Repetition & Curated Decks Tab ---
+                val dueEntries = remember(uiState.wordBank) {
+                    WordBankEngine.dueForReview(uiState.wordBank)
+                }
+                val currentFlashcard = dueEntries.firstOrNull()
+
+                // Curated High-Value Study Decks (2-Letter Words & Q without U)
+                ElevatedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("curated_study_decks_card")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.study_decks_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tr(R.string.study_decks_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = activeDeckKind == RackPracticeEngine.CuratedDeckKind.TWO_LETTER,
+                                onClick = {
+                                    if (activeDeckKind == RackPracticeEngine.CuratedDeckKind.TWO_LETTER) {
+                                        activeDeckKind = null
+                                        activeDeckWords = emptyList()
+                                    } else {
+                                        activeDeckKind = RackPracticeEngine.CuratedDeckKind.TWO_LETTER
+                                        loadingDeck = true
+                                        scope.launch {
+                                            activeDeckWords = viewModel.loadCuratedStudyDeck(
+                                                selectedLexId,
+                                                RackPracticeEngine.CuratedDeckKind.TWO_LETTER
+                                            )
+                                            loadingDeck = false
+                                        }
+                                    }
+                                },
+                                label = { Text(tr(R.string.study_deck_two_letter), fontWeight = FontWeight.SemiBold) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("study_deck_two_letter_chip")
+                            )
+                            FilterChip(
+                                selected = activeDeckKind == RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U,
+                                onClick = {
+                                    if (activeDeckKind == RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U) {
+                                        activeDeckKind = null
+                                        activeDeckWords = emptyList()
+                                    } else {
+                                        activeDeckKind = RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U
+                                        loadingDeck = true
+                                        scope.launch {
+                                            activeDeckWords = viewModel.loadCuratedStudyDeck(
+                                                selectedLexId,
+                                                RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U
+                                            )
+                                            loadingDeck = false
+                                        }
+                                    }
+                                },
+                                label = { Text(tr(R.string.study_deck_q_no_u), fontWeight = FontWeight.SemiBold) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("study_deck_q_no_u_chip")
+                            )
+                        }
+
+                        if (loadingDeck) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        } else if (activeDeckKind != null) {
+                            if (activeDeckWords.isEmpty()) {
+                                Text(
+                                    text = tr(R.string.study_deck_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = tr(R.string.study_deck_tap_to_save, activeDeckWords.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    activeDeckWords.take(40).forEach { deckWord ->
+                                        val saved = viewModel.isWordBookmarked(deckWord)
+                                        FilterChip(
+                                            selected = saved,
+                                            onClick = {
+                                                if (saved) viewModel.removeBookmarkedWord(deckWord)
+                                                else viewModel.bookmarkWord(deckWord)
+                                            },
+                                            label = { Text(deckWord, fontWeight = FontWeight.Bold) },
+                                            trailingIcon = {
+                                                Icon(
+                                                    imageVector = if (saved) Icons.Default.Check else Icons.Default.Add,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Spaced-Repetition Flashcard Review Queue
+                if (currentFlashcard != null) {
+                    val clueLetters = remember(currentFlashcard.word) {
+                        currentFlashcard.word.toList().sorted().joinToString(" ")
+                    }
+                    ElevatedCard(
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("spaced_repetition_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tr(R.string.srs_review_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = tr(R.string.srs_due_badge, dueEntries.size),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = tr(R.string.srs_clue_letters, clueLetters, currentFlashcard.word.length),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            if (flashcardRevealed) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = currentFlashcard.word,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            flashcardRevealed = false
+                                            viewModel.recordWordBankReview(currentFlashcard.word, remembered = false)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("srs_again_button")
+                                    ) { Text(tr(R.string.srs_again_btn)) }
+                                    Button(
+                                        onClick = {
+                                            flashcardRevealed = false
+                                            viewModel.recordWordBankReview(currentFlashcard.word, remembered = true)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("srs_got_it_button")
+                                    ) { Text(tr(R.string.srs_got_it_btn)) }
+                                }
+                            } else {
+                                Button(
+                                    onClick = { flashcardRevealed = true },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("srs_reveal_button")
+                                ) { Text(tr(R.string.srs_reveal_btn)) }
+                            }
+                        }
+                    }
+                }
+
                 if (uiState.wordBank.isEmpty()) {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -707,6 +1062,12 @@ fun WordLookupAndPracticeScreen(
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
+                                        Text(
+                                            text = tr(R.string.srs_mastery_label, entry.masteryLevel, WordBankEngine.MAX_MASTERY_LEVEL),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                     if (entry.bestScore > 0) {
                                         Text(

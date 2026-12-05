@@ -70,6 +70,18 @@ internal class PracticeAndBackupCoordinator(
         RackPracticeEngine.evaluateGuess(challenge, rawGuess, profile, composite)
     }
 
+    suspend fun loadCuratedStudyDeck(
+        lexiconId: String,
+        kind: RackPracticeEngine.CuratedDeckKind
+    ): List<String> = withContext(Dispatchers.Default) {
+        val composite = lexiconRepo.buildCompositeLexicon(
+            listOf(lexiconId),
+            splitDigraphs = true,
+            overrides = WordOverrideList("practice", "Practice")
+        )
+        RackPracticeEngine.buildCuratedDeck(composite, kind)
+    }
+
     suspend fun exportBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val json = storage.exportBackupJson()

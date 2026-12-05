@@ -1,5 +1,7 @@
 package com.competitivewords.app
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,6 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -41,11 +46,14 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingRulesetDeepLink = mutableStateOf<String?>(null)
+    private val pendingReplayDeepLink = mutableStateOf<String?>(null)
+    private val pendingTurnDeepLink = mutableStateOf<String?>(null)
+    private val pendingJoinDeepLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        extractRulesetDeepLink(intent)?.let { pendingRulesetDeepLink.value = it }
+        extractIncomingDeepLinks(intent)
 
         setContent {
             val auth = remember { Firebase.auth }
@@ -100,6 +108,9 @@ class MainActivity : ComponentActivity() {
                         activity = this@MainActivity,
                         user = user,
                         pendingRulesetDeepLink = pendingRulesetDeepLink,
+                        pendingReplayDeepLink = pendingReplayDeepLink,
+                        pendingTurnDeepLink = pendingTurnDeepLink,
+                        pendingJoinDeepLink = pendingJoinDeepLink,
                         shouldOfferGuestSync = shouldOfferGuestSync,
                         onGuestSyncConsumed = { wasGuestBeforeSignIn = false },
                         onRequestSignIn = { skippedSignIn = false }
@@ -112,13 +123,59 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        extractIncomingDeepLinks(intent)
+    }
+
+    private fun extractIncomingDeepLinks(intent: Intent?) {
         extractRulesetDeepLink(intent)?.let { pendingRulesetDeepLink.value = it }
+        extractReplayDeepLink(intent)?.let { pendingReplayDeepLink.value = it }
+        extractTurnDeepLink(intent)?.let { pendingTurnDeepLink.value = it }
+        extractJoinDeepLink(intent)?.let { pendingJoinDeepLink.value = it }
+        com.competitivewords.app.network.NfcJoinManager.extractPayloadFromIntent(intent)?.let { payload ->
+            pendingJoinDeepLink.value = payload
+        }
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!sharedText.isNullOrBlank()) {
+                pendingJoinDeepLink.value = sharedText
+            }
+        }
     }
 
     private fun extractRulesetDeepLink(intent: Intent?): String? {
         val uri = intent?.data ?: return null
         if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
             uri.host.equals("ruleset", ignoreCase = true)
+        ) {
+            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun extractReplayDeepLink(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
+            uri.host.equals("replay", ignoreCase = true)
+        ) {
+            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun extractTurnDeepLink(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
+            uri.host.equals("turn", ignoreCase = true)
+        ) {
+            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun extractJoinDeepLink(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
+            uri.host.equals("join", ignoreCase = true)
         ) {
             return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
         }
@@ -131,6 +188,9 @@ private fun AppContent(
     activity: MainActivity,
     user: FirebaseUser?,
     pendingRulesetDeepLink: androidx.compose.runtime.MutableState<String?>,
+    pendingReplayDeepLink: androidx.compose.runtime.MutableState<String?>,
+    pendingTurnDeepLink: androidx.compose.runtime.MutableState<String?>,
+    pendingJoinDeepLink: androidx.compose.runtime.MutableState<String?>,
     shouldOfferGuestSync: Boolean,
     onGuestSyncConsumed: () -> Unit,
     onRequestSignIn: () -> Unit
@@ -183,6 +243,53 @@ private fun AppContent(
                     nav.navigate("ruleset")
                 }
             }
+            val incomingReplay by pendingReplayDeepLink
+            LaunchedEffect(incomingReplay) {
+                val code = incomingReplay ?: return@LaunchedEffect
+                pendingReplayDeepLink.value = null
+                val importedId = vm.importSharedReplay(code)
+                if (importedId != null) {
+                    nav.navigate("finished/$importedId")
+                }
+            }
+            val incomingTurn by pendingTurnDeepLink
+            LaunchedEffect(incomingTurn) {
+                val code = incomingTurn ?: return@LaunchedEffect
+                pendingTurnDeepLink.value = null
+                if (vm.importMessageTurn(code)) {
+                    nav.navigate("match")
+                }
+            }
+            val incomingJoin by pendingJoinDeepLink
+            LaunchedEffect(incomingJoin) {
+                val payload = incomingJoin ?: return@LaunchedEffect
+                pendingJoinDeepLink.value = null
+                val targetRoute = vm.applyJoinInvitePayload(payload)
+                if (targetRoute != null) {
+                    nav.navigate(targetRoute)
+                }
+            }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val autoImportEnabled = uiState.networkSettings.autoImportMessageTurns
+            DisposableEffect(lifecycleOwner, autoImportEnabled, vm) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME && autoImportEnabled) {
+                        activity.window.decorView.post {
+                            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipText = runCatching {
+                                cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
+                            }.getOrNull()
+                            if (!clipText.isNullOrBlank() && vm.tryAutoImportTurnFromClipboardText(clipText)) {
+                                if (nav.currentDestination?.route != "match") {
+                                    nav.navigate("match")
+                                }
+                            }
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             LaunchedEffect(shouldOfferGuestSync, user?.uid) {
                 if (shouldOfferGuestSync && user != null) {
@@ -231,6 +338,7 @@ private fun AppContent(
                         onOpenPractice = { nav.navigate("practice") },
                         onOpenGuide = { nav.navigate("guide") },
                         onOpenDuplicate = { nav.navigate("duplicate") },
+                        onOpenGrowingBoard = { nav.navigate("growing_board") },
                         onOpenDailyPuzzle = {
                             vm.loadDailyPuzzle()
                             nav.navigate("daily_puzzle")
@@ -287,6 +395,13 @@ private fun AppContent(
                         onBack = { nav.popBackStack() }
                     )
                 }
+                composable("growing_board") {
+                    GrowingBoardScreen(
+                        viewModel = vm,
+                        uiState = uiState,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
                 composable("history") {
                     MatchHistoryScreen(
                         uiState = uiState,
@@ -296,6 +411,8 @@ private fun AppContent(
                                 nav.navigate("match")
                             }
                         },
+                        onToggleFavorite = { matchId -> vm.toggleFavoriteMatch(matchId) },
+                        onImportReplay = { raw -> vm.importSharedReplay(raw) },
                         onBack = { nav.popBackStack() }
                     )
                 }
@@ -322,6 +439,17 @@ private fun AppContent(
                                 nav.navigate("match")
                             }
                         },
+                        onCloudRematch = if (entry?.cloudRoomId != null && uiState.authenticatedUid.isNotBlank() && entry.rulesetSnapshot != null) {
+                            { target ->
+                                val roomId = target.cloudRoomId
+                                val ruleset = target.rulesetSnapshot
+                                if (roomId != null && ruleset != null) {
+                                    vm.rematchCloudRoomFromHistory(roomId, ruleset) {
+                                        nav.navigate("match")
+                                    }
+                                }
+                            }
+                        } else null,
                         onBack = { nav.popBackStack() }
                     )
                 }

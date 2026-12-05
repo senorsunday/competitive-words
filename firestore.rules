@@ -140,11 +140,20 @@ service cloud.firestore {
         && data.messageType in [
           'hello', 'ruleset', 'mp_shuffle', 'mp_lock', 'mp_draw',
           'mp_swap_rm', 'mp_swap_sh', 'mp_swap_lk', 'turn',
-          'resign', 'ov_prop', 'ov_vote', 'end_reveal'
+          'resign', 'ov_prop', 'ov_vote', 'end_reveal', 'reaction'
         ]
         && data.clientSeq is int && data.clientSeq >= 1
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
         && data.payload is map && data.payload.keys().size() >= 1 && data.payload.keys().size() <= 40
+        && (
+          data.messageType != 'reaction'
+          || (
+            data.payload.keys().hasOnly(['reactionId', 'senderName'])
+            && data.payload.keys().hasAll(['reactionId', 'senderName'])
+            && data.payload.reactionId in ['NICE_PLAY', 'GOOD_GAME', 'THINKING', 'WHOA', 'WELL_PLAYED']
+            && data.payload.senderName is string && data.payload.senderName.size() >= 1 && data.payload.senderName.size() <= 40
+          )
+        )
         && isValidTimestamp(data.createdAt);
     }
 
@@ -328,7 +337,10 @@ service cloud.firestore {
           && request.resource.data.senderUid == request.auth.uid
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
-          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'FINISHED'
+          && (
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'FINISHED'
+            || request.resource.data.messageType == 'reaction'
+          )
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow update: if false;

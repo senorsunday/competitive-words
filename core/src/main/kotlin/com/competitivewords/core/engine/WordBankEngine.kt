@@ -14,10 +14,16 @@ data class WordBankEntry(
     val languageCode: String = "en",
     val bestScore: Int = 0,
     val note: String = "",
-    val addedEpochMs: Long = 0L
+    val addedEpochMs: Long = 0L,
+    val masteryLevel: Int = 0, // 0..5
+    val reviewCount: Int = 0,
+    val nextReviewEpochMs: Long = 0L
 )
 
 object WordBankEngine {
+
+    const val MAX_MASTERY_LEVEL = 5
+    private val REVIEW_INTERVAL_HOURS = longArrayOf(12L, 24L, 72L, 168L, 336L, 720L)
 
     fun normalize(raw: String): String =
         raw.trim().uppercase().filter { it.isLetter() }
@@ -50,7 +56,10 @@ object WordBankEngine {
                 languageCode = languageCode.ifBlank { "en" },
                 bestScore = bestScore.coerceAtLeast(0),
                 note = note,
-                addedEpochMs = nowEpochMs
+                addedEpochMs = nowEpochMs,
+                masteryLevel = 0,
+                reviewCount = 0,
+                nextReviewEpochMs = nowEpochMs
             )
         }
         return listOf(updated) + entries.filterNot { it.word.equals(norm, ignoreCase = true) }
@@ -65,6 +74,44 @@ object WordBankEngine {
         val q = normalize(query)
         if (q.isEmpty()) return entries
         return entries.filter { it.word.contains(q, ignoreCase = true) || it.note.contains(query.trim(), ignoreCase = true) }
+    }
+
+    fun dueForReview(
+        entries: List<WordBankEntry>,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): List<WordBankEntry> = entries
+        .filter { it.nextReviewEpochMs <= nowEpochMs }
+        .sortedWith(
+            compareBy<WordBankEntry> { it.masteryLevel }
+                .thenBy { it.nextReviewEpochMs }
+                .thenBy { it.addedEpochMs }
+        )
+
+    fun recordReview(
+        entries: List<WordBankEntry>,
+        word: String,
+        remembered: Boolean,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): List<WordBankEntry> {
+        val norm = normalize(word)
+        if (norm.isEmpty()) return entries
+        return entries.map { entry ->
+            if (!entry.word.equals(norm, ignoreCase = true)) {
+                entry
+            } else {
+                val nextLevel = if (remembered) (entry.masteryLevel + 1).coerceAtMost(5) else 0
+                val delayMs = if (remembered) {
+                    REVIEW_INTERVAL_HOURS[nextLevel.coerceIn(0, REVIEW_INTERVAL_HOURS.lastIndex)] * 3_600_000L
+                } else {
+                    15L * 60_000L // Retry in 15 minutes when missed
+                }
+                entry.copy(
+                    masteryLevel = nextLevel,
+                    reviewCount = entry.reviewCount + 1,
+                    nextReviewEpochMs = nowEpochMs + delayMs
+                )
+            }
+        }
     }
 
     /**

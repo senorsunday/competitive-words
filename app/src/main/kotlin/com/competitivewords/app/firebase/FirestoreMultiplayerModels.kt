@@ -17,6 +17,32 @@ object RoomStatus {
     const val FINISHED = "FINISHED"
 }
 
+object RoomMessageType {
+    const val REACTION = "reaction"
+}
+
+enum class QuickReactionId {
+    NICE_PLAY,
+    GOOD_GAME,
+    THINKING,
+    WHOA,
+    WELL_PLAYED;
+
+    companion object {
+        fun fromWire(raw: String?): QuickReactionId? =
+            entries.firstOrNull { it.name == raw }
+    }
+}
+
+data class RoomReactionEvent(
+    val id: String,
+    val roomId: String,
+    val senderUid: String,
+    val senderName: String,
+    val reactionId: QuickReactionId,
+    val createdEpochMs: Long
+)
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfileDoc(

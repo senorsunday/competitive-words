@@ -66,7 +66,8 @@ object BoardGeometry {
         OPENING_MIN_TWO,
         MUST_CONNECT_EXISTING,
         NOT_CONTIGUOUS,
-        NO_WORD_FORMED
+        NO_WORD_FORMED,
+        SQUARE_BLOCKED
     }
 
     sealed class PlacementGeometryResult {
@@ -93,6 +94,9 @@ object BoardGeometry {
         for ((coord, tile) in newPlacements) {
             if (coord.x !in 0 until board.width || coord.y !in 0 until board.height) {
                 return PlacementGeometryResult.Invalid("Coordinate $coord is outside board ${board.width}×${board.height}", PlacementGeometryError.OUT_OF_BOUNDS)
+            }
+            if (board.isBlocked(coord)) {
+                return PlacementGeometryResult.Invalid("Square $coord is blocked", PlacementGeometryError.SQUARE_BLOCKED)
             }
             if (board.tileAt(coord) != null) {
                 return PlacementGeometryResult.Invalid("Square $coord is already occupied", PlacementGeometryError.SQUARE_OCCUPIED)
@@ -176,10 +180,10 @@ object BoardGeometry {
 
     fun orthogonalNeighbors(board: Board, coord: Coord): List<Coord> {
         val list = mutableListOf<Coord>()
-        board.topology.step(coord, Axis.HORIZONTAL, -1, board.width, board.height)?.let(list::add)
-        board.topology.step(coord, Axis.HORIZONTAL, 1, board.width, board.height)?.let(list::add)
-        board.topology.step(coord, Axis.VERTICAL, -1, board.width, board.height)?.let(list::add)
-        board.topology.step(coord, Axis.VERTICAL, 1, board.width, board.height)?.let(list::add)
+        board.topology.step(coord, Axis.HORIZONTAL, -1, board.width, board.height)?.takeIf { !board.isBlocked(it) }?.let(list::add)
+        board.topology.step(coord, Axis.HORIZONTAL, 1, board.width, board.height)?.takeIf { !board.isBlocked(it) }?.let(list::add)
+        board.topology.step(coord, Axis.VERTICAL, -1, board.width, board.height)?.takeIf { !board.isBlocked(it) }?.let(list::add)
+        board.topology.step(coord, Axis.VERTICAL, 1, board.width, board.height)?.takeIf { !board.isBlocked(it) }?.let(list::add)
         return list.distinct()
     }
 
@@ -261,12 +265,12 @@ object BoardGeometry {
      */
     fun findAnchorSquares(board: Board): List<Coord> {
         if (board.isEmpty()) {
-            return board.startZone.squares()
+            return board.startZone.squares().filter { !board.isBlocked(it) }
         }
         val anchors = LinkedHashSet<Coord>()
         for (coord in board.placedTiles.keys) {
             for (neighbor in orthogonalNeighbors(board, coord)) {
-                if (board.tileAt(neighbor) == null) {
+                if (board.tileAt(neighbor) == null && !board.isBlocked(neighbor)) {
                     anchors.add(neighbor)
                 }
             }

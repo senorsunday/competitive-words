@@ -16,5 +16,7 @@ kotlin {
 }
 
 dependencies {
+  compileOnly(libs.zstd.jni)
+  testImplementation(libs.zstd.jni)
   testImplementation(libs.junit)
 }

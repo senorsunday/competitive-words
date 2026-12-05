@@ -101,7 +101,7 @@ internal object BoardDefense {
         BonusSquareType.DOUBLE_WORD -> 3.5
         BonusSquareType.TRIPLE_LETTER -> 2.0
         BonusSquareType.DOUBLE_LETTER -> 0.6
-        BonusSquareType.NONE -> 0.0
+        BonusSquareType.NONE, BonusSquareType.BLOCKED -> 0.0
     }
 
     private fun reachWeight(type: BonusSquareType, reach: Int?): Double {

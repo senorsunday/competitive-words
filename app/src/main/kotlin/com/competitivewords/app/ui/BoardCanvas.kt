@@ -408,6 +408,8 @@ internal fun InteractiveBoardCanvas(
     hintDirectionGlyph: String? = null,
     coachGhostTiles: Map<Coord, Tile> = emptyMap(),
     stealableBlankCoords: Set<Coord> = emptySet(),
+    mysteryBonusSquares: Boolean = false,
+    heatmapScores: Map<Coord, Int> = emptyMap(),
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
     onTapSquare: (Coord) -> Unit,
     onDoubleTapSquare: ((Coord) -> Unit)? = null
@@ -438,19 +440,20 @@ internal fun InteractiveBoardCanvas(
         }
     }
 
-    // Preview next 2 empty squares in the active typing direction (→, ↓, ←, or ↑)
-    val directionLaneCoords: Set<Coord> = remember(selectedCursor, cursorAxis, cursorStepDir, board.width, board.height, board.topology) {
+    // Preview next 2 empty non-blocked squares in the active typing direction (→, ↓, ←, or ↑)
+    val directionLaneCoords: Set<Coord> = remember(selectedCursor, cursorAxis, cursorStepDir, board.width, board.height, board.topology, board.bonusSquares) {
         if (selectedCursor == null) emptySet()
         else buildSet {
             var cur: Coord = selectedCursor
             for (i in 0 until 2) {
                 val next = board.topology.step(cur, cursorAxis, cursorStepDir, board.width, board.height) ?: break
-                if (next == selectedCursor) break
+                if (next == selectedCursor || board.isBlocked(next)) break
                 add(next)
                 cur = next
             }
         }
     }
+    val maxHeatmapScore = remember(heatmapScores) { heatmapScores.values.maxOrNull()?.coerceAtLeast(1) ?: 1 }
 
     Canvas(
         modifier = Modifier
@@ -523,13 +526,31 @@ internal fun InteractiveBoardCanvas(
                 val top = originY + (vy + ghostMarginY) * cell
                 val alpha = if (isGhost) 0.35f else 1f
 
-                // Square background (WCAG AAA Bonus Square colors)
+                // Square background (WCAG AAA Bonus Square colors; mystery ? masks unrevealed bonuses)
                 val bonus = board.bonusAt(coord)
+                val placedForBonus = board.tileAt(coord)
+                val isHiddenMystery = mysteryBonusSquares &&
+                    bonus != BonusSquareType.NONE &&
+                    bonus != BonusSquareType.BLOCKED &&
+                    placedForBonus == null
+                val squareBgColor = if (isHiddenMystery) {
+                    BoardPalette.mysteryBonusColor(highContrast)
+                } else {
+                    BoardPalette.bonusColor(bonus, isDark, highContrast, boardTheme)
+                }
                 drawRect(
-                    color = BoardPalette.bonusColor(bonus, isDark, highContrast, boardTheme).copy(alpha = alpha),
+                    color = squareBgColor.copy(alpha = alpha),
                     topLeft = Offset(left + 0.5f, top + 0.5f),
                     size = Size(cell - 1f, cell - 1f)
                 )
+                // Beveled diagonal hatch for impassable obstacle squares
+                if (bonus == BonusSquareType.BLOCKED && cell >= 10f) {
+                    val hatchColor = Color(0xFFFFFFFF).copy(alpha = alpha * 0.16f)
+                    val hatchW = maxOf(1.2f, cell * 0.045f)
+                    drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.18f), hatchW)
+                    drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.45f), Offset(left + cell * 0.45f, top + cell * 0.18f), hatchW)
+                    drawLine(hatchColor, Offset(left + cell * 0.55f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.55f), hatchW)
+                }
 
                 // Stage 1 Hint Coach: golden anchor highlight + direction cue (without spoiling the word)
                 if (!isGhost && hintAnchorCoord == coord) {
@@ -757,15 +778,40 @@ internal fun InteractiveBoardCanvas(
                         }
                     } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
                         textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
-                        textPaint.textSize = cell * 0.38f
+                        textPaint.textSize = if (isHiddenMystery) cell * 0.50f else cell * 0.38f
                         textPaint.isFakeBoldText = true
-                        drawContext.canvas.nativeCanvas.drawText(bonus.code, left + cell / 2f, top + cell * 0.64f, textPaint)
+                        val badgeLabel = if (isHiddenMystery) "?" else bonus.code
+                        drawContext.canvas.nativeCanvas.drawText(badgeLabel, left + cell / 2f, top + cell * 0.65f, textPaint)
                     } else if (isStart && selectedCursor != coord && cell >= 16f) {
                         // Familiar center Star icon on empty Start Zone squares
                         textPaint.color = if (isDark) android.graphics.Color.rgb(255, 213, 79) else android.graphics.Color.rgb(160, 82, 0)
                         textPaint.textSize = cell * 0.54f
                         textPaint.isFakeBoldText = true
                         drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.69f, textPaint)
+                    }
+                }
+
+                // Optional Post-Game Scoring Heatmap Overlay
+                if (!isGhost && heatmapScores.isNotEmpty()) {
+                    val heatVal = heatmapScores[coord] ?: 0
+                    if (heatVal > 0) {
+                        val intensity = (heatVal.toFloat() / maxHeatmapScore.toFloat()).coerceIn(0.15f, 1f)
+                        val heatColor = when {
+                            intensity >= 0.72f -> Color(0xFFD50000) // Vivid crimson hot spot
+                            intensity >= 0.42f -> Color(0xFFFF6D00) // Warm orange-coral
+                            else -> Color(0xFFFFC107)               // Soft gold-amber
+                        }
+                        drawRect(
+                            color = heatColor.copy(alpha = 0.22f + intensity * 0.34f),
+                            topLeft = Offset(left + 1f, top + 1f),
+                            size = Size(cell - 2f, cell - 2f)
+                        )
+                        drawRect(
+                            color = heatColor.copy(alpha = 0.75f),
+                            topLeft = Offset(left + 1.5f, top + 1.5f),
+                            size = Size(cell - 3f, cell - 3f),
+                            style = Stroke(width = maxOf(1.8f, cell * 0.055f))
+                        )
                     }
                 }
 

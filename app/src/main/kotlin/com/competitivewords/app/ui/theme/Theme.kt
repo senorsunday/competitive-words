@@ -54,7 +54,8 @@ data class AccessibilitySettings(
     val enableHaptics: Boolean = true,
     val enableSoundEffects: Boolean = false,
     val enableTurnNotifications: Boolean = true,
-    val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
+    val appLanguageCode: String = "", // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
+    val playerSuitEmblem: String = "" // "", "spade", "heart", "diamond", "club"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
     val isEasyReadActive: Boolean
@@ -188,12 +189,16 @@ object BoardPalette {
     const val DOUBLE_WORD_HEX = 0xFF7A1F5CL   // Deep plum-magenta (8.9:1 vs white)
     const val TRIPLE_LETTER_HEX = 0xFF004C8CL // Deep cobalt blue (8.6:1 vs white)
     const val DOUBLE_LETTER_HEX = 0xFF005A66L // Deep teal (7.8:1 vs white)
+    const val BLOCKED_SQUARE_HEX = 0xFF2B313BL // Deep slate obsidian (13.1:1 vs white)
+    const val MYSTERY_BONUS_HEX = 0xFF4A2574L  // Deep royal violet (10.7:1 vs white)
 
     // High-contrast AAA dark-surface / light-surface variants
     const val HC_TRIPLE_WORD_HEX = 0xFF7F1D00L   // 9.8:1 vs white
     const val HC_DOUBLE_WORD_HEX = 0xFF5E0D47L   // 11.4:1 vs white
     const val HC_TRIPLE_LETTER_HEX = 0xFF003566L // 11.7:1 vs white
     const val HC_DOUBLE_LETTER_HEX = 0xFF00444DL // 10.6:1 vs white
+    const val HC_BLOCKED_SQUARE_HEX = 0xFF14171CL // 17.8:1 vs white
+    const val HC_MYSTERY_BONUS_HEX = 0xFF331457L  // 14.2:1 vs white
 
     const val TILE_FACE_LIGHT_HEX = 0xFFFFF8E7L      // Warm ivory (17.8:1 vs #111111)
     const val TILE_FACE_DRAFT_HEX = 0xFFFFE066L      // High-visibility gold (14.9:1 vs #111111)
@@ -236,6 +241,7 @@ object BoardPalette {
         BonusSquareType.DOUBLE_WORD -> Color(if (highContrast) HC_DOUBLE_WORD_HEX else DOUBLE_WORD_HEX)
         BonusSquareType.TRIPLE_LETTER -> Color(if (highContrast) HC_TRIPLE_LETTER_HEX else TRIPLE_LETTER_HEX)
         BonusSquareType.DOUBLE_LETTER -> Color(if (highContrast) HC_DOUBLE_LETTER_HEX else DOUBLE_LETTER_HEX)
+        BonusSquareType.BLOCKED -> Color(if (highContrast) HC_BLOCKED_SQUARE_HEX else BLOCKED_SQUARE_HEX)
         BonusSquareType.NONE -> when {
             highContrast && dark -> Color(0xFF0A0A0A)
             highContrast && !dark -> Color(0xFFFFFFFF)
@@ -248,6 +254,9 @@ object BoardPalette {
             else -> Color(0xFFECE9E1)
         }
     }
+
+    fun mysteryBonusColor(highContrast: Boolean = false): Color =
+        Color(if (highContrast) HC_MYSTERY_BONUS_HEX else MYSTERY_BONUS_HEX)
 
     fun gridLineColor(
         dark: Boolean,

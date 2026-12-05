@@ -7,9 +7,11 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.competitivewords.app.R
+import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.ui.theme.BoardTheme
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.ai.AiDifficulty
+import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.engine.AchievementCategory
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.BadgeTier
@@ -246,6 +248,8 @@ object AppLocalization {
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room)
         ConnectionMode.LAN_WIFI -> res.getString(R.string.conn_home_wifi)
         ConnectionMode.INTERNET_WEBRTC -> res.getString(R.string.conn_online_code)
+        ConnectionMode.SMS_MMS_RCS -> res.getString(R.string.conn_sms_mms_rcs)
+        ConnectionMode.UHF_RADIO -> res.getString(R.string.conn_uhf_radio)
     }
 
     fun connectionModeDesc(res: Resources, mode: ConnectionMode): String = when (mode) {
@@ -255,6 +259,8 @@ object AppLocalization {
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room_desc)
         ConnectionMode.LAN_WIFI -> res.getString(R.string.conn_home_wifi_desc)
         ConnectionMode.INTERNET_WEBRTC -> res.getString(R.string.conn_online_code_desc)
+        ConnectionMode.SMS_MMS_RCS -> res.getString(R.string.conn_sms_mms_rcs_desc)
+        ConnectionMode.UHF_RADIO -> res.getString(R.string.conn_uhf_radio_desc)
     }
 
     fun overtimePolicyLabel(res: Resources, policy: ChessOvertimePolicy): String = when (policy) {
@@ -275,6 +281,7 @@ object AppLocalization {
         MatchEngine.InvalidMoveCode.BLANK_NEEDS_SYMBOL -> res.getString(R.string.err_move_blank_needs_symbol)
         MatchEngine.InvalidMoveCode.SQUARE_OCCUPIED,
         MatchEngine.InvalidMoveCode.SQUARE_CONFLICT -> res.getString(R.string.err_move_square_occupied)
+        MatchEngine.InvalidMoveCode.SQUARE_BLOCKED -> res.getString(R.string.err_move_square_blocked)
         MatchEngine.InvalidMoveCode.NOT_SINGLE_LINE -> res.getString(R.string.err_move_not_single_line)
         MatchEngine.InvalidMoveCode.FIRST_PLAY_START_ZONE -> res.getString(R.string.err_move_first_start_zone)
         MatchEngine.InvalidMoveCode.FIRST_PLAY_MIN_TWO -> res.getString(R.string.err_move_first_min_two)
@@ -416,6 +423,8 @@ object AppLocalization {
         com.competitivewords.core.engine.RulesetPresets.PresetId.BILINGUAL_EN_ES -> res.getString(R.string.preset_bilingual)
         com.competitivewords.core.engine.RulesetPresets.PresetId.FOUR_WAY_WORDS -> res.getString(R.string.preset_four_way)
         com.competitivewords.core.engine.RulesetPresets.PresetId.MIRROR_PALINDROMES -> res.getString(R.string.preset_mirror_palindromes)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.CROSSWORD_ISLANDS -> res.getString(R.string.preset_crossword_islands)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.MYSTERY_BONUSES -> res.getString(R.string.preset_mystery_bonuses)
     }
 
     fun cursorDirectionLabel(res: Resources, axis: com.competitivewords.core.model.Axis, stepDir: Int): String = when {
@@ -423,6 +432,52 @@ object AppLocalization {
         axis == com.competitivewords.core.model.Axis.HORIZONTAL -> res.getString(R.string.label_across)
         stepDir < 0 -> res.getString(R.string.label_up)
         else -> res.getString(R.string.label_down)
+    }
+
+    fun coachModeLabel(res: Resources, mode: RackLeaveEvaluator.CoachMode): String = when (mode) {
+        RackLeaveEvaluator.CoachMode.MAX_POINTS -> res.getString(R.string.coach_mode_max_points)
+        RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> res.getString(R.string.coach_mode_strategic_leave)
+    }
+
+    fun leaveReasonLabel(
+        res: Resources,
+        code: RackLeaveEvaluator.LeaveReasonCode,
+        keptSymbols: List<String> = emptyList()
+    ): String {
+        val keptStr = keptSymbols.joinToString(" ").ifBlank { "—" }
+        return when (code) {
+            RackLeaveEvaluator.LeaveReasonCode.KEEPS_BLANK -> res.getString(R.string.coach_leave_keeps_blank)
+            RackLeaveEvaluator.LeaveReasonCode.KEEPS_S -> res.getString(R.string.coach_leave_keeps_s)
+            RackLeaveEvaluator.LeaveReasonCode.STRONG_STEM -> res.getString(R.string.coach_leave_strong_stem, keptStr)
+            RackLeaveEvaluator.LeaveReasonCode.DUMPS_HEAVY -> res.getString(R.string.coach_leave_dumps_heavy)
+            RackLeaveEvaluator.LeaveReasonCode.AVOIDS_DUPLICATES -> res.getString(R.string.coach_leave_avoids_dupes)
+            RackLeaveEvaluator.LeaveReasonCode.BALANCED_RACK -> res.getString(R.string.coach_leave_balanced, keptStr)
+            RackLeaveEvaluator.LeaveReasonCode.HIGH_SCORE -> res.getString(R.string.coach_leave_high_score)
+        }
+    }
+
+    fun quickReactionLabel(res: Resources, reaction: QuickReactionId): String = when (reaction) {
+        QuickReactionId.NICE_PLAY -> res.getString(R.string.reaction_nice_play)
+        QuickReactionId.GOOD_GAME -> res.getString(R.string.reaction_good_game)
+        QuickReactionId.THINKING -> res.getString(R.string.reaction_thinking)
+        QuickReactionId.WHOA -> res.getString(R.string.reaction_whoa)
+        QuickReactionId.WELL_PLAYED -> res.getString(R.string.reaction_well_played)
+    }
+
+    fun suitEmblemLabel(res: Resources, emblemKey: String): String = when (emblemKey.lowercase(Locale.ROOT)) {
+        "spade" -> res.getString(R.string.suit_emblem_spade)
+        "heart" -> res.getString(R.string.suit_emblem_heart)
+        "diamond" -> res.getString(R.string.suit_emblem_diamond)
+        "club" -> res.getString(R.string.suit_emblem_club)
+        else -> res.getString(R.string.suit_emblem_none)
+    }
+
+    fun suitEmblemDrawableRes(emblemKey: String): Int? = when (emblemKey.lowercase(Locale.ROOT)) {
+        "spade" -> R.drawable.ic_suit_spade
+        "heart" -> R.drawable.ic_suit_heart
+        "diamond" -> R.drawable.ic_suit_diamond
+        "club" -> R.drawable.ic_suit_club
+        else -> null
     }
 
     fun formatClockMillis(ms: Long): String {
