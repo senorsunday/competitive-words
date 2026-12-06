@@ -41,8 +41,8 @@ Go to **Play Games Services → Setup and management → Achievements → Create
 | `achievement_lexicon_legend` | Lexicon Legend (500 Words) | Incremental | `500` |
 | `achievement_big_word_40` | Power Word (40+ Pt Word) | Incremental | `40` |
 | `achievement_monster_word_80` | Monster Word (80+ Pt Word) | Incremental | `80` |
-| `achievement_first_bingo` | Full-Rack Bingo | Standard | — |
-| `achievement_bingo_master` | Bingo Master (5 Bingos) | Incremental | `5` |
+| `achievement_first_bingo` | Full-Rack Bonus | Standard | — |
+| `achievement_bingo_master` | Full-Rack Master (5 Full-Rack Bonuses) | Incremental | `5` |
 | `achievement_beat_hard_ai` | AI Tactician (Beat Lv. 7+ AI) | Incremental | `7` |
 | `achievement_grandmaster_slayer` | Grandmaster Slayer (Beat Lv. 12 AI) | Incremental | `12` |
 | `achievement_daily_challenges_7` | Daily Explorer (7 Daily Challenges) | Incremental | `7` |

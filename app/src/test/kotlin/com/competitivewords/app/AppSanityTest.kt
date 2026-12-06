@@ -16,7 +16,7 @@ class AppSanityTest {
         val classic = Ruleset.classic()
         assertEquals(15, classic.boardWidth)
         assertEquals(15, classic.boardHeight)
-        assertEquals(100, LanguageRegistry.resolveTileDistribution(classic).totalTiles)
+        assertEquals(102, LanguageRegistry.resolveTileDistribution(classic).totalTiles)
         val bonuses = BonusLayoutGenerator.generate(15, 15, BonusLayoutSpec(BonusLayoutKind.SCALED_CLASSIC))
         assertEquals(61, bonuses.size)
         assertTrue(LanguageRegistry.ALL_LANGUAGES.size >= 11)

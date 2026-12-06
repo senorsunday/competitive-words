@@ -21,8 +21,15 @@ object WordDefinitionRepository {
         val partOfSpeech: String,
         val definition: String,
         val licenseAttribution: String,
-        val sourceUrl: String? = null
+        val sourceUrl: String? = null,
+        val licenseUrl: String = CC0_LICENSE_URL,
+        val isAdaptedPlainText: Boolean = false
     )
+
+    const val WIKTIONARY_CC_BY_SA_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
+    const val CC0_LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+    const val WIKIMEDIA_USER_AGENT =
+        "CompetitiveWordsAndroid/1.0 (https://github.com/senorsunday/competitive-words; CC BY-SA 4.0 Wiktionary Client)"
 
     private val cache = ConcurrentHashMap<String, WordDefinition?>()
 
@@ -30,7 +37,7 @@ object WordDefinitionRepository {
     private val whitespaceRegex = Regex("\\s+")
 
     /**
-     * Immediate synchronous lookup from the bundled public-domain (CC0) glossary.
+     * Immediate synchronous lookup from the bundled public-domain (CC0 1.0) glossary.
      */
     fun lookupOffline(word: String): WordDefinition? {
         val entry = WordGlossary.lookup(word) ?: return null
@@ -39,7 +46,10 @@ object WordDefinitionRepository {
             languageCode = "en",
             partOfSpeech = entry.partOfSpeech,
             definition = entry.definition,
-            licenseAttribution = "Public Domain (CC0) Built-in Glossary"
+            licenseAttribution = "Built-in Glossary (Public Domain / CC0 1.0)",
+            sourceUrl = null,
+            licenseUrl = CC0_LICENSE_URL,
+            isAdaptedPlainText = false
         )
     }
 
@@ -89,7 +99,7 @@ object WordDefinitionRepository {
                 readTimeout = 3500
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "CompetitiveWordsAndroid/1.0 (CC BY-SA 4.0 Wiktionary Client)")
+                setRequestProperty("User-Agent", WIKIMEDIA_USER_AGENT)
             }
             try {
                 if (conn.responseCode !in 200..299) return null
@@ -103,7 +113,7 @@ object WordDefinitionRepository {
         }
     }
 
-    private fun parseWiktionaryJson(
+    internal fun parseWiktionaryJson(
         word: String,
         wikiLang: String,
         jsonBody: String,
@@ -132,8 +142,10 @@ object WordDefinitionRepository {
                         languageCode = wikiLang,
                         partOfSpeech = pos.ifBlank { "term" },
                         definition = cleaned,
-                        licenseAttribution = "Wiktionary (CC BY-SA 4.0)",
-                        sourceUrl = sourceUrl
+                        licenseAttribution = "${wikiLang.uppercase()} Wiktionary contributors (CC BY-SA 4.0 · plain-text excerpt)",
+                        sourceUrl = sourceUrl,
+                        licenseUrl = WIKTIONARY_CC_BY_SA_URL,
+                        isAdaptedPlainText = true
                     )
                 }
             }

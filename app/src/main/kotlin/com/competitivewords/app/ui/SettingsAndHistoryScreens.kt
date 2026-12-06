@@ -34,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -538,6 +539,13 @@ fun ProfileAndSettingsScreen(
     var showAdvancedTechnical by remember { mutableStateOf(false) }
     var showQuickPlayDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showMultiplayerGuide by remember { mutableStateOf(false) }
+
+    if (showMultiplayerGuide) {
+        MultiplayerImplicationsDialog(
+            onDismiss = { showMultiplayerGuide = false }
+        )
+    }
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
     val earnedBadges = remember(uiState.achievements) { uiState.achievements.count { it.isUnlocked } }
     val res = LocalAppResources.current
@@ -551,48 +559,120 @@ fun ProfileAndSettingsScreen(
     }
 
     if (showLicensesDialog) {
+        val context = LocalContext.current
+        var selectedLicense by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+        val licenseEntries = remember {
+            listOf(
+                Triple(
+                    "ENABLE1 English Word List",
+                    "Public Domain (M. Cooper & A. Beale, 1997) · Tap for full notice",
+                    "SCOWL-COPYRIGHT.txt"
+                ),
+                Triple(
+                    "SCOWL & UKACD Familiarity Ranks",
+                    "Permissive MIT-like (Kevin Atkinson 2000–2020) & UKACD (J. Ross Beresford 1993–1999) · Tap for full notice",
+                    "SCOWL-COPYRIGHT.txt"
+                ),
+                Triple(
+                    "Built-in Word Glossary & Starter Word Lists",
+                    "Public Domain Dedication (CC0 1.0) · Tap for full notice",
+                    "SCOWL-COPYRIGHT.txt"
+                ),
+                Triple(
+                    "Wiktionary Online Word Definitions",
+                    "Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) — Wikimedia Contributors · Tap for full notice",
+                    "SCOWL-COPYRIGHT.txt"
+                ),
+                Triple(
+                    "Fraunces & Plus Jakarta Sans Fonts",
+                    "SIL Open Font License 1.1 (OFL-1.1 · Undercase Type & Tokotype) · Tap for full text",
+                    "OFL-1.1.txt"
+                ),
+                Triple(
+                    "Zstd-JNI & Meta Zstandard Compression",
+                    "BSD 2-Clause (Luben Karavelov) & BSD 3-Clause (Meta Platforms, Inc.) · Tap for full text",
+                    "BSD-MIT-MPL-NOTICES.txt"
+                ),
+                Triple(
+                    "Protobuf JavaLite, RE2J, CameraX libyuv & Animal Sniffer",
+                    "BSD 3-Clause (Google Inc., The Go Authors, LibYuv) & MIT License · Tap for full text",
+                    "BSD-MIT-MPL-NOTICES.txt"
+                ),
+                Triple(
+                    "Mozilla Public Suffix List (bundled in OkHttp)",
+                    "Mozilla Public License 2.0 (MPL-2.0 · publicsuffix.org) · Tap for full notice",
+                    "BSD-MIT-MPL-NOTICES.txt"
+                ),
+                Triple(
+                    "AndroidX, Jetpack Compose, Material Icons, Kotlin, Firebase, OkHttp, ZXing & gRPC",
+                    "Apache License, Version 2.0 · Tap for full text",
+                    "APACHE-2.0.txt"
+                ),
+                Triple(
+                    "Google Play Services, Play Core & Play Integrity SDKs",
+                    "Android SDK License & Google Play SDK Terms of Service · Tap for details",
+                    "BSD-MIT-MPL-NOTICES.txt"
+                ),
+                Triple(
+                    "Trademark & Independence Notice",
+                    "Independent crossword board game; not affiliated with or endorsed by third-party trademark holders · Tap for details",
+                    "BSD-MIT-MPL-NOTICES.txt"
+                )
+            )
+        }
+
         AlertDialog(
-            onDismissRequest = { showLicensesDialog = false },
+            onDismissRequest = {
+                selectedLicense = null
+                showLicensesDialog = false
+            },
+            modifier = Modifier.testTag("settings_licenses_dialog"),
             title = { Text(tr(R.string.settings_licenses_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .heightIn(max = 440.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         tr(R.string.settings_licenses_intro),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val items = listOf(
-                        "ENABLE1 English Word List" to "Public Domain (M. Cooper & A. Beale)",
-                        "SCOWL English Word List" to "MIT-like Permissive License (Kevin Atkinson)",
-                        "Built-in Word Glossary" to "Public Domain (CC0 1.0)",
-                        "Wiktionary Word Definitions" to "Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) — Wikimedia Contributors",
-                        "Fraunces & Plus Jakarta Sans Fonts" to "SIL Open Font License 1.1 (OFL-1.1)",
-                        "Zstd-JNI Compression" to "BSD 2-Clause License (Luben Karavelov / Meta Zstandard)",
-                        "ZXing Core QR Decoder" to "Apache License 2.0",
-                        "OkHttp, CameraX, AndroidX & Kotlin" to "Apache License 2.0",
-                        "Firebase Android SDK" to "Apache License 2.0"
-                    )
-                    items.forEach { (name, license) ->
+                    licenseEntries.forEachIndexed { index, item ->
+                        val (name, summary, _) = item
                         Surface(
+                            onClick = { selectedLicense = item },
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("license_item_$index")
                         ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                Text(
-                                    license,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -601,11 +681,51 @@ fun ProfileAndSettingsScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { showLicensesDialog = false },
+                    onClick = {
+                        selectedLicense = null
+                        showLicensesDialog = false
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) { Text(tr(R.string.action_close)) }
             }
         )
+
+        selectedLicense?.let { (title, _, assetName) ->
+            val fullText = remember(assetName) {
+                runCatching {
+                    context.assets.open("licenses/$assetName").bufferedReader().use { it.readText() }
+                }.getOrElse { "License text file ($assetName) unavailable." }
+            }
+            AlertDialog(
+                onDismissRequest = { selectedLicense = null },
+                modifier = Modifier.testTag("settings_license_detail_dialog"),
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 440.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = fullText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { selectedLicense = null },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text(tr(R.string.action_close)) }
+                }
+            )
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -1622,6 +1742,31 @@ fun ProfileAndSettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    HorizontalDivider()
+                    OutlinedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable { showMultiplayerGuide = true }
+                            .testTag("settings_mp_implications_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr(R.string.mp_guide_title), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    tr(R.string.mp_guide_settings_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.mp_guide_title))
+                        }
                     }
 
                     HorizontalDivider()

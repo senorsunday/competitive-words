@@ -368,7 +368,7 @@ object AiCommentaryEngine {
             "You emptied the whole tray with \"${v.primaryWord}\"! Brilliant find."
         },
         CommentaryTemplate("bingo_9", CommentaryCategory.FULL_RACK_BINGO) { v ->
-            "A classic bingo with \"${v.primaryWord}\" (${v.scoreDelta} pts)! Take a bow."
+            "A full-rack masterclass with \"${v.primaryWord}\" (${v.scoreDelta} pts)! Take a bow."
         },
 
         // ---- PALINDROME_TRIPLE (6) ----

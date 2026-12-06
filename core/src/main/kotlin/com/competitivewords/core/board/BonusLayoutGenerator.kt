@@ -20,35 +20,39 @@ import kotlin.random.Random
  */
 object BonusLayoutGenerator {
 
-    // Canonical 15x15 classic crossword board bonus coordinates (used as the exact reference for 15x15 and scaled proportionally for arbitrary WxH)
+    // Original Competitive Words 15x15 8-fold symmetric bonus layout (61 squares: 8 3W, 17 2W, 12 3L, 24 2L).
+    // Intentionally distinct from both Scrabble and Words With Friends bonus coordinate matrices.
     private val CLASSIC_15_3W = setOf(
-        Coord(0, 0), Coord(7, 0), Coord(14, 0),
-        Coord(0, 7), Coord(14, 7),
-        Coord(0, 14), Coord(7, 14), Coord(14, 14)
+        Coord(0, 2), Coord(2, 0), Coord(12, 0), Coord(14, 2),
+        Coord(0, 12), Coord(2, 14), Coord(12, 14), Coord(14, 12)
     )
     private val CLASSIC_15_2W = setOf(
-        Coord(1, 1), Coord(2, 2), Coord(3, 3), Coord(4, 4),
-        Coord(13, 1), Coord(12, 2), Coord(11, 3), Coord(10, 4),
-        Coord(1, 13), Coord(2, 12), Coord(3, 11), Coord(4, 10),
-        Coord(13, 13), Coord(12, 12), Coord(11, 11), Coord(10, 10),
+        Coord(0, 0), Coord(14, 0), Coord(0, 14), Coord(14, 14),
+        Coord(4, 1), Coord(10, 1), Coord(1, 4), Coord(13, 4),
+        Coord(7, 2), Coord(2, 7), Coord(12, 7), Coord(7, 12),
+        Coord(1, 10), Coord(13, 10), Coord(4, 13), Coord(10, 13),
         Coord(7, 7)
     )
     private val CLASSIC_15_3L = setOf(
-        Coord(5, 1), Coord(9, 1),
-        Coord(1, 5), Coord(5, 5), Coord(9, 5), Coord(13, 5),
-        Coord(1, 9), Coord(5, 9), Coord(9, 9), Coord(13, 9),
-        Coord(5, 13), Coord(9, 13)
+        Coord(5, 2), Coord(9, 2),
+        Coord(4, 4), Coord(10, 4),
+        Coord(2, 5), Coord(12, 5),
+        Coord(2, 9), Coord(12, 9),
+        Coord(4, 10), Coord(10, 10),
+        Coord(5, 12), Coord(9, 12)
     )
     private val CLASSIC_15_2L = setOf(
-        Coord(3, 0), Coord(11, 0),
-        Coord(6, 2), Coord(8, 2),
-        Coord(0, 3), Coord(7, 3), Coord(14, 3),
-        Coord(2, 6), Coord(6, 6), Coord(8, 6), Coord(12, 6),
-        Coord(3, 7), Coord(11, 7),
-        Coord(2, 8), Coord(6, 8), Coord(8, 8), Coord(12, 8),
-        Coord(0, 11), Coord(7, 11), Coord(14, 11),
-        Coord(6, 12), Coord(8, 12),
-        Coord(3, 14), Coord(11, 14)
+        Coord(5, 0), Coord(9, 0),
+        Coord(6, 3), Coord(8, 3),
+        Coord(7, 4),
+        Coord(0, 5), Coord(5, 5), Coord(9, 5), Coord(14, 5),
+        Coord(3, 6), Coord(11, 6),
+        Coord(4, 7), Coord(10, 7),
+        Coord(3, 8), Coord(11, 8),
+        Coord(0, 9), Coord(5, 9), Coord(9, 9), Coord(14, 9),
+        Coord(7, 10),
+        Coord(6, 11), Coord(8, 11),
+        Coord(5, 14), Coord(9, 14)
     )
 
     fun generate(

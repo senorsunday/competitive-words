@@ -2,11 +2,7 @@ package com.competitivewords.app.ui
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -22,33 +18,23 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
-import com.competitivewords.app.ui.theme.BoardPalette
-import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.board.BonusLayoutGenerator
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
 import com.competitivewords.core.util.RulesetCodec
 import java.util.UUID
-import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -58,7 +44,6 @@ fun RulesetEditorScreen(
     onBack: () -> Unit,
     onProceedToLobby: () -> Unit
 ) {
-    val accessibility = LocalAccessibilitySettings.current
     val res = LocalAppResources.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -80,10 +65,9 @@ fun RulesetEditorScreen(
     val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
+    var bonusDensity by remember(initial.id) { mutableStateOf(initial.bonusLayout.density) }
     var seed by remember(initial.id) { mutableLongStateOf(initial.bonusLayout.seed) }
     var customOverrides by remember(initial.id) { mutableStateOf(initial.bonusLayout.customOverrides) }
-    var selectedBrush by remember { mutableStateOf(BonusSquareType.DOUBLE_WORD) }
-    var mirrorSymmetry by remember { mutableStateOf(true) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var importCodeText by remember { mutableStateOf("") }
@@ -125,36 +109,18 @@ fun RulesetEditorScreen(
     )
     val effectiveName = if (nameManuallyEdited && manualName.isNotBlank()) manualName else autoName
 
-    val previewBonuses = remember(width, height, bonusKind, geoPattern, seed, customOverrides) {
+    val previewBonuses = remember(width, height, bonusKind, geoPattern, bonusDensity, seed, customOverrides) {
         BonusLayoutGenerator.generate(
             width = width,
             height = height,
             spec = BonusLayoutSpec(
                 kind = bonusKind,
                 geometricPattern = geoPattern,
+                density = bonusDensity,
                 seed = seed,
                 customOverrides = customOverrides
             )
         )
-    }
-
-    fun paintSquare(coord: Coord) {
-        if (coord.x !in 0 until width || coord.y !in 0 until height) return
-        val targets = if (mirrorSymmetry) {
-            listOf(
-                coord,
-                Coord(width - 1 - coord.x, coord.y),
-                Coord(coord.x, height - 1 - coord.y),
-                Coord(width - 1 - coord.x, height - 1 - coord.y)
-            ).distinct()
-        } else {
-            listOf(coord)
-        }
-        val next = customOverrides.toMutableMap()
-        for (c in targets) {
-            next[c] = selectedBrush
-        }
-        customOverrides = next
     }
 
     fun applyImportedRuleset(imported: Ruleset) {
@@ -171,6 +137,7 @@ fun RulesetEditorScreen(
         handicapBlankEnabled = imported.handicapBlankDeficit > 0
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
+        bonusDensity = imported.bonusLayout.density
         seed = imported.bonusLayout.seed
         customOverrides = imported.bonusLayout.customOverrides
         selectedLangs = imported.languageCodes.toSet().ifEmpty { setOf("en") }
@@ -210,6 +177,7 @@ fun RulesetEditorScreen(
             bonusLayout = BonusLayoutSpec(
                 kind = bonusKind,
                 geometricPattern = geoPattern,
+                density = bonusDensity,
                 seed = seed,
                 customOverrides = prunedOverrides
             ),
@@ -239,48 +207,6 @@ fun RulesetEditorScreen(
             mysteryBonusSquares = mysteryBonusSquares,
             handicapBlankDeficit = if (handicapBlankEnabled) 50 else 0
         )
-    }
-
-    @Composable
-    fun BonusPreviewCanvas(sizeDp: Dp, allowPaint: Boolean) {
-        val previewA11y = tr(R.string.ruleset_a11y_preview, width, height)
-        Canvas(
-            modifier = Modifier
-                .size(sizeDp)
-                .background(Color(0xFFF3EFE6), RoundedCornerShape(8.dp))
-                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                .then(
-                    if (allowPaint) {
-                        Modifier.pointerInput(width, height, selectedBrush, mirrorSymmetry, customOverrides) {
-                            detectTapGestures { offset ->
-                                val cx = floor(offset.x / (size.width.toFloat() / width)).toInt().coerceIn(0, width - 1)
-                                val cy = floor(offset.y / (size.height.toFloat() / height)).toInt().coerceIn(0, height - 1)
-                                paintSquare(Coord(cx, cy))
-                            }
-                        }
-                    } else Modifier
-                )
-                .semantics { contentDescription = previewA11y }
-        ) {
-            val cw = size.width / width
-            val ch = size.height / height
-            for ((c, b) in previewBonuses) {
-                drawRect(
-                    BoardPalette.bonusColor(b, dark = false, highContrast = accessibility.highContrast),
-                    Offset(c.x * cw, c.y * ch),
-                    Size(maxOf(1.5f, cw), maxOf(1.5f, ch))
-                )
-            }
-            if (width <= 25 && height <= 25) {
-                val gridColor = Color(0x33000000)
-                for (gx in 1 until width) {
-                    drawLine(gridColor, Offset(gx * cw, 0f), Offset(gx * cw, size.height), strokeWidth = 1f)
-                }
-                for (gy in 1 until height) {
-                    drawLine(gridColor, Offset(0f, gy * ch), Offset(size.width, gy * ch), strokeWidth = 1f)
-                }
-            }
-        }
     }
 
     @Composable
@@ -359,7 +285,15 @@ fun RulesetEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BonusPreviewCanvas(sizeDp = 96.dp, allowPaint = false)
+                    InteractiveBonusCanvas(
+                        width = width,
+                        height = height,
+                        bonuses = previewBonuses,
+                        allowPaint = false,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clickable { expandBonusSection = true }
+                    )
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -822,91 +756,33 @@ fun RulesetEditorScreen(
     @Composable
     fun AdvancedAccordionsSection() {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // 1. Bonus Layout & Interactive Painter
+            // 1. Bonus Layout & Interactive Pattern Studio
             RulesetAccordionCard(
                 title = tr(R.string.ruleset_bonus_layout),
                 summary = AppLocalization.bonusLayoutKindLabel(res, bonusKind),
                 expanded = expandBonusSection,
                 onToggle = { expandBonusSection = !expandBonusSection }
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (kind in BonusLayoutKind.values()) {
-                        FilterChip(
-                            selected = bonusKind == kind,
-                            onClick = { bonusKind = kind },
-                            label = { Text(AppLocalization.bonusLayoutKindLabel(res, kind)) },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        )
-                    }
-                }
-                if (bonusKind == BonusLayoutKind.SYMMETRIC_RANDOM || bonusKind == BonusLayoutKind.FULLY_RANDOM) {
-                    OutlinedButton(
-                        onClick = { seed = Random.nextLong() },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Icon(AppIcons.Casino, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.ruleset_reroll_random))
-                    }
-                }
-                if (bonusKind == BonusLayoutKind.REPEATING_GEOMETRIC) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (pat in GeometricPattern.values()) {
-                            FilterChip(
-                                selected = geoPattern == pat,
-                                onClick = { geoPattern = pat },
-                                label = { Text(AppLocalization.geometricPatternLabel(res, pat)) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            )
-                        }
-                    }
-                }
-                if (bonusKind == BonusLayoutKind.CUSTOM) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        BonusPreviewCanvas(sizeDp = 220.dp, allowPaint = true)
-                    }
-                    Surface(
-                        tonalElevation = 2.dp,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(tr(R.string.ruleset_painter_title), style = MaterialTheme.typography.titleSmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val brushes = listOf(
-                                    BonusSquareType.DOUBLE_LETTER to "2L",
-                                    BonusSquareType.TRIPLE_LETTER to "3L",
-                                    BonusSquareType.DOUBLE_WORD to "2W",
-                                    BonusSquareType.TRIPLE_WORD to "3W",
-                                    BonusSquareType.BLOCKED to "■ ${tr(R.string.ruleset_painter_block)}",
-                                    BonusSquareType.NONE to tr(R.string.ruleset_painter_erase)
-                                )
-                                for ((brush, label) in brushes) {
-                                    FilterChip(
-                                        selected = selectedBrush == brush,
-                                        onClick = { selectedBrush = brush },
-                                        label = { Text(label) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(checked = mirrorSymmetry, onCheckedChange = { mirrorSymmetry = it })
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(tr(R.string.ruleset_painter_symmetry), style = MaterialTheme.typography.bodySmall)
-                                }
-                                TextButton(onClick = { customOverrides = emptyMap() }) {
-                                    Text(tr(R.string.ruleset_painter_clear))
-                                }
-                            }
-                        }
-                    }
-                }
+                BonusLayoutControlsSection(
+                    boardName = effectiveName,
+                    width = width,
+                    height = height,
+                    bonusKind = bonusKind,
+                    geoPattern = geoPattern,
+                    density = bonusDensity,
+                    seed = seed,
+                    customOverrides = customOverrides,
+                    previewBonuses = previewBonuses,
+                    onWidthHeightChange = { newW, newH ->
+                        width = newW.coerceIn(4, 100)
+                        height = newH.coerceIn(4, 100)
+                    },
+                    onBonusKindChange = { bonusKind = it },
+                    onGeoPatternChange = { geoPattern = it },
+                    onDensityChange = { bonusDensity = it },
+                    onSeedChange = { seed = it },
+                    onCustomOverridesChange = { customOverrides = it }
+                )
             }
 
             // 2. Tile Bag & Rack Size

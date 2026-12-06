@@ -126,13 +126,22 @@ class BoardAndBonusTest {
 
     @Test
     fun allFourBonusLayoutGeneratorsWorkFrom4x4To100x100() {
-        // Classic 15x15 exact counts: 8 3W, 17 2W, 12 3L, 24 2L = 61 total bonus squares
+        // Competitive Words original 15x15 counts: 8 3W, 17 2W, 12 3L, 24 2L = 61 total bonus squares
         val classic15 = BonusLayoutGenerator.generate(15, 15, BonusLayoutSpec(BonusLayoutKind.SCALED_CLASSIC))
         assertEquals(61, classic15.size)
         assertEquals(8, classic15.values.count { it == BonusSquareType.TRIPLE_WORD })
         assertEquals(17, classic15.values.count { it == BonusSquareType.DOUBLE_WORD })
         assertEquals(12, classic15.values.count { it == BonusSquareType.TRIPLE_LETTER })
         assertEquals(24, classic15.values.count { it == BonusSquareType.DOUBLE_LETTER })
+        // Must be 8-fold symmetric and distinct from Scrabble (3W at 0,0) and Words With Friends (TW at 3,0)
+        for ((c, bonus) in classic15) {
+            assertEquals(bonus, classic15[Coord(14 - c.x, c.y)])
+            assertEquals(bonus, classic15[Coord(c.x, 14 - c.y)])
+            assertEquals(bonus, classic15[Coord(c.y, c.x)])
+        }
+        assertNotEquals(BonusSquareType.TRIPLE_WORD, classic15[Coord(0, 0)])
+        assertNotEquals(BonusSquareType.TRIPLE_WORD, classic15[Coord(3, 0)])
+        assertEquals(BonusSquareType.TRIPLE_WORD, classic15[Coord(0, 2)])
 
         // 4-Way Symmetric Random must be strictly symmetric across both X and Y axes
         val sym16 = BonusLayoutGenerator.generate(16, 12, BonusLayoutSpec(BonusLayoutKind.SYMMETRIC_RANDOM, seed = 99L))

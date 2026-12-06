@@ -69,10 +69,10 @@ class BundledLexiconTest {
             assertTrue("Bundled English lexicon must accept 16+ letter word '$longWord'", composite.isValidWord(longWord))
         }
 
-        // Confirmed non-NWL2023/OSPD7 entries remain excluded
+        // Confirmed excluded trademarked / non-standard entries remain excluded
         val expectedExcluded = listOf("WIFI", "EMF", "ALNICOES")
         for (word in expectedExcluded) {
-            assertTrue("Bundled English lexicon must exclude non-Scrabble word '$word'", !composite.isValidWord(word))
+            assertTrue("Bundled English lexicon must exclude non-standard word '$word'", !composite.isValidWord(word))
         }
 
         // SCOWL familiarity ranks must place everyday words well ahead of obscure tournament words

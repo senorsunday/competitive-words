@@ -1,11 +1,19 @@
-<div align="center">
+# Competitive Words
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**Competitive Words** is a native Android (Kotlin + Jetpack Compose) configurable crossword board game featuring custom board sizes (`4×4`–`100×100`), wrapped topologies, an original 8-fold symmetric 15×15 layout, 12-level strategic AI, 14 UI languages, 16 open-license lexicons, trustless Mental Poker tile bags, and offline/local/online multiplayer (Cloud Rooms, Local Wi-Fi Web Host, Nearby Connections, LAN, Direct USB, QR/NFC, UHF/Narrowband Audio, SMS/MMS/RCS, and Pass-and-Play).
 
-  <h1>Built with AI Studio</h2>
+## Documentation
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- [Feature Guide](docs/FEATURES.md)
+- [Multiplayer Options & Implications (Power, Audio, Security & Privacy)](docs/MULTIPLAYER_IMPLICATIONS.md)
+- [Architecture & Design](docs/DESIGN.md)
+- [Domain Glossary](GLOSSARY.md)
+- [Third-Party Licenses & Attributions](THIRD_PARTY_LICENSES.md)
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Open-Source & Data Licensing
 
-</div>
+All bundled lexicons, fonts, icons, and third-party libraries use permissive open-source, open-font, or public-domain licenses. Full verbatim notices are documented in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) and bundled offline inside the APK under **Settings → Open-Source & Data Licenses**.
+
+## Trademark & Independence Notice
+
+Competitive Words is an independent crossword board game and is not affiliated with, sponsored by, authorized by, or endorsed by Hasbro, Inc., Mattel, Inc., JW Spear & Sons Ltd., Zynga Inc., Merriam-Webster, Inc., NASPA, WESPA, Collins, or any other third-party game publisher or trademark holder. All third-party product names, logos, and trademarks remain the property of their respective owners.

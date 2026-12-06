@@ -81,6 +81,7 @@ object LanguageRegistry {
     private fun spec(symbol: String, count: Int, points: Int) = TileSpec(symbol, count, points, isBlank = false)
     private fun blank(count: Int) = TileSpec("", count, 0, isBlank = true)
 
+    // Original balanced 102-tile Competitive Words English distribution
     val ENGLISH = LanguageProfile(
         code = "en",
         displayName = "English",
@@ -88,13 +89,13 @@ object LanguageRegistry {
         distribution = TileDistribution(
             listOf(
                 blank(2),
-                spec("A", 9, 1), spec("B", 2, 3), spec("C", 2, 3), spec("D", 4, 2),
+                spec("A", 9, 1), spec("B", 2, 3), spec("C", 3, 3), spec("D", 4, 2),
                 spec("E", 12, 1), spec("F", 2, 4), spec("G", 3, 2), spec("H", 2, 4),
-                spec("I", 9, 1), spec("J", 1, 8), spec("K", 1, 5), spec("L", 4, 1),
+                spec("I", 9, 1), spec("J", 1, 9), spec("K", 1, 6), spec("L", 4, 1),
                 spec("M", 2, 3), spec("N", 6, 1), spec("O", 8, 1), spec("P", 2, 3),
-                spec("Q", 1, 10), spec("R", 6, 1), spec("S", 4, 1), spec("T", 6, 1),
-                spec("U", 4, 1), spec("V", 2, 4), spec("W", 2, 4), spec("X", 1, 8),
-                spec("Y", 2, 4), spec("Z", 1, 10)
+                spec("Q", 1, 10), spec("R", 6, 1), spec("S", 5, 1), spec("T", 6, 1),
+                spec("U", 4, 1), spec("V", 2, 5), spec("W", 2, 4), spec("X", 1, 8),
+                spec("Y", 2, 3), spec("Z", 1, 10)
             )
         )
     )

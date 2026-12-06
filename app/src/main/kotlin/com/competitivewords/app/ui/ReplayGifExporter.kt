@@ -541,11 +541,11 @@ object ReplayGifExporter {
 
                     if (cell >= 18f) {
                         val bLabel = when {
-                            c == centerCoord && bonus != BonusSquareType.BLOCKED -> "★"
-                            bonus == BonusSquareType.TRIPLE_WORD -> "TW"
-                            bonus == BonusSquareType.DOUBLE_WORD -> "DW"
-                            bonus == BonusSquareType.TRIPLE_LETTER -> "TL"
-                            bonus == BonusSquareType.DOUBLE_LETTER -> "DL"
+                            c == centerCoord && bonus != BonusSquareType.BLOCKED -> "✦"
+                            bonus == BonusSquareType.TRIPLE_WORD -> "3W"
+                            bonus == BonusSquareType.DOUBLE_WORD -> "2W"
+                            bonus == BonusSquareType.TRIPLE_LETTER -> "3L"
+                            bonus == BonusSquareType.DOUBLE_LETTER -> "2L"
                             else -> ""
                         }
                         if (bLabel.isNotEmpty()) {

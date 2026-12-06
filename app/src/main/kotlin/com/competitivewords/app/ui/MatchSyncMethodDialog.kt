@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ fun MatchSyncMethodDialog(
     var cloudCodeInput by remember { mutableStateOf("") }
     var showHandoffQr by remember { mutableStateOf(false) }
     var showScanHandoffQr by remember { mutableStateOf(false) }
+    var showMultiplayerGuide by remember { mutableStateOf(false) }
 
     val currentModeLabel = AppLocalization.connectionModeLabel(res, uiState.connectionMode)
 
@@ -85,6 +87,18 @@ fun MatchSyncMethodDialog(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
+                }
+
+                OutlinedButton(
+                    onClick = { showMultiplayerGuide = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("sync_mp_implications_btn")
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.mp_guide_open_btn))
                 }
 
                 // --- Section 1: Live Connections ---
@@ -599,6 +613,13 @@ fun MatchSyncMethodDialog(
                 onDismiss()
             },
             onDismiss = { showScanHandoffQr = false }
+        )
+    }
+
+    if (showMultiplayerGuide) {
+        MultiplayerImplicationsDialog(
+            highlightMode = uiState.connectionMode,
+            onDismiss = { showMultiplayerGuide = false }
         )
     }
 }

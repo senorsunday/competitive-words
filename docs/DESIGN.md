@@ -112,7 +112,7 @@ Four deterministic generators produce `Map<Coord, BonusSquareType>`:
 ### Reuse Across Features
 - **Duplicate Mode (`DuplicateMatchEngine.kt`)**: Reuses `MatchEngine.previewPlay` and `AiPlayerEngine.chooseMove` on an identical `(board, sharedRack)` snapshot each round, advancing the master board with whichever side scored higher and tracking `efficiencyPercent = humanTotal / max(1, aiTotal)`.
 - **Solo Hints & Post-Game Coaching (`MatchCoach.kt`)**: Runs the Level 12 solver over recorded `HumanTurnSnapshot` states on `Dispatchers.Default` to surface missed high-scoring plays without stalling the UI thread.
-- **Rack Trainer (`RackPracticeEngine.kt`)**: Generates solvable practice racks against the active lexicon and ranks top words + full-rack Bingos.
+- **Rack Trainer (`RackPracticeEngine.kt`)**: Generates solvable practice racks against the active lexicon and ranks top words + Full-Rack Bonus plays.
 
 ---
 

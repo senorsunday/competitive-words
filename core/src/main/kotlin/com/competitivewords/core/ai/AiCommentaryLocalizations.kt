@@ -476,7 +476,7 @@ internal object AiCommentaryLocalizations {
         t("it_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wow, leggio svuotato con «${it.primaryWord}» per ${it.scoreDelta} punti! Tanto di cappello!" },
         t("it_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Tutte le lettere in una volta con «${it.primaryWord}»? Che spettacolo!" },
         t("it_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} punti in un colpo solo — «${it.primaryWord}» ha scosso la plancia!" },
-        t("it_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "Un bingo da manuale con «${it.primaryWord}»! Bravissimo!" },
+        t("it_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "Un bonus leggio completo da manuale con «${it.primaryWord}»! Bravissimo!" },
 
         t("it_block_tw_1", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Ehi! Avevo puntato proprio quella casella Tripla Parola!" },
         t("it_block_tw_2", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Difesa astuta — hai chiuso quella Tripla Parola prima di me." },
@@ -688,7 +688,7 @@ internal object AiCommentaryLocalizations {
         t("nl_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wauw, het hele rekje leeg met „${it.primaryWord}” voor ${it.scoreDelta} punten! Petje af!" },
         t("nl_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Alle letters in één keer met „${it.primaryWord}”? Wat een topzet!" },
         t("nl_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} punten in één beurt — „${it.primaryWord}” zet het bord op scherp!" },
-        t("nl_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "Een echte bingo met „${it.primaryWord}”! Prachtig gevonden." },
+        t("nl_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "Een volledige rekbonus met „${it.primaryWord}”! Prachtig gevonden." },
 
         t("nl_block_tw_1", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Hé! Ik had mijn oog laten vallen op die Driedubbele Woordwaarde!" },
         t("nl_block_tw_2", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Slimme verdediging — dat 3W-vakje net voor mijn neus dichtgezet." },
@@ -900,7 +900,7 @@ internal object AiCommentaryLocalizations {
         t("sv_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Oj, hela brickstället tömt med ”${it.primaryWord}” för ${it.scoreDelta} poäng! Hatten av!" },
         t("sv_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Alla bokstäver på en gång med ”${it.primaryWord}”? Vilket drag!" },
         t("sv_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} poäng i ett svep — ”${it.primaryWord}” skakade om brädet!" },
-        t("sv_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "En riktig bingo med ”${it.primaryWord}”! Lysande spelat." },
+        t("sv_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "En riktig full-ställsbonus med ”${it.primaryWord}”! Lysande spelat." },
 
         t("sv_block_tw_1", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Hallå! Jag spanade ju in den där Trippel Ordpoäng-rutan!" },
         t("sv_block_tw_2", CommentaryCategory.BLOCKED_TRIPLE_WORD) { "Smart försvar — du stängde 3W-rutan innan jag hann fram." },

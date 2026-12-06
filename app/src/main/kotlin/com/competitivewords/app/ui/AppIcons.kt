@@ -5,6 +5,14 @@ import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.vector.ImageVector
 
+/*
+ * Vector icon paths derived from Google Material Design Icons (material-icons-extended).
+ * Copyright (C) The Android Open Source Project / Google LLC.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
 /**
  * Local subset of Material Filled vector icons previously pulled from material-icons-extended (Issue #48).
  * Using material-icons-core + these exact vector definitions cuts ~10-12 MB from Debug APKs and speeds up builds.

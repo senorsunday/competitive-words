@@ -544,11 +544,7 @@ private fun WordBreakdownCard(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
-                                Text(
-                                    text = tr(R.string.word_definition_license_source, def.licenseAttribution),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                WordDefinitionAttributionFooter(def = def)
                             }
                             loadingDef -> {
                                 Text(
@@ -568,6 +564,57 @@ private fun WordBreakdownCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Displays CC BY-SA 4.0 / CC0 1.0 attribution for word definitions with direct clickable links
+ * to the originating Wiktionary article (contributor history) and license deed.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WordDefinitionAttributionFooter(
+    def: WordDefinitionRepository.WordDefinition,
+    modifier: Modifier = Modifier
+) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = tr(R.string.word_definition_license_source, def.licenseAttribution),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            def.sourceUrl?.let { url ->
+                Text(
+                    text = "Wiktionary ↗",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable { runCatching { uriHandler.openUri(url) } }
+                        .padding(vertical = 2.dp)
+                        .testTag("word_def_source_link")
+                )
+            }
+            val licenseBadge = if (def.sourceUrl != null) "CC BY-SA 4.0 ↗" else "CC0 1.0 ↗"
+            Text(
+                text = licenseBadge,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable { runCatching { uriHandler.openUri(def.licenseUrl) } }
+                    .padding(vertical = 2.dp)
+                    .testTag("word_def_license_link")
+            )
         }
     }
 }

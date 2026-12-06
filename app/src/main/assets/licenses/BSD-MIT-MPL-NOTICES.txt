@@ -1,0 +1,109 @@
+================================================================================
+BSD, MIT, MPL-2.0 & GOOGLE SDK THIRD-PARTY NOTICES
+================================================================================
+
+1. ZSTD-JNI (BSD 2-Clause License)
+--------------------------------------------------------------------------------
+Library: com.github.luben:zstd-jni:1.5.6-7
+Copyright (c) 2015-present, Luben Karavelov. All rights reserved.
+
+
+
+2. ZSTANDARD NATIVE LIBRARY (BSD 3-Clause License — Elected License)
+--------------------------------------------------------------------------------
+Bundled inside com.github.luben:zstd-jni:1.5.6-7
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+Upstream dual license: BSD 3-Clause / GPL-2.0.
+Competitive Words explicitly elects and distributes Zstandard strictly under
+the BSD 3-Clause License.
+
+3. PROTOCOL BUFFERS JAVALITE (BSD 3-Clause License)
+--------------------------------------------------------------------------------
+Libraries: com.google.protobuf:protobuf-javalite:4.36.1,
+           androidx.datastore:datastore-preferences-external-protobuf:1.1.7
+Copyright 2008 Google Inc. All rights reserved.
+
+4. RE2J REGULAR EXPRESSION ENGINE (Go / BSD 3-Clause License)
+--------------------------------------------------------------------------------
+Library: com.google.re2j:re2j:1.6
+Copyright (c) 2009 The Go Authors. All rights reserved.
+
+5. CAMERAX LIBYUV NATIVE PROCESSING (BSD 3-Clause License)
+--------------------------------------------------------------------------------
+Library: androidx.camera:camera-core:1.5.0 (libimage_processing_util_jni)
+Copyright 2011 The LibYuv Project Authors. All rights reserved.
+
+--- VERBATIM BSD 3-CLAUSE LICENSE TEXT (APPLIES TO SECTIONS 2–5 ABOVE) ---
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+Redistributions of source code must retain the above copyright notice, this list of
+conditions and the following disclaimer. Redistributions in binary form must reproduce
+the above copyright notice, this list of conditions and the following disclaimer in
+the documentation and/or other materials provided with the distribution.
+
+Neither the name of the copyright holder nor the names of its contributors may be used to endorse
+or promote products derived from this software without specific prior written
+permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+DAMAGE.
+
+6. ANIMAL SNIFFER ANNOTATIONS (MIT License)
+--------------------------------------------------------------------------------
+Library: org.codehaus.mojo:animal-sniffer-annotations:1.27
+Copyright (c) 2009 codehaus.org.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+7. MOZILLA PUBLIC SUFFIX LIST (Mozilla Public License 2.0)
+--------------------------------------------------------------------------------
+Embedded in OkHttp (com.squareup.okhttp3:okhttp:4.12.0):
+
+Note that publicsuffixes.gz is compiled from The Public Suffix List:
+https://publicsuffix.org/list/public_suffix_list.dat
+
+It is subject to the terms of the Mozilla Public License, v. 2.0:
+https://mozilla.org/MPL/2.0/
+
+8. GOOGLE PLAY SERVICES, PLAY CORE & PLAY INTEGRITY SDKS
+--------------------------------------------------------------------------------
+Libraries: com.google.android.gms:play-services-*, com.google.android.play:*,
+           com.google.android.libraries.identity.googleid:googleid,
+           com.google.android.recaptcha:recaptcha
+Copyright (c) Google LLC.
+Governed by the Android Software Development Kit License, Play Core SDK Terms
+of Service, Play Integrity API Terms of Service, and Google APIs Terms of
+Service (https://developers.google.com/terms).
+
+9. TRADEMARK & INDEPENDENCE NOTICE
+--------------------------------------------------------------------------------
+Competitive Words is an independent crossword board game and is not affiliated
+with, endorsed by, or sponsored by Hasbro, Inc., Mattel, Inc., JW Spear & Sons
+Ltd., Zynga Inc., NASPA, WESPA, Collins, or Merriam-Webster. All third-party
+trademarks belong to their respective owners.

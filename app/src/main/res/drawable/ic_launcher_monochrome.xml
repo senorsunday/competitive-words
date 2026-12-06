@@ -4,8 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monochrome silhouette for Android 13+ themed icons -->
+    <!-- Monochrome CW compass-diamond emblem for Android 13+ themed icons -->
     <path
         android:fillColor="#000000"
-        android:pathData="M27,27 h54 a8,8 0 0 1 8,8 v54 a8,8 0 0 1 -8,8 h-54 a8,8 0 0 1 -8,-8 v-54 a8,8 0 0 1 8,-8 z M34,39 L41.8,69 L47.8,69 L54,49.5 L60.2,69 L66.2,69 L74,39 L67.5,39 L62.5,60 L57,42 L51,42 L45.5,60 L40.5,39 Z" />
+        android:pathData="M54,28 C39.6,28 28,39.6 28,54 C28,68.4 39.6,80 54,80 C62.4,80 69.9,76 74.6,69.8 L67.8,64.6 C64.6,68.8 59.6,71.5 54,71.5 C44.3,71.5 36.5,63.7 36.5,54 C36.5,44.3 44.3,36.5 54,36.5 C59.6,36.5 64.6,39.2 67.8,43.4 L74.6,38.2 C69.9,32 62.4,28 54,28 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,38 L58.8,49.2 L70,54 L58.8,58.8 L54,70 L49.2,58.8 L38,54 L49.2,49.2 Z" />
 </vector>

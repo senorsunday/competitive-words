@@ -20,7 +20,7 @@ import kotlin.random.Random
 class LanguageAndLexiconTest {
 
     @Test
-    fun diacriticNormalizationFollowsPerLanguageScrabbleConventions() {
+    fun diacriticNormalizationFollowsPerLanguageCrosswordConventions() {
         // Spanish strips acute vowel accents but preserves Ñ
         assertEquals("ARBOL", LanguageRegistry.SPANISH.normalizeWord("árbol"))
         assertEquals("NIÑO", LanguageRegistry.SPANISH.normalizeWord("niño"))
@@ -187,7 +187,7 @@ class LanguageAndLexiconTest {
         assertEquals(20, LanguageRegistry.resolveTileDistribution(small).totalTiles)
 
         val classic = Ruleset.classic()
-        assertEquals(100, LanguageRegistry.resolveTileDistribution(classic).totalTiles)
+        assertEquals(102, LanguageRegistry.resolveTileDistribution(classic).totalTiles)
 
         val huge = Ruleset(id = "h", name = "100x100", boardWidth = 100, boardHeight = 100, autoScaleTileBag = true)
         assertEquals(2500, LanguageRegistry.resolveTileDistribution(huge).totalTiles)

@@ -70,6 +70,7 @@ fun LobbyScreen(
     var showQrJoinScanDialog by remember { mutableStateOf(false) }
     var showResumeTransferDialog by remember { mutableStateOf(false) }
     var showResumeMsgImportDialog by remember { mutableStateOf(false) }
+    var showMultiplayerGuide by remember { mutableStateOf(false) }
     var usbHostIpInput by remember { mutableStateOf("") }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -208,12 +209,30 @@ fun LobbyScreen(
                         Text(tr(R.string.resume_transfer_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
-                    Text(
-                        tr(R.string.lobby_how_to_play),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() }
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            tr(R.string.lobby_how_to_play),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() }
+                        )
+                        TextButton(
+                            onClick = { showMultiplayerGuide = true },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("lobby_mp_implications_btn")
+                        ) {
+                            Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr(R.string.mp_guide_short_btn))
+                        }
+                    }
                     val activeCategory = when (uiState.connectionMode) {
                         ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
                         ConnectionMode.LAN_WIFI,
@@ -1387,6 +1406,13 @@ fun LobbyScreen(
                 }
             }
         }
+    }
+
+    if (showMultiplayerGuide) {
+        MultiplayerImplicationsDialog(
+            highlightMode = uiState.connectionMode,
+            onDismiss = { showMultiplayerGuide = false }
+        )
     }
 }
 

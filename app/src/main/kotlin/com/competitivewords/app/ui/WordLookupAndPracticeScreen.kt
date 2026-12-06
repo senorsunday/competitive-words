@@ -295,11 +295,7 @@ fun WordLookupAndPracticeScreen(
                                                     text = "${def.partOfSpeech} • ${def.definition}",
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
-                                                Text(
-                                                    text = tr(R.string.word_definition_license_source, def.licenseAttribution),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                WordDefinitionAttributionFooter(def = def)
                                             }
                                             loadingDef -> Text(
                                                 text = tr(R.string.word_definition_loading),

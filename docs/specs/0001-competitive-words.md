@@ -7,11 +7,11 @@ labels:
 
 ## Problem Statement
 
-Word board game players who love Scrabble-style crossword gameplay are constrained by rigid, proprietary mobile apps: boards are locked to 15×15 flat grids, bonus patterns never change, tile distributions are fixed to a single language, ad-heavy publishers lock play behind paywalls, and competitive players have no cryptographic guarantee that a host isn't peeking at the Tile Bag. Players who want deeply customizable boards (from rapid 4×4 wrapped puzzles to sprawling 100×100 epics), multi-language play, flexible local, browser-hosted, peer-to-peer, and cloud-room multiplayer, strategic solo modes, and verifiable fair play have no Android app that delivers all of these together.
+Word board game players who love competitive crossword gameplay are constrained by rigid, proprietary mobile apps: boards are locked to 15×15 flat grids, bonus patterns never change, tile distributions are fixed to a single language, ad-heavy publishers lock play behind paywalls, and competitive players have no cryptographic guarantee that a host isn't peeking at the Tile Bag. Players who want deeply customizable boards (from rapid 4×4 wrapped puzzles to sprawling 100×100 epics), multi-language play, flexible local, browser-hosted, peer-to-peer, and cloud-room multiplayer, strategic solo modes, and verifiable fair play have no Android app that delivers all of these together.
 
 ## Solution
 
-**Competitive Words** is a native Android application (Kotlin + Jetpack Compose, API 26+) built around a pure-Kotlin core engine that delivers Scrabble-style gameplay with extreme configurability, trustless multiplayer, multi-language Lexicon support, 12-level strategic AI Players, and zero-install Local Wi-Fi browser hosting:
+**Competitive Words** is a native Android application (Kotlin + Jetpack Compose, API 26+) built around a pure-Kotlin core engine that delivers classic tile-based crossword gameplay with extreme configurability, trustless multiplayer, multi-language Lexicon support, 12-level strategic AI Players, and zero-install Local Wi-Fi browser hosting:
 
 - **Customizable Rulesets & Topologies**: Players configure, save, and share reusable **Rulesets** (via Base64 code, QR code, or `competitivewords://ruleset` deep link) covering `4×4` to `100×100` Boards with independent Horizontal/Vertical wrap topologies (**Flat**, **Horizontal Wrap**, **Vertical Wrap**, **Torus**), four **Bonus Layout** generators (**Scaled Classic**, **Repeating Geometric Patterns**, **4-Way Symmetric Random**, **Fully Random**), auto-scaled or custom **Tile Distributions** across one or multiple simultaneous languages, configurable **Rack** sizes (`3–12`), **Full-Rack Bonuses**, **Match Clocks** (Untimed, Per-Turn Timer, or Chess Clock), **Challenge Rules** (Instant Validation, Double Challenge, 5-Point Penalty Challenge, and Honor/Free-Play mode), and reusable **Word Override Lists** (Added/Banned Words) with a toggleable **Override Lock**.
 - **6 Flexible Multiplayer & Local Play Modes** (2–4 Players):
@@ -55,7 +55,7 @@ Word board game players who love Scrabble-style crossword gameplay are constrain
 17. As a Competitive Peer in a P2P Match, I want Trustless Mental Poker encryption/shuffling of the Tile Bag (including encrypted Tile Swaps and resignation key release), Ed25519 Turn signatures independently verified by every peer, and automatic Pause/Resume across disconnects.
 
 ### Board UX, Themes, Accessibility & Progression
-18. As a Player, I want smooth pinch-to-zoom and pan, an auto-shown toggleable corner Minimap on boards larger than `20×20`, ghosted edge strips on wrapped boards, both drag-and-drop (with elevated drop-pin callout) and tap-to-place + hardware keyboard play, rack sorting (Shuffle, A–Z, Points, Vowels First), live word/score previews, a Played Tile Inspector, Unseen Tile Bag & Turn History, and animated score/Bingo popups with synthesized SFX.
+18. As a Player, I want smooth pinch-to-zoom and pan, an auto-shown toggleable corner Minimap on boards larger than `20×20`, ghosted edge strips on wrapped boards, both drag-and-drop (with elevated drop-pin callout) and tap-to-place + hardware keyboard play, rack sorting (Shuffle, A–Z, Points, Vowels First), live word/score previews, a Played Tile Inspector, Unseen Tile Bag & Turn History, and animated score/Full-Rack Bonus popups with synthesized SFX.
 19. As a Player, I want 6 Board Themes × 5 Tile Themes, Light/Dark/System themes, WCAG-verified High-Contrast mode, dynamic font scaling (`1.0×`–`1.8×`) with Easy-Read reflow, TalkBack semantics, adaptive phone/tablet/foldable layouts, and a Visual How-to-Play Guide.
 20. As a Player, I want multi-slot in-progress Saved Games (with human multiplayer prioritized), Match History with frame-by-frame Replay, spoiler-free emoji Share Cards, Achievements with progress bars, competitive Stats & local Elo analytics, and single-file JSON Backup & Restore.
 
@@ -91,7 +91,7 @@ Word board game players who love Scrabble-style crossword gameplay are constrain
 ## Out of Scope
 
 - Native iOS or standalone desktop apps (iOS/laptop guests are supported via the Local Wi-Fi Web Host browser client; pure-Kotlin `:core` remains portable).
-- Bundling copyrighted proprietary Scrabble word lists (NASPA NWL, Collins CSW, French ODS) in the APK or redistributing user-imported files over P2P.
+- Bundling copyrighted proprietary tournament word lists in the APK or redistributing user-imported files over P2P.
 - Ad SDKs, pay-to-win powerups, or global public matchmaking ladders.
 - Commercial managed TURN server fleets (eliminated along with Chromium WebRTC in favor of lightweight encrypted WebSocket relay + direct STUN/TCP/UDP sockets and Cloud Firestore rooms).
 

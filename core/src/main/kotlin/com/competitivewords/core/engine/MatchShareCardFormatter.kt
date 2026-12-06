@@ -4,7 +4,7 @@ import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.MatchState
 
 /**
- * Generates spoiler-free, social-friendly match result cards (Wordle-style emoji grid +
+ * Generates spoiler-free, social-friendly match result cards (5×5 emoji heat grid +
  * ranked scores, best word score, and Daily Challenge date header) for sharing in messages.
  */
 object MatchShareCardFormatter {

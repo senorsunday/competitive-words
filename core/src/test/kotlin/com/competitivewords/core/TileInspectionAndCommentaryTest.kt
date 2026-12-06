@@ -41,7 +41,7 @@ class TileInspectionAndCommentaryTest {
         )
 
         // Turn 1: Alice plays QUARTZY horizontally at (5,7)..(11,7)
-        // Center (7,7)=2W, (11,7)=2L (Blank=0), base sum=24 * 2W = 48 + 50 full-rack = 98
+        // Center (7,7)=2W, (10,7)=2L (Z=10*2=20), (11,7)=Normal (Blank=0), base sum=34 * 2W = 68 + 50 full-rack = 118
         val play1 = TurnAction.PlayWords(
             listOf(
                 TilePlacementInput(Coord(5, 7), 0),
@@ -79,11 +79,11 @@ class TileInspectionAndCommentaryTest {
         assertEquals("QUARTZY", w1.word)
         assertEquals("Alice", w1.playerName)
         assertEquals(1, w1.turnNumber)
-        assertEquals(24, w1.letterSum)
+        assertEquals(34, w1.letterSum)
         assertEquals(2, w1.wordMultiplier)
-        assertEquals(48, w1.totalWordScore)
+        assertEquals(68, w1.totalWordScore)
         assertEquals(50, w1.turnFullRackBonus)
-        assertEquals(98, w1.turnTotalScore)
+        assertEquals(118, w1.turnTotalScore)
         assertTrue(w1.formulaText().contains("Y(0, blank)"))
         assertTrue(w1.formulaText().contains("2W"))
 
@@ -160,22 +160,22 @@ class TileInspectionAndCommentaryTest {
             PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
             PlayerSeat(1, "ai-5", "Computer", PlayerKind.AI, aiTier = 5, aiRunnerPeerId = "p0")
         )
-        // Classic 15x15 has TRIPLE_WORD at (0,0) and (7,0)
+        // Original Competitive Words 15x15 has TRIPLE_WORD at (0,2) and (2,0)
         val baseBoard = MatchEngine.createBoard(ruleset)
 
-        // 1. Human lands directly ON Triple Word (0,0)
+        // 1. Human lands directly ON Triple Word (0,2)
         val afterClaimBoard = baseBoard.withPlacements(
             listOf(
-                PlacedTile(Coord(0, 0), Tile(1, "A", 1), placedOnTurn = 3),
-                PlacedTile(Coord(1, 0), Tile(2, "T", 1), placedOnTurn = 3)
+                PlacedTile(Coord(0, 2), Tile(1, "A", 1), placedOnTurn = 3),
+                PlacedTile(Coord(1, 2), Tile(2, "T", 1), placedOnTurn = 3)
             )
         )
         val claimRecord = TurnRecord(
             turnNumber = 3,
             seatIndex = 0,
             playerId = "p0",
-            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(0, 0), 1), TilePlacementInput(Coord(1, 0), 2))),
-            formedWords = listOf(FormedWord("AT", Axis.HORIZONTAL, listOf(Coord(0, 0), Coord(1, 0)), 6)),
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(0, 2), 1), TilePlacementInput(Coord(1, 2), 2))),
+            formedWords = listOf(FormedWord("AT", Axis.HORIZONTAL, listOf(Coord(0, 2), Coord(1, 2)), 6)),
             scoreDelta = 6,
             timestampEpochMs = 0L
         )
@@ -193,12 +193,12 @@ class TileInspectionAndCommentaryTest {
         assertNotNull(blockMsg)
         assertEquals(CommentaryCategory.BLOCKED_TRIPLE_WORD, blockMsg!!.category)
 
-        // 2. Human places adjacent to unused Triple Word (7,0) -> (7,1) opens TW!
+        // 2. Human places adjacent to unused Triple Word (2,0) -> (2,1) opens 3W!
         val afterOpenBoard = baseBoard.withPlacements(
             listOf(
-                PlacedTile(Coord(7, 1), Tile(3, "E", 1), placedOnTurn = 4),
-                PlacedTile(Coord(7, 2), Tile(4, "A", 1), placedOnTurn = 4),
-                PlacedTile(Coord(7, 3), Tile(5, "T", 1), placedOnTurn = 4)
+                PlacedTile(Coord(2, 1), Tile(3, "E", 1), placedOnTurn = 4),
+                PlacedTile(Coord(2, 2), Tile(4, "A", 1), placedOnTurn = 4),
+                PlacedTile(Coord(2, 3), Tile(5, "T", 1), placedOnTurn = 4)
             )
         )
         val openRecord = TurnRecord(
@@ -207,12 +207,12 @@ class TileInspectionAndCommentaryTest {
             playerId = "p0",
             action = TurnAction.PlayWords(
                 listOf(
-                    TilePlacementInput(Coord(7, 1), 3),
-                    TilePlacementInput(Coord(7, 2), 4),
-                    TilePlacementInput(Coord(7, 3), 5)
+                    TilePlacementInput(Coord(2, 1), 3),
+                    TilePlacementInput(Coord(2, 2), 4),
+                    TilePlacementInput(Coord(2, 3), 5)
                 )
             ),
-            formedWords = listOf(FormedWord("EAT", Axis.VERTICAL, listOf(Coord(7, 1), Coord(7, 2), Coord(7, 3)), 3)),
+            formedWords = listOf(FormedWord("EAT", Axis.VERTICAL, listOf(Coord(2, 1), Coord(2, 2), Coord(2, 3)), 3)),
             scoreDelta = 3,
             timestampEpochMs = 0L
         )

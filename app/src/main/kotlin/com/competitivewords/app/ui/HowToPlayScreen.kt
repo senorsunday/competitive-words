@@ -10,6 +10,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -17,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +35,7 @@ import com.competitivewords.app.ui.theme.BoardPalette
 fun HowToPlayScreen(
     onBack: () -> Unit
 ) {
+    var showMultiplayerGuide by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -121,7 +127,31 @@ fun HowToPlayScreen(
                 title = tr(R.string.guide_modes_rating_title),
                 body = tr(R.string.guide_modes_rating_body)
             )
+
+            // Section 7: Multiplayer Options — Power, Audio, Security & Privacy Implications
+            GuideSectionCard(
+                title = tr(R.string.mp_guide_title),
+                body = tr(R.string.mp_guide_subtitle)
+            ) {
+                FilledTonalButton(
+                    onClick = { showMultiplayerGuide = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("guide_mp_implications_btn")
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.mp_guide_open_btn))
+                }
+            }
         }
+    }
+
+    if (showMultiplayerGuide) {
+        MultiplayerImplicationsDialog(
+            onDismiss = { showMultiplayerGuide = false }
+        )
     }
 }
 

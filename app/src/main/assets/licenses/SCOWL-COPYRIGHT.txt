@@ -1,0 +1,77 @@
+================================================================================
+WORD LISTS & LEXICON LICENSES
+================================================================================
+
+1. ENABLE1 ENGLISH WORD LIST (PUBLIC DOMAIN)
+--------------------------------------------------------------------------------
+Asset: app/src/main/assets/lexicons/en-open.lex
+
+The Enhanced North American Benchmark Lexicon (ENABLE1) was created by
+M. Cooper and Alan Beale (1997) and released into the Public Domain.
+No copyright is claimed on the ENABLE1 word list.
+
+2. SCOWL (SPELL CHECKER ORIENTED WORD LISTS) — FAMILIARITY RANKS
+--------------------------------------------------------------------------------
+Used to assign everyday word familiarity tiers for AI Player difficulty levels
+in app/src/main/assets/lexicons/en-open.lex (http://wordlist.aspell.net/).
+
+The collective work is Copyright 2000-2020 by Kevin Atkinson as well as
+any of the copyrights mentioned below:
+
+  Copyright 2000-2020 by Kevin Atkinson
+
+  Permission to use, copy, modify, distribute and sell these word
+  lists, the associated scripts, the output created from the scripts,
+  and its documentation for any purpose is hereby granted without fee,
+  provided that the above copyright notice appears in all copies and
+  that both that copyright notice and this permission notice appear in
+  supporting documentation. Kevin Atkinson makes no representations
+  about the suitability of this array for any purpose. It is provided
+  "as is" without express or implied warranty.
+
+Component Notices Included in SCOWL:
+
+--- 12Dicts / ENABLE (Alan Beale) ---
+Alan Beale released the 12Dicts package (including 2of12inf) and ENABLE
+word lists into the Public Domain.
+
+--- UKACD (UK Advanced Cryptics Dictionary) ---
+Some words used in SCOWL come from the UK Advanced Cryptics Dictionary:
+Copyright (c) J Ross Beresford 1993-1999.  All Rights Reserved.
+
+The following restriction is placed on the use of this publication:
+if The UK Advanced Cryptics Dictionary is used in a software package
+or redistributed in any form, the copyright notice must be prominently
+displayed and the text of this document must be included verbatim.
+There are no other restrictions: I would like to see the list distributed
+as widely as possible.
+
+--- Moby Words (Grady Ward) ---
+The Moby lexicon project is complete and has been placed into the public
+domain by Grady Ward.
+
+3. MULTILINGUAL STARTER LEXICONS & BUILT-IN OFFLINE GLOSSARY (CC0 1.0)
+--------------------------------------------------------------------------------
+Assets: app/src/main/assets/lexicons/*-starter.lex
+Source: core/src/main/kotlin/com/competitivewords/core/lexicon/WordGlossary.kt
+
+Original curated starter vocabulary lists and concise 2-letter/tactical
+glosses authored for Competitive Words and dedicated to the Public Domain
+under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+4. LIVE ONLINE WORD DEFINITIONS — WIKTIONARY (CC BY-SA 4.0)
+--------------------------------------------------------------------------------
+When online, Competitive Words queries the Wikimedia REST API on demand
+(https://<lang>.wiktionary.org/api/rest_v1/page/definition/<word>) and does
+not bundle or permanently redistribute Wiktionary databases in this app.
+
+Displayed definitions are plain-text excerpts (HTML tags stripped for mobile
+display) of content authored by Wiktionary contributors and licensed under
+the Creative Commons Attribution-ShareAlike 4.0 International License
+(CC BY-SA 4.0):
+  https://creativecommons.org/licenses/by-sa/4.0/
+
+Every Wiktionary definition displayed in-app includes direct links to the
+originating Wiktionary article (for contributor history) and the CC BY-SA 4.0
+license.

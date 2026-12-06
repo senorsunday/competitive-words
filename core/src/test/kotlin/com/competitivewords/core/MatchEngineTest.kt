@@ -38,7 +38,7 @@ class MatchEngineTest {
         )
 
         // Place QUARTZY horizontally at (5,7)..(11,7):
-        // (7,7) is 2W (center), (11,7) is 2L (Blank=0 so 0*2=0). Base = 10+1+1+1+1+10+0 = 24 -> *2 = 48 + 50 Full-Rack Bonus = 98
+        // (7,7) is 2W (Start Zone), (10,7) is 2L (Z=10 -> 20). Base = 10+1+1+1+1+20+0 = 34 -> *2 = 68 + 50 Full-Rack Bonus = 118
         val play1 = TurnAction.PlayWords(
             listOf(
                 TilePlacementInput(Coord(5, 7), 0),
@@ -52,10 +52,10 @@ class MatchEngineTest {
         )
         val preview1 = MatchEngine.previewPlay(state, 0, play1, lex) as MatchEngine.MovePreviewResult.Valid
         assertEquals(50, preview1.fullRackBonusAwarded)
-        assertEquals(98, preview1.totalScore)
+        assertEquals(118, preview1.totalScore)
 
         state = MatchEngine.applyPlayWords(state, 0, play1, lex, drawnReplacementTiles = emptyList())
-        assertEquals(98, state.scores[0])
+        assertEquals(118, state.scores[0])
 
         // Next turn: Bob plays 'A' at (10,8) under Z(10,7) -> forms ZA; (10,7) already covered, (10,8) has no bonus -> 10 + 1 = 11
         val play2 = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(10, 8), 7)))
