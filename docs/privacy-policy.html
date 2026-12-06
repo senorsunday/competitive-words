@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Competitive Words</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --text: #1c1b18;
+      --muted: #5a574f;
+      --accent: #1b6b52;
+      --border: #e2dfd7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141413;
+        --surface: #1e1e1c;
+        --text: #f3f1eb;
+        --muted: #b5b1a8;
+        --accent: #5fd1a7;
+        --border: #31302c;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 2rem 1rem 4rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 2rem;
+    }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { margin-top: 0; }
+    h2 { margin-top: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; }
+    a { color: var(--accent); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      padding: 0.1em 0.35em;
+      border-radius: 4px;
+      background: rgba(128, 128, 128, 0.14);
+    }
+    .meta { color: var(--muted); font-size: 0.95rem; margin-bottom: 1.5rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: rgba(128, 128, 128, 0.08); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy — Competitive Words</h1>
+    <div class="meta">
+      <strong>Effective Date:</strong> December 2026<br>
+      <strong>Developer:</strong> [DEVELOPER_NAME]<br>
+      <strong>App Package:</strong> <code>com.competitivewords.app</code><br>
+      <strong>Contact Email:</strong> <a href="mailto:[PRIVACY_CONTACT_EMAIL]">[PRIVACY_CONTACT_EMAIL]</a><br>
+      <strong>Account &amp; Data Deletion:</strong> <a href="account-deletion.html">account-deletion.html</a><br>
+      <strong>Source Repository:</strong> <a href="https://github.com/senorsunday/competitive-words">github.com/senorsunday/competitive-words</a>
+    </div>
+
+    <p>
+      Competitive Words is a free, offline-first crossword board game. We do not sell, rent, or monetize user data.
+      The app contains <strong>no advertisements, no in-app purchases, no third-party advertising trackers, and no behavioral analytics</strong>.
+      Every cloud and network feature is strictly optional and used solely for <strong>App Functionality</strong>.
+    </p>
+
+    <h2>1. Data Stored Locally on Your Device</h2>
+    <p>
+      Core gameplay (Solo vs. AI, Daily Challenge, Duplicate Mode, AI Ladder, Solitaire, Growing Board, Pass-and-Play, and Custom Rulesets)
+      works <strong>100% offline</strong> with zero account required. Local app storage holds your display name, avatar color, locally generated
+      Ed25519 keypair, saved matches, replay history, custom rulesets and board patterns, personal Word Bank, local stats/Elo, achievements,
+      themes, and downloaded/imported lexicons.
+    </p>
+    <p>
+      The app permits standard Android OS Auto Backup (<code>android:allowBackup="true"</code>). You can disable Android Backup anytime in your
+      device's system settings.
+    </p>
+
+    <h2>2. Optional Cloud Sign-In &amp; Online Features</h2>
+    <p>If you never sign in and play offline, no account data leaves your device.</p>
+
+    <h3>A. Optional Google Sign-In, Cloud Rooms &amp; Cloud Backup (Firebase Auth &amp; Cloud Firestore)</h3>
+    <ul>
+      <li><strong>Account Profile (<code>users/{uid}</code>):</strong> Stores Firebase UID, display name, peer ID, avatar color, and timestamps so friends can recognize you in cloud rooms.</li>
+      <li><strong>Optional Cloud Backup (<code>users/{uid}/backups/profile_sync</code>):</strong> Stores a JSON backup of your stats, custom rulesets, and match counts when you trigger Cloud Save.</li>
+      <li><strong>Optional Cloud Rooms (<code>rooms/{roomId}</code>, <code>snapshots/latest</code>, <code>messages</code>):</strong> Stores room code, host/member UIDs and display names, turn state, match snapshot, scores summary, protocol messages, and preset quick reactions (<strong>no free-text chat</strong>).</li>
+      <li><strong>Security &amp; Purpose:</strong> Strictly App Functionality. Processed by Google Firebase under Google's Privacy Policy and encrypted in transit via TLS.</li>
+    </ul>
+
+    <h3>B. Optional Google Play Games Services</h3>
+    <p>
+      Only active when Play Games Services is configured and you opt in. Handles Play Games player ID, achievements, leaderboards, and Saved Games
+      under Google Play Games Services Terms &amp; Privacy Policy.
+    </p>
+
+    <h3>C. Optional Internet P2P Relay &amp; Zero-Server Direct Invites (No Account Required)</h3>
+    <ul>
+      <li><strong>6-Character Relay Room Codes:</strong> Connect to our open-source stateless Go WebSocket relay (<code>wss://competitive-words-signaling.fly.dev/ws</code>) or any self-hosted server URL entered in Settings. Game payloads are end-to-end encrypted (<code>ECDH P-256 + AES-256-GCM</code>). Rooms live in RAM only and expire automatically after 60 minutes of inactivity; the relay has no database and writes no move or room logs. Fly.io's edge network/TLS proxy processes your client IP at the transport layer to route WebSocket connections.</li>
+      <li><strong>Zero-Server Direct Invites (<code>CW2:</code>):</strong> Queries public Google STUN servers (<code>stun:stun.l.google.com:19302</code> and <code>stun:stun1.l.google.com:19302</code>) solely to discover your public IP address and port for peer-to-peer NAT traversal.</li>
+    </ul>
+
+    <h3>D. Optional Word Definitions (Wiktionary REST API)</h3>
+    <p>
+      Triggered only when you tap <strong>Word Lookup</strong>. Sends an HTTPS request to Wikimedia's public REST API
+      (<code>https://&lt;lang&gt;.wiktionary.org/api/rest_v1/page/definition/&lt;word&gt;</code>) with only the word and language code — no user ID or token.
+      Definitions are licensed under CC BY-SA 4.0 and subject to the Wikimedia Foundation Privacy Policy.
+    </p>
+
+    <h3>E. Optional On-Demand Lexicon Downloads (GitHub Pages)</h3>
+    <p>
+      Triggered only when you download extra language packs from
+      <code>https://senorsunday.github.io/competitive-words/lexicons/manifest.json</code>.
+    </p>
+
+    <h3>F. Local, Proximity &amp; Turn-Transfer Multiplayer</h3>
+    <ul>
+      <li><strong>Local Wi-Fi Web Host:</strong> Runs a temporary local HTTP/1.1 long-polling server on your Wi-Fi network; traffic never leaves your local Wi-Fi.</li>
+      <li><strong>Same Wi-Fi (LAN) &amp; Offline Nearby:</strong> Direct local peer discovery using Android NSD/TCP or Google Play Services Nearby.</li>
+      <li><strong>USB Cable, QR Codes, NFC Tap, Acoustic Modem &amp; Share Sheet:</strong> Direct device-to-device exchange with zero cloud storage. Acoustic modem audio is processed strictly in RAM and never recorded, saved, or uploaded. Messaging share uses Android's Share Sheet; the app never reads your SMS inbox or contacts.</li>
+      <li><strong>Optional Clipboard Auto-Import:</strong> Disabled by default. Only if enabled in <strong>Settings → Auto-Import Turn Messages</strong>, the app checks clipboard headers locally on app resume for turn-transfer payloads and never uploads clipboard contents.</li>
+    </ul>
+
+    <h2>3. Device Permissions</h2>
+    <table>
+      <thead>
+        <tr><th>Permission</th><th>When Requested</th><th>Purpose</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Nearby Wi-Fi &amp; Bluetooth (<code>NEARBY_WIFI_DEVICES</code>, <code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_ADVERTISE</code>, <code>BLUETOOTH_CONNECT</code>; legacy <code>BLUETOOTH</code> / <code>BLUETOOTH_ADMIN</code> on API &le; 30)</td>
+          <td>When using LAN or Offline Nearby multiplayer</td>
+          <td>Discover and connect to nearby peers over local Wi-Fi or Bluetooth (<code>neverForLocation</code> on Android 12+).</td>
+        </tr>
+        <tr>
+          <td>Location (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>, API &le; 32 only)</td>
+          <td>Only on Android 12L and below for LAN/Nearby discovery</td>
+          <td>Required by older Android OS versions for Bluetooth / Wi-Fi Direct discovery. GPS coordinates are never read, stored, or transmitted.</td>
+        </tr>
+        <tr>
+          <td>Camera (<code>CAMERA</code>)</td>
+          <td>Only when opening the in-app QR scanner</td>
+          <td>Decode join invite, ruleset, board pattern, or turn-sync QR codes locally in memory; frames are never saved or uploaded.</td>
+        </tr>
+        <tr>
+          <td>Microphone (<code>RECORD_AUDIO</code>)</td>
+          <td>Only when listening with the acoustic modem</td>
+          <td>Demodulate FSK audio tones in memory; audio is never recorded, saved, or uploaded.</td>
+        </tr>
+        <tr>
+          <td>Notifications (<code>POST_NOTIFICATIONS</code>, Android 13+)</td>
+          <td>When starting Local Wi-Fi Web Host or enabling Cloud Turn Notifications in Settings</td>
+          <td>Show the ongoing foreground service notification while hosting and optional Cloud Room turn alerts (<code>WorkManager</code>).</td>
+        </tr>
+        <tr>
+          <td>NFC &amp; USB Accessory</td>
+          <td>Only when tapping NFC or connecting a peer USB cable</td>
+          <td>Direct invite or turn handoff between devices.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      The app explicitly removes <code>com.google.android.gms.permission.AD_ID</code> in <code>AndroidManifest.xml</code> and never accesses Advertising ID.
+    </p>
+
+    <h2>4. Children's Privacy</h2>
+    <p>
+      Competitive Words is intended for a general audience aged <strong>13 and older</strong> and is not directed to children under 13.
+      If you believe a child under 13 has created a cloud account in the app, contact <a href="mailto:[PRIVACY_CONTACT_EMAIL]">[PRIVACY_CONTACT_EMAIL]</a>
+      and we will promptly delete the account and associated cloud records.
+    </p>
+
+    <h2>5. Account &amp; Data Deletion</h2>
+    <p>
+      You can permanently delete your Firebase Authentication account, cloud profile (<code>users/{uid}</code>), cloud backup
+      (<code>users/{uid}/backups/profile_sync</code>), hosted cloud rooms/snapshots/messages, and non-hosted room memberships immediately
+      inside the app via <strong>Settings → Delete Cloud Account &amp; Data</strong>, or request deletion online without reinstalling the app
+      by following our <a href="account-deletion.html">Account &amp; Data Deletion</a> page.
+    </p>
+
+    <h2>6. Contact</h2>
+    <p>
+      <strong>Developer:</strong> [DEVELOPER_NAME]<br>
+      <strong>Email:</strong> <a href="mailto:[PRIVACY_CONTACT_EMAIL]">[PRIVACY_CONTACT_EMAIL]</a><br>
+      <strong>Issues:</strong> <a href="https://github.com/senorsunday/competitive-words/issues">github.com/senorsunday/competitive-words/issues</a>
+    </p>
+  </main>
+</body>
+</html>

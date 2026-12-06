@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Silencioso durante o jogo (apenas alertas normais do seu app de mensagens).</string>
     <string name="mp_imp_sms_security">SMS e MMS comuns NÃO têm criptografia de ponta a ponta: operadoras podem lê-los e há riscos históricos de interceptação SS7 e SIM-swap. Prefira mensageiros E2E (como Signal ou RCS E2E) pelo menu Compartilhar.</string>
     <string name="mp_imp_sms_privacy">Zero permissões de SMS (usa Compartilhar do Android). Tarifas de operadora podem incidir; a autoimportação opcional lê só cabeçalhos na área de transferência ao voltar. Congela Elo.</string>
+    <string name="settings_delete_account_btn">Excluir conta e dados na nuvem</string>
+    <string name="settings_delete_account_dialog_title">Excluir conta na nuvem?</string>
+    <string name="settings_delete_account_dialog_body">Isso exclui permanentemente sua conta Firebase, perfil na nuvem, backup na nuvem, salas hospedadas e participações em salas. Pode ser solicitada verificação com o Google. Essa ação não pode ser desfeita.</string>
+    <string name="settings_delete_account_local_note">Suas partidas e regras offline salvas neste dispositivo permanecem intactas até que você limpe os dados ou desinstale o app.</string>
+    <string name="settings_delete_account_confirm">Excluir conta</string>
+    <string name="settings_delete_account_deleting">Excluindo…</string>
+    <string name="settings_delete_account_success">Sua conta e dados na nuvem foram excluídos permanentemente.</string>
+    <string name="settings_delete_account_not_signed_in">Você não está conectado a uma conta na nuvem.</string>
+    <string name="settings_delete_account_error_generic">Não foi possível excluir sua conta na nuvem agora. Verifique sua conexão e tente novamente.</string>
+    <string name="settings_privacy_title">Política de privacidade e dados</string>
+    <string name="settings_privacy_desc">Privacidade offline, permissões e exclusão de conta</string>
+    <string name="settings_privacy_open_web">Abrir online</string>
+    <string name="settings_privacy_deletion_web">Página de exclusão</string>
 </resources>
 

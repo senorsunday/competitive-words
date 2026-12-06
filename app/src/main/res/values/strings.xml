@@ -1371,6 +1371,19 @@
     <string name="mp_imp_sms_audio">Silent during gameplay (only normal message alerts from your messaging app).</string>
     <string name="mp_imp_sms_security">Plain SMS and MMS are NOT end-to-end encrypted: carriers can read them and cellular networks have historical SS7 and SIM-swap interception risks. Prefer an E2E-encrypted messenger (like Signal or E2E RCS) via the share sheet.</string>
     <string name="mp_imp_sms_privacy">Requests zero SMS permissions (uses Android Share Sheet). Carrier texting fees may apply, and optional clipboard auto-import checks clipboard headers on resume. Turn-by-turn transfer freezes Elo.</string>
+    <string name="settings_delete_account_btn">Delete Cloud Account &amp; Data</string>
+    <string name="settings_delete_account_dialog_title">Delete Cloud Account?</string>
+    <string name="settings_delete_account_dialog_body">This permanently deletes your Firebase sign-in account, cloud profile, cloud backup, hosted cloud rooms, and your cloud room memberships. You may be asked to verify with Google first. This cannot be undone.</string>
+    <string name="settings_delete_account_local_note">Your offline games and rulesets stored on this device stay untouched unless you clear app storage or uninstall.</string>
+    <string name="settings_delete_account_confirm">Delete Account</string>
+    <string name="settings_delete_account_deleting">Deleting…</string>
+    <string name="settings_delete_account_success">Your cloud account and cloud data have been permanently deleted.</string>
+    <string name="settings_delete_account_not_signed_in">You are not signed in to a cloud account.</string>
+    <string name="settings_delete_account_error_generic">Could not delete your cloud account right now. Check your connection and try again.</string>
+    <string name="settings_privacy_title">Privacy Policy &amp; Data</string>
+    <string name="settings_privacy_desc">Offline-first privacy details, permissions, and account deletion</string>
+    <string name="settings_privacy_open_web">Open Online</string>
+    <string name="settings_privacy_deletion_web">Deletion Page</string>
 </resources>
 
 

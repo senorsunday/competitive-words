@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account &amp; Data Deletion — Competitive Words</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --text: #1c1b18;
+      --muted: #5a574f;
+      --accent: #1b6b52;
+      --border: #e2dfd7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141413;
+        --surface: #1e1e1c;
+        --text: #f3f1eb;
+        --muted: #b5b1a8;
+        --accent: #5fd1a7;
+        --border: #31302c;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 2rem 1rem 4rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 2rem;
+    }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { margin-top: 0; }
+    h2 { margin-top: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; }
+    a { color: var(--accent); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      padding: 0.1em 0.35em;
+      border-radius: 4px;
+      background: rgba(128, 128, 128, 0.14);
+    }
+    .meta { color: var(--muted); font-size: 0.95rem; margin-bottom: 1.5rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: rgba(128, 128, 128, 0.08); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Account &amp; Data Deletion — Competitive Words</h1>
+    <div class="meta">
+      <strong>App Name:</strong> Competitive Words<br>
+      <strong>App Package:</strong> <code>com.competitivewords.app</code><br>
+      <strong>Developer:</strong> [DEVELOPER_NAME]<br>
+      <strong>Contact Email:</strong> <a href="mailto:[PRIVACY_CONTACT_EMAIL]">[PRIVACY_CONTACT_EMAIL]</a><br>
+      <strong>Privacy Policy:</strong> <a href="privacy-policy.html">privacy-policy.html</a>
+    </div>
+
+    <p>
+      Because Competitive Words offers optional <strong>Google Sign-In via Firebase Authentication</strong> for cloud multiplayer rooms
+      and cloud backup, you may permanently delete your cloud account and all associated cloud data at any time — either directly
+      inside the app or via email without reinstalling the app.
+    </p>
+
+    <h2>1. How to Delete Your Account &amp; Data</h2>
+
+    <h3>Option A — Delete Immediately Inside the App (Fastest)</h3>
+    <ol>
+      <li>Open <strong>Competitive Words</strong> and go to <strong>Settings</strong>.</li>
+      <li>In the Account card at the top, tap <strong>Delete Cloud Account &amp; Data</strong>.</li>
+      <li>Confirm deletion (Google may ask you to re-verify your sign-in if your session is older than a few minutes).</li>
+      <li>Your Firebase Authentication account, cloud profile, cloud backup, hosted cloud rooms/snapshots/messages, and non-hosted room memberships are deleted immediately.</li>
+    </ol>
+
+    <h3>Option B — Web / Email Deletion Request (No App Required)</h3>
+    <ol>
+      <li>Send an email to <a href="mailto:[PRIVACY_CONTACT_EMAIL]?subject=Account%20Deletion%20Request%20%E2%80%94%20Competitive%20Words"><strong>[PRIVACY_CONTACT_EMAIL]</strong></a> with the subject line <code>Account Deletion Request — Competitive Words</code>.</li>
+      <li>Send from the <strong>Google account email address</strong> used in Competitive Words (optionally include your in-app Display Name or Firebase UID) so we can verify ownership.</li>
+      <li>We will confirm receipt and permanently delete your Firebase Authentication account and all Cloud Firestore records within <strong>30 days</strong> (typically within 7 days).</li>
+    </ol>
+
+    <h3>Option C — Delete Local On-Device Data</h3>
+    <p>
+      Deleting your cloud account leaves offline games stored on your device untouched. To remove local data, open
+      <strong>Android Settings → Apps → Competitive Words → Storage &amp; cache → Clear storage</strong>, or uninstall the app.
+      If Android Auto Backup is enabled on your device, you can also remove the device backup in <strong>Google Drive → Backups</strong>.
+    </p>
+
+    <h3>Option D — Delete Google Play Games Data (If Used)</h3>
+    <p>
+      Open the <strong>Google Play Games</strong> app → <strong>Settings → Delete Play Games account &amp; data → Delete individual game data → Competitive Words</strong>.
+    </p>
+
+    <h2>2. Exact Data Deleted vs. Retained</h2>
+    <table>
+      <thead>
+        <tr><th>Data Store</th><th>Exact Records Deleted</th><th>Retention After Deletion</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Firebase Authentication</strong></td>
+          <td>Your Firebase user account record (<code>uid</code>, linked Google sign-in provider metadata)</td>
+          <td><strong>0 days</strong> (permanently deleted)</td>
+        </tr>
+        <tr>
+          <td><strong>Cloud Firestore — Profile</strong></td>
+          <td><code>users/{uid}</code> (<code>displayName</code>, <code>peerId</code>, <code>avatarColorHex</code>, timestamps)</td>
+          <td><strong>0 days</strong> (permanently deleted)</td>
+        </tr>
+        <tr>
+          <td><strong>Cloud Firestore — Cloud Backup</strong></td>
+          <td><code>users/{uid}/backups/profile_sync</code> (stats, custom rulesets, match counts JSON)</td>
+          <td><strong>0 days</strong> (permanently deleted)</td>
+        </tr>
+        <tr>
+          <td><strong>Cloud Firestore — Cloud Rooms</strong></td>
+          <td>All <code>rooms/{roomId}</code> you host (plus <code>snapshots/*</code> and <code>messages/*</code> subcollections), plus your membership entry and own sent messages in rooms hosted by others</td>
+          <td><strong>0 days</strong> (permanently deleted)</td>
+        </tr>
+        <tr>
+          <td><strong>Fly.io Signaling Relay</strong></td>
+          <td>None stored persistently — rooms exist in RAM only and expire automatically after 60 minutes of inactivity</td>
+          <td><strong>0 days</strong> (ephemeral RAM only)</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      <strong>Data Retained:</strong> None. We do not retain backups, analytics profiles, or shadow copies of deleted accounts.
+      Email correspondence used solely to verify an email deletion request is deleted once fulfilled.
+    </p>
+
+    <h2>3. Partial Data Deletion (Without Deleting Your Account)</h2>
+    <ul>
+      <li><strong>Delete Cloud Backup only:</strong> Email <a href="mailto:[PRIVACY_CONTACT_EMAIL]?subject=Delete%20Cloud%20Backup%20%E2%80%94%20Competitive%20Words">[PRIVACY_CONTACT_EMAIL]</a> with subject <code>Delete Cloud Backup — Competitive Words</code> to delete <code>users/{uid}/backups/profile_sync</code> while keeping your Firebase account.</li>
+      <li><strong>Delete Local Data only:</strong> Clear app storage in Android Settings without signing in again.</li>
+    </ul>
+
+    <h2>4. Contact</h2>
+    <p>
+      <strong>Developer:</strong> [DEVELOPER_NAME]<br>
+      <strong>Email:</strong> <a href="mailto:[PRIVACY_CONTACT_EMAIL]">[PRIVACY_CONTACT_EMAIL]</a><br>
+      <strong>Privacy Policy:</strong> <a href="privacy-policy.html">privacy-policy.html</a>
+    </p>
+  </main>
+</body>
+</html>

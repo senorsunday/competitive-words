@@ -483,6 +483,20 @@ private fun AppContent(
                                 onRequestSignIn()
                             }
                         },
+                        onDeleteAccount = {
+                            val outcome = GoogleAuthManager.deleteAccount(context) {
+                                vm.deleteCloudAccountData()
+                            }
+                            if (outcome is com.competitivewords.app.firebase.AuthDeleteOutcome.Success) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    R.string.settings_delete_account_success,
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                                onRequestSignIn()
+                            }
+                            outcome
+                        },
                         onRequestSignIn = onRequestSignIn,
                         onBack = { nav.popBackStack() }
                     )

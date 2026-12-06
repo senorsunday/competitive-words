@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Αθόρυβο στο παιχνίδι (μόνο οι κανονικές ειδοποιήσεις της εφαρμογής μηνυμάτων).</string>
     <string name="mp_imp_sms_security">Τα απλά SMS και MMS ΔΕΝ είναι κρυπτογραφημένα από άκρο σε άκρο: οι πάροχοι μπορούν να τα διαβάσουν και υπάρχουν ιστορικοί κίνδυνοι SS7 και SIM-swap. Προτιμήστε κρυπτογραφημένες εφαρμογές E2E (π.χ. Signal ή E2E RCS) μέσω Κοινοποίησης.</string>
     <string name="mp_imp_sms_privacy">Καμία άδεια SMS (χρησιμοποιεί Κοινοποίηση Android). Ενδέχονται χρεώσεις παρόχου· η προαιρετική αυτόματη εισαγωγή προχείρου ελέγχει μόνο κεφαλίδες κατά την επιστροφή. Παγώνει το Elo.</string>
+    <string name="settings_delete_account_btn">Διαγραφή λογαριασμού &amp; δεδομένων cloud</string>
+    <string name="settings_delete_account_dialog_title">Διαγραφή λογαριασμού cloud;</string>
+    <string name="settings_delete_account_dialog_body">Διαγράφει οριστικά τον λογαριασμό Firebase, το προφίλ cloud, το αντίγραφο ασφαλείας cloud, τα δωμάτια που φιλοξενείτε και τις συμμετοχές σας. Μπορεί να ζητηθεί επιβεβαίωση Google. Η ενέργεια δεν αναιρείται.</string>
+    <string name="settings_delete_account_local_note">Τα παιχνίδια και οι κανόνες εκτός σύνδεσης στη συσκευή παραμένουν ανέπαφα εκτός αν διαγράψετε τα δεδομένα ή απεγκαταστήσετε την εφαρμογή.</string>
+    <string name="settings_delete_account_confirm">Διαγραφή λογαριασμού</string>
+    <string name="settings_delete_account_deleting">Διαγραφή…</string>
+    <string name="settings_delete_account_success">Ο λογαριασμός και τα δεδομένα cloud διαγράφηκαν οριστικά.</string>
+    <string name="settings_delete_account_not_signed_in">Δεν είστε συνδεδεμένοι σε λογαριασμό cloud.</string>
+    <string name="settings_delete_account_error_generic">Δεν ήταν δυνατή η διαγραφή του λογαριασμού cloud αυτή τη στιγμή. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.</string>
+    <string name="settings_privacy_title">Πολιτική απορρήτου &amp; δεδομένα</string>
+    <string name="settings_privacy_desc">Λεπτομέρειες απορρήτου εκτός σύνδεσης, άδειες και διαγραφή λογαριασμού</string>
+    <string name="settings_privacy_open_web">Άνοιγμα online</string>
+    <string name="settings_privacy_deletion_web">Σελίδα διαγραφής</string>
 </resources>
 

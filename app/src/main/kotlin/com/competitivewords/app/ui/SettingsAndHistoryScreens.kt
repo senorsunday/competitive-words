@@ -6,7 +6,9 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.competitivewords.app.firebase.AuthDeleteOutcome
 import com.competitivewords.app.firebase.CloudTurnNotificationManager
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -531,6 +533,7 @@ fun ProfileAndSettingsScreen(
     onOpenPlayGamesAchievements: () -> Unit = {},
     onOpenPlayGamesLeaderboards: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    onDeleteAccount: suspend () -> AuthDeleteOutcome = { AuthDeleteOutcome.Cancelled },
     onRequestSignIn: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -540,10 +543,122 @@ fun ProfileAndSettingsScreen(
     var showQuickPlayDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showMultiplayerGuide by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
+    val settingsScope = rememberCoroutineScope()
 
     if (showMultiplayerGuide) {
         MultiplayerImplicationsDialog(
             onDismiss = { showMultiplayerGuide = false }
+        )
+    }
+
+    if (showPrivacyDialog) {
+        PrivacyPolicyDialog(
+            onDismiss = { showPrivacyDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDeletingAccount) {
+                    deleteAccountError = null
+                    showDeleteAccountDialog = false
+                }
+            },
+            modifier = Modifier.testTag("delete_account_confirm_dialog"),
+            title = {
+                Text(
+                    text = tr(R.string.settings_delete_account_dialog_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = tr(R.string.settings_delete_account_dialog_body),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = tr(R.string.settings_delete_account_local_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    deleteAccountError?.let { errMsg ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errMsg,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isDeletingAccount) return@Button
+                        deleteAccountError = null
+                        isDeletingAccount = true
+                        settingsScope.launch {
+                            when (val outcome = onDeleteAccount()) {
+                                is AuthDeleteOutcome.Success -> {
+                                    isDeletingAccount = false
+                                    showDeleteAccountDialog = false
+                                }
+                                is AuthDeleteOutcome.Cancelled -> {
+                                    isDeletingAccount = false
+                                }
+                                is AuthDeleteOutcome.Error -> {
+                                    isDeletingAccount = false
+                                    deleteAccountError = outcome.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isDeletingAccount,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("delete_account_confirm_btn")
+                ) {
+                    if (isDeletingAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.settings_delete_account_deleting))
+                    } else {
+                        Text(tr(R.string.settings_delete_account_confirm))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        deleteAccountError = null
+                        showDeleteAccountDialog = false
+                    },
+                    enabled = !isDeletingAccount,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
         )
     }
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
@@ -813,6 +928,30 @@ fun ProfileAndSettingsScreen(
                                     ) {
                                         Text(tr(R.string.settings_sign_out_btn))
                                     }
+                                }
+                            }
+                            if (isSignedIn) {
+                                OutlinedButton(
+                                    onClick = {
+                                        deleteAccountError = null
+                                        showDeleteAccountDialog = true
+                                    },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("delete_account_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.settings_delete_account_btn))
                                 }
                             }
                             if (!isSignedIn) {
@@ -1774,6 +1913,31 @@ fun ProfileAndSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 56.dp)
+                            .clickable { showPrivacyDialog = true }
+                            .testTag("settings_privacy_policy_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr(R.string.settings_privacy_title), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    tr(R.string.settings_privacy_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_privacy_title))
+                        }
+                    }
+
+                    HorizontalDivider()
+                    OutlinedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
                             .clickable { showLicensesDialog = true }
                             .testTag("settings_licenses_card")
                     ) {
@@ -1797,4 +1961,84 @@ fun ProfileAndSettingsScreen(
             }
         }
     }
+}
+
+private const val PRIVACY_POLICY_WEB_URL = "https://senorsunday.github.io/competitive-words/privacy-policy.html"
+private const val ACCOUNT_DELETION_WEB_URL = "https://senorsunday.github.io/competitive-words/account-deletion.html"
+
+@Composable
+fun PrivacyPolicyDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val policyText = remember {
+        runCatching {
+            context.assets.open("licenses/PRIVACY_POLICY.txt").bufferedReader().use { it.readText() }
+        }.getOrElse {
+            "Privacy Policy: $PRIVACY_POLICY_WEB_URL\nAccount Deletion: $ACCOUNT_DELETION_WEB_URL"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("privacy_policy_dialog"),
+        title = {
+            Text(
+                text = tr(R.string.settings_privacy_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = policyText,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_WEB_URL)))
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("privacy_open_web_btn")
+                    ) {
+                        Text(tr(R.string.settings_privacy_open_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACCOUNT_DELETION_WEB_URL)))
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("privacy_open_deletion_web_btn")
+                    ) {
+                        Text(tr(R.string.settings_privacy_deletion_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
 }

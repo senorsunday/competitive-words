@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Silencioso en partida (solo avisos normales de tu app de mensajería).</string>
     <string name="mp_imp_sms_security">Los SMS y MMS clásicos NO tienen cifrado de extremo a extremo: las operadoras pueden leerlos y existen riesgos históricos de intercepción SS7 y SIM-swap. Prefiere mensajería cifrada E2E (como Signal o RCS cifrado) al compartir.</string>
     <string name="mp_imp_sms_privacy">No pide permisos de SMS (usa el menú Compartir de Android). Pueden aplicarse tarifas de operadora; la auto-importación opcional revisa encabezados en el portapapeles al volver. Congela Elo.</string>
+    <string name="settings_delete_account_btn">Eliminar cuenta y datos en la nube</string>
+    <string name="settings_delete_account_dialog_title">¿Eliminar cuenta en la nube?</string>
+    <string name="settings_delete_account_dialog_body">Esto elimina permanentemente tu cuenta de Firebase, tu perfil en la nube, tu copia de seguridad en la nube, las salas que hospedas y tu pertenencia a salas. Es posible que debas verificar con Google primero. Esta acción no se puede deshacer.</string>
+    <string name="settings_delete_account_local_note">Tus partidas y reglas sin conexión guardadas en este dispositivo permanecerán intactas salvo que borres los datos o desinstales la app.</string>
+    <string name="settings_delete_account_confirm">Eliminar cuenta</string>
+    <string name="settings_delete_account_deleting">Eliminando…</string>
+    <string name="settings_delete_account_success">Tu cuenta y datos en la nube se han eliminado permanentemente.</string>
+    <string name="settings_delete_account_not_signed_in">No has iniciado sesión en una cuenta en la nube.</string>
+    <string name="settings_delete_account_error_generic">No se pudo eliminar tu cuenta en la nube ahora mismo. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="settings_privacy_title">Política de privacidad y datos</string>
+    <string name="settings_privacy_desc">Detalles de privacidad sin conexión, permisos y eliminación de cuenta</string>
+    <string name="settings_privacy_open_web">Abrir en línea</string>
+    <string name="settings_privacy_deletion_web">Página de eliminación</string>
 </resources>
 

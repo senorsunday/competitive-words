@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Беззвучно під час гри (лише звичайні сповіщення вашого месенджера).</string>
     <string name="mp_imp_sms_security">Звичайні SMS і MMS НЕ мають наскрізного шифрування: оператори можуть їх читати, а стільникові мережі мають історичні ризики перехоплення SS7 і SIM-swap. Обирайте E2E-месенджери (напр. Signal або E2E RCS) через меню «Поділитися».</string>
     <string name="mp_imp_sms_privacy">Не просить дозволів SMS (використовує меню «Поділитися» Android). Можливі тарифи оператора; опційний автоімпорт із буфера перевіряє лише заголовки при поверненні. Заморожує Elo.</string>
+    <string name="settings_delete_account_btn">Видалити хмарний акаунт і дані</string>
+    <string name="settings_delete_account_dialog_title">Видалити хмарний акаунт?</string>
+    <string name="settings_delete_account_dialog_body">Це назавжди видалить ваш акаунт Firebase, хмарний профіль, хмарну резервну копію, створені кімнати та участь у хмарних кімнатах. Може знадобитися підтвердження Google. Цю дію неможливо скасувати.</string>
+    <string name="settings_delete_account_local_note">Офлайн-ігри та правила на цьому пристрої залишаться недоторканими, доки ви не очистите дані або не видалите застосунок.</string>
+    <string name="settings_delete_account_confirm">Видалити акаунт</string>
+    <string name="settings_delete_account_deleting">Видалення…</string>
+    <string name="settings_delete_account_success">Ваш хмарний акаунт і хмарні дані назавжди видалено.</string>
+    <string name="settings_delete_account_not_signed_in">Ви не увійшли в хмарний акаунт.</string>
+    <string name="settings_delete_account_error_generic">Не вдалося видалити хмарний акаунт зараз. Перевірте з\'єднання та спробуйте ще раз.</string>
+    <string name="settings_privacy_title">Політика конфіденційності та дані</string>
+    <string name="settings_privacy_desc">Офлайн-приватність, дозволи та видалення акаунта</string>
+    <string name="settings_privacy_open_web">Відкрити онлайн</string>
+    <string name="settings_privacy_deletion_web">Сторінка видалення</string>
 </resources>
 

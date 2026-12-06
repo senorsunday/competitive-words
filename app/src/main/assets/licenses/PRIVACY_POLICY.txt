@@ -1,0 +1,107 @@
+PRIVACY POLICY — COMPETITIVE WORDS
+Effective Date: December 2026
+App Package: com.competitivewords.app
+Repository: https://github.com/senorsunday/competitive-words
+Online Privacy Policy: https://senorsunday.github.io/competitive-words/privacy-policy.html
+Account & Data Deletion: https://senorsunday.github.io/competitive-words/account-deletion.html
+
+Competitive Words is a free, offline-first crossword board game. We do not sell,
+rent, or monetize user data. The app contains no advertisements, no in-app
+purchases, no third-party advertising trackers, and no behavioral analytics.
+Every cloud and network feature is strictly optional and used solely for App
+Functionality.
+
+1. DATA STORED LOCALLY ON YOUR DEVICE
+Core gameplay (Solo vs. AI, Daily Challenge, Duplicate Mode, AI Ladder,
+Solitaire, Growing Board, Pass-and-Play, and Custom Rulesets) works 100% offline
+with zero account required. Data stored privately on your device includes:
+- Your local display name, avatar color, and locally generated Ed25519 keypair.
+- Saved matches, replay history, custom rulesets, personal Word Bank entries,
+  local Elo/stats, achievements, themes, and downloaded/imported lexicons.
+- Standard Android OS Auto Backup (android:allowBackup="true") is permitted; you
+  can disable it anytime in Android system settings.
+
+2. OPTIONAL CLOUD SIGN-IN & ONLINE FEATURES
+If you never sign in and play offline, no account data leaves your device.
+
+A. Optional Google Sign-In, Cloud Rooms & Cloud Backup (Firebase Auth & Firestore)
+- Account Profile (users/{uid}): Firebase UID, display name, peer ID, avatar
+  color, and timestamps so friends can identify you in cloud rooms.
+- Optional Cloud Backup (users/{uid}/backups/profile_sync): JSON backup of stats,
+  custom rulesets, and match counts tied to your UID when you trigger Cloud Save.
+- Optional Cloud Rooms (rooms/{roomId}, snapshots/latest, messages): room code,
+  host/member UIDs and display names, turn state, match snapshot, scores summary,
+  protocol messages, and preset quick reactions (no free-text chat).
+- Processed by Google Firebase under Google's Privacy Policy and encrypted in
+  transit via TLS.
+
+B. Optional Google Play Games Services
+- Only active if Play Games Services is configured and you opt in. Processes
+  Play Games player ID, achievements, leaderboards, and Saved Games under Google
+  Play Games Services Terms & Privacy Policy.
+
+C. Optional Internet P2P Relay & Zero-Server Direct Invites (No Account Required)
+- 6-Character Relay Room Codes connect to the open-source Go WebSocket relay
+  (wss://competitive-words-signaling.fly.dev/ws) or your own self-hosted server
+  configured in Settings. Game payloads are end-to-end encrypted (ECDH P-256 +
+  AES-256-GCM). Rooms live in RAM only and expire automatically after 60 minutes
+  of inactivity; the relay has no database and writes no move or room logs,
+  though the hosting platform's network/TLS edge (Fly.io) processes your client
+  IP at the transport layer to route connections.
+- Zero-Server Direct Invites (CW2: manual copy-paste invites) query public
+  Google STUN servers (stun:stun.l.google.com:19302 and
+  stun:stun1.l.google.com:19302) solely to discover your public IP/port for
+  peer-to-peer NAT traversal.
+
+D. Optional Word Definitions (Wiktionary REST API)
+- Triggered only when you tap Word Lookup. Sends the word and language code over
+  HTTPS to https://<lang>.wiktionary.org/api/rest_v1/page/definition/<word> with
+  no user ID or account token. Definitions are licensed under CC BY-SA 4.0 and
+  subject to the Wikimedia Foundation Privacy Policy.
+
+E. Optional On-Demand Lexicon Downloads (GitHub Pages)
+- Triggered only when you download extra language packs from
+  https://senorsunday.github.io/competitive-words/lexicons/manifest.json.
+
+F. Local, Proximity & Turn-Transfer Multiplayer
+- Local Wi-Fi Web Host runs a temporary local HTTP server on your Wi-Fi network;
+  traffic never leaves your local Wi-Fi.
+- Same Wi-Fi (LAN) and Offline Nearby (Bluetooth / Wi-Fi Direct) connect peers
+  locally using Android NSD/TCP or Google Play Services Nearby.
+- Direct USB Cable, QR Codes, NFC Tap, Acoustic Modem, and Share Sheet exchange
+  turns directly with zero cloud storage. Acoustic modem audio is processed only
+  in RAM and never recorded, saved, or uploaded.
+- If you explicitly opt in to Settings -> Auto-Import Turn Messages, the app
+  checks clipboard headers locally on app resume for turn-transfer payloads and
+  never uploads clipboard contents.
+
+3. DEVICE PERMISSIONS
+Every sensitive permission is optional and requested only when you use its feature:
+- Nearby Wi-Fi / Bluetooth (NEARBY_WIFI_DEVICES, BLUETOOTH_SCAN,
+  BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT; legacy BLUETOOTH / BLUETOOTH_ADMIN on
+  Android 11 and below): local peer discovery (neverForLocation on Android 12+).
+- Location (ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION on Android 12L / API 32
+  and below only): required by older Android OS versions for Bluetooth / Wi-Fi
+  Direct discovery. GPS coordinates are never read, stored, or transmitted.
+- Camera (CAMERA): in-app QR scanner only; frames are never saved or uploaded.
+- Microphone (RECORD_AUDIO): acoustic modem listener only; processed in RAM and
+  never recorded or uploaded.
+- Notifications (POST_NOTIFICATIONS, Android 13+): ongoing notification while
+  Local Wi-Fi Web Host is running, and optional Cloud Turn Notifications when
+  enabled in Settings.
+- NFC & USB Accessory: direct tap or wired cable invite/turn handoff.
+
+4. CHILDREN'S PRIVACY
+Competitive Words is intended for a general audience aged 13 and older and is
+not directed to children under 13.
+
+5. ACCOUNT & DATA DELETION
+- In-App Cloud Account Deletion: Open Settings -> Delete Account (when signed in)
+  to permanently delete your Firebase Authentication account, cloud profile
+  (users/{uid}), cloud backup (users/{uid}/backups/profile_sync), hosted cloud
+  rooms/snapshots/messages, and non-hosted room memberships immediately.
+- Web / Email Deletion Request: Visit
+  https://senorsunday.github.io/competitive-words/account-deletion.html to
+  request cloud account deletion without reinstalling the app.
+- On-Device Data: Clear app storage in Android Settings or uninstall the app.
+- Google Play Games Data: Delete via Google Play Games app settings.

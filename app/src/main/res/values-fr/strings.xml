@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Silencieux en jeu (seules vos alertes de messagerie habituelles s\'appliquent).</string>
     <string name="mp_imp_sms_security">Les SMS/MMS classiques ne sont PAS chiffrés de bout en bout : les opérateurs peuvent les lire et des risques historiques SS7 et SIM-swap existent. Préférez une messagerie chiffrée E2E (ex. Signal ou RCS E2E) via le partage.</string>
     <string name="mp_imp_sms_privacy">Zéro permission SMS demandée (utilise le menu Partager Android). Des frais opérateur peuvent s\'appliquer ; l\'import presse-papiers optionnel vérifie l\'en-tête au retour. Gèle l\'Elo.</string>
+    <string name="settings_delete_account_btn">Supprimer le compte et les données cloud</string>
+    <string name="settings_delete_account_dialog_title">Supprimer le compte cloud ?</string>
+    <string name="settings_delete_account_dialog_body">Cela supprime définitivement votre compte Firebase, votre profil cloud, votre sauvegarde cloud, vos salons hébergés et vos participations aux salons. Une vérification Google peut être demandée. Cette action est irréversible.</string>
+    <string name="settings_delete_account_local_note">Vos parties et règles hors ligne stockées sur cet appareil restent intactes sauf si vous effacez les données ou désinstallez l\'application.</string>
+    <string name="settings_delete_account_confirm">Supprimer le compte</string>
+    <string name="settings_delete_account_deleting">Suppression…</string>
+    <string name="settings_delete_account_success">Votre compte cloud et vos données cloud ont été définitivement supprimés.</string>
+    <string name="settings_delete_account_not_signed_in">Vous n\'êtes connecté à aucun compte cloud.</string>
+    <string name="settings_delete_account_error_generic">Impossible de supprimer votre compte cloud pour le moment. Vérifiez votre connexion et réessayez.</string>
+    <string name="settings_privacy_title">Confidentialité et données</string>
+    <string name="settings_privacy_desc">Confidentialité hors ligne, autorisations et suppression de compte</string>
+    <string name="settings_privacy_open_web">Ouvrir en ligne</string>
+    <string name="settings_privacy_deletion_web">Page de suppression</string>
 </resources>
 

@@ -1489,6 +1489,23 @@ class AppViewModel(
         p2pSession = null
     }
 
+    suspend fun deleteCloudAccountData(): Result<Unit> {
+        prepareForSignOut()
+        val repo = firestoreRepo
+            ?: return Result.failure(IllegalStateException("Not signed in."))
+        val result = repo.deleteAllUserCloudData()
+        if (result.isSuccess) {
+            _uiState.value = _uiState.value.copy(
+                activeFirebaseRoom = null,
+                roomCode = null,
+                firebaseError = null,
+                cloudBackupLastSyncedEpochMs = null,
+                cloudBackupError = null
+            )
+        }
+        return result
+    }
+
     fun leaveFirebaseRoom() {
         val room = _uiState.value.activeFirebaseRoom
         firebaseCoordinator.leaveRoom(room)

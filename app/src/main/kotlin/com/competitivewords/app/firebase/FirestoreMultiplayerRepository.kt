@@ -125,6 +125,146 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
+    /**
+     * Permanently removes all Cloud Firestore records owned by the currently signed-in user:
+     *  - Hosted rooms (`rooms/{roomId}`) plus their `snapshots` and `messages` subcollections
+     *  - Non-hosted room memberships and own sent messages in finished/departed rooms
+     *  - Cloud backup (`users/{uid}/backups/profile_sync`)
+     *  - Cloud user profile (`users/{uid}`)
+     */
+    suspend fun deleteAllUserCloudData(): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        var currentPath = "users/$uid"
+        return try {
+            // 1. Clean up all rooms where this user is a host or member (in bounded pages)
+            var safetyPages = 0
+            while (safetyPages < 10) {
+                safetyPages++
+                currentPath = "rooms"
+                val roomSnaps = db.collection("rooms")
+                    .whereArrayContains("memberUids", uid)
+                    .limit(20)
+                    .get()
+                    .await()
+                if (roomSnaps.isEmpty) break
+
+                var madeProgress = false
+                for (doc in roomSnaps.documents) {
+                    val roomId = doc.id
+                    currentPath = "rooms/$roomId"
+                    val room = doc.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: continue
+                    val roomRef = doc.reference
+
+                    if (room.hostUid == uid) {
+                        // Transition WAITING / IN_PROGRESS rooms to FINISHED so subcollections & room can be deleted cleanly
+                        if (room.status != RoomStatus.FINISHED) {
+                            roomRef.update(
+                                mapOf(
+                                    "status" to RoomStatus.FINISHED,
+                                    "activeTurnUid" to "",
+                                    "activeTurnName" to "",
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        }
+
+                        // Delete snapshots subcollection (query matches allow list predicate)
+                        currentPath = "rooms/$roomId/snapshots"
+                        val snaps = roomRef.collection("snapshots")
+                            .whereArrayContains("memberUids", uid)
+                            .get()
+                            .await()
+                        for (snapDoc in snaps.documents) {
+                            snapDoc.reference.delete().await()
+                        }
+
+                        // Delete messages subcollection (query matches allow list predicate)
+                        currentPath = "rooms/$roomId/messages"
+                        val msgs = roomRef.collection("messages")
+                            .whereArrayContains("memberUids", uid)
+                            .get()
+                            .await()
+                        for (msgDoc in msgs.documents) {
+                            msgDoc.reference.delete().await()
+                        }
+
+                        // Delete hosted room document
+                        currentPath = "rooms/$roomId"
+                        roomRef.delete().await()
+                        madeProgress = true
+                    } else if (uid in room.memberUids) {
+                        val nextMemberUids = room.memberUids.filterNot { it == uid }
+                        val nextMembers = room.members.filterNot { it.uid == uid }
+                        if (room.status == RoomStatus.WAITING) {
+                            roomRef.update(
+                                mapOf(
+                                    "memberUids" to nextMemberUids,
+                                    "members" to nextMembers.map { it.toMap() },
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        } else {
+                            if (room.status == RoomStatus.IN_PROGRESS) {
+                                roomRef.update(
+                                    mapOf(
+                                        "status" to RoomStatus.FINISHED,
+                                        "activeTurnUid" to "",
+                                        "activeTurnName" to "",
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                ).await()
+                            }
+                            // Remove own messages while still a member of the FINISHED room
+                            currentPath = "rooms/$roomId/messages"
+                            val ownMsgs = roomRef.collection("messages")
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            for (msgDoc in ownMsgs.documents) {
+                                if (msgDoc.getString("senderUid") == uid) {
+                                    msgDoc.reference.delete().await()
+                                }
+                            }
+                            // Remove self from memberUids & members (Action 6)
+                            currentPath = "rooms/$roomId"
+                            roomRef.update(
+                                mapOf(
+                                    "memberUids" to nextMemberUids,
+                                    "members" to nextMembers.map { it.toMap() },
+                                    "status" to RoomStatus.FINISHED,
+                                    "activeTurnUid" to "",
+                                    "activeTurnName" to "",
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        }
+                        madeProgress = true
+                    }
+                }
+                if (!madeProgress) break
+            }
+
+            // 2. Delete all user backup documents (including profile_sync)
+            currentPath = "users/$uid/backups"
+            val backups = db.collection("users").document(uid).collection("backups").get().await()
+            for (backupDoc in backups.documents) {
+                backupDoc.reference.delete().await()
+            }
+
+            // 3. Delete user profile document
+            currentPath = "users/$uid"
+            db.collection("users").document(uid).delete().await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
     // ---- Room Queries & Lifecycle (/rooms/{roomId}) ----
 
     fun observeMyRooms(uid: String): Flow<List<MultiplayerRoomDoc>> {

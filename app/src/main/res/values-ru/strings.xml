@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Бесшумно в игре (только обычные уведомления вашего мессенджера).</string>
     <string name="mp_imp_sms_security">Обычные SMS и MMS НЕ имеют сквозного шифрования: их могут читать операторы, а сотовые сети подвержены историческим рискам перехвата SS7 и SIM-swap. Предпочитайте E2E-мессенджеры (например, Signal или E2E RCS) через меню «Поделиться».</string>
     <string name="mp_imp_sms_privacy">Не запрашивает разрешений SMS (использует системное меню «Поделиться»). Возможна плата оператора; опциональный автоимпорт из буфера проверяет только заголовки при возврате. Замораживает Elo.</string>
+    <string name="settings_delete_account_btn">Удалить облачный аккаунт и данные</string>
+    <string name="settings_delete_account_dialog_title">Удалить облачный аккаунт?</string>
+    <string name="settings_delete_account_dialog_body">Это безвозвратно удалит ваш аккаунт Firebase, облачный профиль, облачную резервную копию, созданные комнаты и участие в облачных комнатах. Может потребоваться повторное подтверждение Google. Действие необратимо.</string>
+    <string name="settings_delete_account_local_note">Офлайн-партии и наборы правил на этом устройстве останутся нетронутыми, пока вы не очистите данные или не удалите приложение.</string>
+    <string name="settings_delete_account_confirm">Удалить аккаунт</string>
+    <string name="settings_delete_account_deleting">Удаление…</string>
+    <string name="settings_delete_account_success">Ваш облачный аккаунт и облачные данные безвозвратно удалены.</string>
+    <string name="settings_delete_account_not_signed_in">Вы не вошли в облачный аккаунт.</string>
+    <string name="settings_delete_account_error_generic">Не удалось удалить облачный аккаунт. Проверьте подключение и попробуйте снова.</string>
+    <string name="settings_privacy_title">Политика конфиденциальности и данные</string>
+    <string name="settings_privacy_desc">Офлайн-конфиденциальность, разрешения и удаление аккаунта</string>
+    <string name="settings_privacy_open_web">Открыть онлайн</string>
+    <string name="settings_privacy_deletion_web">Страница удаления</string>
 </resources>
 

@@ -8,6 +8,8 @@
 - [Multiplayer Options & Implications (Power, Audio, Security & Privacy)](docs/MULTIPLAYER_IMPLICATIONS.md)
 - [Architecture & Design](docs/DESIGN.md)
 - [Domain Glossary](GLOSSARY.md)
+- [Privacy Policy](docs/PRIVACY_POLICY.md) & [Account & Data Deletion](docs/ACCOUNT_DELETION.md)
+- [Google Play Console Checklist](docs/PLAY_CONSOLE_CHECKLIST.md), [Store Listing](docs/PLAY_STORE_LISTING.md), & [Data Safety & Permissions](docs/DATA_SAFETY_AND_PERMISSIONS.md)
 - [Third-Party Licenses & Attributions](THIRD_PARTY_LICENSES.md)
 
 ## Open-Source & Data Licensing

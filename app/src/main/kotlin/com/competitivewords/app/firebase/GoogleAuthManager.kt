@@ -60,6 +60,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.NonCancellable
@@ -73,8 +74,15 @@ sealed interface AuthSignInOutcome {
     data class Error(val message: String) : AuthSignInOutcome
 }
 
+sealed interface AuthDeleteOutcome {
+    data object Success : AuthDeleteOutcome
+    data object Cancelled : AuthDeleteOutcome
+    data class Error(val message: String) : AuthDeleteOutcome
+}
+
 object GoogleAuthManager {
     private const val TAG = "Auth"
+    private const val RECENT_AUTH_WINDOW_SECONDS = 240L
 
     private fun resolveDefaultWebClientId(context: Context): String {
         val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
@@ -164,6 +172,106 @@ object GoogleAuthManager {
     }
 
     /**
+     * Re-authenticates the active Firebase user with Google via Credential Manager so
+     * sensitive operations such as permanent account deletion succeed without stale tokens.
+     */
+    private suspend fun reauthenticateWithGoogle(context: Context): AuthSignInOutcome {
+        val user = Firebase.auth.currentUser
+            ?: return AuthSignInOutcome.Error(context.getString(R.string.auth_error_generic))
+        val webClientId = resolveDefaultWebClientId(context)
+        if (webClientId.isBlank()) {
+            return AuthSignInOutcome.Error(context.getString(R.string.auth_error_missing_client_id))
+        }
+        return try {
+            val signInOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+            val response = CredentialManager.create(context).getCredential(context, request)
+            val credential = response.credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
+                user.reauthenticate(
+                    GoogleAuthProvider.getCredential(googleCred.idToken, null)
+                ).await()
+                AuthSignInOutcome.Success
+            } else {
+                AuthSignInOutcome.Error(context.getString(R.string.auth_error_unexpected_credential))
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "User cancelled Google re-authentication", e)
+            AuthSignInOutcome.Cancelled
+        } catch (e: GetCredentialException) {
+            Log.e(TAG, "Google re-authentication failed", e)
+            AuthSignInOutcome.Error(e.localizedMessage ?: context.getString(R.string.auth_error_generic))
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase Google re-authentication failed", e)
+            AuthSignInOutcome.Error(e.localizedMessage ?: context.getString(R.string.auth_error_generic))
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in user's Cloud Firestore data and Firebase Auth account.
+     * Proactively re-authenticates via Credential Manager if the session is older than 4 minutes
+     * (and retries if Firebase still throws FirebaseAuthRecentLoginRequiredException) before
+     * deleting cloud documents so a cancelled re-auth never leaves partial deletion.
+     */
+    suspend fun deleteAccount(
+        context: Context,
+        onDeleteCloudData: suspend () -> Result<Unit>
+    ): AuthDeleteOutcome {
+        val user = Firebase.auth.currentUser
+            ?: return AuthDeleteOutcome.Error(context.getString(R.string.settings_delete_account_not_signed_in))
+
+        val authTimeSec = runCatching { user.getIdToken(false).await().authTimestamp }.getOrDefault(0L)
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (authTimeSec <= 0L || (nowSec - authTimeSec) > RECENT_AUTH_WINDOW_SECONDS) {
+            when (val reauth = reauthenticateWithGoogle(context)) {
+                is AuthSignInOutcome.Success -> Unit
+                is AuthSignInOutcome.Cancelled -> return AuthDeleteOutcome.Cancelled
+                is AuthSignInOutcome.Error -> return AuthDeleteOutcome.Error(reauth.message)
+            }
+        }
+
+        val cloudResult = onDeleteCloudData()
+        if (cloudResult.isFailure) {
+            val msg = cloudResult.exceptionOrNull()?.localizedMessage
+                ?: context.getString(R.string.settings_delete_account_error_generic)
+            return AuthDeleteOutcome.Error(msg)
+        }
+
+        return try {
+            user.delete().await()
+            signOut(context)
+            AuthDeleteOutcome.Success
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            when (val reauth = reauthenticateWithGoogle(context)) {
+                is AuthSignInOutcome.Success -> {
+                    try {
+                        Firebase.auth.currentUser?.delete()?.await()
+                        signOut(context)
+                        AuthDeleteOutcome.Success
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Firebase account deletion failed after re-auth", e)
+                        AuthDeleteOutcome.Error(
+                            e.localizedMessage ?: context.getString(R.string.settings_delete_account_error_generic)
+                        )
+                    }
+                }
+                is AuthSignInOutcome.Cancelled -> AuthDeleteOutcome.Cancelled
+                is AuthSignInOutcome.Error -> AuthDeleteOutcome.Error(reauth.message)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase account deletion failed", e)
+            AuthDeleteOutcome.Error(
+                e.localizedMessage ?: context.getString(R.string.settings_delete_account_error_generic)
+            )
+        }
+    }
+
+    /**
      * Signs out cleanly from both Credential Manager and Firebase Auth.
      * Wrapped in NonCancellable so navigation disposal cannot interrupt sign-out.
      */
@@ -188,6 +296,13 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+
+    if (showPrivacyDialog) {
+        com.competitivewords.app.ui.PrivacyPolicyDialog(
+            onDismiss = { showPrivacyDialog = false }
+        )
+    }
 
     LaunchedEffect(Unit) {
         isLoading = true
@@ -317,6 +432,15 @@ fun AuthScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                androidx.compose.material3.TextButton(
+                    onClick = { showPrivacyDialog = true },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("auth_privacy_policy_button")
+                ) {
+                    Text(tr(R.string.settings_privacy_title))
+                }
 
                 Spacer(Modifier.height(4.dp))
             }

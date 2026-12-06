@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Bez dźwięku podczas gry (tylko zwykłe powiadomienia komunikatora).</string>
     <string name="mp_imp_sms_security">Zwykłe SMS i MMS NIE są szyfrowane end-to-end: operatorzy mogą je odczytać i istnieją historyczne zagrożenia SS7 oraz SIM-swap. Wybieraj szyfrowane komunikatory E2E (np. Signal lub RCS E2E) przez menu Udostępnij.</string>
     <string name="mp_imp_sms_privacy">Zero uprawnień SMS (używa systemowego menu Udostępnij). Mogą obowiązywać opłaty operatora; opcjonalny autoimport ze schowka sprawdza nagłówek przy powrocie. Zamraża Elo.</string>
+    <string name="settings_delete_account_btn">Usuń konto i dane w chmurze</string>
+    <string name="settings_delete_account_dialog_title">Usunąć konto w chmurze?</string>
+    <string name="settings_delete_account_dialog_body">Spowoduje to trwałe usunięcie konta Firebase, profilu w chmurze, kopii zapasowej w chmurze, hostowanych pokoi i członkostw w pokojach. Może być wymagana weryfikacja Google. Tej operacji nie można cofnąć.</string>
+    <string name="settings_delete_account_local_note">Gry i zestawy zasad zapisane lokalnie na tym urządzeniu pozostaną nienaruszone, dopóki nie wyczyścisz danych aplikacji ani jej nie odinstalujesz.</string>
+    <string name="settings_delete_account_confirm">Usuń konto</string>
+    <string name="settings_delete_account_deleting">Usuwanie…</string>
+    <string name="settings_delete_account_success">Twoje konto i dane w chmurze zostały trwale usunięte.</string>
+    <string name="settings_delete_account_not_signed_in">Nie jesteś zalogowany na koncie w chmurze.</string>
+    <string name="settings_delete_account_error_generic">Nie można teraz usunąć konta w chmurze. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="settings_privacy_title">Polityka prywatności i dane</string>
+    <string name="settings_privacy_desc">Prywatność offline, uprawnienia i usuwanie konta</string>
+    <string name="settings_privacy_open_web">Otwórz online</string>
+    <string name="settings_privacy_deletion_web">Strona usuwania</string>
 </resources>
 

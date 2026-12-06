@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">玩嗰陣靜音（淨係得你通訊 App 平時嘅提示音）。</string>
     <string name="mp_imp_sms_security">普通 SMS 同 MMS 唔係端對端加密：電訊商睇得到，流動網絡亦有歷史 SS7 同 SIM-swap 截聽風險。建議經系統分享揀端對端加密 App（例如 Signal 或 E2E RCS）。</string>
     <string name="mp_imp_sms_privacy">唔會要求任何 SMS 權限（用 Android 系統分享）。發短訊可能要收電訊商費用；可選剪貼簿自動匯入淨係喺返入 App 嗰陣檢查回合碼開頭。逐回合傳送會凍結 Elo。</string>
+    <string name="settings_delete_account_btn">刪除雲端帳戶同資料</string>
+    <string name="settings_delete_account_dialog_title">刪除雲端帳戶？</string>
+    <string name="settings_delete_account_dialog_body">呢個操作會永久刪除你嘅 Firebase 登入帳戶、雲端個人檔案、雲端備份、你開嘅雲端房間同埋房間成員紀錄。系統可能會先要求你用 Google 驗證，刪除後無法復原。</string>
+    <string name="settings_delete_account_local_note">儲存喺呢部裝置嘅離線對局同自訂規則唔會受影響，除非你清除應用程式資料或者解除安裝。</string>
+    <string name="settings_delete_account_confirm">刪除帳戶</string>
+    <string name="settings_delete_account_deleting">刪除緊…</string>
+    <string name="settings_delete_account_success">你嘅雲端帳戶同雲端資料已經永久刪除。</string>
+    <string name="settings_delete_account_not_signed_in">你未登入雲端帳戶。</string>
+    <string name="settings_delete_account_error_generic">暫時無法刪除你嘅雲端帳戶，請檢查連線再試。</string>
+    <string name="settings_privacy_title">私隱政策同資料</string>
+    <string name="settings_privacy_desc">離線優先私隱詳情、權限同埋帳戶刪除</string>
+    <string name="settings_privacy_open_web">網上開啟</string>
+    <string name="settings_privacy_deletion_web">刪除頁面</string>
 </resources>
 

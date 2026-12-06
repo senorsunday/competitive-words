@@ -754,3 +754,166 @@ test("Room quick sportsmanship reactions: allowlisted presets succeed in active 
   );
 });
 
+// --- 6. ACCOUNT DELETION CLEANUP (PROFILE, BACKUP, HOSTED ROOMS, NON-HOST DEPARTURE) ---
+
+test("Account deletion: host cleans up profile, backup, FINISHED room snapshots/messages, and room; non-host blocked", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+
+  const aliceMember = { uid: ALICE_UID, peerId: "peer_alice_hex", displayName: "Alice", ready: true };
+  const bobMember = { uid: BOB_UID, peerId: "peer_bob_hex", displayName: "Bob", ready: true };
+
+  // Seed Alice's profile, backup, and an IN_PROGRESS room with snapshot + message
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(buildUserCreate(ALICE_UID)));
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").set(buildUserBackup(ALICE_UID))
+  );
+  const roomAlice = aliceDb.collection("rooms").doc("room_acc_del");
+  const roomBob = bobDb.collection("rooms").doc("room_acc_del");
+  await assertSucceeds(roomAlice.set(buildRoomCreate(ALICE_UID, "D3L4T9")));
+  await assertSucceeds(
+    roomBob.update({
+      memberUids: [ALICE_UID, BOB_UID],
+      members: [aliceMember, bobMember],
+      updatedAt: pastTimestamp(3000),
+    })
+  );
+  await assertSucceeds(
+    roomAlice.update({
+      status: "IN_PROGRESS",
+      matchId: "match_del_1",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 0,
+      scoresSummary: "Alice: 0 • Bob: 0",
+      updatedAt: pastTimestamp(2500),
+    })
+  );
+  await assertSucceeds(
+    roomAlice.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_del_1", 0, ALICE_UID, "Alice", ALICE_UID, "IN_PROGRESS", pastTimestamp(2000))
+    )
+  );
+  await assertSucceeds(
+    roomAlice.collection("messages").doc("m_alice").set({
+      senderUid: ALICE_UID,
+      senderPeerId: "peer_alice_hex",
+      targetPeerId: "",
+      messageType: "hello",
+      clientSeq: 1,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { t: "hello" },
+      createdAt: pastTimestamp(1800),
+    })
+  );
+
+  // While IN_PROGRESS, neither host nor guest can delete snapshots, messages, or room
+  await assertFails(roomAlice.collection("snapshots").doc("latest").delete());
+  await assertFails(roomAlice.collection("messages").doc("m_alice").delete());
+  await assertFails(roomAlice.delete());
+
+  // Cross-user cannot delete Alice's profile or backup
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").delete());
+
+  // Host transitions room to FINISHED, then cleans up snapshots, messages, and room
+  await assertSucceeds(
+    roomAlice.update({
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1200),
+    })
+  );
+
+  // Non-host Bob & outsider Charlie still cannot delete host's snapshot, Alice's message, or room
+  await assertFails(roomBob.collection("snapshots").doc("latest").delete());
+  await assertFails(roomBob.collection("messages").doc("m_alice").delete());
+  await assertFails(roomBob.delete());
+  await assertFails(charlieDb.collection("rooms").doc("room_acc_del").delete());
+
+  // Host Alice deletes snapshot, message, room, backup, and user profile
+  await assertSucceeds(roomAlice.collection("snapshots").doc("latest").delete());
+  await assertSucceeds(roomAlice.collection("messages").doc("m_alice").delete());
+  await assertSucceeds(roomAlice.delete());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").delete());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
+});
+
+test("Account deletion: non-host member deletes own FINISHED messages and removes self from room; cannot remove host", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const aliceMember = { uid: ALICE_UID, peerId: "peer_alice_hex", displayName: "Alice", ready: true };
+  const bobMember = { uid: BOB_UID, peerId: "peer_bob_hex", displayName: "Bob", ready: true };
+  const roomAlice = aliceDb.collection("rooms").doc("room_guest_del");
+  const roomBob = bobDb.collection("rooms").doc("room_guest_del");
+
+  await assertSucceeds(roomAlice.set(buildRoomCreate(ALICE_UID, "G5S7TN")));
+  await assertSucceeds(
+    roomBob.update({
+      memberUids: [ALICE_UID, BOB_UID],
+      members: [aliceMember, bobMember],
+      updatedAt: pastTimestamp(3000),
+    })
+  );
+  await assertSucceeds(
+    roomAlice.update({
+      status: "IN_PROGRESS",
+      matchId: "match_g1",
+      activeTurnUid: BOB_UID,
+      activeTurnName: "Bob",
+      turnNumber: 1,
+      scoresSummary: "Alice: 14 • Bob: 0",
+      updatedAt: pastTimestamp(2500),
+    })
+  );
+  await assertSucceeds(
+    roomBob.collection("messages").doc("m_bob").set({
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      targetPeerId: "",
+      messageType: "reaction",
+      clientSeq: 2,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { reactionId: "NICE_PLAY", senderName: "Bob" },
+      createdAt: pastTimestamp(2000),
+    })
+  );
+
+  // Bob cannot remove Alice instead of himself
+  await assertFails(
+    roomBob.update({
+      memberUids: [BOB_UID],
+      members: [bobMember],
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1500),
+    })
+  );
+
+  // Bob marks room FINISHED, deletes his own message, then removes himself from memberUids/members
+  await assertSucceeds(
+    roomBob.update({
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1400),
+    })
+  );
+  await assertSucceeds(roomBob.collection("messages").doc("m_bob").delete());
+  await assertSucceeds(
+    roomBob.update({
+      memberUids: [ALICE_UID],
+      members: [aliceMember],
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1000),
+    })
+  );
+});
+
+

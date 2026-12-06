@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Silenzioso durante il gioco (solo normali avvisi della tua app di messaggistica).</string>
     <string name="mp_imp_sms_security">SMS e MMS standard NON sono cifrati end-to-end: gli operatori possono leggerli ed esistono rischi storici SS7 e SIM-swap. Preferisci app cifrate E2E (es. Signal o RCS E2E) dal menu Condividi.</string>
     <string name="mp_imp_sms_privacy">Zero permessi SMS (usa Condividi di Android). Possibili costi operatore; l\'auto-importazione opzionale controlla solo l\'intestazione negli appunti alla riapertura. Blocca Elo.</string>
+    <string name="settings_delete_account_btn">Elimina account e dati cloud</string>
+    <string name="settings_delete_account_dialog_title">Eliminare l\'account cloud?</string>
+    <string name="settings_delete_account_dialog_body">Questo elimina definitivamente il tuo account Firebase, il profilo cloud, il backup cloud, le stanze ospitate e le tue partecipazioni alle stanze. Potrebbe essere richiesta la verifica con Google. L\'azione è irreversibile.</string>
+    <string name="settings_delete_account_local_note">Le partite e le regole offline salvate su questo dispositivo restano intatte finché non cancelli i dati o disinstalli l\'app.</string>
+    <string name="settings_delete_account_confirm">Elimina account</string>
+    <string name="settings_delete_account_deleting">Eliminazione…</string>
+    <string name="settings_delete_account_success">Il tuo account cloud e i dati cloud sono stati eliminati definitivamente.</string>
+    <string name="settings_delete_account_not_signed_in">Non hai effettuato l\'accesso a un account cloud.</string>
+    <string name="settings_delete_account_error_generic">Impossibile eliminare l\'account cloud al momento. Controlla la connessione e riprova.</string>
+    <string name="settings_privacy_title">Privacy e dati</string>
+    <string name="settings_privacy_desc">Dettagli sulla privacy offline, permessi ed eliminazione account</string>
+    <string name="settings_privacy_open_web">Apri online</string>
+    <string name="settings_privacy_deletion_web">Pagina eliminazione</string>
 </resources>
 

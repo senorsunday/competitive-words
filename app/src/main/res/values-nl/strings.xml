@@ -1371,5 +1371,18 @@
     <string name="mp_imp_sms_audio">Stil tijdens het spel (alleen normale meldingen van je berichten-app).</string>
     <string name="mp_imp_sms_security">Gewone SMS en MMS zijn NIET end-to-end versleuteld: providers kunnen ze lezen en er zijn historische SS7- en SIM-swap-risico\'s. Kies bij voorkeur een E2E-messenger (zoals Signal of E2E-RCS) via het deelmenu.</string>
     <string name="mp_imp_sms_privacy">Vraagt nul SMS-machtigingen (gebruikt Android Deelmenu). SMS/MMS-kosten kunnen gelden; optionele klembordimport controleert alleen headers bij hervatten. Bevriest Elo.</string>
+    <string name="settings_delete_account_btn">Cloudaccount &amp; gegevens verwijderen</string>
+    <string name="settings_delete_account_dialog_title">Cloudaccount verwijderen?</string>
+    <string name="settings_delete_account_dialog_body">Hiermee worden je Firebase-account, cloudprofiel, cloudback-up, gehoste cloudkamers en kamerlidmaatschappen definitief verwijderd. Mogelijk moet je eerst verifiëren met Google. Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="settings_delete_account_local_note">Je offline spellen en spelregels op dit apparaat blijven behouden tenzij je de app-opslag wist of de app verwijdert.</string>
+    <string name="settings_delete_account_confirm">Account verwijderen</string>
+    <string name="settings_delete_account_deleting">Verwijderen…</string>
+    <string name="settings_delete_account_success">Je cloudaccount en cloudgegevens zijn definitief verwijderd.</string>
+    <string name="settings_delete_account_not_signed_in">Je bent niet aangemeld bij een cloudaccount.</string>
+    <string name="settings_delete_account_error_generic">Kan je cloudaccount nu niet verwijderen. Controleer je verbinding en probeer het opnieuw.</string>
+    <string name="settings_privacy_title">Privacybeleid &amp; gegevens</string>
+    <string name="settings_privacy_desc">Offline privacydetails, machtigingen en accountverwijdering</string>
+    <string name="settings_privacy_open_web">Online openen</string>
+    <string name="settings_privacy_deletion_web">Verwijderpagina</string>
 </resources>
 
