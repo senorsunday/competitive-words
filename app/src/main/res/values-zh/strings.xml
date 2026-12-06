@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">离线优先隐私说明、权限与账号删除</string>
     <string name="settings_privacy_open_web">在线查看</string>
     <string name="settings_privacy_deletion_web">删除页面</string>
+    <string name="web_pin_toggle_title">需要 4 位加入 PIN 码</string>
+    <string name="web_pin_toggle_desc">保护您的本地 Wi-Fi 对局，只有持有 PIN 码或扫码链接的玩家才能加入或观战。</string>
+    <string name="web_pin_badge">PIN：%1$s</string>
+    <string name="web_pin_regenerate">更换 PIN</string>
+    <string name="web_pin_invalid">4 位加入 PIN 码无效或缺失。</string>
+    <string name="settings_clear_local_btn">清除本地数据并重置统计</string>
+    <string name="settings_clear_local_title">清除本地数据？</string>
+    <string name="settings_clear_local_body">这将永久删除本设备上的本地对局历史、统计数据、成就、每日挑战进度、已保存的对局、成长棋盘记录和词库。您的云端账号不受影响。</string>
+    <string name="settings_clear_local_include_rulesets">同时删除自定义规则与棋盘布局</string>
+    <string name="settings_clear_local_confirm">清除数据</string>
+    <string name="settings_clear_local_done">本地数据与统计已清除。</string>
+    <string name="home_pin_ruleset">置顶规则</string>
+    <string name="home_unpin_ruleset">取消置顶</string>
+    <string name="home_pinned_badge">已置顶</string>
+    <string name="stats_gb_title">成长棋盘记录</string>
+    <string name="stats_gb_best_size">最大棋盘</string>
+    <string name="stats_gb_best_stage">阶段 %1$d</string>
+    <string name="stats_gb_games_played">完成局数</string>
+    <string name="stats_gb_best_solo">单人：%1$d</string>
+    <string name="stats_gb_best_coop">合作：%1$d</string>
+    <string name="stats_gb_best_comp">竞技：%1$d</string>
+    <string name="stats_gb_best_decay">衰减峰值：%1$d×%1$d</string>
 </resources>
 

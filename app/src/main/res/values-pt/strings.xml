@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Privacidade offline, permissões e exclusão de conta</string>
     <string name="settings_privacy_open_web">Abrir online</string>
     <string name="settings_privacy_deletion_web">Página de exclusão</string>
+    <string name="web_pin_toggle_title">Exigir PIN de 4 dígitos</string>
+    <string name="web_pin_toggle_desc">Protege sua partida Wi-Fi local para que apenas jogadores com o PIN ou link QR possam entrar ou assistir.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Novo PIN</string>
+    <string name="web_pin_invalid">PIN de 4 dígitos inválido ou ausente.</string>
+    <string name="settings_clear_local_btn">Limpar dados locais e estatísticas</string>
+    <string name="settings_clear_local_title">Limpar dados locais?</string>
+    <string name="settings_clear_local_body">Isso exclui permanentemente o histórico local, estatísticas, conquistas, progresso diário, partidas salvas, recordes de Tabuleiro Crescente e seu Banco de Palavras neste dispositivo. Sua conta na nuvem não será afetada.</string>
+    <string name="settings_clear_local_include_rulesets">Excluir também regras e padrões de tabuleiro personalizados</string>
+    <string name="settings_clear_local_confirm">Limpar dados</string>
+    <string name="settings_clear_local_done">Dados locais e estatísticas limpos.</string>
+    <string name="home_pin_ruleset">Fixar regras no topo</string>
+    <string name="home_unpin_ruleset">Desafixar regras</string>
+    <string name="home_pinned_badge">Fixado</string>
+    <string name="stats_gb_title">Recordes Tabuleiro Crescente</string>
+    <string name="stats_gb_best_size">Maior tabuleiro</string>
+    <string name="stats_gb_best_stage">Fase %1$d</string>
+    <string name="stats_gb_games_played">Partidas concluídas</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Co-op: %1$d</string>
+    <string name="stats_gb_best_comp">Comp: %1$d</string>
+    <string name="stats_gb_best_decay">Pico declínio: %1$d×%1$d</string>
 </resources>
 

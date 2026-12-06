@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Dettagli sulla privacy offline, permessi ed eliminazione account</string>
     <string name="settings_privacy_open_web">Apri online</string>
     <string name="settings_privacy_deletion_web">Pagina eliminazione</string>
+    <string name="web_pin_toggle_title">Richiedi PIN di 4 cifre</string>
+    <string name="web_pin_toggle_desc">Protegge la partita Wi-Fi locale: solo i giocatori con il PIN o il link QR possono unirsi o assistere.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Nuovo PIN</string>
+    <string name="web_pin_invalid">PIN di accesso a 4 cifre non valido o mancante.</string>
+    <string name="settings_clear_local_btn">Cancella dati locali e statistiche</string>
+    <string name="settings_clear_local_title">Cancellare i dati locali?</string>
+    <string name="settings_clear_local_body">Elimina definitivamente cronologia locale, statistiche, obiettivi, progressi giornalieri, partite in corso, record Tabellone Crescente e Banca Parole su questo dispositivo. Il tuo account cloud non viene toccato.</string>
+    <string name="settings_clear_local_include_rulesets">Elimina anche regole e schemi tabellone personalizzati</string>
+    <string name="settings_clear_local_confirm">Cancella dati</string>
+    <string name="settings_clear_local_done">Dati locali e statistiche cancellati.</string>
+    <string name="home_pin_ruleset">Fissa regole in alto</string>
+    <string name="home_unpin_ruleset">Rimuovi fissaggio</string>
+    <string name="home_pinned_badge">Fissato</string>
+    <string name="stats_gb_title">Record Tabellone Crescente</string>
+    <string name="stats_gb_best_size">Tabellone max</string>
+    <string name="stats_gb_best_stage">Fase %1$d</string>
+    <string name="stats_gb_games_played">Partite finite</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Co-op: %1$d</string>
+    <string name="stats_gb_best_comp">Comp: %1$d</string>
+    <string name="stats_gb_best_decay">Picco decad.: %1$d×%1$d</string>
 </resources>
 

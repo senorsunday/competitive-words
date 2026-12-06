@@ -1384,6 +1384,28 @@
     <string name="settings_privacy_desc">Offline-first privacy details, permissions, and account deletion</string>
     <string name="settings_privacy_open_web">Open Online</string>
     <string name="settings_privacy_deletion_web">Deletion Page</string>
+    <string name="web_pin_toggle_title">Require 4-digit join PIN</string>
+    <string name="web_pin_toggle_desc">Protects your local Wi-Fi match so only players with the PIN or QR link can join or spectate.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">New PIN</string>
+    <string name="web_pin_invalid">Invalid or missing 4-digit join PIN.</string>
+    <string name="settings_clear_local_btn">Clear Local Data &amp; Reset Stats</string>
+    <string name="settings_clear_local_title">Clear Local Data?</string>
+    <string name="settings_clear_local_body">This permanently deletes local match history, stats, achievements, daily progress, saved in-progress matches, Growing Board records, and your Word Bank on this device. Your cloud account is unaffected.</string>
+    <string name="settings_clear_local_include_rulesets">Also delete custom rulesets &amp; board patterns</string>
+    <string name="settings_clear_local_confirm">Clear Data</string>
+    <string name="settings_clear_local_done">Local data and stats cleared.</string>
+    <string name="home_pin_ruleset">Pin ruleset to top</string>
+    <string name="home_unpin_ruleset">Unpin ruleset</string>
+    <string name="home_pinned_badge">Pinned</string>
+    <string name="stats_gb_title">Growing Board Records</string>
+    <string name="stats_gb_best_size">Best Board</string>
+    <string name="stats_gb_best_stage">Stage %1$d</string>
+    <string name="stats_gb_games_played">Runs Finished</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Co-op: %1$d</string>
+    <string name="stats_gb_best_comp">Comp: %1$d</string>
+    <string name="stats_gb_best_decay">Decay peak: %1$d×%1$d</string>
 </resources>
 
 

@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Offline-Datenschutzinfos, Berechtigungen und Kontolöschung</string>
     <string name="settings_privacy_open_web">Online öffnen</string>
     <string name="settings_privacy_deletion_web">Löschseite</string>
+    <string name="web_pin_toggle_title">4-stellige Beitritts-PIN erfordern</string>
+    <string name="web_pin_toggle_desc">Schützt dein lokales WLAN-Spiel, sodass nur Spieler mit PIN oder QR-Link beitreten oder zusehen können.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Neue PIN</string>
+    <string name="web_pin_invalid">Ungültige oder fehlende 4-stellige Beitritts-PIN.</string>
+    <string name="settings_clear_local_btn">Lokale Daten löschen &amp; Statistiken zurücksetzen</string>
+    <string name="settings_clear_local_title">Lokale Daten löschen?</string>
+    <string name="settings_clear_local_body">Dies löscht dauerhaft den lokalen Spielverlauf, Statistiken, Erfolge, Tagesfortschritte, pausierte Partien, Growing-Board-Rekorde und deine Wortbank auf diesem Gerät. Dein Cloud-Konto bleibt unberührt.</string>
+    <string name="settings_clear_local_include_rulesets">Auch eigene Regelwerke &amp; Brettmuster löschen</string>
+    <string name="settings_clear_local_confirm">Daten löschen</string>
+    <string name="settings_clear_local_done">Lokale Daten und Statistiken gelöscht.</string>
+    <string name="home_pin_ruleset">Regelwerk oben anheften</string>
+    <string name="home_unpin_ruleset">Regelwerk lösen</string>
+    <string name="home_pinned_badge">Angeheftet</string>
+    <string name="stats_gb_title">Growing-Board-Rekorde</string>
+    <string name="stats_gb_best_size">Größtes Brett</string>
+    <string name="stats_gb_best_stage">Stufe %1$d</string>
+    <string name="stats_gb_games_played">Beendete Läufe</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Koop: %1$d</string>
+    <string name="stats_gb_best_comp">Wettk.: %1$d</string>
+    <string name="stats_gb_best_decay">Zerfall-Peak: %1$d×%1$d</string>
 </resources>
 

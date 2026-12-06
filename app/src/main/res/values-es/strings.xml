@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Detalles de privacidad sin conexión, permisos y eliminación de cuenta</string>
     <string name="settings_privacy_open_web">Abrir en línea</string>
     <string name="settings_privacy_deletion_web">Página de eliminación</string>
+    <string name="web_pin_toggle_title">Requerir PIN de 4 dígitos</string>
+    <string name="web_pin_toggle_desc">Protege tu partida Wi-Fi local para que solo puedan unirse o mirar quienes tengan el PIN o enlace QR.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Nuevo PIN</string>
+    <string name="web_pin_invalid">PIN de 4 dígitos inválido o faltante.</string>
+    <string name="settings_clear_local_btn">Borrar datos locales y estadísticas</string>
+    <string name="settings_clear_local_title">¿Borrar datos locales?</string>
+    <string name="settings_clear_local_body">Esto elimina permanentemente el historial local, estadísticas, logros, progreso diario, partidas guardadas, récords de Tablero Creciente y tu Banco de Palabras en este dispositivo. Tu cuenta en la nube no se ve afectada.</string>
+    <string name="settings_clear_local_include_rulesets">Eliminar también reglas y patrones de tablero personalizados</string>
+    <string name="settings_clear_local_confirm">Borrar datos</string>
+    <string name="settings_clear_local_done">Datos locales y estadísticas borrados.</string>
+    <string name="home_pin_ruleset">Fijar reglas arriba</string>
+    <string name="home_unpin_ruleset">Desfijar reglas</string>
+    <string name="home_pinned_badge">Fijado</string>
+    <string name="stats_gb_title">Récords de Tablero Creciente</string>
+    <string name="stats_gb_best_size">Mejor tablero</string>
+    <string name="stats_gb_best_stage">Etapa %1$d</string>
+    <string name="stats_gb_games_played">Partidas terminadas</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Coop: %1$d</string>
+    <string name="stats_gb_best_comp">Comp: %1$d</string>
+    <string name="stats_gb_best_decay">Pico deterioro: %1$d×%1$d</string>
 </resources>
 

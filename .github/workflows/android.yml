@@ -3,6 +3,7 @@ name: Android & Signaling Server CI
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -198,3 +199,68 @@ jobs:
 
       - name: Build static Linux binary
         run: CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o signaling-server .
+
+  firestore-rules-ci:
+    name: Firestore Security Rules Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 (for Firestore Emulator)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Firebase CLI & Rules Unit Testing SDK
+        run: |
+          npm install --no-save @firebase/rules-unit-testing firebase-tools
+
+      - name: Run Firestore Security Rules Test Suite
+        run: |
+          npx firebase emulators:exec --only firestore --project demo-test "FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js"
+
+  release-readiness-check:
+    name: Release Readiness & Placeholder Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check legal docs and optional Play Games placeholders
+        run: |
+          IS_RELEASE_TAG=0
+          case "${GITHUB_REF:-}" in
+            refs/tags/v*) IS_RELEASE_TAG=1 ;;
+          esac
+
+          MISSING_LEGAL=0
+          for f in docs/PRIVACY_POLICY.md docs/ACCOUNT_DELETION.md docs/privacy-policy.html docs/account-deletion.html; do
+            if [ -f "$f" ] && grep -Eq '\[DEVELOPER_NAME\]|\[PRIVACY_CONTACT_EMAIL\]' "$f"; then
+              MISSING_LEGAL=1
+              if [ "$IS_RELEASE_TAG" -eq 1 ]; then
+                echo "::error file=$f::Replace [DEVELOPER_NAME] and [PRIVACY_CONTACT_EMAIL] before tagging a release."
+              else
+                echo "::warning file=$f::Legal placeholder tokens remain ([DEVELOPER_NAME] / [PRIVACY_CONTACT_EMAIL]); replace before publishing."
+              fi
+            fi
+          done
+
+          if [ -f app/src/main/res/values/games-ids.xml ] && grep -Eq '000000000000|TODO_REPLACE_' app/src/main/res/values/games-ids.xml; then
+            echo "::notice file=app/src/main/res/values/games-ids.xml::Google Play Games IDs are still placeholders (Play Games UI stays automatically hidden in-app until configured)."
+          fi
+
+          if [ "$IS_RELEASE_TAG" -eq 1 ] && [ "$MISSING_LEGAL" -eq 1 ]; then
+            echo "Release tag blocked: fill in legal developer name and privacy contact email in docs/."
+            exit 1
+          fi

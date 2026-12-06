@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Λεπτομέρειες απορρήτου εκτός σύνδεσης, άδειες και διαγραφή λογαριασμού</string>
     <string name="settings_privacy_open_web">Άνοιγμα online</string>
     <string name="settings_privacy_deletion_web">Σελίδα διαγραφής</string>
+    <string name="web_pin_toggle_title">Απαίτηση 4ψήφιου PIN σύνδεσης</string>
+    <string name="web_pin_toggle_desc">Προστατεύει το τοπικό παιχνίδι Wi-Fi ώστε μόνο παίκτες με το PIN ή τον σύνδεσμο QR να μπορούν να συμμετέχουν ή να παρακολουθούν.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Νέο PIN</string>
+    <string name="web_pin_invalid">Μη έγκυρο ή ελλιπές 4ψήφιο PIN.</string>
+    <string name="settings_clear_local_btn">Εκκαθάριση τοπικών δεδομένων &amp; στατιστικών</string>
+    <string name="settings_clear_local_title">Εκκαθάριση τοπικών δεδομένων;</string>
+    <string name="settings_clear_local_body">Διαγράφει οριστικά το τοπικό ιστορικό αγώνων, στατιστικά, επιτεύγματα, ημερήσια πρόοδο, αποθηκευμένα παιχνίδια, ρεκόρ Αναπτυσσόμενου Ταμπλό και την Τράπεζα Λέξεων σε αυτή τη συσκευή. Ο λογαριασμός cloud δεν επηρεάζεται.</string>
+    <string name="settings_clear_local_include_rulesets">Διαγραφή και προσαρμοσμένων κανόνων &amp; μοτίβων ταμπλό</string>
+    <string name="settings_clear_local_confirm">Εκκαθάριση</string>
+    <string name="settings_clear_local_done">Τα τοπικά δεδομένα και στατιστικά εκκαθαρίστηκαν.</string>
+    <string name="home_pin_ruleset">Καρφίτσωμα κανόνων στην κορυφή</string>
+    <string name="home_unpin_ruleset">Ξεκαρφίτσωμα κανόνων</string>
+    <string name="home_pinned_badge">Καρφιτσωμένο</string>
+    <string name="stats_gb_title">Ρεκόρ Αναπτυσσόμενου Ταμπλό</string>
+    <string name="stats_gb_best_size">Μεγαλύτερο ταμπλό</string>
+    <string name="stats_gb_best_stage">Στάδιο %1$d</string>
+    <string name="stats_gb_games_played">Ολοκληρωμένα παιχνίδια</string>
+    <string name="stats_gb_best_solo">Σόλο: %1$d</string>
+    <string name="stats_gb_best_coop">Συνεργ.: %1$d</string>
+    <string name="stats_gb_best_comp">Ανταγ.: %1$d</string>
+    <string name="stats_gb_best_decay">Κορυφή φθοράς: %1$d×%1$d</string>
 </resources>
 

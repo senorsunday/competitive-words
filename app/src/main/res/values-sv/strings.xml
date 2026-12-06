@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Offline-integritet, behörigheter och kontoradering</string>
     <string name="settings_privacy_open_web">Öppna online</string>
     <string name="settings_privacy_deletion_web">Raderingssida</string>
+    <string name="web_pin_toggle_title">Kräv 4-siffrig anslutnings-PIN</string>
+    <string name="web_pin_toggle_desc">Skyddar din lokala Wi-Fi-match så att endast spelare med PIN-kod eller QR-länk kan gå med eller titta på.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Ny PIN</string>
+    <string name="web_pin_invalid">Ogiltig eller saknad 4-siffrig PIN-kod.</string>
+    <string name="settings_clear_local_btn">Rensa lokal data &amp; återställ statistik</string>
+    <string name="settings_clear_local_title">Rensa lokal data?</string>
+    <string name="settings_clear_local_body">Detta raderar permanent lokal matchhistorik, statistik, prestationer, dagliga framsteg, sparade matcher, Växande Bräde-rekord och din ordbank på denna enhet. Ditt molnkonto påverkas inte.</string>
+    <string name="settings_clear_local_include_rulesets">Radera även egna regelverk &amp; brädmönster</string>
+    <string name="settings_clear_local_confirm">Rensa data</string>
+    <string name="settings_clear_local_done">Lokal data och statistik rensad.</string>
+    <string name="home_pin_ruleset">Fäst regelverk överst</string>
+    <string name="home_unpin_ruleset">Lossa regelverk</string>
+    <string name="home_pinned_badge">Fäst</string>
+    <string name="stats_gb_title">Växande Bräde-rekord</string>
+    <string name="stats_gb_best_size">Största bräde</string>
+    <string name="stats_gb_best_stage">Steg %1$d</string>
+    <string name="stats_gb_games_played">Slutförda rundor</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Samarb.: %1$d</string>
+    <string name="stats_gb_best_comp">Tävling: %1$d</string>
+    <string name="stats_gb_best_decay">Förfall-topp: %1$d×%1$d</string>
 </resources>
 

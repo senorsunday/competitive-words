@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Offline privacydetails, machtigingen en accountverwijdering</string>
     <string name="settings_privacy_open_web">Online openen</string>
     <string name="settings_privacy_deletion_web">Verwijderpagina</string>
+    <string name="web_pin_toggle_title">4-cijferige deelname-PIN vereisen</string>
+    <string name="web_pin_toggle_desc">Beveiligt je lokale wifi-potje zodat alleen spelers met de PIN of QR-link kunnen meedoen of meekijken.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Nieuwe PIN</string>
+    <string name="web_pin_invalid">Ongeldige of ontbrekende 4-cijferige PIN.</string>
+    <string name="settings_clear_local_btn">Lokale gegevens &amp; statistieken wissen</string>
+    <string name="settings_clear_local_title">Lokale gegevens wissen?</string>
+    <string name="settings_clear_local_body">Dit verwijdert permanent de lokale spelgeschiedenis, statistieken, prestaties, dagelijkse voortgang, opgeslagen spellen, Groeiend Bord-records en je Woordbank op dit apparaat. Je cloudaccount blijft ongewijzigd.</string>
+    <string name="settings_clear_local_include_rulesets">Verwijder ook aangepaste spelregels &amp; bordpatronen</string>
+    <string name="settings_clear_local_confirm">Gegevens wissen</string>
+    <string name="settings_clear_local_done">Lokale gegevens en statistieken gewist.</string>
+    <string name="home_pin_ruleset">Regelset vastzetten</string>
+    <string name="home_unpin_ruleset">Regelset losmaken</string>
+    <string name="home_pinned_badge">Vastgezet</string>
+    <string name="stats_gb_title">Groeiend Bord-records</string>
+    <string name="stats_gb_best_size">Grootste bord</string>
+    <string name="stats_gb_best_stage">Fase %1$d</string>
+    <string name="stats_gb_games_played">Voltooide runs</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Co-op: %1$d</string>
+    <string name="stats_gb_best_comp">Comp: %1$d</string>
+    <string name="stats_gb_best_decay">Verval-piek: %1$d×%1$d</string>
 </resources>
 

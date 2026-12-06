@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Офлайн-приватність, дозволи та видалення акаунта</string>
     <string name="settings_privacy_open_web">Відкрити онлайн</string>
     <string name="settings_privacy_deletion_web">Сторінка видалення</string>
+    <string name="web_pin_toggle_title">Вимагати 4-значний PIN-код</string>
+    <string name="web_pin_toggle_desc">Захищає локальний Wi-Fi матч, щоб приєднатися або спостерігати могли лише гравці з PIN-кодом або QR-посиланням.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Новий PIN</string>
+    <string name="web_pin_invalid">Невірний або відсутній 4-значний PIN-код.</string>
+    <string name="settings_clear_local_btn">Очистити локальні дані та статистику</string>
+    <string name="settings_clear_local_title">Очистити локальні дані?</string>
+    <string name="settings_clear_local_body">Назавжди видаляє локальну історію матчів, статистику, досягнення, щоденний прогрес, збережені партії, рекорди Зростаючого поля та Банк слів на цьому пристрої. Хмарний обліковий запис не зачіпається.</string>
+    <string name="settings_clear_local_include_rulesets">Також видалити власні правила та схеми дошок</string>
+    <string name="settings_clear_local_confirm">Очистити</string>
+    <string name="settings_clear_local_done">Локальні дані та статистику очищено.</string>
+    <string name="home_pin_ruleset">Закріпити правила вгорі</string>
+    <string name="home_unpin_ruleset">Відкріпити правила</string>
+    <string name="home_pinned_badge">Закріплено</string>
+    <string name="stats_gb_title">Рекорди Зростаючого поля</string>
+    <string name="stats_gb_best_size">Макс. поле</string>
+    <string name="stats_gb_best_stage">Етап %1$d</string>
+    <string name="stats_gb_games_played">Завершено ігор</string>
+    <string name="stats_gb_best_solo">Соло: %1$d</string>
+    <string name="stats_gb_best_coop">Кооп: %1$d</string>
+    <string name="stats_gb_best_comp">Змаг.: %1$d</string>
+    <string name="stats_gb_best_decay">Пік розпаду: %1$d×%1$d</string>
 </resources>
 

@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">Prywatność offline, uprawnienia i usuwanie konta</string>
     <string name="settings_privacy_open_web">Otwórz online</string>
     <string name="settings_privacy_deletion_web">Strona usuwania</string>
+    <string name="web_pin_toggle_title">Wymagaj 4-cyfrowego kodu PIN</string>
+    <string name="web_pin_toggle_desc">Chroni lokalny mecz Wi-Fi tak, aby mogli dołączyć lub oglądać tylko gracze z kodem PIN lub linkiem QR.</string>
+    <string name="web_pin_badge">PIN: %1$s</string>
+    <string name="web_pin_regenerate">Nowy PIN</string>
+    <string name="web_pin_invalid">Nieprawidłowy lub brakujący 4-cyfrowy kod PIN.</string>
+    <string name="settings_clear_local_btn">Wyczyść dane lokalne i statystyki</string>
+    <string name="settings_clear_local_title">Wyczyścić dane lokalne?</string>
+    <string name="settings_clear_local_body">Trwale usuwa lokalną historię gier, statystyki, osiągnięcia, postęp codzienny, zapisane partie, rekordy Rosnącej Planszy oraz Bank Słów na tym urządzeniu. Twoje konto w chmurze pozostaje bez zmian.</string>
+    <string name="settings_clear_local_include_rulesets">Usuń także własne zestawy zasad i układy plansz</string>
+    <string name="settings_clear_local_confirm">Wyczyść dane</string>
+    <string name="settings_clear_local_done">Dane lokalne i statystyki wyczyszczone.</string>
+    <string name="home_pin_ruleset">Przypnij zasady u góry</string>
+    <string name="home_unpin_ruleset">Odepnij zasady</string>
+    <string name="home_pinned_badge">Przypięte</string>
+    <string name="stats_gb_title">Rekordy Rosnącej Planszy</string>
+    <string name="stats_gb_best_size">Największa plansza</string>
+    <string name="stats_gb_best_stage">Etap %1$d</string>
+    <string name="stats_gb_games_played">Ukończone gry</string>
+    <string name="stats_gb_best_solo">Solo: %1$d</string>
+    <string name="stats_gb_best_coop">Kooper.: %1$d</string>
+    <string name="stats_gb_best_comp">Rywal.: %1$d</string>
+    <string name="stats_gb_best_decay">Szczyt rozkładu: %1$d×%1$d</string>
 </resources>
 

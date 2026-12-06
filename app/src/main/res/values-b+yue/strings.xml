@@ -1384,5 +1384,27 @@
     <string name="settings_privacy_desc">離線優先私隱詳情、權限同埋帳戶刪除</string>
     <string name="settings_privacy_open_web">網上開啟</string>
     <string name="settings_privacy_deletion_web">刪除頁面</string>
+    <string name="web_pin_toggle_title">需要 4 位數加入 PIN 碼</string>
+    <string name="web_pin_toggle_desc">保護你嘅本地 Wi-Fi 對局，只有持有 PIN 碼或者掃碼連結嘅玩家先可以加入或觀戰。</string>
+    <string name="web_pin_badge">PIN：%1$s</string>
+    <string name="web_pin_regenerate">換新 PIN</string>
+    <string name="web_pin_invalid">4 位數加入 PIN 碼無效或者未填寫。</string>
+    <string name="settings_clear_local_btn">清除本地資料同重設統計</string>
+    <string name="settings_clear_local_title">清除本地資料？</string>
+    <string name="settings_clear_local_body">呢個動作會永久刪除呢部機上面嘅本地對局紀錄、統計、成就、每日挑戰進度、暫存對局、成長棋盤紀錄同生字庫。你嘅雲端帳號唔會受影響。</string>
+    <string name="settings_clear_local_include_rulesets">同時刪除自訂規則同棋盤圖案</string>
+    <string name="settings_clear_local_confirm">清除資料</string>
+    <string name="settings_clear_local_done">本地資料同統計已經清除。</string>
+    <string name="home_pin_ruleset">置頂規則</string>
+    <string name="home_unpin_ruleset">取消置頂</string>
+    <string name="home_pinned_badge">已置頂</string>
+    <string name="stats_gb_title">成長棋盤紀錄</string>
+    <string name="stats_gb_best_size">最大棋盤</string>
+    <string name="stats_gb_best_stage">階段 %1$d</string>
+    <string name="stats_gb_games_played">完成局數</string>
+    <string name="stats_gb_best_solo">單人：%1$d</string>
+    <string name="stats_gb_best_coop">合作：%1$d</string>
+    <string name="stats_gb_best_comp">競技：%1$d</string>
+    <string name="stats_gb_best_decay">衰減峰值：%1$d×%1$d</string>
 </resources>
 
