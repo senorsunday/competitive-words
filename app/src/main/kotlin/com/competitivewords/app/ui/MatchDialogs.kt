@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import com.competitivewords.app.data.WordDefinitionRepository
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -158,6 +159,7 @@ internal fun AiCommentaryBanner(
 internal fun PlayedTileInspectionDialog(
     inspection: PlayedTileInspection,
     highContrast: Boolean,
+    languageCode: String = "en",
     isWordBookmarked: ((String) -> Boolean)? = null,
     onBookmarkWord: ((word: String, score: Int) -> Unit)? = null,
     onDismiss: () -> Unit
@@ -240,6 +242,8 @@ internal fun PlayedTileInspectionDialog(
                             breakdown = word,
                             tappedCoord = inspection.coord,
                             highContrast = highContrast,
+                            languageCode = languageCode,
+                            showDefinition = true,
                             bookmarked = isWordBookmarked?.invoke(word.rawWord) == true,
                             onBookmark = onBookmarkWord?.let { cb -> { cb(word.rawWord, word.totalWordScore) } }
                         )
@@ -347,6 +351,8 @@ private fun WordBreakdownCard(
     breakdown: WordScoreBreakdown,
     tappedCoord: Coord,
     highContrast: Boolean,
+    languageCode: String = "en",
+    showDefinition: Boolean = false,
     bookmarked: Boolean = false,
     onBookmark: (() -> Unit)? = null
 ) {
@@ -504,6 +510,61 @@ private fun WordBreakdownCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            if (showDefinition && breakdown.rawWord.length >= 2) {
+                var definition by remember(breakdown.rawWord, languageCode) {
+                    mutableStateOf(WordDefinitionRepository.lookupOffline(breakdown.rawWord))
+                }
+                var loadingDef by remember(breakdown.rawWord, languageCode) { mutableStateOf(true) }
+                LaunchedEffect(breakdown.rawWord, languageCode) {
+                    loadingDef = true
+                    val fetched = WordDefinitionRepository.lookup(breakdown.rawWord, languageCode)
+                    if (fetched != null) definition = fetched
+                    loadingDef = false
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inspect_word_definition_${breakdown.rawWord}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val def = definition
+                        when {
+                            def != null -> {
+                                Text(
+                                    text = "${def.partOfSpeech} • ${def.definition}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = tr(R.string.word_definition_license_source, def.licenseAttribution),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            loadingDef -> {
+                                Text(
+                                    text = tr(R.string.word_definition_loading),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    text = tr(R.string.word_definition_unavailable),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1300,8 +1361,7 @@ internal fun MatchSummaryDialog(
                                     context = context,
                                     match = match,
                                     boardTheme = a11y.boardTheme,
-                                    tileTheme = a11y.tileTheme,
-                                    suitEmblem = a11y.playerSuitEmblem.ifBlank { null }
+                                    tileTheme = a11y.tileTheme
                                 )
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),

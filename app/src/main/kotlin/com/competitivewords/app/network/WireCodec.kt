@@ -107,6 +107,38 @@ object WireCodec {
                 root.put("keys", JSONObject().apply { msg.rackSlotRevealKeysHex.forEach { (k, v) -> put(k.toString(), v) } })
                 root.put("slots", JSONObject().apply { msg.rackTileSlots.forEach { (k, v) -> put(k.toString(), v) } })
             }
+            is PeerMessage.SeatScopeChangeProposed -> {
+                root.put("t", "seat_prop")
+                root.put("matchId", msg.matchId)
+                root.put("id", msg.proposalId)
+                root.put("targetSeat", msg.targetSeatIndex)
+                root.put("scope", msg.newScope.name)
+                root.put("proposer", msg.proposerSeatIndex)
+            }
+            is PeerMessage.SeatScopeChangeVoted -> {
+                root.put("t", "seat_vote")
+                root.put("matchId", msg.matchId)
+                root.put("id", msg.proposalId)
+                root.put("voterSeat", msg.voterSeatIndex)
+                root.put("approve", msg.approve)
+            }
+            is PeerMessage.ReliableEnvelope -> {
+                root.put("t", "rel")
+                root.put("seq", msg.seqId)
+                root.put("crc", msg.crc32Hex)
+                root.put("p", msg.payloadBase64)
+            }
+            is PeerMessage.AckFrame -> {
+                root.put("t", "ack")
+                root.put("seq", msg.seqId)
+                root.put("ok", msg.ok)
+            }
+            is PeerMessage.TurnStateSync -> {
+                root.put("t", "turn_sync")
+                root.put("matchId", msg.matchId)
+                root.put("turn", msg.turnNumber)
+                root.put("code", msg.encodedTurnCode)
+            }
         }
         return root.toString().toByteArray(Charsets.UTF_8)
     }
@@ -194,6 +226,34 @@ object WireCodec {
                 rackSlotRevealKeysHex = decodeIntStringMap(root.getJSONObject("keys")),
                 rackTileSlots = decodeIntIntMap(root.getJSONObject("slots"))
             )
+            "seat_prop" -> PeerMessage.SeatScopeChangeProposed(
+                matchId = root.getString("matchId"),
+                proposalId = root.getString("id"),
+                targetSeatIndex = root.getInt("targetSeat"),
+                newScope = runCatching { SeatControlScope.valueOf(root.getString("scope")) }
+                    .getOrDefault(SeatControlScope.THIS_DEVICE),
+                proposerSeatIndex = root.getInt("proposer")
+            )
+            "seat_vote" -> PeerMessage.SeatScopeChangeVoted(
+                matchId = root.getString("matchId"),
+                proposalId = root.getString("id"),
+                voterSeatIndex = root.getInt("voterSeat"),
+                approve = root.getBoolean("approve")
+            )
+            "rel" -> PeerMessage.ReliableEnvelope(
+                seqId = root.getLong("seq"),
+                crc32Hex = root.getString("crc"),
+                payloadBase64 = root.getString("p")
+            )
+            "ack" -> PeerMessage.AckFrame(
+                seqId = root.getLong("seq"),
+                ok = root.optBoolean("ok", true)
+            )
+            "turn_sync" -> PeerMessage.TurnStateSync(
+                matchId = root.getString("matchId"),
+                turnNumber = root.getInt("turn"),
+                encodedTurnCode = root.getString("code")
+            )
             else -> error("Unknown PeerMessage wire type: $type")
         }
     }
@@ -253,6 +313,7 @@ object WireCodec {
         put("triplePalin", r.hasOppositeDirections && r.triplePalindromeWords)
         put("stealBlank", r.allowStealBlank)
         put("mysteryBonuses", r.mysteryBonusSquares)
+        if (r.handicapBlankDeficit > 0) put("handicapDeficit", r.handicapBlankDeficit)
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
@@ -333,7 +394,8 @@ object WireCodec {
             triplePalindromeWords = (o.optBoolean("allowReverseH", false) || o.optBoolean("allowReverseV", false)) &&
                 o.optBoolean("triplePalin", false),
             allowStealBlank = o.optBoolean("stealBlank", false),
-            mysteryBonusSquares = o.optBoolean("mysteryBonuses", false)
+            mysteryBonusSquares = o.optBoolean("mysteryBonuses", false),
+            handicapBlankDeficit = o.optInt("handicapDeficit", 0).coerceAtLeast(0)
         )
     }
 
@@ -343,6 +405,7 @@ object WireCodec {
         if (s.aiTier != null) put("tier", s.aiTier)
         if (s.aiRunnerPeerId != null) put("runner", s.aiRunnerPeerId)
         if (s.kind == PlayerKind.AI && s.aiStyle != AiStyle.BALANCED) put("style", s.aiStyle.name)
+        if (s.controlScope != SeatControlScope.THIS_DEVICE) put("scope", s.controlScope.name)
     }
 
     private fun decodeSeatList(arr: JSONArray): List<PlayerSeat> = (0 until arr.length()).map { i ->
@@ -358,7 +421,10 @@ object WireCodec {
                 if (kind == PlayerKind.AI) raw.coerceIn(1, PlayerSeat.MAX_AI_LEVEL) else raw
             } else null,
             aiRunnerPeerId = o.optString("runner").takeIf { it.isNotEmpty() },
-            aiStyle = o.optString("style").let { name -> AiStyle.entries.firstOrNull { it.name == name } } ?: AiStyle.BALANCED
+            aiStyle = o.optString("style").let { name -> AiStyle.entries.firstOrNull { it.name == name } } ?: AiStyle.BALANCED,
+            controlScope = o.optString("scope").let { name ->
+                SeatControlScope.entries.firstOrNull { it.name == name }
+            } ?: SeatControlScope.THIS_DEVICE
         )
     }
 

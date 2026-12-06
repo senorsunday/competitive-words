@@ -36,7 +36,8 @@ object PlayerAnalyticsEngine {
         val bingosCount: Int = 0,
         val reverseWordsCount: Int = 0,
         val bidirectionalDoubleCount: Int = 0,
-        val palindromeTripleCount: Int = 0
+        val palindromeTripleCount: Int = 0,
+        val eloFrozen: Boolean = false
     )
 
     data class BucketStat(
@@ -189,12 +190,14 @@ object PlayerAnalyticsEngine {
                     }
                 }
 
-                // Replayed matches and matches where the player took a hint are unrated for Elo
+                // Replayed, hint-assisted, and Elo-frozen matches (handicap, seat switch, offline resume) are unrated for Elo
                 if (rec.isReplay) {
                     unratedReplayMatches++
                 } else if (rec.usedHints) {
                     unratedHintMatches++
                     curHintFreeStreak = 0
+                } else if (rec.eloFrozen) {
+                    // Unrated match — Elo remains frozen
                 } else {
                     ratedMatches++
                     if (rec.myScore > oppScore) {

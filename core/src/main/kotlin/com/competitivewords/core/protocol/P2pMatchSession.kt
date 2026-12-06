@@ -18,17 +18,19 @@ import java.security.SecureRandom
  * 2. Trustless Mental Poker joint shuffle, per-slot locking, private draw, Tile Swap re-shuffle,
  *    and Voluntary Resignation key release
  * 3. Ed25519 Turn signing + independent deterministic peer verification of both cryptographic
- *    Tile ownership and Scrabble word/score legality
+ *    Tile ownership and crossword word/score legality
  * 4. Mid-Match Word Override proposals & unanimous human voting when Override Lock is disabled
  * 5. Automatic pause on peer disconnect & resume upon reconnect
  */
 class P2pMatchSession(
     val profile: PlayerProfile,
-    val transport: PeerTransport,
+    transport: PeerTransport,
     val lexicon: CompositeLexicon,
     val localLexiconChecksums: Map<String, String>,
     private val rng: SecureRandom = SecureRandom()
 ) {
+    var transport: PeerTransport = transport
+        private set
     var matchId: String? = null
         private set
     var ruleset: Ruleset? = null
@@ -91,6 +93,32 @@ class P2pMatchSession(
                 lexiconChecksums = localLexiconChecksums
             )
         )
+    }
+
+    /**
+     * Rebinds this active [P2pMatchSession] to a different live [PeerTransport] mid-match
+     * (e.g., LAN Wi-Fi <-> Direct USB Cable <-> Nearby Offline <-> Internet WebRTC <-> Cloud)
+     * while preserving all Mental Poker keys, racks, slot ciphertexts, and match history intact.
+     */
+    fun rebindTransport(newTransport: PeerTransport) {
+        if (transport === newTransport) return
+        transport.setMessageListener { _, _ -> }
+        transport.setConnectionListener { _, _ -> }
+        transport = newTransport
+        transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
+
+        val connectedNow = newTransport.connectedPeerIds()
+        disconnectedPeers.removeAll(connectedNow)
+        val current = state
+        if (current != null &&
+            current.status == MatchStatus.PAUSED_DISCONNECTED &&
+            activePhysicalPeers().all { it == profile.publicKeyHex || it in connectedNow }
+        ) {
+            disconnectedPeers.clear()
+            updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+        }
+        sendLobbyHello()
     }
 
     /**
@@ -336,6 +364,93 @@ class P2pMatchSession(
         transport.broadcast(msg)
     }
 
+    /**
+     * Proposes switching a human player's control scope (THIS_DEVICE / SAME_ROOM / REMOTE)
+     * mid-match. Automatically freezes Elo. If remote/same-room human players are present,
+     * they must approve (and any one of them may veto).
+     */
+    fun proposeMidMatchSeatScopeChange(
+        proposalId: String,
+        targetSeatIndex: Int,
+        newScope: SeatControlScope,
+        proposerSeatIndex: Int
+    ) {
+        val current = requireNotNull(state) { "Match not started" }
+        val msg = PeerMessage.SeatScopeChangeProposed(
+            matchId = current.matchId,
+            proposalId = proposalId,
+            targetSeatIndex = targetSeatIndex,
+            newScope = newScope,
+            proposerSeatIndex = proposerSeatIndex
+        )
+        handleSeatScopeChangeProposed(msg)
+        transport.broadcast(msg)
+    }
+
+    fun voteOnSeatScopeChange(proposalId: String, voterSeatIndex: Int, approve: Boolean) {
+        val current = requireNotNull(state) { "Match not started" }
+        val msg = PeerMessage.SeatScopeChangeVoted(
+            matchId = current.matchId,
+            proposalId = proposalId,
+            voterSeatIndex = voterSeatIndex,
+            approve = approve
+        )
+        handleSeatScopeChangeVoted(msg)
+        transport.broadcast(msg)
+    }
+
+    private fun handleSeatScopeChangeProposed(msg: PeerMessage.SeatScopeChangeProposed) {
+        val current = state ?: return
+        if (msg.matchId != current.matchId) return
+        val remoteHumanSeats = current.seats.filter {
+            it.kind == PlayerKind.HUMAN &&
+                it.seatIndex != msg.proposerSeatIndex &&
+                it.controlScope != SeatControlScope.THIS_DEVICE
+        }
+        if (remoteHumanSeats.isEmpty()) {
+            // Only local players — apply immediately (validating min 1 THIS_DEVICE human)
+            runCatching {
+                updateState(MatchEngine.applySeatScopeChange(current, msg.targetSeatIndex, msg.newScope))
+            }.onFailure { lastError = it.message }
+        } else {
+            val proposal = SeatChangeProposal(
+                proposalId = msg.proposalId,
+                targetSeatIndex = msg.targetSeatIndex,
+                newScope = msg.newScope,
+                proposerSeatIndex = msg.proposerSeatIndex,
+                approvedBySeats = setOf(msg.proposerSeatIndex)
+            )
+            updateState(current.copy(pendingSeatChangeProposal = proposal))
+        }
+    }
+
+    private fun handleSeatScopeChangeVoted(msg: PeerMessage.SeatScopeChangeVoted) {
+        val current = state ?: return
+        val pending = current.pendingSeatChangeProposal ?: return
+        if (msg.matchId != current.matchId || msg.proposalId != pending.proposalId) return
+        if (!msg.approve) {
+            // Vetoed by a remote or same-room human player!
+            updateState(
+                current.copy(
+                    pendingSeatChangeProposal = pending.copy(vetoedBySeat = msg.voterSeatIndex)
+                )
+            )
+            return
+        }
+        val nextApproved = pending.approvedBySeats + msg.voterSeatIndex
+        val requiredVoters = current.seats
+            .filter { it.kind == PlayerKind.HUMAN && it.controlScope != SeatControlScope.THIS_DEVICE }
+            .map { it.seatIndex }
+            .toSet()
+        if (nextApproved.containsAll(requiredVoters)) {
+            runCatching {
+                updateState(MatchEngine.applySeatScopeChange(current, pending.targetSeatIndex, pending.newScope))
+            }.onFailure { lastError = it.message }
+        } else {
+            updateState(current.copy(pendingSeatChangeProposal = pending.copy(approvedBySeats = nextApproved)))
+        }
+    }
+
     // ---- Internal Protocol Handlers ----
 
     private fun onMessage(fromPeerId: String, message: PeerMessage) {
@@ -354,6 +469,11 @@ class P2pMatchSession(
                 is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(message)
                 is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(message)
                 is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(message)
+                is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(message)
+                is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(message)
+                is PeerMessage.ReliableEnvelope, is PeerMessage.AckFrame, is PeerMessage.TurnStateSync -> {
+                    // Handled by ReliablePeerTransport wrapper or live turn-relay sync when active
+                }
             }
         } catch (e: Exception) {
             lastError = e.message ?: e.javaClass.simpleName

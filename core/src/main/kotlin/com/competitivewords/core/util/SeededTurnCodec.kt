@@ -54,10 +54,12 @@ object DeterministicTileBag {
  */
 object SeededTurnCodec {
 
-    private const val FORMAT_VERSION: Int = 3
+    private const val FORMAT_VERSION_V3: Int = 3
+    private const val FORMAT_VERSION: Int = 6
     private const val FLAG_PRESET_RULESET: Int = 1 shl 0
     private const val FLAG_HAS_CLOCK: Int = 1 shl 1
     private const val FLAG_HAS_OVERRIDES: Int = 1 shl 2
+    private const val FLAG_ELO_FROZEN: Int = 1 shl 3
 
     private const val OP_PASS = 0
     private const val OP_RESIGN = 1
@@ -125,7 +127,8 @@ object SeededTurnCodec {
                 ruleset.doubleBidirectionalWords == base.doubleBidirectionalWords &&
                 ruleset.triplePalindromeWords == base.triplePalindromeWords &&
                 ruleset.allowStealBlank == base.allowStealBlank &&
-                ruleset.mysteryBonusSquares == base.mysteryBonusSquares
+                ruleset.mysteryBonusSquares == base.mysteryBonusSquares &&
+                ruleset.handicapBlankDeficit == base.handicapBlankDeficit
             ) {
                 return presetId
             }
@@ -145,6 +148,7 @@ object SeededTurnCodec {
         if (preset != null) flags = flags or FLAG_PRESET_RULESET
         if (hasClock) flags = flags or FLAG_HAS_CLOCK
         if (hasExtraOverrides) flags = flags or FLAG_HAS_OVERRIDES
+        if (state.eloFrozen) flags = flags or FLAG_ELO_FROZEN
 
         headerOut.write(FORMAT_VERSION)
         headerOut.write(flags)
@@ -159,7 +163,7 @@ object SeededTurnCodec {
             headerOut.write(rulesetBytes)
         }
 
-        // Compact seats (count + per-seat flags, compact 16-char playerId tag, short displayName)
+        // Compact seats (count + per-seat flags, compact 8-char playerId tag in v4, short displayName)
         headerOut.write(state.seats.size)
         for (seat in state.seats) {
             val isAi = seat.kind == PlayerKind.AI
@@ -167,8 +171,8 @@ object SeededTurnCodec {
             val styleOrd = seat.aiStyle.ordinal.coerceIn(0, 3)
             val seatByte = (if (isAi) 0x80 else 0) or ((styleOrd and 0x03) shl 4) or (tier and 0x0F)
             headerOut.write(seatByte)
-            writeShortString(headerOut, seat.playerId.take(16))
-            writeShortString(headerOut, seat.displayName.take(20))
+            writeShortString(headerOut, seat.playerId.take(8))
+            writeShortString(headerOut, seat.displayName.take(18))
         }
 
         if (hasExtraOverrides) {
@@ -313,7 +317,9 @@ object SeededTurnCodec {
     private fun decodeBitPackedRaw(raw: ByteArray): MessageTurnCodec.DecodedTurn {
         val inp = ByteReader(raw)
         val version = inp.readByte()
-        require(version == FORMAT_VERSION) { "Unsupported CWT3 format version: $version" }
+        require(version == FORMAT_VERSION || version == FORMAT_VERSION_V3) {
+            "Unsupported CWT3 format version: $version"
+        }
         val flags = inp.readByte()
         val bagSeed = inp.readVarLong()
         val matchId = inp.readShortString()

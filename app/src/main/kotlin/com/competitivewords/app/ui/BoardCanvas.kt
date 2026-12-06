@@ -454,6 +454,9 @@ internal fun InteractiveBoardCanvas(
         }
     }
     val maxHeatmapScore = remember(heatmapScores) { heatmapScores.values.maxOrNull()?.coerceAtLeast(1) ?: 1 }
+    val currentOnTapSquare by rememberUpdatedState(onTapSquare)
+    val currentOnDoubleTapSquare by rememberUpdatedState(onDoubleTapSquare)
+    val currentOnTransform by rememberUpdatedState(onTransform)
 
     Canvas(
         modifier = Modifier
@@ -462,7 +465,7 @@ internal fun InteractiveBoardCanvas(
             .semantics { contentDescription = boardA11yDesc }
             .pointerInput(board.width, board.height) {
                 detectTransformGestures { _, panChange, zoomChange, _ ->
-                    onTransform(zoomChange, panChange)
+                    currentOnTransform(zoomChange, panChange)
                 }
             }
             .pointerInput(board.width, board.height, scale, pan, onDoubleTapSquare != null) {
@@ -478,7 +481,7 @@ internal fun InteractiveBoardCanvas(
                                 panY = pan.y,
                                 pointX = tap.x,
                                 pointY = tap.y
-                            )?.let(onDoubleTapSquare)
+                            )?.let { currentOnDoubleTapSquare?.invoke(it) }
                         }
                     } else null,
                     onTap = { tap ->
@@ -491,7 +494,7 @@ internal fun InteractiveBoardCanvas(
                             panY = pan.y,
                             pointX = tap.x,
                             pointY = tap.y
-                        )?.let(onTapSquare)
+                        )?.let { currentOnTapSquare(it) }
                     }
                 )
             }

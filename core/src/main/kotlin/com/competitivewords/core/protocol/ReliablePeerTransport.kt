@@ -1,0 +1,183 @@
+package com.competitivewords.core.protocol
+
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.CRC32
+
+/**
+ * Wraps any [PeerTransport] with CRC-32 integrity checking, sequence numbering,
+ * automatic ACK responses, duplicate suppression, and exponential-backoff retries
+ * for reliable game syncing and turn transfers.
+ */
+class ReliablePeerTransport(
+    private val delegate: PeerTransport,
+    private val encodePayload: (PeerMessage) -> ByteArray,
+    private val decodePayload: (ByteArray) -> PeerMessage,
+    private val maxRetries: Int = 3,
+    private val initialRetryDelayMs: Long = 800L,
+    private val onIntegrityError: ((fromPeerId: String, reason: String) -> Unit)? = null,
+    private val onDeliveryFailed: ((targetPeerId: String, seqId: Long) -> Unit)? = null
+) : PeerTransport {
+
+    private data class PendingSend(
+        val targetPeerId: String,
+        val envelope: PeerMessage.ReliableEnvelope,
+        var attempts: Int = 1,
+        @Volatile var retryTask: ScheduledFuture<*>? = null
+    )
+
+    override val localPeerId: String get() = delegate.localPeerId
+
+    private val seqGen = AtomicLong(1L)
+    private val pendingByKey = ConcurrentHashMap<String, PendingSend>()
+    private val seenSeqByPeer = ConcurrentHashMap<String, MutableSet<Long>>()
+    private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "cw-reliable-transport").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var upstreamListener: ((String, PeerMessage) -> Unit)? = null
+
+    init {
+        delegate.setMessageListener { fromPeerId, msg ->
+            handleIncoming(fromPeerId, msg)
+        }
+    }
+
+    override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
+        if (message is PeerMessage.AckFrame || message is PeerMessage.ReliableEnvelope) {
+            delegate.sendToPeer(targetPeerId, message)
+            return
+        }
+        val envelope = wrapEnvelope(message)
+        sendWithRetry(targetPeerId, envelope)
+    }
+
+    override fun broadcast(message: PeerMessage) {
+        if (message is PeerMessage.AckFrame || message is PeerMessage.ReliableEnvelope) {
+            delegate.broadcast(message)
+            return
+        }
+        val peers = delegate.connectedPeerIds()
+        if (peers.isEmpty()) {
+            // Still forward through delegate for transports that manage broadcast internally
+            delegate.broadcast(wrapEnvelope(message))
+            return
+        }
+        for (peerId in peers) {
+            val envelope = wrapEnvelope(message)
+            sendWithRetry(peerId, envelope)
+        }
+    }
+
+    override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
+        upstreamListener = listener
+    }
+
+    override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
+        delegate.setConnectionListener(listener)
+    }
+
+    override fun connectedPeerIds(): Set<String> = delegate.connectedPeerIds()
+
+    fun shutdown() {
+        pendingByKey.values.forEach { it.retryTask?.cancel(false) }
+        pendingByKey.clear()
+        scheduler.shutdownNow()
+    }
+
+    private fun wrapEnvelope(message: PeerMessage): PeerMessage.ReliableEnvelope {
+        val raw = encodePayload(message)
+        val crc = computeCrc32Hex(raw)
+        val b64 = Base64.getEncoder().encodeToString(raw)
+        return PeerMessage.ReliableEnvelope(
+            seqId = seqGen.getAndIncrement(),
+            crc32Hex = crc,
+            payloadBase64 = b64
+        )
+    }
+
+    private fun sendWithRetry(targetPeerId: String, envelope: PeerMessage.ReliableEnvelope) {
+        val key = "$targetPeerId#${envelope.seqId}"
+        val pending = PendingSend(targetPeerId = targetPeerId, envelope = envelope)
+        pendingByKey[key] = pending
+        delegate.sendToPeer(targetPeerId, envelope)
+        scheduleRetry(key, pending)
+    }
+
+    private fun scheduleRetry(key: String, pending: PendingSend) {
+        val delayMs = initialRetryDelayMs shl (pending.attempts - 1).coerceAtMost(4)
+        pending.retryTask = scheduler.schedule({
+            val active = pendingByKey[key] ?: return@schedule
+            if (active.attempts > maxRetries) {
+                pendingByKey.remove(key)
+                onDeliveryFailed?.invoke(active.targetPeerId, active.envelope.seqId)
+                return@schedule
+            }
+            active.attempts += 1
+            if (active.targetPeerId in delegate.connectedPeerIds()) {
+                runCatching { delegate.sendToPeer(active.targetPeerId, active.envelope) }
+            }
+            scheduleRetry(key, active)
+        }, delayMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun handleIncoming(fromPeerId: String, msg: PeerMessage) {
+        when (msg) {
+            is PeerMessage.AckFrame -> {
+                val key = "$fromPeerId#${msg.seqId}"
+                val pending = pendingByKey.remove(key)
+                pending?.retryTask?.cancel(false)
+                if (!msg.ok && pending != null && pending.attempts <= maxRetries) {
+                    // Peer detected CRC corruption — re-transmit immediately!
+                    pending.attempts += 1
+                    pendingByKey[key] = pending
+                    runCatching { delegate.sendToPeer(fromPeerId, pending.envelope) }
+                    scheduleRetry(key, pending)
+                }
+            }
+            is PeerMessage.ReliableEnvelope -> {
+                val raw = runCatching { Base64.getDecoder().decode(msg.payloadBase64) }.getOrNull()
+                if (raw == null || !computeCrc32Hex(raw).equals(msg.crc32Hex, ignoreCase = true)) {
+                    onIntegrityError?.invoke(fromPeerId, "Checksum mismatch on seq=${msg.seqId}; requesting retry")
+                    runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false)) }
+                    return
+                }
+                // Send positive ACK immediately
+                runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = true)) }
+
+                val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { ConcurrentHashMap.newKeySet() }
+                if (!seen.add(msg.seqId)) {
+                    // Duplicate retransmission already delivered upstream
+                    return
+                }
+                if (seen.size > 512) {
+                    val minKeep = msg.seqId - 256
+                    seen.removeIf { it < minKeep }
+                }
+                val inner = runCatching { decodePayload(raw) }.getOrNull()
+                if (inner == null) {
+                    onIntegrityError?.invoke(fromPeerId, "Corrupt payload on seq=${msg.seqId}")
+                    return
+                }
+                upstreamListener?.invoke(fromPeerId, inner)
+            }
+            else -> {
+                // Backward-compatible passthrough for legacy unwrapped frames
+                upstreamListener?.invoke(fromPeerId, msg)
+            }
+        }
+    }
+
+    companion object {
+        fun computeCrc32Hex(data: ByteArray): String {
+            val crc = CRC32()
+            crc.update(data)
+            return crc.value.toString(16).padStart(8, '0')
+        }
+    }
+}

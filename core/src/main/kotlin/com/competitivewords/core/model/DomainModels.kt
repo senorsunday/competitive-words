@@ -288,7 +288,8 @@ data class Ruleset(
     val doubleBidirectionalWords: Boolean = false,
     val triplePalindromeWords: Boolean = false,
     val allowStealBlank: Boolean = false,
-    val mysteryBonusSquares: Boolean = false
+    val mysteryBonusSquares: Boolean = false,
+    val handicapBlankDeficit: Int = 0 // e.g. 50 => +1 extra blank tile when >=50 pts behind every other active player (No Elo)
 ) {
     val isBuiltIn: Boolean get() = id == CLASSIC_ID
     val hasOppositeDirections: Boolean get() = allowReverseHorizontal || allowReverseVertical
@@ -379,6 +380,28 @@ enum class AiStyle {
     WORDSMITH
 }
 
+/**
+ * Where a human player's turns are entered during a match.
+ */
+enum class SeatControlScope {
+    THIS_DEVICE,
+    SAME_ROOM,
+    REMOTE
+}
+
+/**
+ * Pending mid-match request to switch a human player's control scope.
+ * Remote or same-room human players may approve or veto the change.
+ */
+data class SeatChangeProposal(
+    val proposalId: String,
+    val targetSeatIndex: Int,
+    val newScope: SeatControlScope,
+    val proposerSeatIndex: Int,
+    val approvedBySeats: Set<Int> = emptySet(),
+    val vetoedBySeat: Int? = null
+)
+
 data class PlayerSeat(
     val seatIndex: Int,
     val playerId: String, // Public key hex for humans, deterministic ID for AI
@@ -386,7 +409,8 @@ data class PlayerSeat(
     val kind: PlayerKind,
     val aiTier: Int? = null, // AI difficulty level 1..MAX_AI_LEVEL when kind == AI
     val aiRunnerPeerId: String? = null, // Transparently indicates which peer hosts an AI seat in P2P
-    val aiStyle: AiStyle = AiStyle.BALANCED
+    val aiStyle: AiStyle = AiStyle.BALANCED,
+    val controlScope: SeatControlScope = SeatControlScope.THIS_DEVICE
 ) {
     init {
         if (kind == PlayerKind.AI) {
@@ -515,7 +539,12 @@ data class MatchState(
     val endCode: MatchEndCode? = null,
     val endActorName: String? = null,
     val pendingChallenge: PendingChallenge? = null,
-    val bagSeed: Long? = null
+    val bagSeed: Long? = null,
+    val eloFrozen: Boolean = false,
+    val eloFreezeReason: String? = null,
+    val pendingSeatChangeProposal: SeatChangeProposal? = null,
+    val handicapLastTriggeredTurnBySeat: Map<Int, Int> = emptyMap(),
+    val nextHandicapTileId: Int = 100_000
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 }

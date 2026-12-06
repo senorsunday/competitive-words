@@ -271,8 +271,7 @@ fun DailyPuzzleScreen(
                                     spec = spec,
                                     attempt = attempt,
                                     boardTheme = uiState.accessibilitySettings.boardTheme,
-                                    tileTheme = tileTheme,
-                                    suitEmblem = uiState.accessibilitySettings.playerSuitEmblem.ifBlank { null }
+                                    tileTheme = tileTheme
                                 )
                             },
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("daily_puzzle_share_png_btn")

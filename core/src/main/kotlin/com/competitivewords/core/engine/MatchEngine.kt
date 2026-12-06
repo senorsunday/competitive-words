@@ -111,6 +111,7 @@ object MatchEngine {
             MatchClockMode.PER_TURN -> seats.associate { it.seatIndex to ruleset.matchClock.perTurnSeconds * 1000L }
             MatchClockMode.CHESS_CLOCK -> seats.associate { it.seatIndex to ruleset.matchClock.chessTotalSeconds * 1000L }
         }
+        val handicapActive = ruleset.handicapBlankDeficit > 0
         return MatchState(
             matchId = matchId,
             ruleset = ruleset,
@@ -125,7 +126,82 @@ object MatchEngine {
             consecutiveScorelessTurns = 0,
             activeOverrides = ruleset.wordOverrides,
             remainingClockMillis = clockMillis,
-            status = MatchStatus.IN_PROGRESS
+            status = MatchStatus.IN_PROGRESS,
+            eloFrozen = handicapActive,
+            eloFreezeReason = if (handicapActive) "Handicap enabled (No Elo)" else null
+        )
+    }
+
+    /**
+     * Grants +1 bonus blank tile to the newly active player if handicap mode is enabled
+     * (`ruleset.handicapBlankDeficit > 0`) and their score trails EVERY other active player
+     * by at least `handicapBlankDeficit` points. Freezes Elo for the match.
+     */
+    fun applyHandicapBlankIfEligible(state: MatchState): MatchState {
+        val deficit = state.ruleset.handicapBlankDeficit
+        if (deficit <= 0 || state.status != MatchStatus.IN_PROGRESS) return state
+        val seatIdx = state.activeSeatIndex
+        if (seatIdx in state.resignedSeats) return state
+        val otherActiveSeats = state.seats.indices.filter { it != seatIdx && it !in state.resignedSeats }
+        if (otherActiveSeats.isEmpty()) return state
+
+        val myScore = state.scores[seatIdx] ?: 0
+        val minOtherScore = otherActiveSeats.minOf { state.scores[it] ?: 0 }
+        if (minOtherScore - myScore < deficit) return state
+
+        val currentRack = state.racks[seatIdx] ?: return state
+        // Cap bonus rack size to rackSize + 1 so repeated triggers don't flood a rack.
+        if (currentRack.size > state.ruleset.rackSize) return state
+        val cooldownTurns = maxOf(2, otherActiveSeats.size + 1)
+        val lastTriggered = state.handicapLastTriggeredTurnBySeat[seatIdx]
+        if (lastTriggered != null && (state.turnNumber - lastTriggered) < cooldownTurns) return state
+
+        val bonusBlank = Tile(
+            id = state.nextHandicapTileId,
+            symbol = "",
+            points = 0,
+            isBlank = true
+        )
+        val updatedRacks = state.racks.toMutableMap().apply {
+            put(seatIdx, currentRack + bonusBlank)
+        }
+        val updatedCounts = state.rackCounts.toMutableMap().apply {
+            put(seatIdx, (state.rackCounts[seatIdx] ?: currentRack.size) + 1)
+        }
+        return state.copy(
+            racks = updatedRacks,
+            rackCounts = updatedCounts,
+            eloFrozen = true,
+            eloFreezeReason = state.eloFreezeReason ?: "Handicap enabled (No Elo)",
+            handicapLastTriggeredTurnBySeat = state.handicapLastTriggeredTurnBySeat + (seatIdx to state.turnNumber),
+            nextHandicapTileId = state.nextHandicapTileId + 1
+        )
+    }
+
+    /**
+     * Switches a human seat's control scope mid-match, enforcing at least one THIS_DEVICE human seat
+     * and freezing Elo rating updates for the remainder of the match.
+     */
+    fun applySeatScopeChange(
+        state: MatchState,
+        targetSeatIndex: Int,
+        newScope: SeatControlScope
+    ): MatchState {
+        val target = state.seats.getOrNull(targetSeatIndex)
+            ?: throw IllegalArgumentException("Invalid seat index $targetSeatIndex")
+        require(target.kind == PlayerKind.HUMAN) { "Only human seats can switch control scope" }
+        val updatedSeats = state.seats.map { seat ->
+            if (seat.seatIndex == targetSeatIndex) seat.copy(controlScope = newScope) else seat
+        }
+        val localHumanCount = updatedSeats.count {
+            it.kind == PlayerKind.HUMAN && it.controlScope == SeatControlScope.THIS_DEVICE
+        }
+        require(localHumanCount >= 1) { "At least one human player must stay on This Device" }
+        return state.copy(
+            seats = updatedSeats,
+            eloFrozen = true,
+            eloFreezeReason = "Player control switched mid-match (No Elo)",
+            pendingSeatChangeProposal = null
         )
     }
 
@@ -541,7 +617,7 @@ object MatchEngine {
                 endActorName = actor
             )
         }
-        return resetPerTurnClockIfNeeded(updated)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
     }
 
     /**
@@ -674,7 +750,7 @@ object MatchEngine {
                 endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
             )
         }
-        return resetPerTurnClockIfNeeded(updated)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
     }
 
     fun applyTileSwap(
@@ -739,7 +815,7 @@ object MatchEngine {
                 endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
             )
         }
-        return resetPerTurnClockIfNeeded(updated)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
     }
 
     fun applyResign(

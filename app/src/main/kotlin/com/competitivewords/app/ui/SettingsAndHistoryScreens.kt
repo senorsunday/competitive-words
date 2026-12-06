@@ -537,6 +537,7 @@ fun ProfileAndSettingsScreen(
     var signalingUrl by remember { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
     var showAdvancedTechnical by remember { mutableStateOf(false) }
     var showQuickPlayDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
     val earnedBadges = remember(uiState.achievements) { uiState.achievements.count { it.isUnlocked } }
     val res = LocalAppResources.current
@@ -546,6 +547,64 @@ fun ProfileAndSettingsScreen(
             uiState = uiState,
             viewModel = viewModel,
             onDismiss = { showQuickPlayDialog = false }
+        )
+    }
+
+    if (showLicensesDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicensesDialog = false },
+            title = { Text(tr(R.string.settings_licenses_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        tr(R.string.settings_licenses_intro),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val items = listOf(
+                        "ENABLE1 English Word List" to "Public Domain (M. Cooper & A. Beale)",
+                        "SCOWL English Word List" to "MIT-like Permissive License (Kevin Atkinson)",
+                        "Built-in Word Glossary" to "Public Domain (CC0 1.0)",
+                        "Wiktionary Word Definitions" to "Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) — Wikimedia Contributors",
+                        "Fraunces & Plus Jakarta Sans Fonts" to "SIL Open Font License 1.1 (OFL-1.1)",
+                        "Zstd-JNI Compression" to "BSD 2-Clause License (Luben Karavelov / Meta Zstandard)",
+                        "ZXing Core QR Decoder" to "Apache License 2.0",
+                        "OkHttp, CameraX, AndroidX & Kotlin" to "Apache License 2.0",
+                        "Firebase Android SDK" to "Apache License 2.0"
+                    )
+                    items.forEach { (name, license) ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    license,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showLicensesDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.action_close)) }
+            }
         )
     }
 
@@ -1191,45 +1250,6 @@ fun ProfileAndSettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        tr(R.string.suit_emblem_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val suitChoices = listOf(
-                            Triple("", R.string.suit_emblem_none, null),
-                            Triple("spade", R.string.suit_emblem_spade, R.drawable.ic_suit_spade),
-                            Triple("heart", R.string.suit_emblem_heart, R.drawable.ic_suit_heart),
-                            Triple("diamond", R.string.suit_emblem_diamond, R.drawable.ic_suit_diamond),
-                            Triple("club", R.string.suit_emblem_club, R.drawable.ic_suit_club)
-                        )
-                        suitChoices.forEach { (key, labelRes, iconRes) ->
-                            val selected = a11y.playerSuitEmblem == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    viewModel.updateAccessibilitySettings(a11y.copy(playerSuitEmblem = key))
-                                },
-                                leadingIcon = if (iconRes != null) {
-                                    {
-                                        Icon(
-                                            painter = painterResource(iconRes),
-                                            contentDescription = null,
-                                            tint = Color.Unspecified,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else null,
-                                label = { Text(tr(labelRes)) },
-                                modifier = Modifier.testTag("settings_suit_emblem_${key.ifBlank { "none" }}")
-                            )
-                        }
-                    }
 
                     HorizontalDivider()
                     Text(
@@ -1602,6 +1622,31 @@ fun ProfileAndSettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    HorizontalDivider()
+                    OutlinedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable { showLicensesDialog = true }
+                            .testTag("settings_licenses_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr(R.string.settings_licenses_title), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    tr(R.string.settings_licenses_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(AppIcons.ChevronRight, contentDescription = tr(R.string.settings_licenses_title))
+                        }
                     }
                 }
             }

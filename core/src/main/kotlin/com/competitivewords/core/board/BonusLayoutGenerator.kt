@@ -20,7 +20,7 @@ import kotlin.random.Random
  */
 object BonusLayoutGenerator {
 
-    // Canonical 15x15 classic Scrabble bonus coordinates (used as the exact reference for 15x15 and scaled proportionally for arbitrary WxH)
+    // Canonical 15x15 classic crossword board bonus coordinates (used as the exact reference for 15x15 and scaled proportionally for arbitrary WxH)
     private val CLASSIC_15_3W = setOf(
         Coord(0, 0), Coord(7, 0), Coord(14, 0),
         Coord(0, 7), Coord(14, 7),

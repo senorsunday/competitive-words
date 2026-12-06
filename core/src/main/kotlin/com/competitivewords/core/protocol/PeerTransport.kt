@@ -117,6 +117,44 @@ sealed class PeerMessage {
         val rackSlotRevealKeysHex: Map<Int, String>,
         val rackTileSlots: Map<Int, Int>
     ) : PeerMessage()
+
+    // Mid-match human seat control scope switching & remote/same-room veto voting (freezes Elo)
+    data class SeatScopeChangeProposed(
+        val matchId: String,
+        val proposalId: String,
+        val targetSeatIndex: Int,
+        val newScope: SeatControlScope,
+        val proposerSeatIndex: Int
+    ) : PeerMessage()
+
+    data class SeatScopeChangeVoted(
+        val matchId: String,
+        val proposalId: String,
+        val voterSeatIndex: Int,
+        val approve: Boolean
+    ) : PeerMessage()
+
+    // Reliability & integrity envelope (CRC-32 + sequence number + ACK for automatic retries)
+    data class ReliableEnvelope(
+        val seqId: Long,
+        val crc32Hex: String,
+        val payloadBase64: String
+    ) : PeerMessage()
+
+    data class AckFrame(
+        val seqId: Long,
+        val ok: Boolean = true
+    ) : PeerMessage()
+
+    /**
+     * Mid-match turn state transfer sent over a live [PeerTransport] (LAN, USB, Nearby, WebRTC)
+     * when players switch an existing local/packet/cloud match onto a live connection mid-game.
+     */
+    data class TurnStateSync(
+        val matchId: String,
+        val turnNumber: Int,
+        val encodedTurnCode: String
+    ) : PeerMessage()
 }
 
 /**

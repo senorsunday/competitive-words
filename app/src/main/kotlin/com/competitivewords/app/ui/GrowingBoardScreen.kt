@@ -11,8 +11,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,11 +30,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.data.SavedGrowingBoardSummary
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+import com.competitivewords.core.engine.GrowingBoardEngine.StageRewardType
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.RackSortMode
+import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlinx.coroutines.delay
@@ -38,34 +47,41 @@ import kotlinx.coroutines.delay
 /**
  * **Growing Board** game mode screen.
  *
- * Supports Solo, Cooperative (shared growing board with live Show All Racks toggle),
- * and Competitive (each player expands their own individual board & bag independently).
- * Strictly provides NO hints and NO coaching. Ends automatically when no legal moves remain.
+ * - Starts at 5×5 and scales up to 51×51 with strictly alternating Board Size & Tile Bag rewards.
+ * - Supports Solo, Cooperative (shared growing board with live Show All Racks toggle),
+ *   and Competitive (shared board with individual expanding boundaries).
+ * - Optional **Hard Mode (Decaying Board)** where the outer ring disappears when the countdown
+ *   hits 0, +1 second is added per point scored, and fallen tiles become permanently unusable.
+ * - Supports pausing and resuming multiple Growing Board game types independently, plus full
+ *   turn-by-turn Replay & GIF export. Strictly provides NO hints and NO coaching.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GrowingBoardScreen(
     viewModel: AppViewModel,
     uiState: AppUiState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenReplay: (String) -> Unit = {}
 ) {
     val session = uiState.growingBoardSession
     val drafts = uiState.growingBoardDrafts
     val preview = uiState.growingBoardPreview
     val busy = uiState.growingBoardBusy
+    val savedSlots = uiState.savedGrowingBoardSlots
     val a11y = uiState.accessibilitySettings
     val isDark = resolveDarkTheme(a11y)
 
     // Setup configuration state
     var selectedMode by remember { mutableStateOf(GrowingBoardMode.SOLO) }
+    var hardModeDecay by remember { mutableStateOf(false) }
     var playerCount by remember { mutableIntStateOf(2) }
     var aiCount by remember { mutableIntStateOf(1) }
     var aiTier by remember { mutableIntStateOf(uiState.quickPlaySettings.aiTier) }
     var setupShowAllRacks by remember { mutableStateOf(true) }
 
-    // Active board interaction state (in Competitive mode, viewedSeat lets you preview any player's boundary on the shared board)
+    // Active board interaction state
     var viewedSeatIndex by remember(session?.sessionId) { mutableIntStateOf(0) }
-    var cursor by remember(session?.sessionId) { mutableStateOf(Coord(3, 3)) }
+    var cursor by remember(session?.sessionId) { mutableStateOf(Coord(2, 2)) }
     var axis by remember { mutableStateOf(Axis.HORIZONTAL) }
     var stepDir by remember { mutableIntStateOf(1) }
     var scale by remember(session?.sessionId) { mutableFloatStateOf(1f) }
@@ -74,13 +90,22 @@ fun GrowingBoardScreen(
     var swapMode by remember(session?.sessionId, session?.turnNumber) { mutableStateOf(false) }
     var selectedSwapIds by remember(session?.sessionId, session?.turnNumber) { mutableStateOf(setOf<Int>()) }
     var exportEntry by remember { mutableStateOf<MatchHistoryEntry?>(null) }
+    var inspectedTile by remember { mutableStateOf<PlayedTileInspection?>(null) }
+    var rackOrderIds by remember(session?.sessionId, session?.activeSeatIndex, session?.turnNumber) {
+        mutableStateOf<List<Int>>(emptyList())
+    }
+    var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
 
-    // Keep viewed boundary synchronized with active player's turn
-    LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.turnNumber) {
+    // Keep viewed boundary and cursor valid when turn or board dimensions change
+    LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.turnNumber, session?.sharedSlot()?.board?.width) {
         if (session != null) {
             viewedSeatIndex = session.activeSeatIndex
             val b = session.sharedSlot().board
-            cursor = Coord(b.width / 2, b.height / 2)
+            if (cursor.x !in 0 until b.width || cursor.y !in 0 until b.height) {
+                cursor = Coord(b.width / 2, b.height / 2)
+            } else if (drafts.isEmpty()) {
+                cursor = Coord(b.width / 2, b.height / 2)
+            }
         }
     }
 
@@ -91,6 +116,25 @@ fun GrowingBoardScreen(
             if (activeSeat?.kind == PlayerKind.AI) {
                 delay(420L)
                 viewModel.stepGrowingBoardAiTurn()
+            }
+        }
+    }
+
+    // Hard Mode Decaying Board 1-second countdown ticker during an active human turn
+    LaunchedEffect(
+        session?.sessionId,
+        session?.hardModeDecay,
+        session?.activeSeatIndex,
+        session?.isFinished,
+        busy
+    ) {
+        if (session != null && session.hardModeDecay && !session.isFinished && !busy) {
+            val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
+            if (activeSeat?.kind == PlayerKind.HUMAN) {
+                while (true) {
+                    delay(1_000L)
+                    viewModel.tickGrowingBoardDecay()
+                }
             }
         }
     }
@@ -106,7 +150,16 @@ fun GrowingBoardScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    IconButton(
+                        onClick = {
+                            if (session != null && !session.isFinished) {
+                                viewModel.clearGrowingBoardSession()
+                            } else {
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
                     }
                 },
@@ -126,11 +179,16 @@ fun GrowingBoardScreen(
         if (session == null) {
             GrowingBoardSetupContent(
                 modifier = Modifier.fillMaxSize().padding(pad),
+                savedSlots = savedSlots,
+                onResumeSlot = { viewModel.resumeGrowingBoardSlot(it) },
+                onDeleteSlot = { viewModel.deleteGrowingBoardSlot(it) },
                 selectedMode = selectedMode,
                 onSelectMode = {
                     selectedMode = it
                     aiCount = aiCount.coerceIn(0, (playerCount - 1).coerceAtLeast(1))
                 },
+                hardModeDecay = hardModeDecay,
+                onToggleHardModeDecay = { hardModeDecay = it },
                 playerCount = playerCount,
                 onSelectPlayerCount = { cnt ->
                     playerCount = cnt
@@ -150,7 +208,8 @@ fun GrowingBoardScreen(
                         playerCount = playerCount,
                         humanCount = humans,
                         aiTier = aiTier,
-                        showAllRacks = setupShowAllRacks
+                        showAllRacks = setupShowAllRacks,
+                        hardModeDecay = hardModeDecay
                     )
                 }
             )
@@ -175,10 +234,52 @@ fun GrowingBoardScreen(
         }
         val usedIds = remember(drafts) { drafts.map { it.tile.id }.toSet() }
         val activeRack = session.activeRack()
-        val remainingRack = remember(activeRack, usedIds) {
-            activeRack.filterNot { it.id in usedIds }
+        val orderedActiveRack = remember(activeRack, rackOrderIds) {
+            if (rackOrderIds.isEmpty()) {
+                activeRack
+            } else {
+                val byId = activeRack.associateBy { it.id }
+                val ordered = rackOrderIds.mapNotNull { byId[it] }
+                val extras = activeRack.filterNot { it.id in rackOrderIds }
+                ordered + extras
+            }
+        }
+        val remainingRack = remember(orderedActiveRack, usedIds) {
+            orderedActiveRack.filterNot { it.id in usedIds }
         }
         val canSwap = isHumanTurn && GrowingBoardEngine.canSeatSwap(session, session.activeSeatIndex)
+
+        fun advanceCursorFrom(start: Coord) {
+            var next: Coord? = start
+            var steps = 0
+            while (steps < displayBoard.width + displayBoard.height) {
+                val cur = next ?: break
+                val nx = if (axis == Axis.HORIZONTAL) cur.x + stepDir else cur.x
+                val ny = if (axis == Axis.VERTICAL) cur.y + stepDir else cur.y
+                val candidate = displayBoard.topology.normalize(nx, ny, displayBoard.width, displayBoard.height) ?: break
+                if (displayBoard.tileAt(candidate) == null && !displayBoard.isBlocked(candidate) && !draftMap.containsKey(candidate)) {
+                    cursor = candidate
+                    return
+                }
+                next = candidate
+                steps++
+            }
+        }
+
+        fun findNextPlaceableCoord(from: Coord): Coord? {
+            var target: Coord? = from
+            var steps = 0
+            while (target != null && steps < displayBoard.width + displayBoard.height) {
+                if (displayBoard.tileAt(target) == null && !displayBoard.isBlocked(target) && !draftMap.containsKey(target)) {
+                    return target
+                }
+                val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
+                val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
+                target = displayBoard.topology.normalize(nx, ny, displayBoard.width, displayBoard.height)
+                steps++
+            }
+            return null
+        }
 
         Column(
             modifier = Modifier
@@ -187,18 +288,50 @@ fun GrowingBoardScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // 1. Progress & Score HUD Card
+            // 1. Progress, Score & Hard Mode Decay HUD Card
             GrowingBoardHudCard(
                 session = session,
                 displaySeatIndex = displayBoundarySeat,
                 displaySlot = displaySlot,
-                onSelectCompetitiveSeat = { seatIdx ->
-                    viewedSeatIndex = seatIdx
-                },
+                onSelectCompetitiveSeat = { seatIdx -> viewedSeatIndex = seatIdx },
                 onToggleAllRacks = { viewModel.toggleGrowingBoardShowAllRacks() }
             )
 
-            // 2. Board Expansion Celebration Banner (when a threshold was just crossed)
+            // 2. Hard Mode Outer Ring Decayed Warning Banner
+            session.lastDecayEvent?.let { decay ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("gb_decay_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (decay.collapsed) {
+                                tr(R.string.gb_decay_collapsed_banner, decay.fallenTilesCount)
+                            } else {
+                                tr(R.string.gb_decay_ring_banner, decay.fromSize, decay.toSize, decay.fallenTilesCount)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 3. Board Expansion / Tile Refill Celebration Banner
             session.lastExpansionEvent?.let { ev ->
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -216,15 +349,16 @@ fun GrowingBoardScreen(
                             tint = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.size(18.dp)
                         )
+                        val bannerText = when {
+                            ev.toSize > ev.fromSize && ev.tilesAdded > 0 ->
+                                tr(R.string.gb_expanded_banner, ev.fromSize, ev.fromSize, ev.toSize, ev.toSize, ev.tilesAdded)
+                            ev.toSize > ev.fromSize ->
+                                tr(R.string.gb_expanded_size_only_banner, ev.fromSize, ev.fromSize, ev.toSize, ev.toSize)
+                            else ->
+                                tr(R.string.gb_expanded_tiles_only_banner, ev.tilesAdded)
+                        }
                         Text(
-                            text = tr(
-                                R.string.gb_expanded_banner,
-                                ev.fromSize,
-                                ev.fromSize,
-                                ev.toSize,
-                                ev.toSize,
-                                ev.tilesAdded
-                            ),
+                            text = bannerText,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -235,7 +369,7 @@ fun GrowingBoardScreen(
                 }
             }
 
-            // 3. Competitive boundary preview banner or No-Word-Play swap notice
+            // 4. Competitive boundary preview banner or No-Word-Play swap notice
             if (!isViewingActiveBoundary && !session.isFinished) {
                 val ownerName = session.seats.firstOrNull { it.seatIndex == displayBoundarySeat }?.displayName ?: "P${displayBoundarySeat + 1}"
                 Surface(
@@ -268,7 +402,7 @@ fun GrowingBoardScreen(
                 }
             }
 
-            // 4. Interactive Board Canvas (shared board masked to active/previewed player's boundary)
+            // 5. Interactive Board Canvas (shared board masked to active/previewed player's boundary)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -286,15 +420,26 @@ fun GrowingBoardScreen(
                     pan = pan,
                     lastPlayTurn = displaySlot.turnHistory.lastOrNull()?.turnNumber,
                     onTransform = { z, d ->
-                        scale = (scale * z).coerceIn(1f, 5f)
+                        scale = (scale * z).coerceIn(1f, 8f)
                         pan = if (scale <= 1.01f) Offset.Zero else pan + d
                     },
                     onTapSquare = { coord ->
-                        if (!isHumanTurn) return@InteractiveBoardCanvas
-                        if (draftMap.containsKey(coord)) {
+                        // Tap any draft tile -> remove it immediately and reset cursor to that square
+                        if (isHumanTurn && draftMap.containsKey(coord)) {
                             viewModel.removeGrowingBoardDraftAt(coord)
                             cursor = coord
-                        } else if (cursor == coord) {
+                            return@InteractiveBoardCanvas
+                        }
+                        // Tap an already-placed committed tile -> inspect words & definitions
+                        if (displayBoard.tileAt(coord) != null) {
+                            val synthetic = GrowingBoardEngine.asSyntheticMatchState(session, displayBoundarySeat)
+                                .copy(turnHistory = displaySlot.turnHistory)
+                            TileInspector.inspectPlayedTile(synthetic, coord)?.let { inspectedTile = it }
+                            return@InteractiveBoardCanvas
+                        }
+                        if (!isHumanTurn) return@InteractiveBoardCanvas
+                        if (displayBoard.isBlocked(coord)) return@InteractiveBoardCanvas
+                        if (cursor == coord) {
                             axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
                             stepDir = 1
                         } else {
@@ -304,7 +449,62 @@ fun GrowingBoardScreen(
                 )
             }
 
-            // 5. Cooperative Show-All-Racks Teammate Strip (when toggled ON)
+            // 6. Board Controls Bar (Zoom -, %, +, Reset, Direction Toggle, Shuffle & Sort)
+            BoardControlsBar(
+                scale = scale,
+                showZoomControls = true,
+                isZoomedOrPanned = scale > 1.01f || pan != Offset.Zero,
+                onZoomIn = { scale = (scale * 1.25f).coerceIn(1f, 8f) },
+                onZoomOut = {
+                    scale = (scale / 1.25f).coerceIn(1f, 8f)
+                    if (scale <= 1.01f) pan = Offset.Zero
+                },
+                onResetZoom = {
+                    scale = 1f
+                    pan = Offset.Zero
+                },
+                onShuffleRack = if (isHumanTurn) {
+                    {
+                        rackOrderIds = orderedActiveRack.shuffled().map { it.id }
+                        rackSortMode = RackSortMode.SHUFFLE
+                    }
+                } else null,
+                rackSortLabel = if (isHumanTurn) {
+                    when (rackSortMode) {
+                        RackSortMode.SHUFFLE -> tr(R.string.rack_sort_shuffle)
+                        RackSortMode.ALPHABETICAL -> tr(R.string.rack_sort_alpha)
+                        RackSortMode.HIGH_POINTS -> tr(R.string.rack_sort_points)
+                        RackSortMode.VOWELS_FIRST -> tr(R.string.rack_sort_vowels)
+                    }
+                } else null,
+                onCycleRackSort = if (isHumanTurn) {
+                    {
+                        val next = rackSortMode.next()
+                        rackSortMode = next
+                        val sorted = when (next) {
+                            RackSortMode.SHUFFLE -> orderedActiveRack.shuffled()
+                            RackSortMode.ALPHABETICAL -> orderedActiveRack.sortedBy { if (it.isBlank) "~" else it.symbol }
+                            RackSortMode.HIGH_POINTS -> orderedActiveRack.sortedByDescending { it.points }
+                            RackSortMode.VOWELS_FIRST -> {
+                                val vowels = setOf("A", "E", "I", "O", "U")
+                                orderedActiveRack.sortedWith(compareBy({ it.symbol !in vowels }, { it.symbol }))
+                            }
+                        }
+                        rackOrderIds = sorted.map { it.id }
+                    }
+                } else null,
+                cursorAxis = if (isHumanTurn) axis else null,
+                cursorStepDir = stepDir,
+                highContrast = a11y.highContrast,
+                onToggleDirection = if (isHumanTurn) {
+                    {
+                        axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                        stepDir = 1
+                    }
+                } else null
+            )
+
+            // 7. Cooperative Show-All-Racks Teammate Strip (when toggled ON)
             if (session.mode == GrowingBoardMode.COOPERATIVE && session.showAllRacks && !session.isFinished) {
                 CooperativeTeammateRacksStrip(
                     session = session,
@@ -312,10 +512,11 @@ fun GrowingBoardScreen(
                 )
             }
 
-            // 6. Finished Summary OR Active Controls
+            // 8. Finished Summary OR Active Controls
             if (session.isFinished) {
                 GrowingBoardFinishedCard(
                     session = session,
+                    onWatchReplay = { onOpenReplay(session.sessionId) },
                     onExportReplay = {
                         exportEntry = viewModel.buildGrowingBoardReplayEntry(GrowingBoardEngine.SHARED_SLOT_KEY)
                     },
@@ -328,7 +529,8 @@ fun GrowingBoardScreen(
                             playerCount = session.seats.size,
                             humanCount = humans,
                             aiTier = tier,
-                            showAllRacks = session.showAllRacks
+                            showAllRacks = session.showAllRacks,
+                            hardModeDecay = session.hardModeDecay
                         )
                     },
                     onChangeMode = { viewModel.clearGrowingBoardSession() }
@@ -376,7 +578,7 @@ fun GrowingBoardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
-                    val tilesToShow = if (swapMode) activeRack else remainingRack
+                    val tilesToShow = if (swapMode) orderedActiveRack else remainingRack
                     tilesToShow.forEach { tile ->
                         val isSelectedForSwap = swapMode && tile.id in selectedSwapIds
                         Surface(
@@ -400,23 +602,13 @@ fun GrowingBoardScreen(
                                             selectedSwapIds + tile.id
                                         }
                                     } else {
-                                        var target: Coord? = cursor
-                                        var steps = 0
-                                        val b = displaySlot.board
-                                        while (target != null && (b.tileAt(target) != null || draftMap.containsKey(target)) && steps < b.width + b.height) {
-                                            val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
-                                            val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
-                                            target = b.topology.normalize(nx, ny, b.width, b.height)
-                                            steps++
-                                        }
+                                        val target = findNextPlaceableCoord(cursor)
                                         if (target != null) {
                                             if (tile.isBlank) {
                                                 pendingBlank = target to tile
                                             } else {
                                                 viewModel.placeGrowingBoardDraft(target, tile, null)
-                                                val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
-                                                val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
-                                                b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
+                                                advanceCursorFrom(target)
                                             }
                                         }
                                     }
@@ -447,7 +639,7 @@ fun GrowingBoardScreen(
                     }
                 }
 
-                // Action Row (NO Hints, NO Coach)
+                // Action Row (NO Hints, NO Coach; Undo and Swap strictly equal compact size!)
                 if (swapMode) {
                     val maxSwappable = displaySlot.tileBag.size
                     val swapCount = selectedSwapIds.size
@@ -483,15 +675,39 @@ fun GrowingBoardScreen(
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Undo single last placement & reset cursor to that square
                         OutlinedButton(
-                            onClick = { viewModel.recallGrowingBoardDrafts() },
+                            onClick = {
+                                val removedCoord = viewModel.undoLastGrowingBoardDraft()
+                                if (removedCoord != null) {
+                                    cursor = removedCoord
+                                }
+                            },
                             enabled = drafts.isNotEmpty() && !busy,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.size(48.dp).testTag("gb_undo_btn")
                         ) {
-                            Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                         }
+                        // Recall All button (compact, visible when 2+ tiles drafted)
+                        if (drafts.size >= 2) {
+                            OutlinedButton(
+                                onClick = {
+                                    val firstCoord = drafts.firstOrNull()?.coord
+                                    viewModel.recallGrowingBoardDrafts()
+                                    if (firstCoord != null) cursor = firstCoord
+                                },
+                                enabled = !busy,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier.size(48.dp).testTag("gb_clear_all_btn")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = tr(R.string.match_btn_clear), modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        // Swap button — exact same compact 48dp footprint as Undo!
                         OutlinedButton(
                             onClick = {
                                 viewModel.recallGrowingBoardDrafts()
@@ -499,16 +715,16 @@ fun GrowingBoardScreen(
                                 selectedSwapIds = emptySet()
                             },
                             enabled = canSwap && !busy,
-                            modifier = Modifier.weight(0.95f).defaultMinSize(minHeight = 48.dp).testTag("gb_swap_btn")
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.size(48.dp).testTag("gb_swap_btn")
                         ) {
-                            Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.gb_swap_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(AppIcons.SwapHoriz, contentDescription = tr(R.string.gb_swap_btn), modifier = Modifier.size(20.dp))
                         }
+                        // Primary Play Word button
                         Button(
                             onClick = { viewModel.submitGrowingBoardPlay() },
                             enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                            modifier = Modifier.weight(1.25f).defaultMinSize(minHeight = 48.dp).testTag("gb_play_btn")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gb_play_btn")
                         ) {
                             if (busy) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -522,7 +738,7 @@ fun GrowingBoardScreen(
         }
     }
 
-    // Blank Letter Picker
+    // Blank Letter Picker (advances cursor cleanly after selection!)
     pendingBlank?.let { (coord, tile) ->
         val symbols = remember(session?.ruleset) {
             session?.let { LanguageRegistry.resolveTileDistribution(it.ruleset).nonBlankSymbols } ?: emptyList()
@@ -540,6 +756,11 @@ fun GrowingBoardScreen(
                             onClick = {
                                 viewModel.placeGrowingBoardDraft(coord, tile, sym)
                                 pendingBlank = null
+                                session?.sharedSlot()?.board?.let { b ->
+                                    val nx = if (axis == Axis.HORIZONTAL) coord.x + stepDir else coord.x
+                                    val ny = if (axis == Axis.VERTICAL) coord.y + stepDir else coord.y
+                                    b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) { Text(sym, fontWeight = FontWeight.Bold) }
@@ -553,7 +774,17 @@ fun GrowingBoardScreen(
         )
     }
 
-    // Export / Share Replay Dialog
+    // Tapped committed tile word inspector (with definitions!)
+    inspectedTile?.let { inspection ->
+        PlayedTileInspectionDialog(
+            inspection = inspection,
+            highContrast = uiState.accessibilitySettings.highContrast,
+            languageCode = session?.ruleset?.languageCodes?.firstOrNull() ?: "en",
+            onDismiss = { inspectedTile = null }
+        )
+    }
+
+    // Export / Share Replay Dialog (Code + GIF)
     exportEntry?.let { entry ->
         ReplayExportDialog(
             entry = entry,
@@ -566,8 +797,13 @@ fun GrowingBoardScreen(
 @Composable
 private fun GrowingBoardSetupContent(
     modifier: Modifier,
+    savedSlots: List<SavedGrowingBoardSummary>,
+    onResumeSlot: (String) -> Unit,
+    onDeleteSlot: (String) -> Unit,
     selectedMode: GrowingBoardMode,
     onSelectMode: (GrowingBoardMode) -> Unit,
+    hardModeDecay: Boolean,
+    onToggleHardModeDecay: (Boolean) -> Unit,
     playerCount: Int,
     onSelectPlayerCount: (Int) -> Unit,
     aiCount: Int,
@@ -585,6 +821,97 @@ private fun GrowingBoardSetupContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Multi-slot Saved Growing Board Games (Resume any paused mode/difficulty independently!)
+        if (savedSlots.isNotEmpty()) {
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("gb_saved_slots_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        tr(R.string.gb_resume_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        tr(R.string.gb_resume_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                    )
+                    savedSlots.forEach { slot ->
+                        val modeLabel = when (slot.mode) {
+                            GrowingBoardMode.SOLO -> tr(R.string.gb_mode_solo_title)
+                            GrowingBoardMode.COOPERATIVE -> tr(R.string.gb_mode_coop_title)
+                            GrowingBoardMode.COMPETITIVE -> tr(R.string.gb_mode_comp_title)
+                        }
+                        val diffLabel = if (slot.hardModeDecay) {
+                            tr(R.string.gb_hard_mode_badge)
+                        } else {
+                            tr(R.string.gb_normal_mode_badge)
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "$modeLabel · $diffLabel",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val decayPart = if (slot.hardModeDecay) " · ⏱ ${slot.decaySecondsRemaining}s" else ""
+                                    Text(
+                                        "${slot.boardSize}×${slot.boardSize} · ${tr(R.string.gb_hud_score, slot.scoreSummary)} · T${slot.turnNumber}$decayPart",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSlot(slot.slotKey) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = tr(R.string.action_delete),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { onResumeSlot(slot.slotKey) },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("gb_resume_${slot.slotKey}")
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr(R.string.action_resume), maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
@@ -656,26 +983,54 @@ private fun GrowingBoardSetupContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                tr(titleRes),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                tr(descRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(tr(titleRes), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(tr(descRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (selected) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
+            }
+        }
+
+        // Hard Mode (Decaying Board) Toggle Card
+        OutlinedCard(
+            border = BorderStroke(
+                width = if (hardModeDecay) 2.dp else 1.dp,
+                color = if (hardModeDecay) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
+            ),
+            colors = CardDefaults.outlinedCardColors(
+                containerColor = if (hardModeDecay) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleHardModeDecay(!hardModeDecay) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        tr(R.string.gb_hard_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hardModeDecay) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        tr(R.string.gb_hard_mode_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hardModeDecay,
+                    onCheckedChange = onToggleHardModeDecay,
+                    modifier = Modifier.testTag("gb_hard_mode_switch")
+                )
             }
         }
 
@@ -686,15 +1041,8 @@ private fun GrowingBoardSetupContent(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        tr(R.string.gb_players_heading),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Text(tr(R.string.gb_players_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (cnt in 2..4) {
                             FilterChip(
                                 selected = playerCount == cnt,
@@ -710,10 +1058,7 @@ private fun GrowingBoardSetupContent(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (bots in 0 until playerCount) {
                             FilterChip(
                                 selected = aiCount == bots,
@@ -751,16 +1096,8 @@ private fun GrowingBoardSetupContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(
-                                    tr(R.string.gb_show_all_racks_label),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    tr(R.string.gb_show_all_racks_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(tr(R.string.gb_show_all_racks_label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(tr(R.string.gb_show_all_racks_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = showAllRacks,
@@ -773,7 +1110,7 @@ private fun GrowingBoardSetupContent(
             }
         }
 
-        // Fixed Expansion Milestones Strip
+        // Fixed Alternating Milestones Strip (5x5 -> 51x51)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 tr(R.string.gb_stages_title),
@@ -784,9 +1121,13 @@ private fun GrowingBoardSetupContent(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GrowingBoardEngine.STAGES.forEach { st ->
+                GrowingBoardEngine.STAGES.take(15).forEach { st ->
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = when (st.rewardType) {
+                            StageRewardType.BOARD_SIZE -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            StageRewardType.TILES -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                            StageRewardType.START -> MaterialTheme.colorScheme.surfaceVariant
+                        },
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Column(
@@ -794,17 +1135,36 @@ private fun GrowingBoardSetupContent(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                "${st.boardSize}×${st.boardSize}",
+                                text = when (st.rewardType) {
+                                    StageRewardType.START -> "${st.boardSize}×${st.boardSize}"
+                                    StageRewardType.BOARD_SIZE -> "↗ ${st.boardSize}×${st.boardSize}"
+                                    StageRewardType.TILES -> "+${st.bagTilesAdded} tiles"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                if (st.stageIndex == 0) tr(R.string.gb_stage_start, st.bagTilesAdded)
-                                else tr(R.string.gb_stage_threshold, st.scoreThreshold, st.bagTilesAdded),
+                                text = if (st.stageIndex == 0) {
+                                    tr(R.string.gb_stage_start, st.bagTilesAdded)
+                                } else {
+                                    "${st.scoreThreshold} pts"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("… → 51×51", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                        Text("${GrowingBoardEngine.STAGES.size - 1} steps", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -861,19 +1221,36 @@ private fun GrowingBoardHudCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary,
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = "${currentStage.boardSize}×${currentStage.boardSize}",
+                            text = "${displaySlot.board.width}×${displaySlot.board.height}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
+                    }
+                    if (session.hardModeDecay) {
+                        val urgent = session.decaySecondsRemaining <= 12
+                        Surface(
+                            color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("gb_decay_timer_pill")
+                        ) {
+                            Text(
+                                text = "⏱ ${session.decaySecondsRemaining}s",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (urgent) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onTertiary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                     Text(
                         text = when (session.mode) {
@@ -891,15 +1268,25 @@ private fun GrowingBoardHudCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = tr(R.string.gb_hud_bag, displaySlot.tileBag.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (session.voidedTilesCount > 0) {
+                        Text(
+                            text = tr(R.string.gb_voided_tiles_badge, session.voidedTilesCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Text(
+                        text = tr(R.string.gb_hud_bag, displaySlot.tileBag.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
 
-            // Expansion threshold bar
+            // Expansion threshold bar (shows next alternating reward: Board Size OR +Tiles)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 LinearProgressIndicator(
                     progress = { progress },
@@ -909,17 +1296,13 @@ private fun GrowingBoardHudCard(
                         .clip(RoundedCornerShape(4.dp))
                 )
                 Text(
-                    text = if (nextStage != null) {
-                        tr(
-                            R.string.gb_next_expansion_progress,
-                            seatScore,
-                            nextStage.scoreThreshold,
-                            nextStage.boardSize,
-                            nextStage.boardSize,
-                            nextStage.bagTilesAdded
-                        )
-                    } else {
-                        tr(R.string.gb_max_size_reached, currentStage.boardSize, currentStage.boardSize)
+                    text = when {
+                        nextStage == null ->
+                            tr(R.string.gb_max_size_reached, displaySlot.board.width, displaySlot.board.height)
+                        nextStage.rewardType == StageRewardType.BOARD_SIZE ->
+                            tr(R.string.gb_next_size_progress, seatScore, nextStage.scoreThreshold, nextStage.boardSize, nextStage.boardSize)
+                        else ->
+                            tr(R.string.gb_next_tiles_progress, seatScore, nextStage.scoreThreshold, nextStage.bagTilesAdded)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
@@ -968,17 +1351,16 @@ private fun GrowingBoardHudCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     session.seats.forEach { seat ->
-                        val sScore = session.scores[seat.seatIndex] ?: 0
-                        val sSize = session.unlockedSizeForSeat(seat.seatIndex)
-                        val isTurn = !session.isFinished && session.activeSeatIndex == seat.seatIndex
-                        val selected = displaySeatIndex == seat.seatIndex
+                        val isSelected = seat.seatIndex == displaySeatIndex
+                        val isTurn = seat.seatIndex == session.activeSeatIndex && !session.isFinished
+                        val sz = session.unlockedSizeForSeat(seat.seatIndex)
+                        val sc = session.scores[seat.seatIndex] ?: 0
                         FilterChip(
-                            selected = selected,
+                            selected = isSelected,
                             onClick = { onSelectCompetitiveSeat(seat.seatIndex) },
                             label = {
-                                val prefix = if (isTurn) "▶ " else ""
                                 Text(
-                                    "$prefix${seat.displayName}: $sScore (${sSize}×${sSize})",
+                                    text = "${if (isTurn) "▶ " else ""}${seat.displayName} · $sc (${sz}×${sz})",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -996,44 +1378,45 @@ private fun CooperativeTeammateRacksStrip(
     session: GrowingBoardSession,
     tileTheme: com.competitivewords.app.ui.theme.TileTheme
 ) {
-    val teammates = session.seats.filter { it.seatIndex != session.activeSeatIndex }
-    if (teammates.isEmpty()) return
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth().testTag("gb_all_racks_strip")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            teammates.forEach { seat ->
+            Text(
+                tr(R.string.gb_teammate_racks_heading),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            session.seats.filter { it.seatIndex != session.activeSeatIndex }.forEach { seat ->
                 val rack = session.racks[seat.seatIndex].orEmpty()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                 ) {
                     Text(
                         "${seat.displayName}:",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.widthIn(min = 56.dp)
                     )
                     rack.forEach { tile ->
                         Surface(
                             color = BoardPalette.tileFaceColor(tileTheme),
-                            shape = RoundedCornerShape(4.dp),
+                            shape = RoundedCornerShape(5.dp),
                             border = BorderStroke(1.dp, BoardPalette.tileBorderColor(tileTheme)),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(26.dp)
                         ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = if (tile.isBlank) "?" else tile.symbol,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = BoardPalette.tileTextColor(tileTheme)
                                 )
@@ -1046,87 +1429,97 @@ private fun CooperativeTeammateRacksStrip(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GrowingBoardFinishedCard(
     session: GrowingBoardSession,
+    onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
     onPlayAgain: () -> Unit,
     onChangeMode: () -> Unit
 ) {
-    val peakSize = session.maxBoardSizeReached()
-    ElevatedCard(modifier = Modifier.fillMaxWidth().testTag("gb_finished_card")) {
+    val maxBoard = session.maxBoardSizeReached()
+    val summaryScore = when (session.mode) {
+        GrowingBoardMode.COOPERATIVE -> session.teamScore()
+        else -> session.scores.values.maxOrNull() ?: 0
+    }
+    ElevatedCard(
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("gb_finished_card")
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                tr(R.string.gb_finished_title),
+                text = tr(R.string.gb_finished_title),
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Text(
-                tr(R.string.gb_finished_subtitle, peakSize, peakSize, session.turnNumber - 1),
+                text = tr(R.string.gb_finished_summary, summaryScore, maxBoard, maxBoard),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSecondaryContainer
             )
-            when (session.mode) {
-                GrowingBoardMode.SOLO -> {
-                    Text(
-                        tr(R.string.gb_hud_score, session.scores[0] ?: 0),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                GrowingBoardMode.COOPERATIVE -> {
-                    Text(
-                        tr(R.string.gb_hud_team_score, session.teamScore()),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                GrowingBoardMode.COMPETITIVE -> {
-                    val ranked = session.seats.sortedByDescending { session.scores[it.seatIndex] ?: 0 }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ranked.forEachIndexed { idx, seat ->
-                            val s = session.scores[seat.seatIndex] ?: 0
-                            val w = session.unlockedSizeForSeat(seat.seatIndex)
+            if (session.mode != GrowingBoardMode.SOLO) {
+                val sorted = session.seats.sortedByDescending { session.scores[it.seatIndex] ?: 0 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    sorted.forEachIndexed { rank, seat ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
                             Text(
-                                "#${idx + 1} ${seat.displayName}: $s (${w}×${w})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (idx == 0) FontWeight.ExtraBold else FontWeight.Medium
+                                text = "#${rank + 1} ${seat.displayName}: ${session.scores[seat.seatIndex] ?: 0} (${session.unlockedSizeForSeat(seat.seatIndex)}×${session.unlockedSizeForSeat(seat.seatIndex)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
             }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilledTonalButton(
-                    onClick = onExportReplay,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gb_export_replay_btn")
+                    onClick = onWatchReplay,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_watch_replay_btn")
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.replay_export_btn))
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tr(R.string.gb_watch_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onExportReplay,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_export_replay_btn")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tr(R.string.replay_export_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onChangeMode,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                ) {
+                    Text(tr(R.string.gb_new_setup_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Button(
                     onClick = onPlayAgain,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gb_play_again_btn")
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("gb_play_again_btn")
                 ) {
-                    Text(tr(R.string.gb_play_again_btn))
-                }
-                OutlinedButton(
-                    onClick = onChangeMode,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(tr(R.string.gb_new_setup_btn))
+                    Text(tr(R.string.gb_play_again_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -8,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Language-specific Scrabble-convention Tile Distributions, diacritic normalization rules,
+ * Language-specific classic crossword Tile Distributions, diacritic normalization rules,
  * digraph tokenization, multi-language merging, and Board-area auto-scaling.
  */
 data class LanguageProfile(
@@ -21,7 +21,7 @@ data class LanguageProfile(
     val uiLanguageCode: String = code
 ) {
     /**
-     * Normalizes a raw word according to this language's Scrabble conventions.
+     * Normalizes a raw word according to this language's crossword conventions.
      * Example: Spanish strips acute accents (Á->A) while preserving Ñ.
      * German preserves Ä, Ö, Ü; French strips all accents to A-Z.
      * Mandarin Pinyin strips tone marks (ĀÁǍÀ->A, ǕǗǙǛ->Ü) while preserving Ü.

@@ -513,8 +513,7 @@ fun FinishedMatchBoardScreen(
                                 context = context,
                                 entry = entry,
                                 boardTheme = accessibility.boardTheme,
-                                tileTheme = accessibility.tileTheme,
-                                suitEmblem = accessibility.playerSuitEmblem.ifBlank { null }
+                                tileTheme = accessibility.tileTheme
                             )
                         },
                         modifier = Modifier.size(48.dp).testTag("replay_share_png_btn")
@@ -742,8 +741,7 @@ fun FinishedMatchBoardScreen(
                     context = context,
                     entry = entry,
                     boardTheme = accessibility.boardTheme,
-                    tileTheme = accessibility.tileTheme,
-                    suitEmblem = accessibility.playerSuitEmblem.ifBlank { null }
+                    tileTheme = accessibility.tileTheme
                 )
             },
             onShareTextSummary = { shareMatchSummary() }

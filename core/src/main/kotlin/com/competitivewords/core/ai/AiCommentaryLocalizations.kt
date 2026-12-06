@@ -261,7 +261,7 @@ internal object AiCommentaryLocalizations {
             val w = v.mirrorWord ?: v.primaryWord
             "Bonus bidirectionnel ×2 avec « $w » — quel coup d'œil !"
         },
-        t("fr_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wouah, un scrabble complet avec « ${it.primaryWord} » pour ${it.scoreDelta} points ! Chapeau bas !" },
+        t("fr_bingo_1", CommentaryCategory.FULL_RACK_BINGO) { "Wouah, un bonus complet avec « ${it.primaryWord} » pour ${it.scoreDelta} points ! Chapeau bas !" },
         t("fr_bingo_2", CommentaryCategory.FULL_RACK_BINGO) { "Vider tout le chevalet avec « ${it.primaryWord} » ? Quel coup d'éclat !" },
         t("fr_bingo_3", CommentaryCategory.FULL_RACK_BINGO) { "${it.scoreDelta} points d'un seul coup — « ${it.primaryWord} » bouleverse le plateau !" },
         t("fr_bingo_4", CommentaryCategory.FULL_RACK_BINGO) { "Toutes les lettres posées d'un coup avec « ${it.primaryWord} » ! Magnifique !" },

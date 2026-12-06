@@ -37,8 +37,7 @@ object ShareCardRenderer {
         context: Context,
         entry: MatchHistoryEntry,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
-        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY,
-        suitEmblem: String? = null
+        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
     ) {
         val ranked = entry.playerNamesBySeat.entries
             .sortedByDescending { entry.finalScores[it.key] ?: 0 }
@@ -59,8 +58,7 @@ object ShareCardRenderer {
             highlightLine = highlight,
             footerNote = entry.endReason,
             boardTheme = boardTheme,
-            tileTheme = tileTheme,
-            suitEmblem = suitEmblem
+            tileTheme = tileTheme
         )
         shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
     }
@@ -69,8 +67,7 @@ object ShareCardRenderer {
         context: Context,
         match: MatchState,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
-        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY,
-        suitEmblem: String? = null
+        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
     ) {
         val ranked = match.seats
             .sortedByDescending { match.scores[it.seatIndex] ?: 0 }
@@ -94,8 +91,7 @@ object ShareCardRenderer {
             highlightLine = highlight,
             footerNote = "${match.turnHistory.size} turns",
             boardTheme = boardTheme,
-            tileTheme = tileTheme,
-            suitEmblem = suitEmblem
+            tileTheme = tileTheme
         )
         shareBitmap(context, bitmap, "match_summary_${match.matchId.take(12)}.png", match.ruleset.name)
     }
@@ -105,8 +101,7 @@ object ShareCardRenderer {
         spec: DailyPuzzleEngine.DailyPuzzleSpec,
         attempt: DailyPuzzleEngine.AttemptResult,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
-        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY,
-        suitEmblem: String? = null
+        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
     ) {
         val stars = "★".repeat(attempt.starsEarned.coerceIn(0, 3)) +
             "☆".repeat((3 - attempt.starsEarned).coerceIn(0, 3))
@@ -125,18 +120,9 @@ object ShareCardRenderer {
             highlightLine = highlight,
             footerNote = footer,
             boardTheme = boardTheme,
-            tileTheme = tileTheme,
-            suitEmblem = suitEmblem
+            tileTheme = tileTheme
         )
         shareBitmap(context, bitmap, "daily_puzzle_${spec.isoDate}.png", "Daily Puzzle ${spec.isoDate}")
-    }
-
-    private fun suitGlyph(suitEmblem: String?): String = when (suitEmblem) {
-        "spade" -> "♠"
-        "heart" -> "♥"
-        "diamond" -> "♦"
-        "club" -> "♣"
-        else -> ""
     }
 
     private fun renderCardBitmap(
@@ -148,8 +134,7 @@ object ShareCardRenderer {
         highlightLine: String,
         footerNote: String,
         boardTheme: BoardTheme,
-        tileTheme: TileTheme,
-        suitEmblem: String?
+        tileTheme: TileTheme
     ): Bitmap {
         val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -173,16 +158,14 @@ object ShareCardRenderer {
         }
         canvas.drawRoundRect(RectF(28f, 28f, CARD_WIDTH - 28f, CARD_HEIGHT - 28f), 36f, 36f, framePaint)
 
-        // Header brand + suit emblem
-        val emblem = suitGlyph(suitEmblem)
+        // Header brand
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFE2B766.toInt()
             textSize = 30f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             letterSpacing = 0.08f
         }
-        val brandLabel = if (emblem.isNotEmpty()) "$emblem  ${appTitle.uppercase()}" else appTitle.uppercase()
-        canvas.drawText(brandLabel, 64f, 96f, brandPaint)
+        canvas.drawText(appTitle.uppercase(), 64f, 96f, brandPaint)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()

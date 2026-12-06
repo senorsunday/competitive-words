@@ -3,8 +3,9 @@ package com.competitivewords.core.util
 import java.nio.charset.StandardCharsets
 
 /**
- * Pure-Kotlin, zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M, Versions 1–6).
- * Supports UTF-8 payloads up to 106 bytes (more than enough for LAN/Wi-Fi HTTP server URLs).
+ * Pure-Kotlin, zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M, Versions 1–20).
+ * Supports UTF-8 payloads up to 666 bytes — comfortably encoding LAN URLs, compact join invites
+ * (`CWJ2:`), and shared-seed turn transfer codes (`CWT3:`).
  */
 object QrCodeEncoder {
 
@@ -20,24 +21,44 @@ object QrCodeEncoder {
     private data class VersionSpec(
         val version: Int,
         val size: Int,
-        val numBlocks: Int,
-        val dataCodewordsPerBlock: Int,
         val ecCodewordsPerBlock: Int,
+        val group1Blocks: Int,
+        val group1DataPerBlock: Int,
+        val group2Blocks: Int,
+        val group2DataPerBlock: Int,
         val alignmentCenters: IntArray
     ) {
-        val totalDataCodewords: Int get() = numBlocks * dataCodewordsPerBlock
-        // Byte mode overhead: 4-bit mode + 8-bit length = 12 bits -> max payload bytes = totalDataCodewords - 2
-        val maxBytePayload: Int get() = totalDataCodewords - 2
+        val totalDataCodewords: Int
+            get() = group1Blocks * group1DataPerBlock + group2Blocks * group2DataPerBlock
+
+        // Versions 1-9 use 8-bit length (12 bits overhead -> 2 bytes);
+        // Versions 10-20 use 16-bit length (20 bits overhead -> 3 bytes).
+        val maxBytePayload: Int
+            get() = totalDataCodewords - if (version <= 9) 2 else 3
     }
 
-    // ISO/IEC 18004 Table 9 for Error Correction Level M, Versions 1–6
+    // ISO/IEC 18004 Table 9 for Error Correction Level M, Versions 1–20
     private val VERSION_SPECS = arrayOf(
-        VersionSpec(1, 21, numBlocks = 1, dataCodewordsPerBlock = 16, ecCodewordsPerBlock = 10, alignmentCenters = intArrayOf()),
-        VersionSpec(2, 25, numBlocks = 1, dataCodewordsPerBlock = 28, ecCodewordsPerBlock = 16, alignmentCenters = intArrayOf(6, 18)),
-        VersionSpec(3, 29, numBlocks = 1, dataCodewordsPerBlock = 44, ecCodewordsPerBlock = 26, alignmentCenters = intArrayOf(6, 22)),
-        VersionSpec(4, 33, numBlocks = 2, dataCodewordsPerBlock = 32, ecCodewordsPerBlock = 18, alignmentCenters = intArrayOf(6, 26)),
-        VersionSpec(5, 37, numBlocks = 2, dataCodewordsPerBlock = 43, ecCodewordsPerBlock = 24, alignmentCenters = intArrayOf(6, 30)),
-        VersionSpec(6, 41, numBlocks = 4, dataCodewordsPerBlock = 27, ecCodewordsPerBlock = 16, alignmentCenters = intArrayOf(6, 34))
+        VersionSpec(1, 21, 10, 1, 16, 0, 0, intArrayOf()),
+        VersionSpec(2, 25, 16, 1, 28, 0, 0, intArrayOf(6, 18)),
+        VersionSpec(3, 29, 26, 1, 44, 0, 0, intArrayOf(6, 22)),
+        VersionSpec(4, 33, 18, 2, 32, 0, 0, intArrayOf(6, 26)),
+        VersionSpec(5, 37, 24, 2, 43, 0, 0, intArrayOf(6, 30)),
+        VersionSpec(6, 41, 16, 4, 27, 0, 0, intArrayOf(6, 34)),
+        VersionSpec(7, 45, 18, 4, 31, 0, 0, intArrayOf(6, 22, 38)),
+        VersionSpec(8, 49, 22, 2, 38, 2, 39, intArrayOf(6, 24, 42)),
+        VersionSpec(9, 53, 22, 3, 36, 2, 37, intArrayOf(6, 26, 46)),
+        VersionSpec(10, 57, 26, 4, 43, 1, 44, intArrayOf(6, 28, 50)),
+        VersionSpec(11, 61, 30, 1, 50, 4, 51, intArrayOf(6, 30, 54)),
+        VersionSpec(12, 65, 22, 6, 36, 2, 37, intArrayOf(6, 32, 58)),
+        VersionSpec(13, 69, 22, 8, 37, 1, 38, intArrayOf(6, 34, 62)),
+        VersionSpec(14, 73, 24, 4, 40, 5, 41, intArrayOf(6, 26, 46, 66)),
+        VersionSpec(15, 77, 24, 5, 41, 5, 42, intArrayOf(6, 26, 48, 70)),
+        VersionSpec(16, 81, 28, 7, 45, 3, 46, intArrayOf(6, 26, 50, 74)),
+        VersionSpec(17, 85, 28, 10, 46, 1, 47, intArrayOf(6, 30, 54, 78)),
+        VersionSpec(18, 89, 26, 9, 43, 4, 44, intArrayOf(6, 30, 56, 82)),
+        VersionSpec(19, 93, 26, 3, 44, 11, 45, intArrayOf(6, 30, 58, 86)),
+        VersionSpec(20, 97, 26, 3, 41, 13, 42, intArrayOf(6, 34, 62, 90))
     )
 
     // GF(256) lookup tables with primitive polynomial 0x11D
@@ -61,7 +82,6 @@ object QrCodeEncoder {
         if (a == 0 || b == 0) 0 else GF_EXP[GF_LOG[a] + GF_LOG[b]]
 
     private fun reedSolomonRemainder(data: IntArray, ecLen: Int): IntArray {
-        // Build generator polynomial prod_{i=0..ecLen-1} (x + alpha^i)
         var gen = intArrayOf(1)
         for (i in 0 until ecLen) {
             val next = IntArray(gen.size + 1)
@@ -87,13 +107,12 @@ object QrCodeEncoder {
     }
 
     /**
-     * Encodes [text] as a UTF-8 Byte-mode QR code with ECC Level M.
-     * Throws [IllegalArgumentException] if UTF-8 byte length exceeds 106 bytes.
+     * Encodes [text] as a UTF-8 Byte-mode QR code with ECC Level M (Versions 1–20, up to 666 bytes).
      */
     fun encode(text: String): QrMatrix {
         val bytes = text.toByteArray(StandardCharsets.UTF_8)
         val spec = VERSION_SPECS.firstOrNull { bytes.size <= it.maxBytePayload }
-            ?: throw IllegalArgumentException("Payload too long for QR versions 1-6: ${bytes.size} bytes")
+            ?: throw IllegalArgumentException("Payload too long for QR versions 1-20: ${bytes.size} bytes")
 
         val codewords = buildFinalCodewords(bytes, spec)
         val size = spec.size
@@ -131,17 +150,15 @@ object QrCodeEncoder {
             }
         }
 
-        // Byte mode indicator (0100) + 8-bit length (for versions 1-9)
+        // Byte mode indicator (0100) + 8-bit length (V1–9) or 16-bit length (V10–20)
         appendBits(0b0100, 4)
-        appendBits(bytes.size, 8)
+        appendBits(bytes.size, if (spec.version <= 9) 8 else 16)
         for (b in bytes) {
             appendBits(b.toInt() and 0xFF, 8)
         }
-        // Terminator (up to 4 zero bits)
         repeat(minOf(4, totalDataBits - bits.size)) { bits.add(0) }
-        // Pad to byte boundary
         while (bits.size % 8 != 0) bits.add(0)
-        // Alternating pad codewords 0xEC, 0x11
+
         val dataBytes = IntArray(spec.totalDataCodewords)
         val filledBytes = bits.size / 8
         for (i in 0 until filledBytes) {
@@ -155,25 +172,31 @@ object QrCodeEncoder {
             padIdx++
         }
 
-        // Split into equal-sized RS blocks (true for ECC-M Versions 1–6) and interleave
-        val dataBlocks = Array(spec.numBlocks) { blk ->
-            val start = blk * spec.dataCodewordsPerBlock
-            dataBytes.copyOfRange(start, start + spec.dataCodewordsPerBlock)
+        val totalBlocks = spec.group1Blocks + spec.group2Blocks
+        val dataBlocks = ArrayList<IntArray>(totalBlocks)
+        var offset = 0
+        repeat(spec.group1Blocks) {
+            dataBlocks.add(dataBytes.copyOfRange(offset, offset + spec.group1DataPerBlock))
+            offset += spec.group1DataPerBlock
         }
-        val ecBlocks = Array(spec.numBlocks) { blk ->
-            reedSolomonRemainder(dataBlocks[blk], spec.ecCodewordsPerBlock)
+        repeat(spec.group2Blocks) {
+            dataBlocks.add(dataBytes.copyOfRange(offset, offset + spec.group2DataPerBlock))
+            offset += spec.group2DataPerBlock
         }
+        val ecBlocks = dataBlocks.map { blk -> reedSolomonRemainder(blk, spec.ecCodewordsPerBlock) }
 
-        val result = IntArray(spec.numBlocks * (spec.dataCodewordsPerBlock + spec.ecCodewordsPerBlock))
+        val maxDataLen = maxOf(spec.group1DataPerBlock, spec.group2DataPerBlock)
+        val totalCodewords = spec.totalDataCodewords + totalBlocks * spec.ecCodewordsPerBlock
+        val result = IntArray(totalCodewords)
         var outIdx = 0
-        for (i in 0 until spec.dataCodewordsPerBlock) {
-            for (blk in 0 until spec.numBlocks) {
-                result[outIdx++] = dataBlocks[blk][i]
+        for (i in 0 until maxDataLen) {
+            for (blk in dataBlocks) {
+                if (i < blk.size) result[outIdx++] = blk[i]
             }
         }
         for (i in 0 until spec.ecCodewordsPerBlock) {
-            for (blk in 0 until spec.numBlocks) {
-                result[outIdx++] = ecBlocks[blk][i]
+            for (ec in ecBlocks) {
+                result[outIdx++] = ec[i]
             }
         }
         return result
@@ -233,7 +256,25 @@ object QrCodeEncoder {
             setFn(size - 1 - i, 8, false)
             setFn(8, size - 1 - i, false)
         }
-        setFn(8, size - 8, true) // Dark module
+        setFn(8, size - 8, true)
+
+        // 18-bit BCH Version Information blocks for Version >= 7
+        if (spec.version >= 7) {
+            var rem = spec.version shl 12
+            for (i in 17 downTo 12) {
+                if (((rem ushr i) and 1) != 0) {
+                    rem = rem xor (0x1F25 shl (i - 12))
+                }
+            }
+            val bits = (spec.version shl 12) or rem
+            for (i in 0 until 18) {
+                val dark = ((bits ushr i) and 1) != 0
+                val a = size - 11 + (i % 3)
+                val b = i / 3
+                setFn(a, b, dark)
+                setFn(b, a, dark)
+            }
+        }
     }
 
     private fun placeCodewords(spec: VersionSpec, codewords: IntArray, modules: BooleanArray, isFunction: BooleanArray) {
@@ -299,14 +340,12 @@ object QrCodeEncoder {
 
         fun bit(pos: Int): Boolean = ((bits ushr pos) and 1) != 0
 
-        // Copy 1: around top-left finder
         for (i in 0..5) modules[8 * size + i] = bit(14 - i)
         modules[8 * size + 7] = bit(8)
         modules[8 * size + 8] = bit(7)
         modules[7 * size + 8] = bit(6)
         for (i in 0..5) modules[(5 - i) * size + 8] = bit(5 - i)
 
-        // Copy 2: bottom-left (bits 14..8) and top-right (bits 7..0)
         for (i in 0..6) modules[(size - 1 - i) * size + 8] = bit(14 - i)
         for (i in 0..7) modules[8 * size + (size - 8 + i)] = bit(7 - i)
     }
@@ -314,7 +353,6 @@ object QrCodeEncoder {
     private fun computePenaltyScore(size: Int, modules: BooleanArray): Int {
         var penalty = 0
 
-        // Rule 1: 5+ consecutive same-color modules in rows and columns
         for (y in 0 until size) {
             var runColor = modules[y * size]
             var runLen = 1
@@ -346,7 +384,6 @@ object QrCodeEncoder {
             if (runLen >= 5) penalty += 3 + (runLen - 5)
         }
 
-        // Rule 2: 2x2 blocks of same color
         for (y in 0 until size - 1) {
             for (x in 0 until size - 1) {
                 val c = modules[y * size + x]
@@ -359,9 +396,7 @@ object QrCodeEncoder {
             }
         }
 
-        // Rule 3: Finder-like 1:1:3:1:1 patterns with 4 light modules on either side
         fun matchesFinderLike(arr: BooleanArray, start: Int, step: Int): Boolean {
-            // 10111010000 or 00001011101
             val p1 = booleanArrayOf(true, false, true, true, true, false, true, false, false, false, false)
             val p2 = booleanArrayOf(false, false, false, false, true, false, true, true, true, false, true)
             var m1 = true
@@ -385,7 +420,6 @@ object QrCodeEncoder {
             }
         }
 
-        // Rule 4: Dark/light balance deviation from 50%
         var darkCount = 0
         for (m in modules) if (m) darkCount++
         val total = size * size

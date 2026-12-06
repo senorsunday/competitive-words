@@ -84,8 +84,8 @@ MODERN_ENGLISH_SUPPLEMENT = {
     "TECH", "ZEN", "SOBA", "UDON", "ZINE", "ZINES",
 }
 
-# Confirmed non-NWL2023/OSPD7 words (removed after OSPD3 or trademarked)
-NON_OFFICIAL_SCRABBLE_EXCLUSIONS = {
+# Non-standard or trademarked exclusions removed from the bundled English list
+NON_STANDARD_WORD_EXCLUSIONS = {
     "WIFI",
     "ALNICOES", "BIRDSHOTS", "BUCKSHOTS", "COULISES",
     "EMF", "EMFS", "HAFIS", "NUMINOUSES",
@@ -134,7 +134,7 @@ def main() -> None:
         "--intersect-official",
         type=Path,
         default=None,
-        help="Optional local official Scrabble word list (.txt, one word per line) to intersect against",
+        help="Optional local custom word list (.txt, one word per line) to intersect against",
     )
     args = parser.parse_args()
 
@@ -165,7 +165,7 @@ def main() -> None:
             if len(w) >= 2 and w.isalpha():
                 seen.add(w)
         seen.update(MODERN_ENGLISH_SUPPLEMENT)
-        seen.difference_update(NON_OFFICIAL_SCRABBLE_EXCLUSIONS)
+        seen.difference_update(NON_STANDARD_WORD_EXCLUSIONS)
 
     if args.intersect_official is not None:
         official_words = {

@@ -269,27 +269,9 @@ private fun AppContent(
                     nav.navigate(targetRoute)
                 }
             }
-            val lifecycleOwner = LocalLifecycleOwner.current
-            val autoImportEnabled = uiState.networkSettings.autoImportMessageTurns
-            DisposableEffect(lifecycleOwner, autoImportEnabled, vm) {
-                val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME && autoImportEnabled) {
-                        activity.window.decorView.post {
-                            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipText = runCatching {
-                                cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
-                            }.getOrNull()
-                            if (!clipText.isNullOrBlank() && vm.tryAutoImportTurnFromClipboardText(clipText)) {
-                                if (nav.currentDestination?.route != "match") {
-                                    nav.navigate("match")
-                                }
-                            }
-                        }
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
+            // Note: Clipboard is NEVER read automatically on resume. Incoming message turns are
+            // accepted via explicit Android Share-to-App (ACTION_SEND), competitivewords://turn
+            // deep links, NFC tap, UHF/narrowband audio, QR scan, or manual Paste.
 
             LaunchedEffect(shouldOfferGuestSync, user?.uid) {
                 if (shouldOfferGuestSync && user != null) {
@@ -399,7 +381,8 @@ private fun AppContent(
                     GrowingBoardScreen(
                         viewModel = vm,
                         uiState = uiState,
-                        onBack = { nav.popBackStack() }
+                        onBack = { nav.popBackStack() },
+                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
                     )
                 }
                 composable("history") {

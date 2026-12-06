@@ -53,14 +53,17 @@ object RulesetCodec {
         if (ruleset.bonusLayout.seed != 42L) {
             writeSInt64(8, ruleset.bonusLayout.seed)
         }
-        for ((coord, bonus) in ruleset.bonusLayout.customOverrides.entries
-            .sortedWith(compareBy<Map.Entry<Coord, BonusSquareType>> { it.key.y }.thenBy { it.key.x })
-        ) {
-            writeMessage(9) {
-                writeUInt32(1, coord.x)
-                writeUInt32(2, coord.y)
-                writeUInt32(3, bonus.ordinal)
+        if (ruleset.bonusLayout.customOverrides.isNotEmpty()) {
+            val sortedOverrides = ruleset.bonusLayout.customOverrides.entries
+                .sortedWith(compareBy<Map.Entry<Coord, BonusSquareType>> { it.key.y }.thenBy { it.key.x })
+            val packed = ByteArray(sortedOverrides.size * 3)
+            sortedOverrides.forEachIndexed { idx, (coord, bonus) ->
+                val off = idx * 3
+                packed[off] = coord.x.toByte()
+                packed[off + 1] = coord.y.toByte()
+                packed[off + 2] = bonus.ordinal.toByte()
             }
+            writeBytes(26, packed)
         }
         for (lang in ruleset.languageCodes) {
             writeString(10, lang)
@@ -96,6 +99,9 @@ object RulesetCodec {
         for (w in ruleset.wordOverrides.bannedWords.sorted()) {
             writeString(24, w)
         }
+        if (ruleset.handicapBlankDeficit > 0) {
+            writeUInt32(25, ruleset.handicapBlankDeficit)
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray, newId: String = UUID.randomUUID().toString()): Ruleset {
@@ -124,6 +130,7 @@ object RulesetCodec {
         var challengePolicy = ChallengePolicy.NONE
         val addedWords = LinkedHashSet<String>()
         val bannedWords = LinkedHashSet<String>()
+        var handicapBlankDeficit = 0
 
         val bonusKinds = BonusLayoutKind.entries
         val geoPatterns = GeometricPattern.entries
@@ -176,6 +183,18 @@ object RulesetCodec {
                 22 -> challengePolicy = challengePolicies.getOrElse(reader.readUInt32()) { ChallengePolicy.NONE }
                 23 -> reader.readString().trim().uppercase().takeIf { it.length >= 2 }?.let { addedWords += it }
                 24 -> reader.readString().trim().uppercase().takeIf { it.length >= 2 }?.let { bannedWords += it }
+                25 -> handicapBlankDeficit = reader.readUInt32().coerceAtLeast(0)
+                26 -> {
+                    val packed = reader.readBytes()
+                    var i = 0
+                    while (i + 2 < packed.size) {
+                        val cx = packed[i].toInt() and 0xFF
+                        val cy = packed[i + 1].toInt() and 0xFF
+                        val bt = bonusTypes.getOrElse(packed[i + 2].toInt() and 0xFF) { BonusSquareType.NONE }
+                        customOverrides[Coord(cx, cy)] = bt
+                        i += 3
+                    }
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -229,7 +248,8 @@ object RulesetCodec {
             doubleBidirectionalWords = hasOpp && (flags and FLAG_BIDIR) != 0,
             triplePalindromeWords = hasOpp && (flags and FLAG_PALINDROME) != 0,
             allowStealBlank = (flags and FLAG_STEAL_BLANK) != 0,
-            mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0
+            mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0,
+            handicapBlankDeficit = handicapBlankDeficit
         )
     }
 

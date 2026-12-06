@@ -46,7 +46,8 @@ data class MatchHistoryEntry(
     val usedHints: Boolean = false,
     val missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList(),
     val isFavorite: Boolean = false,
-    val cloudRoomId: String? = null
+    val cloudRoomId: String? = null,
+    val eloFrozen: Boolean = false
 ) {
     val canReplaySameTiles: Boolean
         get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
@@ -126,6 +127,8 @@ class LocalStorageRepository(private val rootDir: File) {
     init {
         rootDir.mkdirs()
     }
+
+    fun storageRootDir(): File = rootDir
 
     private val profileFile = File(rootDir, "player_profile.json")
     private val rulesetsFile = File(rootDir, "rulesets.json")
@@ -336,7 +339,8 @@ class LocalStorageRepository(private val rootDir: File) {
                         }
                     }.orEmpty(),
                     isFavorite = o.optBoolean("isFavorite", false),
-                    cloudRoomId = o.optString("cloudRoomId", "").takeIf { it.isNotBlank() }
+                    cloudRoomId = o.optString("cloudRoomId", "").takeIf { it.isNotBlank() },
+                    eloFrozen = o.optBoolean("eloFrozen", false)
                 )
             }
         }.getOrDefault(emptyList())
@@ -390,7 +394,8 @@ class LocalStorageRepository(private val rootDir: File) {
             isReplay = isReplay,
             usedHints = usedHints,
             isFavorite = prevFav,
-            cloudRoomId = cloudRoomId
+            cloudRoomId = cloudRoomId,
+            eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0
         )
         val updated = listOf(entry) + existingHistory.filterNot { it.matchId == entry.matchId }
         writeHistoryEntries(updated)
@@ -456,6 +461,7 @@ class LocalStorageRepository(private val rootDir: File) {
                     if (e.missedPlays.isNotEmpty()) put("missedPlays", encodeMissedPlays(e.missedPlays))
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
+                    if (e.eloFrozen) put("eloFrozen", true)
                 })
             }
         }
@@ -790,7 +796,8 @@ class LocalStorageRepository(private val rootDir: File) {
                 bingosCount = bingosCount,
                 reverseWordsCount = reverseWordsCount,
                 bidirectionalDoubleCount = bidirectionalDoubleCount,
-                palindromeTripleCount = palindromeTripleCount
+                palindromeTripleCount = palindromeTripleCount,
+                eloFrozen = entry.eloFrozen
             )
         }
         return PlayerAnalyticsEngine.compute(records)
@@ -848,8 +855,7 @@ class LocalStorageRepository(private val rootDir: File) {
                 enableHaptics = o.optBoolean("enableHaptics", true),
                 enableSoundEffects = o.optBoolean("enableSoundEffects", false),
                 enableTurnNotifications = o.optBoolean("enableTurnNotifications", true),
-                appLanguageCode = o.optString("appLanguage", ""),
-                playerSuitEmblem = o.optString("playerSuitEmblem", "")
+                appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
     }
@@ -870,7 +876,6 @@ class LocalStorageRepository(private val rootDir: File) {
             put("enableSoundEffects", settings.enableSoundEffects)
             put("enableTurnNotifications", settings.enableTurnNotifications)
             put("appLanguage", settings.appLanguageCode)
-            put("playerSuitEmblem", settings.playerSuitEmblem)
         }
         writeAtomic(file, o.toString(2))
     }
@@ -1789,6 +1794,7 @@ class LocalStorageRepository(private val rootDir: File) {
             seat.aiTier?.let { put("tier", it) }
             seat.aiRunnerPeerId?.let { put("runner", it) }
             put("style", seat.aiStyle.name)
+            if (seat.controlScope != SeatControlScope.THIS_DEVICE) put("scope", seat.controlScope.name)
         }
 
         private fun decodeSeat(so: JSONObject): PlayerSeat = PlayerSeat(
@@ -1799,7 +1805,10 @@ class LocalStorageRepository(private val rootDir: File) {
             aiTier = if (so.has("tier")) so.getInt("tier") else null,
             aiRunnerPeerId = so.optString("runner").takeIf { it.isNotEmpty() },
             aiStyle = runCatching { AiStyle.valueOf(so.optString("style", AiStyle.BALANCED.name)) }
-                .getOrDefault(AiStyle.BALANCED)
+                .getOrDefault(AiStyle.BALANCED),
+            controlScope = runCatching {
+                SeatControlScope.valueOf(so.optString("scope", SeatControlScope.THIS_DEVICE.name))
+            }.getOrDefault(SeatControlScope.THIS_DEVICE)
         )
 
         private fun encodeTile(tile: Tile): JSONObject = JSONObject().apply {
@@ -2016,6 +2025,7 @@ class LocalStorageRepository(private val rootDir: File) {
                             seat.aiTier?.let { put("tier", it) }
                             seat.aiRunnerPeerId?.let { put("runner", it) }
                             put("style", seat.aiStyle.name)
+                            if (seat.controlScope != SeatControlScope.THIS_DEVICE) put("scope", seat.controlScope.name)
                         })
                     }
                 })
@@ -2051,6 +2061,14 @@ class LocalStorageRepository(private val rootDir: File) {
                 snapshot.dailyIsoDate?.let { put("dailyIsoDate", it) }
                 s.bagSeed?.let { put("bagSeed", it) }
                 snapshot.localRemoteSeatIndex?.let { put("localRemoteSeat", it) }
+                if (s.eloFrozen) put("eloFrozen", true)
+                s.eloFreezeReason?.let { put("eloFreezeReason", it) }
+                if (s.handicapLastTriggeredTurnBySeat.isNotEmpty()) {
+                    put("handicapLastTurn", JSONObject().apply {
+                        s.handicapLastTriggeredTurnBySeat.forEach { (k, v) -> put(k.toString(), v) }
+                    })
+                }
+                if (s.nextHandicapTileId != 100_000) put("nextHandicapTileId", s.nextHandicapTileId)
             }
         }
 
@@ -2123,7 +2141,13 @@ class LocalStorageRepository(private val rootDir: File) {
                 endReason = o.optString("endReason").takeIf { it.isNotEmpty() },
                 endCode = o.optString("endCode").takeIf { it.isNotEmpty() }?.let { runCatching { MatchEndCode.valueOf(it) }.getOrNull() },
                 endActorName = o.optString("endActor").takeIf { it.isNotEmpty() },
-                bagSeed = if (o.has("bagSeed")) o.optLong("bagSeed") else null
+                bagSeed = if (o.has("bagSeed")) o.optLong("bagSeed") else null,
+                eloFrozen = o.optBoolean("eloFrozen", ruleset.handicapBlankDeficit > 0),
+                eloFreezeReason = o.optString("eloFreezeReason").takeIf { it.isNotEmpty() },
+                handicapLastTriggeredTurnBySeat = buildMap {
+                    o.optJSONObject("handicapLastTurn")?.let { n -> n.keys().forEach { put(it.toInt(), n.getInt(it)) } }
+                },
+                nextHandicapTileId = o.optInt("nextHandicapTileId", 100_000)
             )
             ActiveMatchSnapshot(
                 state = state,

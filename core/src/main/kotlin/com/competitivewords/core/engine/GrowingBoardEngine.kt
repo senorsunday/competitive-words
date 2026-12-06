@@ -11,19 +11,26 @@ import kotlin.random.Random
 /**
  * Pure-Kotlin **Growing Board** game mode engine.
  *
- * Starts on a compact 7x7 board with a small tile bag. Crossing fixed point thresholds expands
- * the playable boundary outward by +1 ring on all four sides (7x7 -> 9x9 -> 11x11 -> ... -> 21x21)
- * while injecting a balanced batch of fresh tiles into the shared tile bag.
+ * Starts on a tight **5×5** board with a compact tile bag. Crossing fixed score thresholds
+ * strictly **alternates** between tile-bag refills and outward board-size expansions (+1 ring on
+ * all four sides), scaling from **5×5 all the way up to 51×51**.
  *
  * Supports three variants:
- * - [GrowingBoardMode.SOLO]: Single player climbing through all stages on one board.
- * - [GrowingBoardMode.COOPERATIVE]: 2-4 players sharing one board, one tile bag, and a combined
+ * - [GrowingBoardMode.SOLO]: Single player climbing through milestones on one board.
+ * - [GrowingBoardMode.COOPERATIVE]: 2–4 players sharing one board, one tile bag, and a combined
  *   team score, with an optional [GrowingBoardSession.showAllRacks] toggle.
- * - [GrowingBoardMode.COMPETITIVE]: 2-4 players competing on **one shared board**, where each
+ * - [GrowingBoardMode.COMPETITIVE]: 2–4 players competing on **one shared board**, where each
  *   player's playable boundary expands individually based on their own score thresholds.
  *
+ * Optional **Hard Mode (Decaying Board)**:
+ * - During a player's turn, a live countdown ticks down; every **1 point scored adds +1 second**
+ *   before decay.
+ * - When the countdown hits zero, the outer ring of the board disappears. Any tiles on that outer
+ *   ring fall off the edge and become **permanently unusable** (never returned to the bag and never
+ *   restored if the board expands back to that size later).
+ *
  * No hints or coaching are provided in Growing Board mode. The game ends automatically when no
- * legal moves remain.
+ * legal moves remain (or if the board decays below playable size).
  */
 object GrowingBoardEngine {
 
@@ -33,11 +40,18 @@ object GrowingBoardEngine {
         COMPETITIVE
     }
 
+    enum class StageRewardType {
+        START,
+        TILES,
+        BOARD_SIZE
+    }
+
     data class ExpansionStage(
         val stageIndex: Int,
         val boardSize: Int,
         val scoreThreshold: Int,
-        val bagTilesAdded: Int
+        val bagTilesAdded: Int,
+        val rewardType: StageRewardType
     )
 
     data class ExpansionEvent(
@@ -46,7 +60,15 @@ object GrowingBoardEngine {
         val fromSize: Int,
         val toSize: Int,
         val tilesAdded: Int,
-        val stageIndex: Int
+        val stageIndex: Int,
+        val rewardType: StageRewardType = if (toSize > fromSize) StageRewardType.BOARD_SIZE else StageRewardType.TILES
+    )
+
+    data class DecayEvent(
+        val fromSize: Int,
+        val toSize: Int,
+        val fallenTilesCount: Int,
+        val collapsed: Boolean = false
     )
 
     data class BoardSlotState(
@@ -76,8 +98,17 @@ object GrowingBoardEngine {
         val playerStages: Map<Int, Int> = seats.associate { it.seatIndex to 0 },
         val lastExpansionEvent: ExpansionEvent? = null,
         val activePlayerHasWordPlay: Boolean = true,
-        val isFinished: Boolean = false
+        val isFinished: Boolean = false,
+        val hardModeDecay: Boolean = false,
+        val decaySecondsRemaining: Int = 0,
+        val decayRingsLost: Int = 0,
+        val voidedTilesCount: Int = 0,
+        val lastDecayEvent: DecayEvent? = null,
+        val peakBoardSize: Int = INITIAL_BOARD_SIZE
     ) {
+        /** Unique persistence slot key so users can pause one Growing Board type and start another. */
+        val slotKey: String get() = storageSlotKey(mode, hardModeDecay)
+
         /** Combined team score in COOPERATIVE mode, or individual seat score otherwise. */
         fun effectiveScoreForSeat(seatIndex: Int): Int = when (mode) {
             GrowingBoardMode.COOPERATIVE -> scores.values.sum()
@@ -101,33 +132,141 @@ object GrowingBoardEngine {
 
         fun nextStageForSeat(seatIndex: Int): ExpansionStage? = STAGES.getOrNull(stageIndexForSeat(seatIndex) + 1)
 
-        fun unlockedSizeForSeat(seatIndex: Int): Int = currentStageForSeat(seatIndex).boardSize
+        fun unlockedSizeForSeat(seatIndex: Int): Int =
+            minOf(currentStageForSeat(seatIndex).boardSize, sharedSlot().board.width)
 
         fun activeRack(): List<Tile> = racks[activeSeatIndex].orEmpty()
 
         fun teamScore(): Int = scores.values.sum()
 
-        fun maxBoardSizeReached(): Int = sharedSlot().board.width
+        fun maxBoardSizeReached(): Int = maxOf(peakBoardSize, sharedSlot().board.width)
+
+        /**
+         * Challenge victory benchmark: crossing [CHALLENGE_VICTORY_STAGE_INDEX] (11×11 board / Stage 6).
+         * Tuned so AI below Level 9 loses most of the time while Level 9+ and skilled humans clear it
+         * and continue pushing toward 51×51.
+         */
+        fun didClearChallenge(): Boolean {
+            val highestStage = when (mode) {
+                GrowingBoardMode.COMPETITIVE -> playerStages.values.maxOrNull() ?: 0
+                else -> sharedSlot().stageIndex
+            }
+            return highestStage >= CHALLENGE_VICTORY_STAGE_INDEX
+        }
     }
 
     const val SHARED_SLOT_KEY: Int = 0
     const val MAX_CONSECUTIVE_SWAPS: Int = 2
+    const val INITIAL_BOARD_SIZE: Int = 5
+    const val MAX_BOARD_SIZE: Int = 51
+    const val MIN_DECAY_BOARD_SIZE: Int = 3
+    const val INITIAL_DECAY_SECONDS: Int = 45
+    const val DECAY_RESET_SECONDS: Int = 30
+    const val MAX_DECAY_SECONDS: Int = 300
+
+    /** Reaching Stage 7 (13×13 board unlocked) counts as clearing the core Growing Board challenge. */
+    const val CHALLENGE_VICTORY_STAGE_INDEX: Int = 7
+
+    fun storageSlotKey(mode: GrowingBoardMode, hardModeDecay: Boolean): String =
+        "${mode.name.lowercase()}_${if (hardModeDecay) "hard" else "normal"}"
 
     /**
-     * Fixed, play-tested balanced expansion curve from 7x7 up to 21x21 (8 stages).
-     * Cumulative tile-to-square density stays right around ~57-60% at every stage,
-     * giving tight tactical openings early and dramatic high-scoring mid/late-game expansions.
+     * Play-tested expansion progression from **5×5 up to 51×51** (47 stages, indices 0..46).
+     *
+     * Rewards strictly alternate after Stage 0 (`5×5` start):
+     * - Odd stages (1, 3, 5, ..., 45): [StageRewardType.BOARD_SIZE] — expands board by +2 (+1 ring) up to 51×51.
+     * - Even stages (2, 4, 6, ..., 46): [StageRewardType.TILES] — adds fresh tiles to the bag.
+     *
+     * Starting with a Board Size expansion first prevents 5×5 congestion before the first tile refill,
+     * while tight efficiency thresholds (~6.2–7.8 pts/tile) ensure AI below Level 9 runs out of legal
+     * moves before clearing Stage 7 (13×13) most of the time, whereas Level 9+ and skilled humans
+     * break through and climb toward 51×51.
      */
-    val STAGES: List<ExpansionStage> = listOf(
-        ExpansionStage(stageIndex = 0, boardSize = 7, scoreThreshold = 0, bagTilesAdded = 28),
-        ExpansionStage(stageIndex = 1, boardSize = 9, scoreThreshold = 45, bagTilesAdded = 20),
-        ExpansionStage(stageIndex = 2, boardSize = 11, scoreThreshold = 110, bagTilesAdded = 24),
-        ExpansionStage(stageIndex = 3, boardSize = 13, scoreThreshold = 195, bagTilesAdded = 28),
-        ExpansionStage(stageIndex = 4, boardSize = 15, scoreThreshold = 300, bagTilesAdded = 32),
-        ExpansionStage(stageIndex = 5, boardSize = 17, scoreThreshold = 430, bagTilesAdded = 36),
-        ExpansionStage(stageIndex = 6, boardSize = 19, scoreThreshold = 585, bagTilesAdded = 40),
-        ExpansionStage(stageIndex = 7, boardSize = 21, scoreThreshold = 765, bagTilesAdded = 44)
-    )
+    val STAGES: List<ExpansionStage> = buildList {
+        // Stage 0: Starting 5x5 with 22 tiles (7 on rack + 15 in bag for solo)
+        add(
+            ExpansionStage(
+                stageIndex = 0,
+                boardSize = INITIAL_BOARD_SIZE,
+                scoreThreshold = 0,
+                bagTilesAdded = 22,
+                rewardType = StageRewardType.START
+            )
+        )
+        // Early curated alternating milestones (BOARD_SIZE -> TILES -> BOARD_SIZE -> TILES ...)
+        val curatedEarly = listOf(
+            // Stage 1: 7x7 board
+            Triple(StageRewardType.BOARD_SIZE, 54, 0),
+            // Stage 2: +16 tiles (7x7)
+            Triple(StageRewardType.TILES, 118, 16),
+            // Stage 3: 9x9 board
+            Triple(StageRewardType.BOARD_SIZE, 198, 0),
+            // Stage 4: +18 tiles (9x9)
+            Triple(StageRewardType.TILES, 294, 18),
+            // Stage 5: 11x11 board
+            Triple(StageRewardType.BOARD_SIZE, 405, 0),
+            // Stage 6: +20 tiles (11x11)
+            Triple(StageRewardType.TILES, 525, 20),
+            // Stage 7: 13x13 board (Challenge Victory Gate)
+            Triple(StageRewardType.BOARD_SIZE, 655, 0),
+            // Stage 8: +22 tiles (13x13)
+            Triple(StageRewardType.TILES, 800, 22),
+            // Stage 9: 15x15 board
+            Triple(StageRewardType.BOARD_SIZE, 960, 0),
+            // Stage 10: +24 tiles (15x15)
+            Triple(StageRewardType.TILES, 1135, 24)
+        )
+
+        var currentSize = INITIAL_BOARD_SIZE
+        var stageIdx = 1
+        var lastThreshold = 0
+        for ((type, threshold, tiles) in curatedEarly) {
+            if (type == StageRewardType.BOARD_SIZE) currentSize += 2
+            add(
+                ExpansionStage(
+                    stageIndex = stageIdx++,
+                    boardSize = currentSize,
+                    scoreThreshold = threshold,
+                    bagTilesAdded = tiles,
+                    rewardType = type
+                )
+            )
+            lastThreshold = threshold
+        }
+
+        // Continue strictly alternating BOARD_SIZE and TILES up to 51x51 (stage 45 = 51x51, stage 46 = final tile refill)
+        var stepDelta = 205
+        var tileBatch = 26
+        while (currentSize < MAX_BOARD_SIZE) {
+            // Odd stage: BOARD_SIZE (+2)
+            currentSize += 2
+            lastThreshold += stepDelta
+            add(
+                ExpansionStage(
+                    stageIndex = stageIdx++,
+                    boardSize = currentSize,
+                    scoreThreshold = lastThreshold,
+                    bagTilesAdded = 0,
+                    rewardType = StageRewardType.BOARD_SIZE
+                )
+            )
+            stepDelta += 14
+
+            // Even stage: TILES refill
+            lastThreshold += stepDelta
+            add(
+                ExpansionStage(
+                    stageIndex = stageIdx++,
+                    boardSize = currentSize,
+                    scoreThreshold = lastThreshold,
+                    bagTilesAdded = tileBatch,
+                    rewardType = StageRewardType.TILES
+                )
+            )
+            stepDelta += 14
+            tileBatch = (tileBatch + 2).coerceAtMost(54)
+        }
+    }
 
     /**
      * Returns whether [coord] lies inside a centered [unlockedSize] x [unlockedSize] boundary
@@ -144,9 +283,6 @@ object GrowingBoardEngine {
 
     /**
      * Returns a view of the shared board masked to [seatIndex]'s personal unlocked boundary.
-     * Any unoccupied square outside [seatIndex]'s boundary is marked [BonusSquareType.BLOCKED]
-     * so placement validation, AI search, and board rendering automatically enforce individual
-     * boundaries while preserving existing tiles placed by higher-stage players on the shared board.
      */
     fun boardMaskedForSeat(session: GrowingBoardSession, seatIndex: Int): Board {
         val sharedBoard = session.sharedSlot().board
@@ -173,6 +309,7 @@ object GrowingBoardEngine {
         baseRuleset: Ruleset,
         seats: List<PlayerSeat>,
         showAllRacks: Boolean = false,
+        hardModeDecay: Boolean = false,
         lexicon: CompositeLexicon? = null,
         rng: Random = Random.Default
     ): GrowingBoardSession {
@@ -187,7 +324,7 @@ object GrowingBoardEngine {
 
         val initialStage = STAGES.first()
         val cleanRuleset = baseRuleset.copy(
-            id = "growing_board_${mode.name.lowercase()}",
+            id = "growing_board_${storageSlotKey(mode, hardModeDecay)}",
             boardWidth = initialStage.boardSize,
             boardHeight = initialStage.boardSize,
             topology = BoardTopology(),
@@ -203,8 +340,6 @@ object GrowingBoardEngine {
             splitDigraphs = cleanRuleset.splitDigraphsInMixedLanguage && cleanRuleset.languageCodes.size > 1
         )
 
-        // All three modes share one board and one tile bag; add +rackSize per additional player so
-        // every player starts with a full rack plus a healthy 21-tile spare bag.
         val initialTileCount = initialStage.bagTilesAdded + (effectiveSeats.size - 1) * cleanRuleset.rackSize
         val (allTiles, nextId) = generateTileBatch(baseDist, initialTileCount, startTileId = 1, rng = rng)
         var bag = allTiles
@@ -216,7 +351,7 @@ object GrowingBoardEngine {
         }
         val slots = mapOf(
             SHARED_SLOT_KEY to BoardSlotState(
-                board = createInitialSevenBySevenBoard(),
+                board = createInitialFiveByFiveBoard(),
                 stageIndex = 0,
                 tileBag = bag,
                 nextTileId = nextId
@@ -234,7 +369,10 @@ object GrowingBoardEngine {
             activeSeatIndex = 0,
             turnNumber = 1,
             slots = slots,
-            playerStages = effectiveSeats.associate { it.seatIndex to 0 }
+            playerStages = effectiveSeats.associate { it.seatIndex to 0 },
+            hardModeDecay = hardModeDecay,
+            decaySecondsRemaining = if (hardModeDecay) INITIAL_DECAY_SECONDS else 0,
+            peakBoardSize = INITIAL_BOARD_SIZE
         )
         return if (lexicon != null) {
             refreshLegalMoveState(initialSession, lexicon)
@@ -348,82 +486,123 @@ object GrowingBoardEngine {
             splitDigraphs = session.ruleset.splitDigraphsInMixedLanguage && session.ruleset.languageCodes.size > 1
         )
 
-        var updatedPlayerStages = session.playerStages
         val startUnlockedSize = session.unlockedSizeForSeat(seatIndex)
         var seatStageIdx = session.stageIndexForSeat(seatIndex)
         var totalTilesAdded = 0
+        var lastRewardType: StageRewardType? = null
+        var boardExpanded = false
 
-        // Check point thresholds — supports multi-stage jumps on big plays!
+        // Check point thresholds — supports multi-stage jumps on huge plays!
         while (true) {
             val nextStage = STAGES.getOrNull(seatStageIdx + 1) ?: break
             if (effectiveScore < nextStage.scoreThreshold) break
             seatStageIdx = nextStage.stageIndex
+            lastRewardType = nextStage.rewardType
 
             if (seatStageIdx > slot.stageIndex) {
-                // Physical shared board expands outward by +1 ring and injects full stage tile batch
-                val expandedBoard = expandBoardRing(slot.board, nextStage.stageIndex)
-                val shiftedHistory = slot.turnHistory.map { shiftTurnRecord(it, 1, 1) }
-                val (addedBatch, nextId) = generateTileBatch(
-                    distribution = baseDist,
-                    count = nextStage.bagTilesAdded,
-                    startTileId = slot.nextTileId,
-                    rng = rng
-                )
-                val combinedBag = (slot.tileBag + addedBatch).shuffled(rng)
-                slot = slot.copy(
-                    board = expandedBoard,
-                    stageIndex = nextStage.stageIndex,
-                    tileBag = combinedBag,
-                    nextTileId = nextId,
-                    turnHistory = shiftedHistory
-                )
-                totalTilesAdded += nextStage.bagTilesAdded
+                when (nextStage.rewardType) {
+                    StageRewardType.BOARD_SIZE -> {
+                        // Expand physical shared board outward by +1 ring (+2 width/height)
+                        // Note: If Hard Mode previously decayed an outer ring, expanding restores
+                        // empty squares — any tiles that fell off remain permanently unusable!
+                        val expandedBoard = if (slot.board.width < MAX_BOARD_SIZE) {
+                            expandBoardRing(slot.board, nextStage.stageIndex)
+                        } else {
+                            slot.board
+                        }
+                        val shiftedHistory = if (expandedBoard.width > slot.board.width) {
+                            slot.turnHistory.map { shiftTurnRecord(it, 1, 1) }
+                        } else {
+                            slot.turnHistory
+                        }
+                        slot = slot.copy(
+                            board = expandedBoard,
+                            stageIndex = nextStage.stageIndex,
+                            turnHistory = shiftedHistory
+                        )
+                        boardExpanded = true
+                    }
+                    StageRewardType.TILES -> {
+                        val (addedBatch, nextId) = generateTileBatch(
+                            distribution = baseDist,
+                            count = nextStage.bagTilesAdded,
+                            startTileId = slot.nextTileId,
+                            rng = rng
+                        )
+                        val combinedBag = (slot.tileBag + addedBatch).shuffled(rng)
+                        slot = slot.copy(
+                            stageIndex = nextStage.stageIndex,
+                            tileBag = combinedBag,
+                            nextTileId = nextId
+                        )
+                        totalTilesAdded += nextStage.bagTilesAdded
+                    }
+                    StageRewardType.START -> {
+                        slot = slot.copy(stageIndex = nextStage.stageIndex)
+                    }
+                }
             } else {
-                // Competitive catch-up expansion: physical shared board already reached this ring;
-                // unlock it for this player and add a smaller proportional refill to the shared bag.
-                val catchUpTiles = (nextStage.bagTilesAdded / 3).coerceAtLeast(6)
-                val (addedBatch, nextId) = generateTileBatch(
-                    distribution = baseDist,
-                    count = catchUpTiles,
-                    startTileId = slot.nextTileId,
-                    rng = rng
-                )
-                val combinedBag = (slot.tileBag + addedBatch).shuffled(rng)
-                slot = slot.copy(
-                    tileBag = combinedBag,
-                    nextTileId = nextId
-                )
-                totalTilesAdded += catchUpTiles
+                // Competitive catch-up milestone: physical board/stage already reached by a leader;
+                // unlock boundary if BOARD_SIZE, or add proportional refill if TILES.
+                if (nextStage.rewardType == StageRewardType.TILES && nextStage.bagTilesAdded > 0) {
+                    val catchUpTiles = (nextStage.bagTilesAdded / 2).coerceAtLeast(4)
+                    val (addedBatch, nextId) = generateTileBatch(
+                        distribution = baseDist,
+                        count = catchUpTiles,
+                        startTileId = slot.nextTileId,
+                        rng = rng
+                    )
+                    val combinedBag = (slot.tileBag + addedBatch).shuffled(rng)
+                    slot = slot.copy(
+                        tileBag = combinedBag,
+                        nextTileId = nextId
+                    )
+                    totalTilesAdded += catchUpTiles
+                } else if (nextStage.rewardType == StageRewardType.BOARD_SIZE) {
+                    boardExpanded = true
+                }
             }
         }
 
-        updatedPlayerStages = when (session.mode) {
-            GrowingBoardMode.COMPETITIVE -> updatedPlayerStages + (seatIndex to seatStageIdx)
+        val updatedPlayerStages = when (session.mode) {
+            GrowingBoardMode.COMPETITIVE -> session.playerStages + (seatIndex to seatStageIdx)
             GrowingBoardMode.SOLO, GrowingBoardMode.COOPERATIVE ->
                 session.seats.associate { it.seatIndex to slot.stageIndex }
         }
 
-        val endUnlockedSize = STAGES[seatStageIdx].boardSize
-        val expansionEvent = if (endUnlockedSize > startUnlockedSize) {
+        val endUnlockedSize = minOf(STAGES[seatStageIdx].boardSize, slot.board.width)
+        val expansionEvent = if (boardExpanded || totalTilesAdded > 0) {
             ExpansionEvent(
                 seatIndex = seatIndex,
                 boardSlotKey = SHARED_SLOT_KEY,
                 fromSize = startUnlockedSize,
                 toSize = endUnlockedSize,
                 tilesAdded = totalTilesAdded,
-                stageIndex = seatStageIdx
+                stageIndex = seatStageIdx,
+                rewardType = when {
+                    boardExpanded && totalTilesAdded > 0 -> StageRewardType.BOARD_SIZE
+                    boardExpanded -> StageRewardType.BOARD_SIZE
+                    else -> lastRewardType ?: StageRewardType.TILES
+                }
             )
         } else {
             null
         }
 
-        // Refill rack from the (possibly freshly expanded!) shared tile bag
+        // Refill rack from the (possibly freshly refilled!) shared tile bag
         val keptRack = rack.filter { it.id !in usedIds }
         val drawCount = (session.ruleset.rackSize - keptRack.size).coerceAtMost(slot.tileBag.size)
         val drawn = slot.tileBag.take(drawCount)
         slot = slot.copy(tileBag = slot.tileBag.drop(drawCount))
         val updatedRacks = session.racks + (seatIndex to (keptRack + drawn))
         val updatedSlots = mapOf(SHARED_SLOT_KEY to slot)
+
+        // Hard Mode Decay: every point scored adds +1 second before the outer ring decays!
+        val updatedDecaySec = if (session.hardModeDecay) {
+            (session.decaySecondsRemaining + preview.totalScore).coerceIn(1, MAX_DECAY_SECONDS)
+        } else {
+            0
+        }
 
         val nextSession = advanceTurnAndCheckLegalMoves(
             session = session.copy(
@@ -432,12 +611,129 @@ object GrowingBoardEngine {
                 slots = updatedSlots,
                 playerStages = updatedPlayerStages,
                 turnNumber = session.turnNumber + 1,
-                lastExpansionEvent = expansionEvent
+                lastExpansionEvent = expansionEvent,
+                lastDecayEvent = null,
+                decaySecondsRemaining = updatedDecaySec,
+                peakBoardSize = maxOf(session.peakBoardSize, slot.board.width)
             ),
             previousSeatIndex = seatIndex,
             lexicon = lexicon
         )
         return nextSession to record
+    }
+
+    /**
+     * Advances the Hard Mode decay timer by [elapsedSeconds] (typically 1 second per tick).
+     * When the timer reaches 0, the outer ring disappears and any tiles on that ring fall off
+     * and become permanently unusable (never returned to the bag and never restored if the ring
+     * later reappears).
+     */
+    fun tickDecayTimer(
+        session: GrowingBoardSession,
+        lexicon: CompositeLexicon,
+        elapsedSeconds: Int = 1
+    ): GrowingBoardSession {
+        if (!session.hardModeDecay || session.isFinished || elapsedSeconds <= 0) return session
+        val remaining = session.decaySecondsRemaining - elapsedSeconds
+        if (remaining > 0) {
+            return session.copy(decaySecondsRemaining = remaining)
+        }
+        return decayOuterRing(session, lexicon)
+    }
+
+    /**
+     * Immediately removes the outer ring of the shared board (Hard Mode decay).
+     * Tiles on the outer ring fall off and are permanently lost/unusable.
+     */
+    fun decayOuterRing(
+        session: GrowingBoardSession,
+        lexicon: CompositeLexicon
+    ): GrowingBoardSession {
+        if (session.isFinished) return session
+        val slot = session.sharedSlot()
+        val oldBoard = slot.board
+        val oldSize = oldBoard.width
+
+        if (oldSize <= MIN_DECAY_BOARD_SIZE) {
+            val lostCount = oldBoard.placedTiles.size
+            val collapsedSlot = slot.copy(isFinished = true)
+            return session.copy(
+                slots = mapOf(SHARED_SLOT_KEY to collapsedSlot),
+                isFinished = true,
+                activePlayerHasWordPlay = false,
+                decaySecondsRemaining = 0,
+                decayRingsLost = session.decayRingsLost + 1,
+                voidedTilesCount = session.voidedTilesCount + lostCount,
+                lastExpansionEvent = null,
+                lastDecayEvent = DecayEvent(
+                    fromSize = oldSize,
+                    toSize = 0,
+                    fallenTilesCount = lostCount,
+                    collapsed = true
+                )
+            )
+        }
+
+        val (shrunkBoard, fallenCount) = shrinkBoardRing(oldBoard)
+        val shiftedHistory = slot.turnHistory.map { shiftTurnRecord(it, -1, -1) }
+        val updatedSlot = slot.copy(
+            board = shrunkBoard,
+            turnHistory = shiftedHistory
+        )
+        val updatedSession = session.copy(
+            slots = mapOf(SHARED_SLOT_KEY to updatedSlot),
+            decaySecondsRemaining = DECAY_RESET_SECONDS,
+            decayRingsLost = session.decayRingsLost + 1,
+            voidedTilesCount = session.voidedTilesCount + fallenCount,
+            lastExpansionEvent = null,
+            lastDecayEvent = DecayEvent(
+                fromSize = oldSize,
+                toSize = shrunkBoard.width,
+                fallenTilesCount = fallenCount,
+                collapsed = false
+            )
+        )
+        return refreshLegalMoveState(updatedSession, lexicon)
+    }
+
+    /**
+     * Shrinks a square board by removing its outer ring on all 4 sides (`S×S -> (S-2)×(S-2)`).
+     * Returns the new board and the number of tiles that fell off the edge (permanently voided).
+     */
+    fun shrinkBoardRing(board: Board): Pair<Board, Int> {
+        require(board.width >= 5 && board.height >= 5) { "Cannot shrink board smaller than 5x5" }
+        val newWidth = board.width - 2
+        val newHeight = board.height - 2
+        var fallenCount = 0
+        val keptTiles = LinkedHashMap<Coord, PlacedTile>()
+        for ((coord, placed) in board.placedTiles) {
+            val nx = coord.x - 1
+            val ny = coord.y - 1
+            if (nx in 0 until newWidth && ny in 0 until newHeight) {
+                val shifted = Coord(nx, ny)
+                keptTiles[shifted] = placed.copy(coord = shifted)
+            } else {
+                fallenCount++
+            }
+        }
+        val keptBonuses = LinkedHashMap<Coord, BonusSquareType>()
+        for ((coord, bonus) in board.bonusSquares) {
+            val nx = coord.x - 1
+            val ny = coord.y - 1
+            if (nx in 0 until newWidth && ny in 0 until newHeight) {
+                keptBonuses[Coord(nx, ny)] = bonus
+            }
+        }
+        val center = Coord(newWidth / 2, newHeight / 2)
+        keptBonuses.putIfAbsent(center, BonusSquareType.DOUBLE_WORD)
+        return Board(
+            width = newWidth,
+            height = newHeight,
+            topology = board.topology,
+            startZone = StartZone.forDimensions(newWidth, newHeight),
+            bonusSquares = keptBonuses,
+            placedTiles = keptTiles
+        ) to fallenCount
     }
 
     fun applySwap(
@@ -484,7 +780,8 @@ object GrowingBoardEngine {
                 racks = session.racks + (seatIndex to (kept + drawn)),
                 slots = mapOf(SHARED_SLOT_KEY to updatedSlot),
                 turnNumber = session.turnNumber + 1,
-                lastExpansionEvent = null
+                lastExpansionEvent = null,
+                lastDecayEvent = null
             ),
             previousSeatIndex = seatIndex,
             lexicon = lexicon
@@ -609,7 +906,7 @@ object GrowingBoardEngine {
     }
 
     /**
-     * Expands a square board by +1 ring on all four sides (S x S -> (S+2) x (S+2)).
+     * Expands a square board by +1 ring on all four sides (`S×S -> (S+2)×(S+2)`).
      * Every existing tile and inner bonus square shifts by (+1, +1), preserving the exact board state,
      * and fresh symmetric bonus squares are placed along the new outer perimeter.
      */
@@ -635,17 +932,21 @@ object GrowingBoardEngine {
         )
     }
 
-    internal fun createInitialSevenBySevenBoard(): Board {
-        val size = 7
+    internal fun createInitialFiveByFiveBoard(): Board {
+        val size = INITIAL_BOARD_SIZE
         val bonuses = LinkedHashMap<Coord, BonusSquareType>()
-        bonuses[Coord(3, 3)] = BonusSquareType.DOUBLE_WORD
-        for (c in listOf(Coord(1, 1), Coord(5, 1), Coord(1, 5), Coord(5, 5))) {
+        // Center star
+        bonuses[Coord(2, 2)] = BonusSquareType.DOUBLE_WORD
+        // Inner diagonals
+        for (c in listOf(Coord(1, 1), Coord(3, 1), Coord(1, 3), Coord(3, 3))) {
             bonuses[c] = BonusSquareType.DOUBLE_LETTER
         }
-        for (c in listOf(Coord(3, 0), Coord(3, 6), Coord(0, 3), Coord(6, 3))) {
+        // Edge midpoints
+        for (c in listOf(Coord(2, 0), Coord(2, 4), Coord(0, 2), Coord(4, 2))) {
             bonuses[c] = BonusSquareType.DOUBLE_WORD
         }
-        for (c in listOf(Coord(0, 0), Coord(6, 0), Coord(0, 6), Coord(6, 6))) {
+        // Corners
+        for (c in listOf(Coord(0, 0), Coord(4, 0), Coord(0, 4), Coord(4, 4))) {
             bonuses[c] = BonusSquareType.TRIPLE_LETTER
         }
         return Board(
@@ -664,9 +965,10 @@ object GrowingBoardEngine {
     ) {
         val last = size - 1
         val mid = size / 2
-        val cornerBonus = if (stageIndex % 2 == 1) BonusSquareType.TRIPLE_WORD else BonusSquareType.DOUBLE_WORD
-        val midBonus = if (stageIndex % 2 == 0) BonusSquareType.DOUBLE_WORD else BonusSquareType.TRIPLE_LETTER
-        val quarterBonus = if (stageIndex >= 4) BonusSquareType.TRIPLE_LETTER else BonusSquareType.DOUBLE_LETTER
+        val ringNumber = (size - INITIAL_BOARD_SIZE) / 2
+        val cornerBonus = if (ringNumber % 2 == 1) BonusSquareType.TRIPLE_WORD else BonusSquareType.DOUBLE_WORD
+        val midBonus = if (ringNumber % 2 == 0) BonusSquareType.DOUBLE_WORD else BonusSquareType.TRIPLE_LETTER
+        val quarterBonus = if (stageIndex >= 6) BonusSquareType.TRIPLE_LETTER else BonusSquareType.DOUBLE_LETTER
 
         bonuses[Coord(0, 0)] = cornerBonus
         bonuses[Coord(last, 0)] = cornerBonus

@@ -39,9 +39,18 @@ object UhfAcousticModem {
     private val PREAMBLE_SYMBOLS = intArrayOf(0, 3, 0, 3, 0, 3, 0, 3)
     private val SYNC_SYMBOLS = intArrayOf(1, 2, 3, 0, 2, 1, 0, 3)
 
-    enum class UhfBand(val freqsHz: DoubleArray) {
-        UHF_NEAR_ULTRASONIC(doubleArrayOf(18_000.0, 18_480.0, 18_960.0, 19_440.0)),
-        AUDIBLE_FALLBACK(doubleArrayOf(2_760.0, 3_240.0, 3_720.0, 4_200.0))
+    enum class UhfBand(
+        val freqsHz: DoubleArray,
+        val symbolSamples: Int = SYMBOL_SAMPLES
+    ) {
+        UHF_NEAR_ULTRASONIC(doubleArrayOf(18_000.0, 18_480.0, 18_960.0, 19_440.0), SYMBOL_SAMPLES),
+        AUDIBLE_FALLBACK(doubleArrayOf(2_760.0, 3_240.0, 3_720.0, 4_200.0), SYMBOL_SAMPLES),
+        /**
+         * PSTN / VoLTE / AMR-NB phone-call voice band (300–3,400 Hz).
+         * Carriers at 780, 1320, 1860, 2400 Hz (540 Hz spacing) with 33.3 ms (1470-sample) symbols
+         * on exact 30 Hz DFT bins so turns survive standard cellular voice codecs.
+         */
+        NARROWBAND_VOICE(doubleArrayOf(780.0, 1_320.0, 1_860.0, 2_400.0), SYMBOL_SAMPLES * 2)
     }
 
     enum class PacketType(val code: Byte) {
@@ -193,25 +202,26 @@ object UhfAcousticModem {
         }
 
         // Add small leading/trailing silence guards (1 symbol each) for clean AudioTrack playback
-        val guardSamples = SYMBOL_SAMPLES
-        val out = ShortArray(guardSamples + totalSymbols * SYMBOL_SAMPLES + guardSamples)
+        val symLen = band.symbolSamples
+        val guardSamples = symLen
+        val out = ShortArray(guardSamples + totalSymbols * symLen + guardSamples)
         val freqs = band.freqsHz
         var outOffset = guardSamples
         for (sym in symbols) {
             val freq = freqs[sym]
             val omega = 2.0 * PI * freq / SAMPLE_RATE.toDouble()
-            for (n in 0 until SYMBOL_SAMPLES) {
+            for (n in 0 until symLen) {
                 val env = when {
                     n < TAPER_SAMPLES -> 0.5 * (1.0 - cos(PI * n / TAPER_SAMPLES.toDouble()))
-                    n >= SYMBOL_SAMPLES - TAPER_SAMPLES ->
-                        0.5 * (1.0 - cos(PI * (SYMBOL_SAMPLES - 1 - n) / TAPER_SAMPLES.toDouble()))
+                    n >= symLen - TAPER_SAMPLES ->
+                        0.5 * (1.0 - cos(PI * (symLen - 1 - n) / TAPER_SAMPLES.toDouble()))
                     else -> 1.0
                 }
                 val sample = (AMPLITUDE * env * sin(omega * n)).toInt()
                     .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 out[outOffset + n] = sample.toShort()
             }
-            outOffset += SYMBOL_SAMPLES
+            outOffset += symLen
         }
         return out
     }
@@ -239,7 +249,7 @@ object UhfAcousticModem {
         val frames = mutableListOf<DecodedFrame>()
         demod.feed(samples, onFrame = { frames.add(it) })
         // Flush tail with silence guard so the final frame can finish cleanly
-        demod.feed(ShortArray(SYMBOL_SAMPLES * 2), onFrame = { frames.add(it) })
+        demod.feed(ShortArray(band.symbolSamples * 2), onFrame = { frames.add(it) })
         return frames
     }
 
@@ -250,6 +260,7 @@ object UhfAcousticModem {
     class StreamDemodulator(
         val band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC
     ) {
+        private val symSamples = band.symbolSamples
         private val coeffs = DoubleArray(4) { i ->
             2.0 * cos(2.0 * PI * band.freqsHz[i] / SAMPLE_RATE.toDouble())
         }
@@ -262,6 +273,10 @@ object UhfAcousticModem {
         var lastSignalLevel: Float = 0f
             private set
 
+        @Volatile
+        var crcErrorsDetected: Int = 0
+            private set
+
         val chunkProgress: Pair<Int, Int>
             get() = receivedChunks.size to pendingTotalChunks
 
@@ -271,6 +286,7 @@ object UhfAcousticModem {
             pendingTotalChunks = 0
             receivedChunks.clear()
             lastSignalLevel = 0f
+            crcErrorsDetected = 0
         }
 
         fun feed(
@@ -288,16 +304,16 @@ object UhfAcousticModem {
             updateSignalLevel(chunk, length)
 
             val minFrameSymbols = SYNC_SYMBOLS.size + (HEADER_BYTES + CRC_BYTES) * 4
-            val minFrameSamples = minFrameSymbols * SYMBOL_SAMPLES
-            val coarseStep = SYMBOL_SAMPLES / 6 // ~122 samples
+            val minFrameSamples = minFrameSymbols * symSamples
+            val coarseStep = symSamples / 6 // ~122 or ~245 samples
 
             var pos = 0
             while (pos + minFrameSamples <= buffer.size) {
                 val syncMatch = matchSyncAt(pos)
                 if (syncMatch) {
                     val refinedPos = refineSyncPosition(pos, coarseStep)
-                    val headerStart = refinedPos + SYNC_SYMBOLS.size * SYMBOL_SAMPLES
-                    val headerEnd = headerStart + HEADER_BYTES * 4 * SYMBOL_SAMPLES
+                    val headerStart = refinedPos + SYNC_SYMBOLS.size * symSamples
+                    val headerEnd = headerStart + HEADER_BYTES * 4 * symSamples
                     if (headerEnd > buffer.size) {
                         break // Wait for more samples
                     }
@@ -316,7 +332,7 @@ object UhfAcousticModem {
                         pLen in 0..MAX_CHUNK_BYTES
                     ) {
                         val bodyBytes = HEADER_BYTES + pLen + CRC_BYTES
-                        val frameEnd = headerStart + bodyBytes * 4 * SYMBOL_SAMPLES
+                        val frameEnd = headerStart + bodyBytes * 4 * symSamples
                         if (frameEnd > buffer.size) {
                             // Valid header locked — keep buffer from `pos` and wait for remaining PCM
                             break
@@ -332,6 +348,8 @@ object UhfAcousticModem {
                             assembleChunk(frame)?.let(onPacket)
                             pos = frameEnd
                             continue
+                        } else {
+                            crcErrorsDetected++
                         }
                     }
                 }
@@ -346,8 +364,8 @@ object UhfAcousticModem {
                     ShortArray(0)
                 }
             }
-            // Cap buffer memory (~10 seconds max) if continuous noise never yields a frame
-            val maxBufferSamples = SAMPLE_RATE * 10
+            // Cap buffer memory (~16 seconds max for narrowband) if continuous noise never yields a frame
+            val maxBufferSamples = SAMPLE_RATE * 16
             if (buffer.size > maxBufferSamples) {
                 buffer = buffer.copyOfRange(buffer.size - maxBufferSamples / 2, buffer.size)
             }
@@ -383,7 +401,7 @@ object UhfAcousticModem {
 
         private fun matchSyncAt(startPos: Int): Boolean {
             for (i in SYNC_SYMBOLS.indices) {
-                val symStart = startPos + i * SYMBOL_SAMPLES
+                val symStart = startPos + i * symSamples
                 val det = detectSymbol(symStart)
                 if (det != SYNC_SYMBOLS[i]) return false
             }
@@ -392,7 +410,7 @@ object UhfAcousticModem {
 
         private fun refineSyncPosition(approxPos: Int, radius: Int): Int {
             val minP = (approxPos - radius).coerceAtLeast(0)
-            val maxP = (approxPos + radius).coerceAtMost(buffer.size - SYNC_SYMBOLS.size * SYMBOL_SAMPLES)
+            val maxP = (approxPos + radius).coerceAtMost(buffer.size - SYNC_SYMBOLS.size * symSamples)
             var bestPos = approxPos
             var bestScore = -1.0
             var p = minP
@@ -401,7 +419,7 @@ object UhfAcousticModem {
                 var allMatched = true
                 for (i in SYNC_SYMBOLS.indices) {
                     val expected = SYNC_SYMBOLS[i]
-                    val mags = goertzelPowers(p + i * SYMBOL_SAMPLES)
+                    val mags = goertzelPowers(p + i * symSamples)
                     var bestIdx = 0
                     var sum = 0.0
                     for (t in 0 until 4) {
@@ -428,11 +446,11 @@ object UhfAcousticModem {
             var pos = startPos
             for (i in 0 until byteCount) {
                 val s0 = detectSymbol(pos)
-                val s1 = detectSymbol(pos + SYMBOL_SAMPLES)
-                val s2 = detectSymbol(pos + SYMBOL_SAMPLES * 2)
-                val s3 = detectSymbol(pos + SYMBOL_SAMPLES * 3)
+                val s1 = detectSymbol(pos + symSamples)
+                val s2 = detectSymbol(pos + symSamples * 2)
+                val s3 = detectSymbol(pos + symSamples * 3)
                 out[i] = ((s0 shl 6) or (s1 shl 4) or (s2 shl 2) or s3).toByte()
-                pos += SYMBOL_SAMPLES * 4
+                pos += symSamples * 4
             }
             return out
         }
@@ -448,7 +466,7 @@ object UhfAcousticModem {
 
         private fun goertzelPowers(startPos: Int): DoubleArray {
             val powers = DoubleArray(4)
-            val end = startPos + SYMBOL_SAMPLES
+            val end = startPos + symSamples
             for (t in 0 until 4) {
                 val c = coeffs[t]
                 var sPrev = 0.0
@@ -467,15 +485,15 @@ object UhfAcousticModem {
         }
 
         private fun updateSignalLevel(chunk: ShortArray, length: Int) {
-            if (length < SYMBOL_SAMPLES) return
-            val offset = length - SYMBOL_SAMPLES
+            if (length < symSamples) return
+            val offset = length - symSamples
             var maxTone = 0.0
             for (t in 0 until 4) {
                 val c = coeffs[t]
                 var sPrev = 0.0
                 var sPrev2 = 0.0
                 var idx = offset
-                val end = offset + SYMBOL_SAMPLES
+                val end = offset + symSamples
                 while (idx < end) {
                     val x = chunk[idx].toDouble() / 32768.0
                     val s = x + c * sPrev - sPrev2
@@ -483,7 +501,7 @@ object UhfAcousticModem {
                     sPrev = s
                     idx++
                 }
-                val mag = sqrt((sPrev2 * sPrev2 + sPrev * sPrev - c * sPrev * sPrev2).coerceAtLeast(0.0)) / (SYMBOL_SAMPLES / 2.0)
+                val mag = sqrt((sPrev2 * sPrev2 + sPrev * sPrev - c * sPrev * sPrev2).coerceAtLeast(0.0)) / (symSamples / 2.0)
                 if (mag > maxTone) maxTone = mag
             }
             // Boost slightly for visual meter clarity and smooth

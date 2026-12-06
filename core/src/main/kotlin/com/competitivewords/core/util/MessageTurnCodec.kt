@@ -3,6 +3,7 @@ package com.competitivewords.core.util
 import com.competitivewords.core.model.*
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
@@ -73,19 +74,49 @@ object MessageTurnCodec {
      *   or Zstd-22 compressed full protobuf when smaller than `CWT2:`.
      * - `CWT2:` raw-deflated protobuf v3 fallback.
      */
+    private const val CRC_ENVELOPE_MAGIC: Byte = 0x5B
+
+    private fun wrapWithCrc32(payload: ByteArray): ByteArray {
+        val crc = CRC32().apply { update(payload) }.value.toInt()
+        val out = ByteArray(1 + 4 + payload.size)
+        out[0] = CRC_ENVELOPE_MAGIC
+        out[1] = ((crc ushr 24) and 0xFF).toByte()
+        out[2] = ((crc ushr 16) and 0xFF).toByte()
+        out[3] = ((crc ushr 8) and 0xFF).toByte()
+        out[4] = (crc and 0xFF).toByte()
+        payload.copyInto(out, 5)
+        return out
+    }
+
+    private fun unwrapAndVerifyCrc32(bytes: ByteArray): ByteArray {
+        if (bytes.size >= 6 && bytes[0] == CRC_ENVELOPE_MAGIC) {
+            val expected = ((bytes[1].toInt() and 0xFF) shl 24) or
+                ((bytes[2].toInt() and 0xFF) shl 16) or
+                ((bytes[3].toInt() and 0xFF) shl 8) or
+                (bytes[4].toInt() and 0xFF)
+            val payload = bytes.copyOfRange(5, bytes.size)
+            val actual = CRC32().apply { update(payload) }.value.toInt()
+            require(actual == expected) { "Corrupted turn packet (checksum mismatch)" }
+            return payload
+        }
+        return bytes
+    }
+
     fun encode(state: MatchState, remainingBagTiles: List<Tile>): String {
         val seededBytes = SeededTurnCodec.tryEncodeCompressedBytes(state, remainingBagTiles)
         if (seededBytes != null) {
-            val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(seededBytes)
+            val framed = wrapWithCrc32(seededBytes)
+            val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(framed)
             return "$PREFIX_V3$b64"
         }
-        // Unseeded fallback: wrap full protobuf with format tag 0x04 and compress with Zstd-22 / Deflate-9
+        // Unseeded fallback: wrap full protobuf with format tag 0x05 and compress with Zstd-22 / Deflate-9
         val proto = encodeProtoBytes(state, remainingBagTiles)
         val tagged = ByteArray(1 + proto.size)
-        tagged[0] = 0x04
+        tagged[0] = 0x05
         proto.copyInto(tagged, 1)
         val zstdSmallest = CompactCompression.compressSmallest(tagged)
-        val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(zstdSmallest)
+        val framed = wrapWithCrc32(zstdSmallest)
+        val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(framed)
         return "$PREFIX_V3$b64"
     }
 
@@ -97,26 +128,27 @@ object MessageTurnCodec {
     }
 
     /**
-     * Compact binary turn bytes for NFC HCE & UHF acoustic packets.
-     * Uses CWT3 shared-seed bit-packed + Zstd-22 whenever [MatchState.bagSeed] is present,
-     * slashing UHF radio burst duration by 5x-10x.
+     * Compact binary turn bytes for NFC HCE, QR, USB & UHF/Narrowband acoustic packets.
+     * Uses CWT3 shared-seed bit-packed + Zstd-22 + CRC-32 whenever [MatchState.bagSeed] is present.
      */
     fun encodeCompressedProtoBytes(state: MatchState, remainingBagTiles: List<Tile>): ByteArray {
         val seeded = SeededTurnCodec.tryEncodeCompressedBytes(state, remainingBagTiles)
         if (seeded != null) {
-            val out = ByteArray(1 + seeded.size)
+            val framed = wrapWithCrc32(seeded)
+            val out = ByteArray(1 + framed.size)
             out[0] = 0x03
-            seeded.copyInto(out, 1)
+            framed.copyInto(out, 1)
             return out
         }
         val proto = encodeProtoBytes(state, remainingBagTiles)
         val tagged = ByteArray(1 + proto.size)
-        tagged[0] = 0x04
+        tagged[0] = 0x05
         proto.copyInto(tagged, 1)
         val best = CompactCompression.compressSmallest(tagged)
-        val out = ByteArray(1 + best.size)
+        val framed = wrapWithCrc32(best)
+        val out = ByteArray(1 + framed.size)
         out[0] = 0x03
-        best.copyInto(out, 1)
+        framed.copyInto(out, 1)
         return out
     }
 
@@ -127,12 +159,13 @@ object MessageTurnCodec {
         return decodeProtoBytes(inflate(compressed))
     }
 
-    private fun decodeV3Bytes(compressed: ByteArray): DecodedTurn {
+    private fun decodeV3Bytes(bytes: ByteArray): DecodedTurn {
+        val compressed = unwrapAndVerifyCrc32(bytes)
         val raw = CompactCompression.decompress(compressed)
         require(raw.isNotEmpty()) { "Empty CWT3 payload" }
         return when (raw[0].toInt() and 0xFF) {
-            3 -> SeededTurnCodec.decodeCompressedBytes(compressed)
-            4 -> decodeProtoBytes(raw.copyOfRange(1, raw.size))
+            3, 6 -> SeededTurnCodec.decodeCompressedBytes(compressed)
+            4, 5 -> decodeProtoBytes(raw.copyOfRange(1, raw.size))
             else -> throw IllegalArgumentException("Unsupported CWT3 inner version: ${raw[0].toInt() and 0xFF}")
         }
     }

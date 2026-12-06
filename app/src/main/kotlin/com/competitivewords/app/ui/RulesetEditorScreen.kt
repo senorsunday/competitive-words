@@ -76,6 +76,7 @@ fun RulesetEditorScreen(
     var triplePalindrome by remember(initial.id) { mutableStateOf(initial.hasOppositeDirections && initial.triplePalindromeWords) }
     var allowStealBlank by remember(initial.id) { mutableStateOf(initial.allowStealBlank) }
     var mysteryBonusSquares by remember(initial.id) { mutableStateOf(initial.mysteryBonusSquares) }
+    var handicapBlankEnabled by remember(initial.id) { mutableStateOf(initial.handicapBlankDeficit > 0) }
     val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
@@ -167,6 +168,7 @@ fun RulesetEditorScreen(
         triplePalindrome = imported.hasOppositeDirections && imported.triplePalindromeWords
         allowStealBlank = imported.allowStealBlank
         mysteryBonusSquares = imported.mysteryBonusSquares
+        handicapBlankEnabled = imported.handicapBlankDeficit > 0
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
         seed = imported.bonusLayout.seed
@@ -234,7 +236,8 @@ fun RulesetEditorScreen(
             doubleBidirectionalWords = hasOppositeDirs && doubleBidirectional,
             triplePalindromeWords = hasOppositeDirs && triplePalindrome,
             allowStealBlank = allowStealBlank,
-            mysteryBonusSquares = mysteryBonusSquares
+            mysteryBonusSquares = mysteryBonusSquares,
+            handicapBlankDeficit = if (handicapBlankEnabled) 50 else 0
         )
     }
 
@@ -691,6 +694,37 @@ fun RulesetEditorScreen(
                             checked = mysteryBonusSquares,
                             onCheckedChange = { mysteryBonusSquares = it },
                             modifier = Modifier.testTag("ruleset_mystery_bonus_switch")
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.ruleset_handicap_blank_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.ruleset_handicap_blank_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = handicapBlankEnabled,
+                            onCheckedChange = { handicapBlankEnabled = it },
+                            modifier = Modifier.testTag("ruleset_handicap_blank_switch")
                         )
                     }
                 }

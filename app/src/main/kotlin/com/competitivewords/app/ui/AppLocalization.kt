@@ -247,6 +247,7 @@ object AppLocalization {
         ConnectionMode.LOCAL_WEB_HOST -> res.getString(R.string.conn_web_browser)
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room)
         ConnectionMode.LAN_WIFI -> res.getString(R.string.conn_home_wifi)
+        ConnectionMode.USB_DIRECT -> res.getString(R.string.usb_direct_label)
         ConnectionMode.INTERNET_WEBRTC -> res.getString(R.string.conn_online_code)
         ConnectionMode.SMS_MMS_RCS -> res.getString(R.string.conn_sms_mms_rcs)
         ConnectionMode.UHF_RADIO -> res.getString(R.string.conn_uhf_radio)
@@ -258,6 +259,7 @@ object AppLocalization {
         ConnectionMode.LOCAL_WEB_HOST -> res.getString(R.string.conn_web_browser_desc)
         ConnectionMode.NEARBY_OFFLINE -> res.getString(R.string.conn_same_room_desc)
         ConnectionMode.LAN_WIFI -> res.getString(R.string.conn_home_wifi_desc)
+        ConnectionMode.USB_DIRECT -> res.getString(R.string.usb_direct_desc)
         ConnectionMode.INTERNET_WEBRTC -> res.getString(R.string.conn_online_code_desc)
         ConnectionMode.SMS_MMS_RCS -> res.getString(R.string.conn_sms_mms_rcs_desc)
         ConnectionMode.UHF_RADIO -> res.getString(R.string.conn_uhf_radio_desc)
@@ -462,22 +464,6 @@ object AppLocalization {
         QuickReactionId.THINKING -> res.getString(R.string.reaction_thinking)
         QuickReactionId.WHOA -> res.getString(R.string.reaction_whoa)
         QuickReactionId.WELL_PLAYED -> res.getString(R.string.reaction_well_played)
-    }
-
-    fun suitEmblemLabel(res: Resources, emblemKey: String): String = when (emblemKey.lowercase(Locale.ROOT)) {
-        "spade" -> res.getString(R.string.suit_emblem_spade)
-        "heart" -> res.getString(R.string.suit_emblem_heart)
-        "diamond" -> res.getString(R.string.suit_emblem_diamond)
-        "club" -> res.getString(R.string.suit_emblem_club)
-        else -> res.getString(R.string.suit_emblem_none)
-    }
-
-    fun suitEmblemDrawableRes(emblemKey: String): Int? = when (emblemKey.lowercase(Locale.ROOT)) {
-        "spade" -> R.drawable.ic_suit_spade
-        "heart" -> R.drawable.ic_suit_heart
-        "diamond" -> R.drawable.ic_suit_diamond
-        "club" -> R.drawable.ic_suit_club
-        else -> null
     }
 
     fun formatClockMillis(ms: Long): String {

@@ -239,4 +239,79 @@ class P2pMatchSessionEndToEndTest {
         assertNull("No protocol errors should occur on Bob", bob.lastError)
         assertNull("No protocol errors should occur on Carol", carol.lastError)
     }
+
+    @Test
+    fun rebindTransportMidMatchPreservesBoardRacksAndMentalPokerKeys() {
+        val bus1 = InMemoryBus()
+        val aliceProf = Ed25519.createProfile("Alice")
+        val bobProf = Ed25519.createProfile("Bob")
+
+        val (aliceLex, checksums) = makeTestLexicon()
+        val (bobLex, _) = makeTestLexicon()
+
+        val alice = P2pMatchSession(aliceProf, bus1.register(aliceProf.publicKeyHex), aliceLex, checksums, SecureRandom())
+        val bob = P2pMatchSession(bobProf, bus1.register(bobProf.publicKeyHex), bobLex, checksums, SecureRandom())
+
+        val lexRef = aliceLex.lexicons.first().ref
+        val ruleset = Ruleset(
+            id = "p2p-rebind-test",
+            name = "P2P Rebind 11x11",
+            boardWidth = 11,
+            boardHeight = 11,
+            topology = BoardTopology(),
+            lexiconRefs = listOf(lexRef),
+            targetTileBagSize = 40,
+            rackSize = 7,
+            minBagSizeForSwap = 3
+        )
+        val seats = listOf(
+            PlayerSeat(0, aliceProf.publicKeyHex, "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, bobProf.publicKeyHex, "Bob", PlayerKind.HUMAN)
+        )
+
+        alice.sendLobbyHello()
+        bob.sendLobbyHello()
+        alice.startMatchAsLobbyCreator("match-rebind-1", ruleset, seats)
+
+        val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        val aliceMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        if (aliceMove is TurnAction.PlayWords) {
+            alice.submitLocalPlayWords(0, aliceMove)
+        } else {
+            alice.submitLocalPass(0)
+        }
+        val scoreBeforeHandoff = alice.state!!.scores
+        val turnBeforeHandoff = alice.state!!.turnNumber
+        val bobRackBeforeHandoff = bob.state!!.racks[1]!!.map { it.id }
+
+        // Simulate disconnect on old transport (e.g., Wi-Fi dropped), then rebind both peers onto a fresh transport bus (e.g., USB Direct)
+        bus1.setPeerConnected(bobProf.publicKeyHex, connected = false)
+        assertEquals(MatchStatus.PAUSED_DISCONNECTED, alice.state!!.status)
+
+        val bus2 = InMemoryBus()
+        val aliceT2 = bus2.register(aliceProf.publicKeyHex)
+        val bobT2 = bus2.register(bobProf.publicKeyHex)
+        alice.rebindTransport(aliceT2)
+        bob.rebindTransport(bobT2)
+
+        assertEquals(MatchStatus.IN_PROGRESS, alice.state!!.status)
+        assertEquals(MatchStatus.IN_PROGRESS, bob.state!!.status)
+        assertEquals(scoreBeforeHandoff, alice.state!!.scores)
+        assertEquals(bobRackBeforeHandoff, bob.state!!.racks[1]!!.map { it.id })
+
+        // Now Bob plays a real move over bus2 -> verifies Mental Poker drawing and board sync continue cleanly across the new transport!
+        val bobMove = AiPlayerEngine.chooseTurn(bob.state!!, 1, bobLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
+        if (bobMove is TurnAction.PlayWords) {
+            bob.submitLocalPlayWords(1, bobMove)
+            assertEquals("Bob's rack must replenish to 7 over new transport", 7, bob.state!!.racks[1]!!.size)
+        } else {
+            bob.submitLocalPass(1)
+        }
+
+        assertEquals(turnBeforeHandoff + 1, alice.state!!.turnNumber)
+        assertEquals(alice.state!!.scores, bob.state!!.scores)
+        assertEquals(0, alice.state!!.activeSeatIndex)
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
 }

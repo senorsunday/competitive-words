@@ -54,8 +54,7 @@ data class AccessibilitySettings(
     val enableHaptics: Boolean = true,
     val enableSoundEffects: Boolean = false,
     val enableTurnNotifications: Boolean = true,
-    val appLanguageCode: String = "", // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
-    val playerSuitEmblem: String = "" // "", "spade", "heart", "diamond", "club"
+    val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
     val isEasyReadActive: Boolean

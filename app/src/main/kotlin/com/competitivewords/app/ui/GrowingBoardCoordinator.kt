@@ -1,8 +1,10 @@
 package com.competitivewords.app.ui
 
+import com.competitivewords.app.data.GrowingBoardStorage
 import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.data.SavedGrowingBoardSummary
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
@@ -13,21 +15,38 @@ import java.util.UUID
 
 /**
  * Coordinates Growing Board sessions cleanly outside [AppViewModel], managing lexicon caching,
- * draft placement validation, human/AI turn resolution, and saving finished runs to Match History
- * so they can be replayed and exported. Strictly excludes tips and coaching.
+ * multi-slot save/resume, Hard Mode decay ticks, single-step undo, draft placement validation,
+ * human/AI turn resolution, and saving finished runs to Match History for full replay & GIF export.
+ * Strictly excludes tips and coaching.
  */
 internal class GrowingBoardCoordinator(
     private val storage: LocalStorageRepository,
     private val lexiconRepo: LexiconPackRepository
 ) {
+    private val slotStorage = GrowingBoardStorage(storage.storageRootDir())
     private var cachedLexicon: CompositeLexicon? = null
     private var cachedLangKey: String? = null
 
     data class StepOutcome(
         val session: GrowingBoardSession,
         val savedHistory: List<MatchHistoryEntry>? = null,
-        val finishedEntry: MatchHistoryEntry? = null
+        val finishedEntry: MatchHistoryEntry? = null,
+        val savedSlots: List<SavedGrowingBoardSummary> = emptyList()
     )
+
+    fun listSavedSlots(): List<SavedGrowingBoardSummary> = slotStorage.listSavedSummaries()
+
+    fun resumeSavedSlot(slotKey: String): GrowingBoardSession? = slotStorage.loadSession(slotKey)
+
+    fun deleteSavedSlot(slotKey: String): List<SavedGrowingBoardSummary> {
+        slotStorage.deleteSlot(slotKey)
+        return slotStorage.listSavedSummaries()
+    }
+
+    fun persistSession(session: GrowingBoardSession): List<SavedGrowingBoardSummary> {
+        slotStorage.saveSession(session)
+        return slotStorage.listSavedSummaries()
+    }
 
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
         val key = ruleset.lexiconRefs.joinToString(",") { it.id }
@@ -50,8 +69,9 @@ internal class GrowingBoardCoordinator(
         playerCount: Int,
         humanCount: Int,
         aiTier: Int,
-        showAllRacks: Boolean
-    ): GrowingBoardSession {
+        showAllRacks: Boolean,
+        hardModeDecay: Boolean = false
+    ): StepOutcome {
         val lex = ensureLexicon(baseRuleset)
         val cleanName = localPlayerName.trim().ifEmpty { "You" }
         val seats = when (mode) {
@@ -78,14 +98,17 @@ internal class GrowingBoardCoordinator(
                 }
             }
         }
-        return GrowingBoardEngine.startSession(
+        val session = GrowingBoardEngine.startSession(
             sessionId = "gb-${UUID.randomUUID().toString().take(8)}",
             mode = mode,
             baseRuleset = baseRuleset,
             seats = seats,
             showAllRacks = showAllRacks,
+            hardModeDecay = hardModeDecay,
             lexicon = lex
         )
+        slotStorage.saveSession(session)
+        return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
     }
 
     fun placeDraft(
@@ -109,6 +132,51 @@ internal class GrowingBoardCoordinator(
         val next = currentDrafts.filterNot { it.coord == coord }
         val preview = evaluatePreview(session, next)
         return next to preview
+    }
+
+    /** Undoes only the most recently placed draft tile and returns the removed placement's Coord. */
+    fun undoLastDraft(
+        session: GrowingBoardSession,
+        currentDrafts: List<DraftPlacement>
+    ): Triple<List<DraftPlacement>, MatchEngine.MovePreviewResult?, Coord?> {
+        if (currentDrafts.isEmpty()) return Triple(emptyList(), null, null)
+        val removed = currentDrafts.last()
+        val next = currentDrafts.dropLast(1)
+        val preview = evaluatePreview(session, next)
+        return Triple(next, preview, removed.coord)
+    }
+
+    /** Ticks Hard Mode decay by 1 second; shifts or recalls any affected draft placements if a ring decays. */
+    fun tickDecaySecond(
+        session: GrowingBoardSession,
+        currentDrafts: List<DraftPlacement>
+    ): Pair<StepOutcome, Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?>> {
+        if (!session.hardModeDecay || session.isFinished) {
+            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to (currentDrafts to null)
+        }
+        val prevWidth = session.sharedSlot().board.width
+        val lex = ensureLexicon(session.ruleset)
+        val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = 1)
+        val newBoard = next.sharedSlot().board
+        val adjustedDrafts = if (newBoard.width < prevWidth && !next.isFinished) {
+            // Shift surviving drafts (-1, -1) and drop any that were sitting on the decayed outer ring
+            currentDrafts.mapNotNull { d ->
+                val nx = d.coord.x - 1
+                val ny = d.coord.y - 1
+                if (nx in 0 until newBoard.width && ny in 0 until newBoard.height) {
+                    d.copy(coord = Coord(nx, ny))
+                } else {
+                    null
+                }
+            }
+        } else if (next.isFinished) {
+            emptyList()
+        } else {
+            currentDrafts
+        }
+        val preview = if (adjustedDrafts.isNotEmpty() && !next.isFinished) evaluatePreview(next, adjustedDrafts) else null
+        val outcome = finalizeIfNeeded(next, persistEveryTick = (newBoard.width < prevWidth || next.decaySecondsRemaining % 5 == 0))
+        return outcome to (adjustedDrafts to preview)
     }
 
     fun submitHumanPlay(
@@ -143,10 +211,10 @@ internal class GrowingBoardCoordinator(
     }
 
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
-        if (session.isFinished) return StepOutcome(session)
+        if (session.isFinished) return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
         if (activeSeat == null || activeSeat.kind != PlayerKind.AI) {
-            return StepOutcome(session)
+            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         }
         val lex = ensureLexicon(session.ruleset)
         val next = GrowingBoardEngine.applyAiTurn(
@@ -168,6 +236,7 @@ internal class GrowingBoardCoordinator(
             GrowingBoardMode.COOPERATIVE -> "Co-op"
             GrowingBoardMode.COMPETITIVE -> "Competitive"
         }
+        val hardTag = if (session.hardModeDecay) " · Hard Decay" else ""
         val namesBySeat = session.seats.associate { it.seatIndex to it.displayName }
         val scoresBySeat = session.scores
         val playRecords = slot.turnHistory.filter { it.action is TurnAction.PlayWords }
@@ -184,9 +253,14 @@ internal class GrowingBoardCoordinator(
                 is TurnAction.Resign -> "#${rec.turnNumber} $actor: Resigned"
             }
         }
+        val endReasonText = when {
+            session.lastDecayEvent?.collapsed == true -> "Board collapsed from decay (${session.voidedTilesCount} tiles lost)"
+            session.hardModeDecay && session.decayRingsLost > 0 -> "No legal moves (${session.decayRingsLost} rings decayed, ${session.voidedTilesCount} tiles lost)"
+            else -> "No legal moves remaining"
+        }
         return MatchHistoryEntry(
             matchId = session.sessionId,
-            rulesetName = "Growing Board ($modeTag)",
+            rulesetName = "Growing Board ($modeTag$hardTag)",
             boardSizeLabel = "${slot.board.width}×${slot.board.height}",
             topologyLabel = slot.board.topology.label,
             completedEpochMs = System.currentTimeMillis(),
@@ -196,7 +270,7 @@ internal class GrowingBoardCoordinator(
             highestWord = bestWord?.word ?: "—",
             highestWordScore = bestWord?.score ?: 0,
             totalTurns = slot.turnHistory.size,
-            endReason = "No legal moves remaining",
+            endReason = endReasonText,
             finalBoard = slot.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
@@ -206,11 +280,20 @@ internal class GrowingBoardCoordinator(
         )
     }
 
-    private fun finalizeIfNeeded(session: GrowingBoardSession): StepOutcome {
-        if (!session.isFinished) return StepOutcome(session)
+    private fun finalizeIfNeeded(session: GrowingBoardSession, persistEveryTick: Boolean = true): StepOutcome {
+        if (!session.isFinished) {
+            if (persistEveryTick) slotStorage.saveSession(session)
+            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+        }
+        slotStorage.deleteSlot(session.slotKey)
         val entry = buildHistoryEntryForSlot(session)
         val updatedHistory = storage.saveMatchHistoryEntry(entry)
-        return StepOutcome(session = session, savedHistory = updatedHistory, finishedEntry = entry)
+        return StepOutcome(
+            session = session,
+            savedHistory = updatedHistory,
+            finishedEntry = entry,
+            savedSlots = slotStorage.listSavedSummaries()
+        )
     }
 
     private fun evaluatePreview(

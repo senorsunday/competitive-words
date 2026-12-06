@@ -66,6 +66,11 @@ fun LobbyScreen(
     var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
     var showNfcJoinDialog by remember { mutableStateOf(false) }
     var showUhfJoinDialog by remember { mutableStateOf(false) }
+    var showQrJoinDisplayDialog by remember { mutableStateOf(false) }
+    var showQrJoinScanDialog by remember { mutableStateOf(false) }
+    var showResumeTransferDialog by remember { mutableStateOf(false) }
+    var showResumeMsgImportDialog by remember { mutableStateOf(false) }
+    var usbHostIpInput by remember { mutableStateOf("") }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -163,6 +168,46 @@ fun LobbyScreen(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showQrJoinDisplayDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("lobby_qr_show_btn")
+                        ) {
+                            Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.qr_join_show_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { showQrJoinScanDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("lobby_qr_scan_btn")
+                        ) {
+                            Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.qr_join_scan_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { showResumeTransferDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("lobby_resume_transfer_btn")
+                    ) {
+                        Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.resume_transfer_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
                     Text(
                         tr(R.string.lobby_how_to_play),
                         style = MaterialTheme.typography.titleSmall,
@@ -174,6 +219,7 @@ fun LobbyScreen(
                         ConnectionMode.LAN_WIFI,
                         ConnectionMode.LOCAL_WEB_HOST,
                         ConnectionMode.NEARBY_OFFLINE,
+                        ConnectionMode.USB_DIRECT,
                         ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
                         ConnectionMode.FIREBASE_CLOUD,
                         ConnectionMode.INTERNET_WEBRTC,
@@ -231,6 +277,7 @@ fun LobbyScreen(
                             ConnectionMode.LAN_WIFI,
                             ConnectionMode.LOCAL_WEB_HOST,
                             ConnectionMode.NEARBY_OFFLINE,
+                            ConnectionMode.USB_DIRECT,
                             ConnectionMode.UHF_RADIO
                         )
                         LobbyCategory.ONLINE -> listOf(
@@ -252,6 +299,7 @@ fun LobbyScreen(
                                     ConnectionMode.LOCAL_WEB_HOST -> AppIcons.Language
                                     ConnectionMode.NEARBY_OFFLINE -> Icons.Default.Phone
                                     ConnectionMode.LAN_WIFI -> AppIcons.SwapHoriz
+                                    ConnectionMode.USB_DIRECT -> AppIcons.SwapHoriz
                                     ConnectionMode.INTERNET_WEBRTC -> Icons.Default.Share
                                     ConnectionMode.SMS_MMS_RCS -> Icons.Default.Email
                                     ConnectionMode.UHF_RADIO -> AppIcons.Sensors
@@ -261,6 +309,7 @@ fun LobbyScreen(
                                     ConnectionMode.LAN_WIFI -> tr(R.string.lobby_tag_same_wifi)
                                     ConnectionMode.LOCAL_WEB_HOST -> tr(R.string.lobby_tag_web_browser)
                                     ConnectionMode.NEARBY_OFFLINE -> tr(R.string.lobby_tag_no_internet)
+                                    ConnectionMode.USB_DIRECT -> tr(R.string.lobby_tag_no_internet)
                                     ConnectionMode.FIREBASE_CLOUD -> tr(R.string.lobby_tag_cloud_account)
                                     ConnectionMode.INTERNET_WEBRTC -> tr(R.string.lobby_tag_no_account_live)
                                     ConnectionMode.SMS_MMS_RCS -> tr(R.string.lobby_tag_sms_rcs)
@@ -499,6 +548,78 @@ fun LobbyScreen(
                         ConnectionMode.LAN_WIFI -> {
                             Button(onClick = { viewModel.startLanHost() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.lan_host_game)) }
                         }
+                        ConnectionMode.USB_DIRECT -> {
+                            ElevatedCard(
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = tr(R.string.usb_direct_label),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = tr(R.string.usb_direct_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        onClick = { viewModel.startUsbDirectHost() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_usb_host_btn")
+                                    ) {
+                                        Text(tr(R.string.usb_direct_host_btn))
+                                    }
+                                    if (uiState.usbDirectIp.isNotBlank()) {
+                                        Text(
+                                            text = "${uiState.usbDirectIp}:${com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (uiState.usbDirectStatus.isNotBlank()) {
+                                        Text(
+                                            text = uiState.usbDirectStatus,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = usbHostIpInput,
+                                            onValueChange = { usbHostIpInput = it },
+                                            label = { Text(tr(R.string.usb_direct_ip_hint)) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilledTonalButton(
+                                            onClick = { viewModel.joinUsbDirectHost(usbHostIpInput) },
+                                            enabled = usbHostIpInput.isNotBlank(),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("lobby_usb_connect_btn")
+                                        ) {
+                                            Text(tr(R.string.usb_direct_connect_btn))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         ConnectionMode.INTERNET_WEBRTC -> {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = { viewModel.startInternetRoomCodeHost() }, modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text(tr(R.string.online_create_code)) }
@@ -671,21 +792,32 @@ fun LobbyScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Row(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+                                                onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) },
+                                                label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            FilterChip(
+                                                selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+                                                onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK) },
+                                                label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                         FilterChip(
-                                            selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
-                                            onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) },
-                                            label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        FilterChip(
-                                            selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
-                                            onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK) },
-                                            label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            modifier = Modifier.weight(1f)
+                                            selected = uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE,
+                                            onClick = { viewModel.setUhfBand(com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE) },
+                                            label = { Text(tr(R.string.uhf_band_narrowband), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                     OutlinedButton(
@@ -755,10 +887,70 @@ fun LobbyScreen(
                         )
                     }
 
+                    if (showQrJoinDisplayDialog) {
+                        val invite = remember(
+                            uiState.connectionMode,
+                            uiState.activeFirebaseRoom?.roomCode,
+                            uiState.roomCode,
+                            uiState.webHostUrls,
+                            uiState.usbDirectIp,
+                            uiState.activeRuleset,
+                            uiState.uhfBand
+                        ) { viewModel.buildJoinInviteForCurrentLobby() }
+                        val qrPayload = remember(invite) {
+                            com.competitivewords.core.util.JoinInviteCodec.encode(invite)
+                        }
+                        QrCodeDisplayDialog(
+                            title = tr(R.string.qr_join_dialog_title),
+                            subtitle = tr(R.string.qr_join_dialog_subtitle),
+                            payload = qrPayload,
+                            onScanAnother = {
+                                showQrJoinDisplayDialog = false
+                                showQrJoinScanDialog = true
+                            },
+                            onDismiss = { showQrJoinDisplayDialog = false }
+                        )
+                    }
+
+                    if (showQrJoinScanDialog) {
+                        QrScannerDialog(
+                            title = tr(R.string.qr_scan_dialog_title),
+                            subtitle = tr(R.string.qr_scan_dialog_subtitle),
+                            onScanned = { scanned ->
+                                showQrJoinScanDialog = false
+                                val route = viewModel.applyJoinInvitePayload(scanned)
+                                if (route == "match") onMatchStarted()
+                            },
+                            onDismiss = { showQrJoinScanDialog = false }
+                        )
+                    }
+
+                    if (showResumeTransferDialog) {
+                        ResumeFromTransferDialog(
+                            onPickNfc = { showNfcJoinDialog = true },
+                            onPickAudio = { showUhfJoinDialog = true },
+                            onPickQr = { showQrJoinScanDialog = true },
+                            onPickMessageCode = { showResumeMsgImportDialog = true },
+                            onDismiss = { showResumeTransferDialog = false }
+                        )
+                    }
+
+                    if (showResumeMsgImportDialog) {
+                        MessageTurnImportDialog(
+                            onImport = { raw ->
+                                val ok = viewModel.importMessageTurn(raw)
+                                if (ok) onMatchStarted()
+                                ok
+                            },
+                            onDismiss = { showResumeMsgImportDialog = false }
+                        )
+                    }
+
                     if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {
                     val isSameRoomMode = uiState.connectionMode == ConnectionMode.LAN_WIFI ||
                         uiState.connectionMode == ConnectionMode.LOCAL_WEB_HOST ||
                         uiState.connectionMode == ConnectionMode.NEARBY_OFFLINE ||
+                        uiState.connectionMode == ConnectionMode.USB_DIRECT ||
                         uiState.connectionMode == ConnectionMode.UHF_RADIO
                     val isRemoteMode = uiState.connectionMode == ConnectionMode.INTERNET_WEBRTC ||
                         uiState.connectionMode == ConnectionMode.SMS_MMS_RCS

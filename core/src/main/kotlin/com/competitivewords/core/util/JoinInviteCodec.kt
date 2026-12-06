@@ -2,6 +2,7 @@ package com.competitivewords.core.util
 
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
@@ -23,7 +24,9 @@ object JoinInviteCodec {
         LAN_WIFI,
         INTERNET_WEBRTC,
         SMS_MMS_RCS,
-        UHF_RADIO
+        UHF_RADIO,
+        USB_DIRECT,
+        QR_CODE
     }
 
     data class JoinInvite(
@@ -106,19 +109,46 @@ object JoinInviteCodec {
         )
     }
 
+    private const val CRC_FRAMED_MAGIC: Byte = 0x5A
+
     fun encode(invite: JoinInvite): String {
         val raw = encodeBytes(invite)
-        val compressed = deflateRaw(raw)
-        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
+        val compressed = CompactCompression.compressSmallest(raw)
+        val crc = computeCrc32(raw)
+        val framed = ByteArray(1 + 4 + compressed.size)
+        framed[0] = CRC_FRAMED_MAGIC
+        framed[1] = ((crc ushr 24) and 0xFF).toByte()
+        framed[2] = ((crc ushr 16) and 0xFF).toByte()
+        framed[3] = ((crc ushr 8) and 0xFF).toByte()
+        framed[4] = (crc and 0xFF).toByte()
+        compressed.copyInto(framed, 5)
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(framed)
         return "$PREFIX$encoded"
     }
 
     fun decode(rawInput: String): JoinInvite {
         val token = extractCode(rawInput.trim())
             ?: throw IllegalArgumentException("Missing $PREFIX join invite code")
-        val compressed = Base64.getUrlDecoder().decode(token.removePrefix(PREFIX))
-        val raw = inflateRaw(compressed)
+        val payload = Base64.getUrlDecoder().decode(token.removePrefix(PREFIX))
+        val raw = if (payload.size >= 6 && payload[0] == CRC_FRAMED_MAGIC) {
+            val expectedCrc = ((payload[1].toInt() and 0xFF) shl 24) or
+                ((payload[2].toInt() and 0xFF) shl 16) or
+                ((payload[3].toInt() and 0xFF) shl 8) or
+                (payload[4].toInt() and 0xFF)
+            val decompressed = CompactCompression.decompress(payload.copyOfRange(5, payload.size))
+            val actualCrc = computeCrc32(decompressed)
+            require(actualCrc == expectedCrc) { "Corrupted join invite (checksum mismatch)" }
+            decompressed
+        } else {
+            inflateRaw(payload)
+        }
         return decodeBytes(raw)
+    }
+
+    private fun computeCrc32(data: ByteArray): Int {
+        val crc = CRC32()
+        crc.update(data)
+        return crc.value.toInt()
     }
 
     private fun deflateRaw(input: ByteArray): ByteArray {

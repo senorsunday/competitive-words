@@ -229,11 +229,6 @@ fun NfcJoinAndHandoffDialog(
                                 tr(instructionRes),
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Text(
-                                tr(R.string.nfc_payload_size_hint, outboundPayloadText.length),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
 
@@ -352,31 +347,47 @@ fun UhfJoinDialog(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+                            onClick = {
+                                if (status.isListening) transceiver.stopListening()
+                                onSelectBand(UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
+                            },
+                            label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("uhf_band_ultrasonic_chip")
+                        )
+                        FilterChip(
+                            selected = selectedBand == UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+                            onClick = {
+                                if (status.isListening) transceiver.stopListening()
+                                onSelectBand(UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK)
+                            },
+                            label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("uhf_band_audible_chip")
+                        )
+                    }
                     FilterChip(
-                        selected = selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+                        selected = selectedBand == UhfAcousticModem.UhfBand.NARROWBAND_VOICE,
                         onClick = {
                             if (status.isListening) transceiver.stopListening()
-                            onSelectBand(UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
+                            onSelectBand(UhfAcousticModem.UhfBand.NARROWBAND_VOICE)
                         },
-                        label = { Text(tr(R.string.uhf_band_ultrasonic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(tr(R.string.uhf_band_narrowband), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("uhf_band_ultrasonic_chip")
-                    )
-                    FilterChip(
-                        selected = selectedBand == UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
-                        onClick = {
-                            if (status.isListening) transceiver.stopListening()
-                            onSelectBand(UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK)
-                        },
-                        label = { Text(tr(R.string.uhf_band_audible), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("uhf_band_audible_chip")
+                            .fillMaxWidth()
+                            .testTag("uhf_band_narrowband_chip")
                     )
                 }
 
@@ -450,6 +461,13 @@ fun UhfJoinDialog(
                                 .fillMaxWidth()
                                 .height(6.dp)
                         )
+                        if (status.crcErrors > 0) {
+                            Text(
+                                text = "CRC check retries: ${status.crcErrors}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                 }
 
@@ -492,6 +510,7 @@ fun UhfMatchTransceiverBar(
     onExportTurnBytes: () -> ByteArray?,
     onImportTurnBytes: (ByteArray) -> Boolean,
     onOpenNfcHandoff: () -> Unit,
+    onOpenQrTurn: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -569,13 +588,14 @@ fun UhfMatchTransceiverBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     val subtitle = inlineNote ?: if (status.isTransmitting) {
-                        tr(R.string.uhf_transmitting_chunk, status.transmitChunkIndex, status.transmitChunkTotal.coerceAtLeast(1))
+                        val base = tr(R.string.uhf_transmitting_chunk, status.transmitChunkIndex, status.transmitChunkTotal.coerceAtLeast(1))
+                        if (status.retryAttempt > 1) "$base (#${status.retryAttempt})" else base
                     } else if (status.isListening && status.chunksExpected > 1) {
                         tr(R.string.uhf_receiving_chunks, status.chunksReceived, status.chunksExpected)
-                    } else if (selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) {
-                        tr(R.string.uhf_band_ultrasonic)
-                    } else {
-                        tr(R.string.uhf_band_audible)
+                    } else when (selectedBand) {
+                        UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC -> tr(R.string.uhf_band_ultrasonic)
+                        UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK -> tr(R.string.uhf_band_audible)
+                        UhfAcousticModem.UhfBand.NARROWBAND_VOICE -> tr(R.string.uhf_band_narrowband)
                     }
                     Text(
                         text = subtitle,
@@ -597,7 +617,11 @@ fun UhfMatchTransceiverBar(
                         .testTag("match_uhf_band_toggle_btn")
                 ) {
                     Text(
-                        text = if (selectedBand == UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) "18k" else "3k",
+                        text = when (selectedBand) {
+                            UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC -> "18k"
+                            UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK -> "3k"
+                            UhfAcousticModem.UhfBand.NARROWBAND_VOICE -> tr(R.string.uhf_band_narrowband_short)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -660,6 +684,21 @@ fun UhfMatchTransceiverBar(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                if (onOpenQrTurn != null) {
+                    IconButton(
+                        onClick = onOpenQrTurn,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("match_uhf_qr_btn")
+                    ) {
+                        Icon(
+                            AppIcons.QrCode,
+                            contentDescription = tr(R.string.qr_turn_show_btn),
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             if (status.isListening) {
@@ -673,3 +712,99 @@ fun UhfMatchTransceiverBar(
         }
     }
 }
+
+/**
+ * Unified Resume-from-Transfer dialog supporting NFC, UHF / Narrowband Phone Call audio,
+ * QR Code scan, and SMS/MMS/RCS message code — clearly noting that resumed transfers are unrated (No Elo).
+ */
+@Composable
+fun ResumeFromTransferDialog(
+    onPickNfc: () -> Unit,
+    onPickAudio: () -> Unit,
+    onPickQr: () -> Unit,
+    onPickMessageCode: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(AppIcons.SwapHoriz, contentDescription = null) },
+        title = { Text(tr(R.string.resume_transfer_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = tr(R.string.resume_transfer_no_elo_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onPickNfc()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("resume_via_nfc_btn")
+                ) {
+                    Icon(AppIcons.Nfc, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.resume_transfer_nfc_btn))
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onPickAudio()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("resume_via_audio_btn")
+                ) {
+                    Icon(AppIcons.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.resume_transfer_audio_btn))
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onPickQr()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("resume_via_qr_btn")
+                ) {
+                    Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.resume_transfer_qr_btn))
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onPickMessageCode()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("resume_via_msg_btn")
+                ) {
+                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.resume_transfer_msg_btn))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+

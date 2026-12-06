@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import com.competitivewords.app.data.WordDefinitionRepository
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -258,6 +259,57 @@ fun WordLookupAndPracticeScreen(
                                             Icon(
                                                 imageVector = if (isSaved) AppIcons.Bookmark else AppIcons.BookmarkBorder,
                                                 contentDescription = tr(if (isSaved) R.string.wordbank_saved_badge else R.string.wordbank_save_btn)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (lr.isExactMatch) {
+                                val lookupLang = lexicons.firstOrNull { it.id == selectedLexId }?.languageCode ?: "en"
+                                var definition by remember(lr.normalizedQuery, lookupLang) {
+                                    mutableStateOf(WordDefinitionRepository.lookupOffline(lr.normalizedQuery))
+                                }
+                                var loadingDef by remember(lr.normalizedQuery, lookupLang) { mutableStateOf(true) }
+                                LaunchedEffect(lr.normalizedQuery, lookupLang) {
+                                    loadingDef = true
+                                    val fetched = WordDefinitionRepository.lookup(lr.normalizedQuery, lookupLang)
+                                    if (fetched != null) definition = fetched
+                                    loadingDef = false
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("lookup_word_definition")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val def = definition
+                                        when {
+                                            def != null -> {
+                                                Text(
+                                                    text = "${def.partOfSpeech} • ${def.definition}",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                                Text(
+                                                    text = tr(R.string.word_definition_license_source, def.licenseAttribution),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            loadingDef -> Text(
+                                                text = tr(R.string.word_definition_loading),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            else -> Text(
+                                                text = tr(R.string.word_definition_unavailable),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }

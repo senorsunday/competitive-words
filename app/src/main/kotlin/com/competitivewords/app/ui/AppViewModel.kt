@@ -74,7 +74,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
-enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, INTERNET_WEBRTC, SMS_MMS_RCS, UHF_RADIO }
+enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, USB_DIRECT, INTERNET_WEBRTC, SMS_MMS_RCS, UHF_RADIO }
 
 data class DraftPlacement(
     val coord: Coord,
@@ -153,6 +153,7 @@ data class AppUiState(
     val growingBoardDrafts: List<DraftPlacement> = emptyList(),
     val growingBoardPreview: MatchEngine.MovePreviewResult? = null,
     val growingBoardBusy: Boolean = false,
+    val savedGrowingBoardSlots: List<com.competitivewords.app.data.SavedGrowingBoardSummary> = emptyList(),
     val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
     val dailyPuzzleLoading: Boolean = false,
     val dailyPuzzleDrafts: List<DraftPlacement> = emptyList(),
@@ -181,7 +182,10 @@ data class AppUiState(
     val cloudBackupError: String? = null,
     val showGuestUpgradeSyncPrompt: Boolean = false,
     val uhfBand: com.competitivewords.core.util.UhfAcousticModem.UhfBand =
-        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
+        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC,
+    val usbDirectIp: String = "",
+    val usbDirectStatus: String = "",
+    val activeLanHostDisplay: String = ""
 )
 
 class AppViewModel(
@@ -235,6 +239,7 @@ class AppViewModel(
             activeRuleset = defaultRuleset,
             installedLexicons = initialLexicons,
             matchHistory = storage.loadHistory(),
+            savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
             stats = storage.computeStats(initialProfile.publicKeyHex),
             networkSettings = storage.loadNetworkSettings(),
             connectionMode = if (authenticatedUid.isNotBlank()) ConnectionMode.FIREBASE_CLOUD else ConnectionMode.PASS_AND_PLAY,
@@ -268,8 +273,11 @@ class AppViewModel(
     @Volatile private var lastHandledTurnCode: String? = null
     @Volatile private var latestWebCommentary: AiCommentaryMessage? = null
     private var p2pSession: P2pMatchSession? = null
+    private var reliableWrapper: com.competitivewords.core.protocol.ReliablePeerTransport? = null
+    private var liveTurnRelayTransport: com.competitivewords.core.protocol.ReliablePeerTransport? = null
     private var nearbyTransport: NearbyConnectionsTransport? = null
     private var lanTransport: LanSocketTransport? = null
+    private var usbDirectTransport: com.competitivewords.app.network.UsbDirectTransport? = null
     private var activeLanHostPort: Int = 0
     private var remoteTransport: RemoteRelayTransport? = null
     private var clockTickerJob: Job? = null
@@ -1061,7 +1069,11 @@ class AppViewModel(
         transport.startHosting(
             onStarted = { port ->
                 activeLanHostPort = port
-                postStatus(res().getString(R.string.status_lan_hosting, port))
+                val ip = resolveLocalIpv4Address() ?: "127.0.0.1"
+                _uiState.value = _uiState.value.copy(
+                    activeLanHostDisplay = "$ip:$port",
+                    statusMessage = res().getString(R.string.status_lan_hosting, port)
+                )
             },
             onError = { postStatus(it) }
         )
@@ -1076,6 +1088,48 @@ class AppViewModel(
         attachP2pSession(transport)
         transport.connectToHost(host, port) { postStatus(it) }
         postStatus(res().getString(R.string.status_lan_connecting, "$host:$port"))
+    }
+
+    fun startUsbDirectHost(port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
+        val profile = _uiState.value.profile
+        usbDirectTransport?.stop()
+        val transport = com.competitivewords.app.network.UsbDirectTransport(
+            context = getApplication(),
+            localPeerId = profile.publicKeyHex,
+            displayName = profile.displayName,
+            onStatusUpdate = { msg ->
+                _uiState.value = _uiState.value.copy(usbDirectStatus = msg, statusMessage = msg)
+            }
+        )
+        usbDirectTransport = transport
+        attachP2pSession(transport)
+        val detectedIp = transport.detectUsbInterfaceIp() ?: resolveLocalIpv4Address().orEmpty()
+        _uiState.value = _uiState.value.copy(usbDirectIp = detectedIp)
+        runCatching { transport.startHost(port) }
+            .onFailure { err ->
+                val msg = err.message ?: "USB host error"
+                _uiState.value = _uiState.value.copy(usbDirectStatus = msg, statusMessage = msg)
+            }
+    }
+
+    fun joinUsbDirectHost(
+        hostIp: String,
+        port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
+    ) {
+        if (hostIp.isBlank()) return
+        val profile = _uiState.value.profile
+        usbDirectTransport?.stop()
+        val transport = com.competitivewords.app.network.UsbDirectTransport(
+            context = getApplication(),
+            localPeerId = profile.publicKeyHex,
+            displayName = profile.displayName,
+            onStatusUpdate = { msg ->
+                _uiState.value = _uiState.value.copy(usbDirectStatus = msg, statusMessage = msg)
+            }
+        )
+        usbDirectTransport = transport
+        attachP2pSession(transport)
+        transport.connectToHost(hostIp.trim(), port)
     }
 
     fun startInternetRoomCodeHost() {
@@ -1577,9 +1631,56 @@ class AppViewModel(
             ruleset.wordOverrides
         )
         activeLexicon = lex
+        val reliableTransport = com.competitivewords.core.protocol.ReliablePeerTransport(
+            delegate = transport,
+            encodePayload = com.competitivewords.app.network.WireCodec::encode,
+            decodePayload = com.competitivewords.app.network.WireCodec::decode
+        )
+
+        // Case 1: Active live Mental Poker P2P match -> rebind transport seamlessly in-place!
+        val existingP2p = p2pSession
+        if (existingP2p?.state != null) {
+            reliableWrapper?.shutdown()
+            reliableWrapper = reliableTransport
+            existingP2p.rebindTransport(reliableTransport)
+            return
+        }
+
+        // Case 2: Active local / cloud / turn-transfer match -> attach live TurnStateSync relay!
+        val currentMatch = _uiState.value.activeMatch
+        if (currentMatch != null && currentMatch.status != MatchStatus.FINISHED) {
+            liveTurnRelayTransport?.shutdown()
+            liveTurnRelayTransport = reliableTransport
+            reliableTransport.setMessageListener { _, msg ->
+                if (msg is com.competitivewords.core.protocol.PeerMessage.TurnStateSync) {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        val active = _uiState.value.activeMatch
+                        if (active == null || msg.turnNumber > active.turnNumber || msg.matchId != active.matchId) {
+                            val decoded = runCatching {
+                                com.competitivewords.core.util.MessageTurnCodec.decode(msg.encodedTurnCode)
+                            }.getOrNull()
+                            if (decoded != null) {
+                                applyDecodedTurnPacket(decoded, _uiState.value.connectionMode)
+                            }
+                        }
+                    }
+                }
+            }
+            reliableTransport.setConnectionListener { _, connected ->
+                if (connected) {
+                    broadcastLiveTurnStateSync()
+                }
+            }
+            broadcastLiveTurnStateSync()
+            return
+        }
+
+        // Case 3: Lobby setup -> create a fresh P2pMatchSession
+        reliableWrapper?.shutdown()
+        reliableWrapper = reliableTransport
         val session = P2pMatchSession(
             profile = _uiState.value.profile,
-            transport = transport,
+            transport = reliableTransport,
             lexicon = lex,
             localLexiconChecksums = lexiconRepo.installedChecksums()
         )
@@ -1826,6 +1927,7 @@ class AppViewModel(
                 val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
                     mode == ConnectionMode.LOCAL_WEB_HOST ||
                     mode == ConnectionMode.NEARBY_OFFLINE ||
+                    mode == ConnectionMode.USB_DIRECT ||
                     mode == ConnectionMode.UHF_RADIO
                 postStatus(
                     res().getString(
@@ -3005,6 +3107,127 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Requests switching a human player between This Device / Same Room / Remote mid-match.
+     * Enforces at least 1 human player on This Device, freezes Elo, and requires approval
+     * (with veto right) from any Remote / Same Room human players when present.
+     */
+    fun proposeMidMatchSeatScopeChange(targetSeatIndex: Int, newScope: SeatControlScope) {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            val targetSeat = match.seats.getOrNull(targetSeatIndex) ?: return
+            if (targetSeat.kind != PlayerKind.HUMAN) return
+
+            val simulatedSeats = match.seats.map { seat ->
+                if (seat.seatIndex == targetSeatIndex) seat.copy(controlScope = newScope) else seat
+            }
+            val remainingLocalHumans = simulatedSeats.count {
+                it.kind == PlayerKind.HUMAN && it.controlScope == SeatControlScope.THIS_DEVICE
+            }
+            if (remainingLocalHumans < 1) {
+                postStatus(res().getString(R.string.seat_switch_min_one_local_error))
+                return
+            }
+
+            val proposerSeat = match.seats.firstOrNull {
+                it.kind == PlayerKind.HUMAN && it.controlScope == SeatControlScope.THIS_DEVICE
+            }?.seatIndex ?: 0
+            val proposalId = UUID.randomUUID().toString()
+
+            if (p2pSession?.state != null) {
+                p2pSession?.proposeMidMatchSeatScopeChange(
+                    proposalId = proposalId,
+                    targetSeatIndex = targetSeatIndex,
+                    newScope = newScope,
+                    proposerSeatIndex = proposerSeat
+                )
+                postStatus(res().getString(R.string.seat_switch_proposal_sent))
+                return
+            }
+
+            // Local/async match: if another human is Remote or Same Room, create a pending proposal they can veto!
+            val otherNonLocalHumans = match.seats.filter {
+                it.kind == PlayerKind.HUMAN &&
+                    it.seatIndex != proposerSeat &&
+                    it.controlScope != SeatControlScope.THIS_DEVICE
+            }
+            if (otherNonLocalHumans.isEmpty()) {
+                val updated = MatchEngine.applySeatScopeChange(match, targetSeatIndex, newScope)
+                _uiState.value = _uiState.value.copy(
+                    activeMatch = updated,
+                    statusMessage = res().getString(R.string.seat_switch_applied_elo_frozen, targetSeat.displayName)
+                )
+                persistCurrentMatch(updated)
+                bumpWebStateVersion()
+            } else {
+                val proposal = SeatChangeProposal(
+                    proposalId = proposalId,
+                    targetSeatIndex = targetSeatIndex,
+                    newScope = newScope,
+                    proposerSeatIndex = proposerSeat,
+                    approvedBySeats = setOf(proposerSeat)
+                )
+                val updated = match.copy(pendingSeatChangeProposal = proposal)
+                _uiState.value = _uiState.value.copy(
+                    activeMatch = updated,
+                    statusMessage = res().getString(R.string.seat_switch_proposal_sent)
+                )
+                persistCurrentMatch(updated)
+                bumpWebStateVersion()
+            }
+        }
+    }
+
+    fun voteOnSeatScopeChange(approve: Boolean, voterSeatIndex: Int? = null) {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            val proposal = match.pendingSeatChangeProposal ?: return
+            val voter = voterSeatIndex
+                ?: localRemoteSeatByMatchId[match.matchId]
+                ?: match.seats.firstOrNull {
+                    it.kind == PlayerKind.HUMAN && it.controlScope != SeatControlScope.THIS_DEVICE
+                }?.seatIndex
+                ?: 0
+
+            if (p2pSession?.state != null) {
+                p2pSession?.voteOnSeatScopeChange(proposal.proposalId, voter, approve)
+                return
+            }
+
+            if (!approve) {
+                val vetoed = match.copy(
+                    pendingSeatChangeProposal = proposal.copy(vetoedBySeat = voter)
+                )
+                val vetoerName = match.seats.getOrNull(voter)?.displayName ?: "Player"
+                _uiState.value = _uiState.value.copy(
+                    activeMatch = vetoed,
+                    statusMessage = res().getString(R.string.seat_switch_vetoed_status, vetoerName)
+                )
+                persistCurrentMatch(vetoed)
+                bumpWebStateVersion()
+            } else {
+                val updated = MatchEngine.applySeatScopeChange(match, proposal.targetSeatIndex, proposal.newScope)
+                val targetName = match.seats.getOrNull(proposal.targetSeatIndex)?.displayName ?: "Player"
+                _uiState.value = _uiState.value.copy(
+                    activeMatch = updated,
+                    statusMessage = res().getString(R.string.seat_switch_applied_elo_frozen, targetName)
+                )
+                persistCurrentMatch(updated)
+                bumpWebStateVersion()
+            }
+        }
+    }
+
+    fun dismissSeatScopeProposal() {
+        synchronized(hostStateLock) {
+            val match = _uiState.value.activeMatch ?: return
+            if (match.pendingSeatChangeProposal == null) return
+            val updated = match.copy(pendingSeatChangeProposal = null)
+            _uiState.value = _uiState.value.copy(activeMatch = updated)
+            persistCurrentMatch(updated)
+        }
+    }
+
     fun dismissHandoffScreen() {
         _uiState.value = _uiState.value.copy(handoffSeatName = null)
     }
@@ -3044,6 +3267,7 @@ class AppViewModel(
             handoffSeatName = if (showHandoff) updated.activePlayerSeat.displayName else null
         )
         bumpWebStateVersion()
+        broadcastLiveTurnStateSync()
         val activeFbRoom = _uiState.value.activeFirebaseRoom
         if (isCloudAsync && activeFbRoom != null) {
             firebaseCoordinator.publishCloudMatchState(
@@ -3570,49 +3794,88 @@ class AppViewModel(
         playerCount: Int = 2,
         humanCount: Int = 1,
         aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
-        showAllRacks: Boolean = false
+        showAllRacks: Boolean = false,
+        hardModeDecay: Boolean = false
     ) {
         if (_uiState.value.growingBoardBusy) return
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
+        // Persist any currently open Growing Board session into its own slot before starting a new type
+        _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
+            growingBoardCoordinator.persistSession(current)
+        }
         _uiState.value = _uiState.value.copy(
             growingBoardBusy = true,
             growingBoardDrafts = emptyList(),
             growingBoardPreview = null
         )
         viewModelScope.launch(Dispatchers.Default) {
-            val session = growingBoardCoordinator.startSession(
+            val outcome = growingBoardCoordinator.startSession(
                 mode = mode,
                 baseRuleset = ruleset,
                 localPlayerName = localName,
                 playerCount = playerCount,
                 humanCount = humanCount,
                 aiTier = aiTier,
-                showAllRacks = showAllRacks
+                showAllRacks = showAllRacks,
+                hardModeDecay = hardModeDecay
             )
             _uiState.value = _uiState.value.copy(
-                growingBoardSession = session,
+                growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
-                growingBoardBusy = false
+                growingBoardBusy = false,
+                savedGrowingBoardSlots = outcome.savedSlots
             )
         }
     }
 
+    fun resumeGrowingBoardSlot(slotKey: String) {
+        if (_uiState.value.growingBoardBusy) return
+        _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
+            growingBoardCoordinator.persistSession(current)
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val loaded = growingBoardCoordinator.resumeSavedSlot(slotKey)
+            val slots = growingBoardCoordinator.listSavedSlots()
+            _uiState.value = _uiState.value.copy(
+                growingBoardSession = loaded,
+                growingBoardDrafts = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false,
+                savedGrowingBoardSlots = slots
+            )
+        }
+    }
+
+    fun deleteGrowingBoardSlot(slotKey: String) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val slots = growingBoardCoordinator.deleteSavedSlot(slotKey)
+            _uiState.value = _uiState.value.copy(savedGrowingBoardSlots = slots)
+        }
+    }
+
     fun clearGrowingBoardSession() {
+        val current = _uiState.value.growingBoardSession
+        val updatedSlots = if (current != null && !current.isFinished) {
+            growingBoardCoordinator.persistSession(current)
+        } else {
+            growingBoardCoordinator.listSavedSlots()
+        }
         _uiState.value = _uiState.value.copy(
             growingBoardSession = null,
             growingBoardDrafts = emptyList(),
             growingBoardPreview = null,
-            growingBoardBusy = false
+            growingBoardBusy = false,
+            savedGrowingBoardSlots = updatedSlots
         )
     }
 
     fun toggleGrowingBoardShowAllRacks() {
         val session = _uiState.value.growingBoardSession ?: return
-        _uiState.value = _uiState.value.copy(
-            growingBoardSession = com.competitivewords.core.engine.GrowingBoardEngine.toggleShowAllRacks(session)
-        )
+        val toggled = com.competitivewords.core.engine.GrowingBoardEngine.toggleShowAllRacks(session)
+        growingBoardCoordinator.persistSession(toggled)
+        _uiState.value = _uiState.value.copy(growingBoardSession = toggled)
     }
 
     fun placeGrowingBoardDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
@@ -3645,11 +3908,43 @@ class AppViewModel(
         )
     }
 
+    /** Undoes only the last placed draft tile and returns its coordinate so the cursor resets cleanly. */
+    fun undoLastGrowingBoardDraft(): Coord? {
+        val session = _uiState.value.growingBoardSession ?: return null
+        if (session.isFinished || _uiState.value.growingBoardBusy) return null
+        val (nextDrafts, preview, removedCoord) = growingBoardCoordinator.undoLastDraft(
+            session = session,
+            currentDrafts = _uiState.value.growingBoardDrafts
+        )
+        _uiState.value = _uiState.value.copy(
+            growingBoardDrafts = nextDrafts,
+            growingBoardPreview = preview
+        )
+        return removedCoord
+    }
+
     fun recallGrowingBoardDrafts() {
         _uiState.value = _uiState.value.copy(
             growingBoardDrafts = emptyList(),
             growingBoardPreview = null
         )
+    }
+
+    /** Advances Hard Mode Decaying Board timer by 1 second during an active turn. */
+    fun tickGrowingBoardDecay() {
+        val session = _uiState.value.growingBoardSession ?: return
+        if (!session.hardModeDecay || session.isFinished || _uiState.value.growingBoardBusy) return
+        val drafts = _uiState.value.growingBoardDrafts
+        viewModelScope.launch(Dispatchers.Default) {
+            val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(session, drafts)
+            _uiState.value = _uiState.value.copy(
+                growingBoardSession = outcome.session,
+                growingBoardDrafts = draftUpdate.first,
+                growingBoardPreview = draftUpdate.second,
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                savedGrowingBoardSlots = outcome.savedSlots
+            )
+        }
     }
 
     fun submitGrowingBoardPlay() {
@@ -3671,7 +3966,8 @@ class AppViewModel(
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                savedGrowingBoardSlots = outcome.savedSlots
             )
         }
     }
@@ -3691,7 +3987,8 @@ class AppViewModel(
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                savedGrowingBoardSlots = outcome.savedSlots
             )
         }
     }
@@ -3709,7 +4006,8 @@ class AppViewModel(
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                savedGrowingBoardSlots = outcome.savedSlots
             )
         }
     }
@@ -4210,8 +4508,11 @@ class AppViewModel(
     fun exportActiveMatchMessageTurn(): Pair<String, String>? {
         return synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return@synchronized null
+            val bag = localBagTiles.toList().ifEmpty {
+                FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
+            }
             val code = runCatching {
-                com.competitivewords.core.util.MessageTurnCodec.encode(match, localBagTiles.toList())
+                com.competitivewords.core.util.MessageTurnCodec.encode(match, bag)
             }.getOrNull() ?: return@synchronized null
             lastHandledTurnCode = code
             val body = com.competitivewords.core.util.MessageTurnCodec.formatShareMessage(match, code)
@@ -4230,31 +4531,134 @@ class AppViewModel(
         return applyDecodedTurnPacket(decoded, targetMode)
     }
 
-    /**
-     * Opt-in auto-importer invoked on app resume when [NetworkSettings.autoImportMessageTurns]
-     * is enabled. Deduplicates against [lastHandledTurnCode] and against the currently active
-     * match turn number so a user's own outgoing turn code is never re-imported in a loop.
-     */
-    fun tryAutoImportTurnFromClipboardText(clipboardText: String): Boolean {
-        if (!_uiState.value.networkSettings.autoImportMessageTurns) return false
-        val code = com.competitivewords.core.util.MessageTurnCodec.extractCode(clipboardText) ?: return false
-        if (code == lastHandledTurnCode) return false
-        val decoded = runCatching {
-            com.competitivewords.core.util.MessageTurnCodec.decode(code)
-        }.getOrNull() ?: return false
-        val current = _uiState.value.activeMatch
-        if (current != null &&
-            current.matchId == decoded.state.matchId &&
-            decoded.state.turnNumber <= current.turnNumber
-        ) {
-            lastHandledTurnCode = code
-            return false
-        }
-        lastHandledTurnCode = code
-        return applyDecodedTurnPacket(decoded, ConnectionMode.SMS_MMS_RCS, autoImported = true)
+    // ---------- Mid-Match Sync Method Switching (Live P2P <-> USB <-> LAN <-> Cloud <-> Offline) ----------
+
+    private fun broadcastLiveTurnStateSync() {
+        val relay = liveTurnRelayTransport ?: return
+        val match = _uiState.value.activeMatch ?: return
+        val exported = exportActiveMatchMessageTurn() ?: return
+        relay.broadcast(
+            com.competitivewords.core.protocol.PeerMessage.TurnStateSync(
+                matchId = match.matchId,
+                turnNumber = match.turnNumber,
+                encodedTurnCode = exported.first
+            )
+        )
     }
 
-    // ---------- NFC & UHF Game Joining + UHF Turn-by-Turn Multiplayer ----------
+    fun switchActiveMatchSyncMode(targetMode: ConnectionMode) {
+        _uiState.value = _uiState.value.copy(
+            connectionMode = targetMode,
+            statusMessage = res().getString(
+                R.string.sync_method_switched_status,
+                AppLocalization.connectionModeLabel(res(), targetMode)
+            )
+        )
+        when (targetMode) {
+            ConnectionMode.LOCAL_WEB_HOST -> {
+                if (!_uiState.value.webHostRunning) {
+                    startLocalWebHost()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun promoteActiveMatchToFirebaseCloud() {
+        if (!firebaseCoordinator.isEnabled) {
+            postStatus(res().getString(R.string.sync_cloud_signin_required))
+            return
+        }
+        val state = _uiState.value
+        val match = state.activeMatch ?: return
+        val bag = synchronized(hostStateLock) {
+            localBagTiles.toList().ifEmpty {
+                FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
+            }
+        }
+        _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val created = firebaseCoordinator.createRoom(
+                hostDisplayName = state.profile.displayName,
+                hostPeerId = state.profile.publicKeyHex,
+                ruleset = match.ruleset,
+                maxPlayers = match.seats.size.coerceIn(2, 4)
+            )
+            created.onSuccess { room ->
+                firebaseCoordinator.startRoomMatch(room, match.matchId, match.ruleset)
+                firebaseCoordinator.publishCloudMatchState(
+                    room = room,
+                    state = match,
+                    remainingBagTiles = bag,
+                    initialBagTiles = currentMatchInitialBag
+                )
+                attachAsyncCloudObservers(room.id)
+                _uiState.value = _uiState.value.copy(
+                    connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                    activeFirebaseRoom = room.copy(status = RoomStatus.IN_PROGRESS, matchId = match.matchId),
+                    roomCode = room.roomCode,
+                    firebaseBusy = false,
+                    firebaseError = null,
+                    statusMessage = res().getString(R.string.sync_cloud_migrated_status, room.roomCode)
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Cloud sync failed."
+                )
+            }
+        }
+    }
+
+    fun joinFirebaseCloudRoomMidMatch(rawCode: String) {
+        if (!firebaseCoordinator.isEnabled) {
+            postStatus(res().getString(R.string.sync_cloud_signin_required))
+            return
+        }
+        val clean = rawCode.trim().uppercase()
+        if (clean.length < 4) return
+        val state = _uiState.value
+        _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
+        viewModelScope.launch {
+            val joined = firebaseCoordinator.joinRoomByCode(
+                rawCode = clean,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            joined.onSuccess { room ->
+                val loaded = firebaseCoordinator.loadRoomAndSnapshot(room.id)
+                loaded.onSuccess { (freshRoom, snapshot) ->
+                    if (snapshot != null) {
+                        applyAsyncCloudRoomAndSnapshot(freshRoom, snapshot)
+                    } else {
+                        _uiState.value = _uiState.value.copy(
+                            connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                            activeFirebaseRoom = freshRoom,
+                            roomCode = freshRoom.roomCode
+                        )
+                    }
+                    attachAsyncCloudObservers(freshRoom.id)
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        firebaseError = null,
+                        statusMessage = res().getString(R.string.sync_cloud_joined_status, freshRoom.roomCode)
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        firebaseError = err.localizedMessage
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    firebaseBusy = false,
+                    firebaseError = err.localizedMessage ?: "Could not join cloud room."
+                )
+            }
+        }
+    }
+
+    // ---------- NFC, QR, USB, UHF & Narrowband Voice Joining / Turn Transfer ----------
 
     fun setUhfBand(band: com.competitivewords.core.util.UhfAcousticModem.UhfBand) {
         _uiState.value = _uiState.value.copy(uhfBand = band)
@@ -4263,10 +4667,13 @@ class AppViewModel(
     fun exportActiveMatchUhfBytes(): ByteArray? {
         return synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return@synchronized null
+            val bag = localBagTiles.toList().ifEmpty {
+                FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
+            }
             runCatching {
                 com.competitivewords.core.util.MessageTurnCodec.encodeCompressedProtoBytes(
                     match,
-                    localBagTiles.toList()
+                    bag
                 )
             }.getOrNull()
         }
@@ -4286,6 +4693,7 @@ class AppViewModel(
             ConnectionMode.FIREBASE_CLOUD -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD
             ConnectionMode.LOCAL_WEB_HOST -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LOCAL_WEB_HOST
             ConnectionMode.LAN_WIFI -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LAN_WIFI
+            ConnectionMode.USB_DIRECT -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.USB_DIRECT
             ConnectionMode.INTERNET_WEBRTC -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.INTERNET_WEBRTC
             ConnectionMode.SMS_MMS_RCS -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.SMS_MMS_RCS
             ConnectionMode.UHF_RADIO,
@@ -4297,10 +4705,17 @@ class AppViewModel(
             ConnectionMode.INTERNET_WEBRTC -> st.roomCode.orEmpty()
             else -> ""
         }
-        val lanHost = if (st.connectionMode == ConnectionMode.LAN_WIFI) {
-            resolveLocalIpv4Address().orEmpty()
-        } else {
-            ""
+        val lanHost = when (st.connectionMode) {
+            ConnectionMode.LAN_WIFI -> resolveLocalIpv4Address().orEmpty()
+            ConnectionMode.USB_DIRECT -> st.usbDirectIp.ifBlank {
+                usbDirectTransport?.detectUsbInterfaceIp() ?: resolveLocalIpv4Address().orEmpty()
+            }
+            else -> ""
+        }
+        val lanPort = when (st.connectionMode) {
+            ConnectionMode.LAN_WIFI -> activeLanHostPort
+            ConnectionMode.USB_DIRECT -> com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
+            else -> 0
         }
         val webUrl = if (st.connectionMode == ConnectionMode.LOCAL_WEB_HOST) {
             st.webHostUrls.firstOrNull().orEmpty()
@@ -4313,7 +4728,7 @@ class AppViewModel(
             roomCode = roomCode,
             webUrl = webUrl,
             lanHost = lanHost,
-            lanPort = if (st.connectionMode == ConnectionMode.LAN_WIFI) activeLanHostPort else 0,
+            lanPort = lanPort,
             rulesetName = st.activeRuleset.name,
             rulesetCode = rulesetCode,
             uhfBandOrdinal = st.uhfBand.ordinal,
@@ -4380,14 +4795,20 @@ class AppViewModel(
         }
 
         val hostLabel = invite.hostName.ifBlank { res().getString(R.string.label_player_default) }
+        val inActiveMatch = _uiState.value.activeMatch?.let { it.status != MatchStatus.FINISHED } == true
+        val targetRoute = if (inActiveMatch) "match" else "lobby"
         when (invite.channel) {
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD -> {
-                setConnectionMode(ConnectionMode.FIREBASE_CLOUD)
-                if (invite.roomCode.isNotBlank()) {
-                    joinFirebaseRoomByCode(invite.roomCode)
+                if (inActiveMatch && invite.roomCode.isNotBlank()) {
+                    joinFirebaseCloudRoomMidMatch(invite.roomCode)
+                } else {
+                    setConnectionMode(ConnectionMode.FIREBASE_CLOUD)
+                    if (invite.roomCode.isNotBlank()) {
+                        joinFirebaseRoomByCode(invite.roomCode)
+                    }
+                    postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
                 }
-                postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
-                return "lobby"
+                return targetRoute
             }
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.INTERNET_WEBRTC -> {
                 setConnectionMode(ConnectionMode.INTERNET_WEBRTC)
@@ -4395,7 +4816,7 @@ class AppViewModel(
                     joinInternetRoomCode(invite.roomCode)
                 }
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
-                return "lobby"
+                return targetRoute
             }
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LAN_WIFI -> {
                 setConnectionMode(ConnectionMode.LAN_WIFI)
@@ -4403,7 +4824,7 @@ class AppViewModel(
                     connectToLanHost(invite.lanHost, invite.lanPort)
                 }
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
-                return "lobby"
+                return targetRoute
             }
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LOCAL_WEB_HOST -> {
                 setConnectionMode(ConnectionMode.LOCAL_WEB_HOST)
@@ -4414,17 +4835,32 @@ class AppViewModel(
                         res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel)
                     }
                 )
-                return "lobby"
+                return targetRoute
             }
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.SMS_MMS_RCS -> {
                 setConnectionMode(ConnectionMode.SMS_MMS_RCS)
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
-                return "lobby"
+                return targetRoute
             }
             com.competitivewords.core.util.JoinInviteCodec.JoinChannel.UHF_RADIO -> {
                 setConnectionMode(ConnectionMode.UHF_RADIO)
                 postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
-                return "lobby"
+                return targetRoute
+            }
+            com.competitivewords.core.util.JoinInviteCodec.JoinChannel.USB_DIRECT -> {
+                setConnectionMode(ConnectionMode.USB_DIRECT)
+                if (invite.lanHost.isNotBlank()) {
+                    val port = invite.lanPort.takeIf { it > 0 }
+                        ?: com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
+                    joinUsbDirectHost(invite.lanHost, port)
+                }
+                postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
+                return targetRoute
+            }
+            com.competitivewords.core.util.JoinInviteCodec.JoinChannel.QR_CODE -> {
+                setConnectionMode(ConnectionMode.SMS_MMS_RCS)
+                postStatus(res().getString(R.string.nfc_uhf_joined_invite_status, hostLabel))
+                return targetRoute
             }
         }
     }
@@ -4442,7 +4878,12 @@ class AppViewModel(
             }.distinctBy { it.id }.ifEmpty { installed.take(1) }
 
             val hydratedRuleset = decoded.state.ruleset.copy(lexiconRefs = matchingRefs)
-            val hydratedState = decoded.state.copy(ruleset = hydratedRuleset)
+            // Resuming or transferring a match via NFC, UHF, Narrowband, QR, or SMS/MMS/RCS always freezes Elo (No Elo).
+            val hydratedState = decoded.state.copy(
+                ruleset = hydratedRuleset,
+                eloFrozen = true,
+                eloFreezeReason = decoded.state.eloFreezeReason ?: "Resumed/transferred offline (No Elo)"
+            )
             val lex = lexiconRepo.buildCompositeLexicon(
                 lexiconIds = matchingRefs.map { it.id },
                 splitDigraphs = hydratedRuleset.splitDigraphsInMixedLanguage && hydratedRuleset.languageCodes.size > 1,
@@ -4536,8 +4977,11 @@ class AppViewModel(
         clockTickerJob?.cancel()
         firebaseCoordinator.prepareForSignOut()
         webHostCoordinator.stop()
+        reliableWrapper?.shutdown()
+        liveTurnRelayTransport?.shutdown()
         nearbyTransport?.stopAll()
         lanTransport?.stopAll()
+        usbDirectTransport?.stop()
         remoteTransport?.closeAll()
     }
 

@@ -3,8 +3,8 @@
 Builds compressed open-license Lexicon Packs and a static manifest.json with SHA-256
 checksums for hosting on GitHub Releases / GitHub Pages (ADR-0004).
 
-Sources: open-license public domain / MIT / GPL-compatible wordlists (ENABLE1/SCOWL/Hunspell).
-Never bundles copyrighted tournament lists (NWL/CSW/ODS).
+Sources: strictly permissive open-license wordlists only (Public Domain ENABLE1, MIT-like SCOWL, CC0, or original curated lists).
+Never bundles copyleft (GPL/LGPL) or copyrighted tournament lists.
 """
 import gzip
 import hashlib

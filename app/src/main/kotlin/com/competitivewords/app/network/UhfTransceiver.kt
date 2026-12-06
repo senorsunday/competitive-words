@@ -30,6 +30,8 @@ data class UhfTransceiverStatus(
     val chunksExpected: Int = 0,
     val transmitChunkIndex: Int = 0,
     val transmitChunkTotal: Int = 0,
+    val crcErrors: Int = 0,
+    val retryAttempt: Int = 0,
     val lastError: String? = null
 )
 
@@ -48,6 +50,7 @@ class UhfTransceiver(
     val status: StateFlow<UhfTransceiverStatus> = _status.asStateFlow()
 
     private val packetCounter = AtomicInteger(1)
+    @Volatile private var lastAckedPacketId: Int = -1
     private var listenJob: Job? = null
     private var transmitJob: Job? = null
 
@@ -107,6 +110,9 @@ class UhfTransceiver(
                             chunk = readBuf,
                             length = n,
                             onPacket = { packet ->
+                                if (packet.type == UhfAcousticModem.PacketType.ACK) {
+                                    lastAckedPacketId = packet.packetId
+                                }
                                 scope.launch(Dispatchers.Main) {
                                     onPacketReceived(packet)
                                 }
@@ -116,7 +122,8 @@ class UhfTransceiver(
                         _status.value = _status.value.copy(
                             signalLevel = demod.lastSignalLevel,
                             chunksReceived = rxDone,
-                            chunksExpected = rxTotal
+                            chunksExpected = rxTotal,
+                            crcErrors = demod.crcErrorsDetected
                         )
                     } else if (n < 0) {
                         delay(25L)
@@ -160,10 +167,12 @@ class UhfTransceiver(
         type: UhfAcousticModem.PacketType,
         payload: ByteArray,
         band: UhfAcousticModem.UhfBand,
+        maxAttempts: Int = if (band == UhfAcousticModem.UhfBand.NARROWBAND_VOICE) 2 else 1,
         onComplete: (Boolean) -> Unit = {}
     ) {
         transmitJob?.cancel()
-        val id = packetCounter.getAndIncrement()
+        val id = ((packetCounter.getAndIncrement() - 1) and 0x7F) + 1
+        lastAckedPacketId = -1
         transmitJob = scope.launch(Dispatchers.Default) {
             val bursts = runCatching {
                 UhfAcousticModem.modulatePacket(type, payload, band, packetId = id)
@@ -176,24 +185,33 @@ class UhfTransceiver(
                 withContext(Dispatchers.Main) { onComplete(false) }
                 return@launch
             }
-            _status.value = _status.value.copy(
-                isTransmitting = true,
-                transmitChunkIndex = 0,
-                transmitChunkTotal = bursts.size,
-                lastError = null
-            )
             var ok = true
+            val attempts = maxAttempts.coerceIn(1, 3)
             try {
-                for ((idx, burst) in bursts.withIndex()) {
-                    if (!isActive) {
-                        ok = false
-                        break
+                for (attempt in 1..attempts) {
+                    if (!isActive || lastAckedPacketId == id) break
+                    _status.value = _status.value.copy(
+                        isTransmitting = true,
+                        transmitChunkIndex = 0,
+                        transmitChunkTotal = bursts.size,
+                        retryAttempt = attempt,
+                        lastError = null
+                    )
+                    for ((idx, burst) in bursts.withIndex()) {
+                        if (!isActive) {
+                            ok = false
+                            break
+                        }
+                        _status.value = _status.value.copy(transmitChunkIndex = idx + 1)
+                        playPcmBurst(burst)
+                        if (idx < bursts.lastIndex) {
+                            delay(if (band == UhfAcousticModem.UhfBand.NARROWBAND_VOICE) 180L else 120L)
+                        }
                     }
-                    _status.value = _status.value.copy(transmitChunkIndex = idx + 1)
-                    playPcmBurst(burst)
-                    if (idx < bursts.lastIndex) {
-                        delay(120L)
-                    }
+                    if (!ok || attempt >= attempts) break
+                    // Briefly release transmitter so receiver can send an ACK before we retry
+                    _status.value = _status.value.copy(isTransmitting = false)
+                    delay(900L)
                 }
             } catch (t: Throwable) {
                 ok = false
@@ -202,7 +220,8 @@ class UhfTransceiver(
                 _status.value = _status.value.copy(
                     isTransmitting = false,
                     transmitChunkIndex = 0,
-                    transmitChunkTotal = 0
+                    transmitChunkTotal = 0,
+                    retryAttempt = 0
                 )
                 withContext(Dispatchers.Main) { onComplete(ok) }
             }

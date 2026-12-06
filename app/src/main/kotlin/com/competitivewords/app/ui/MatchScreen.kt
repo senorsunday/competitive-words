@@ -156,6 +156,10 @@ fun MatchScreen(
     var showSmsSendTurnDialog by remember { mutableStateOf(false) }
     var showSmsImportTurnDialog by remember { mutableStateOf(false) }
     var showNfcTurnDialog by remember { mutableStateOf(false) }
+    var showQrTurnSendDialog by remember { mutableStateOf(false) }
+    var showQrTurnScanDialog by remember { mutableStateOf(false) }
+    var showSeatScopeSwitchDialog by remember { mutableStateOf(false) }
+    var showChangeSyncMethodDialog by remember { mutableStateOf(false) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
     var swapMode by remember { mutableStateOf(false) }
@@ -1008,6 +1012,7 @@ fun MatchScreen(
                                 if (match.ruleset.allowStealBlank) add("⇄")
                                 if (uiState.isReplayingSameTiles) add(tr(R.string.replay_same_tiles_badge))
                                 if (uiState.usedHintsInActiveMatch) add(tr(R.string.match_hints_unrated_badge))
+                                if (match.eloFrozen) add(tr(R.string.elo_frozen_badge))
                             }.joinToString("  •  ")
                             Text(
                                 subtitleParts,
@@ -1067,41 +1072,76 @@ fun MatchScreen(
                                         }
                                     )
                                 }
-                                if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {
+                                if (match.status != MatchStatus.FINISHED && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) {
                                     DropdownMenuItem(
-                                        text = { Text(tr(R.string.sms_turn_send_btn)) },
-                                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                                        text = { Text(tr(R.string.sync_method_menu_item)) },
+                                        leadingIcon = { Icon(AppIcons.SwapHoriz, contentDescription = null) },
                                         onClick = {
                                             showMatchOverflowMenu = false
-                                            showSmsSendTurnDialog = true
-                                        }
+                                            showChangeSyncMethodDialog = true
+                                        },
+                                        modifier = Modifier.testTag("match_change_sync_method_menu_item")
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.sms_turn_import_btn)) },
-                                        leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            showSmsImportTurnDialog = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(tr(R.string.nfc_turn_handoff_title)) },
-                                        leadingIcon = { Icon(AppIcons.Nfc, contentDescription = null) },
-                                        onClick = {
-                                            showMatchOverflowMenu = false
-                                            showNfcTurnDialog = true
-                                        }
-                                    )
-                                    if (uiState.connectionMode != ConnectionMode.UHF_RADIO) {
-                                        DropdownMenuItem(
-                                            text = { Text(tr(R.string.uhf_enable_in_match_btn)) },
-                                            leadingIcon = { Icon(AppIcons.Sensors, contentDescription = null) },
-                                            onClick = {
-                                                showMatchOverflowMenu = false
-                                                viewModel.setConnectionMode(ConnectionMode.UHF_RADIO)
-                                            }
-                                        )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.sms_turn_send_btn)) },
+                                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showSmsSendTurnDialog = true
                                     }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.sms_turn_import_btn)) },
+                                    leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showSmsImportTurnDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.nfc_turn_handoff_title)) },
+                                    leadingIcon = { Icon(AppIcons.Nfc, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showNfcTurnDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.qr_turn_show_btn)) },
+                                    leadingIcon = { Icon(AppIcons.QrCode, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showQrTurnSendDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.qr_turn_scan_btn)) },
+                                    leadingIcon = { Icon(AppIcons.QrCode, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showQrTurnScanDialog = true
+                                    }
+                                )
+                                if (uiState.connectionMode != ConnectionMode.UHF_RADIO) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.uhf_enable_in_match_btn)) },
+                                        leadingIcon = { Icon(AppIcons.Sensors, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            viewModel.switchActiveMatchSyncMode(ConnectionMode.UHF_RADIO)
+                                        }
+                                    )
+                                }
+                                if (match.status == MatchStatus.IN_PROGRESS && match.seats.count { it.kind == PlayerKind.HUMAN } >= 2) {
+                                    DropdownMenuItem(
+                                        text = { Text(tr(R.string.seat_switch_menu_item)) },
+                                        leadingIcon = { Icon(AppIcons.Groups, contentDescription = null) },
+                                        onClick = {
+                                            showMatchOverflowMenu = false
+                                            showSeatScopeSwitchDialog = true
+                                        }
+                                    )
                                 }
                                 if (!match.ruleset.overrideLock) {
                                     DropdownMenuItem(
@@ -1151,6 +1191,58 @@ fun MatchScreen(
         ) { padding ->
             AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
                 Column(Modifier.fillMaxSize()) {
+                    // Pending Mid-Match Player Location Switch Proposal / Veto Banner
+                    match.pendingSeatChangeProposal?.let { proposal ->
+                        val targetName = match.seats.getOrNull(proposal.targetSeatIndex)?.displayName ?: "Player"
+                        val scopeLabel = when (proposal.newScope) {
+                            SeatControlScope.THIS_DEVICE -> tr(R.string.seat_scope_this_device)
+                            SeatControlScope.SAME_ROOM -> tr(R.string.seat_scope_same_room)
+                            SeatControlScope.REMOTE -> tr(R.string.seat_scope_remote)
+                        }
+                        val isVetoed = proposal.vetoedBySeat != null
+                        Surface(
+                            color = if (isVetoed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("seat_switch_proposal_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isVetoed) {
+                                        val vetoName = match.seats.getOrNull(proposal.vetoedBySeat!!)?.displayName ?: "Player"
+                                        tr(R.string.seat_switch_vetoed_status, vetoName)
+                                    } else {
+                                        tr(R.string.seat_switch_proposal_banner, targetName, scopeLabel)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isVetoed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isVetoed) {
+                                    TextButton(onClick = { viewModel.dismissSeatScopeProposal() }) {
+                                        Text(tr(R.string.action_close))
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { viewModel.voteOnSeatScopeChange(approve = true) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("seat_switch_approve_btn")
+                                    ) { Text(tr(R.string.seat_switch_approve_btn)) }
+                                    OutlinedButton(
+                                        onClick = { viewModel.voteOnSeatScopeChange(approve = false) },
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("seat_switch_veto_btn")
+                                    ) { Text(tr(R.string.seat_switch_veto_btn)) }
+                                }
+                            }
+                        }
+                    }
+
                     // SMS / MMS / RCS Turn-by-Turn Action Bar
                     if (uiState.connectionMode == ConnectionMode.SMS_MMS_RCS) {
                         val waitingForRemote = !isLocalTurn && match.status == MatchStatus.IN_PROGRESS
@@ -1232,22 +1324,26 @@ fun MatchScreen(
                         }
                     }
 
-                    // UHF Acoustic Multiplayer Transceiver Bar
+                    // UHF / Narrowband Voice Audio Multiplayer Transceiver Bar
                     if (uiState.connectionMode == ConnectionMode.UHF_RADIO) {
                         UhfMatchTransceiverBar(
                             activePlayerName = match.activePlayerSeat.displayName,
                             selectedBand = uiState.uhfBand,
                             onToggleBand = {
-                                val next = if (uiState.uhfBand == com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC) {
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
-                                } else {
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
+                                val next = when (uiState.uhfBand) {
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
                                 }
                                 viewModel.setUhfBand(next)
                             },
                             onExportTurnBytes = { viewModel.exportActiveMatchUhfBytes() },
                             onImportTurnBytes = { bytes -> viewModel.importUhfTurnBytes(bytes) },
-                            onOpenNfcHandoff = { showNfcTurnDialog = true }
+                            onOpenNfcHandoff = { showNfcTurnDialog = true },
+                            onOpenQrTurn = { showQrTurnSendDialog = true }
                         )
                     }
 
@@ -1512,11 +1608,12 @@ fun MatchScreen(
         )
     }
 
-    // Played Tile Inspector Dialog (shows who played words with that letter & exact score breakdown)
+    // Played Tile Inspector Dialog (shows who played words with that letter, score breakdown & licensed definitions)
     uiState.inspectedTile?.let { inspection ->
         PlayedTileInspectionDialog(
             inspection = inspection,
             highContrast = highContrast,
+            languageCode = match.ruleset.languageCodes.firstOrNull() ?: "en",
             isWordBookmarked = { w -> viewModel.isWordBookmarked(w) },
             onBookmarkWord = { word, score ->
                 if (viewModel.isWordBookmarked(word)) {
@@ -1526,6 +1623,85 @@ fun MatchScreen(
                 }
             },
             onDismiss = { viewModel.dismissTileInspection() }
+        )
+    }
+
+    // Mid-Match Human Player Location Switch Dialog (Freeze Elo warning + min 1 This Device + Remote/Room veto)
+    if (showSeatScopeSwitchDialog) {
+        val humanSeats = match.seats.filter { it.kind == PlayerKind.HUMAN }
+        AlertDialog(
+            onDismissRequest = { showSeatScopeSwitchDialog = false },
+            title = { Text(tr(R.string.seat_switch_dialog_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = tr(R.string.seat_switch_elo_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    Text(
+                        text = tr(R.string.seat_switch_veto_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    for (seat in humanSeats) {
+                        val localHumanCount = humanSeats.count { it.controlScope == SeatControlScope.THIS_DEVICE }
+                        val isOnlyLocal = seat.controlScope == SeatControlScope.THIS_DEVICE && localHumanCount <= 1
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(seat.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        SeatControlScope.THIS_DEVICE to tr(R.string.seat_scope_this_device),
+                                        SeatControlScope.SAME_ROOM to tr(R.string.seat_scope_same_room),
+                                        SeatControlScope.REMOTE to tr(R.string.seat_scope_remote)
+                                    ).forEach { (scope, label) ->
+                                        val selected = seat.controlScope == scope
+                                        val disabled = isOnlyLocal && scope != SeatControlScope.THIS_DEVICE
+                                        FilterChip(
+                                            selected = selected,
+                                            enabled = !disabled,
+                                            onClick = {
+                                                if (!selected) {
+                                                    viewModel.proposeMidMatchSeatScopeChange(seat.seatIndex, scope)
+                                                    showSeatScopeSwitchDialog = false
+                                                }
+                                            },
+                                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showSeatScopeSwitchDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(tr(R.string.action_close)) }
+            }
         )
     }
 
@@ -1854,6 +2030,53 @@ fun MatchScreen(
         } else {
             showNfcTurnDialog = false
         }
+    }
+
+    if (showQrTurnSendDialog) {
+        val exported = remember(match.matchId, match.turnNumber, match.activeSeatIndex, match.status) {
+            viewModel.exportActiveMatchMessageTurn()
+        }
+        val turnCode = exported?.first.orEmpty()
+        if (turnCode.isNotBlank()) {
+            QrCodeDisplayDialog(
+                title = tr(R.string.qr_turn_dialog_title),
+                subtitle = tr(R.string.qr_turn_dialog_subtitle),
+                payload = turnCode,
+                onScanAnother = {
+                    showQrTurnSendDialog = false
+                    showQrTurnScanDialog = true
+                },
+                onDismiss = { showQrTurnSendDialog = false }
+            )
+        } else {
+            showQrTurnSendDialog = false
+        }
+    }
+
+    if (showQrTurnScanDialog) {
+        QrScannerDialog(
+            title = tr(R.string.qr_scan_dialog_title),
+            subtitle = tr(R.string.qr_scan_dialog_subtitle),
+            onScanned = { scanned ->
+                showQrTurnScanDialog = false
+                viewModel.applyJoinInvitePayload(scanned)
+            },
+            onDismiss = { showQrTurnScanDialog = false }
+        )
+    }
+
+    if (showChangeSyncMethodDialog) {
+        MatchSyncMethodDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onOpenWebHostDialog = { showWebHostDialog = true },
+            onOpenSmsSend = { showSmsSendTurnDialog = true },
+            onOpenSmsImport = { showSmsImportTurnDialog = true },
+            onOpenNfc = { showNfcTurnDialog = true },
+            onOpenQrTurnSend = { showQrTurnSendDialog = true },
+            onOpenQrTurnScan = { showQrTurnScanDialog = true },
+            onDismiss = { showChangeSyncMethodDialog = false }
+        )
     }
 }
 
