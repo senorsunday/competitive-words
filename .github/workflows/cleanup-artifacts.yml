@@ -9,6 +9,9 @@ on:
       - completed
   workflow_dispatch:
 
+env:
+  NODE_OPTIONS: --no-deprecation
+
 jobs:
   remove-old-artifacts:
     name: Keep latest 2 per artifact type, remove older than 1 day
@@ -19,7 +22,7 @@ jobs:
 
     steps:
       - name: Prune artifacts older than 1 day while keeping newest 2 of each type
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const KEEP_PER_TYPE = 2;

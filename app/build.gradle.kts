@@ -63,6 +63,21 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  packaging {
+    jniLibs {
+      // Prebuilt third-party AAR native libraries (AndroidX Graphics/DataStore/CameraX & zstd-jni)
+      // are already packaged as released binaries and do not need NDK stripping.
+      keepDebugSymbols.addAll(
+          listOf(
+              "**/libandroidx.graphics.path.so",
+              "**/libdatastore_shared_counter.so",
+              "**/libimage_processing_util_jni.so",
+              "**/libsurface_util_jni.so",
+              "**/libzstd-jni-*.so",
+          )
+      )
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
