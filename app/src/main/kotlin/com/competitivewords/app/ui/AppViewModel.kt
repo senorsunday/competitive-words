@@ -1820,7 +1820,21 @@ class AppViewModel(
     fun startLocalMatch() {
         synchronized(hostStateLock) {
             val ruleset = _uiState.value.activeRuleset
+            val mode = _uiState.value.connectionMode
             val seats = _uiState.value.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(_uiState.value.profile)
+            if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
+                val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
+                    mode == ConnectionMode.LOCAL_WEB_HOST ||
+                    mode == ConnectionMode.NEARBY_OFFLINE ||
+                    mode == ConnectionMode.UHF_RADIO
+                postStatus(
+                    res().getString(
+                        if (isSameRoom) R.string.lobby_same_room_min_humans_warning
+                        else R.string.lobby_remote_min_humans_warning
+                    )
+                )
+                return
+            }
             val lex = lexiconRepo.buildCompositeLexicon(
                 lexiconIds = ruleset.lexiconRefs.map { it.id },
                 splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
@@ -2496,17 +2510,34 @@ class AppViewModel(
             seatPlayerId.startsWith(shortKey)
     }
 
+    private fun isOtherDeviceHumanSeat(seat: PlayerSeat): Boolean {
+        if (seat.kind != PlayerKind.HUMAN) return false
+        return seat.playerId.startsWith("web-") ||
+            seat.playerId.startsWith("nearby-human-") ||
+            seat.playerId.startsWith("remote-human-")
+    }
+
     private fun resolveLocalRemoteSeatIndex(match: MatchState): Int {
         val humanSeats = match.seats.filter { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }
         if (humanSeats.size <= 1) {
             return humanSeats.firstOrNull()?.seatIndex ?: match.activeSeatIndex
+        }
+        val localKey = _uiState.value.profile.publicKeyHex
+        val hasExplicitOtherDeviceSeat = humanSeats.any { isOtherDeviceHumanSeat(it) }
+        val isHostDevice = humanSeats.any { matchesLocalPlayerId(it.playerId, localKey) }
+        if (hasExplicitOtherDeviceSeat && isHostDevice) {
+            val active = match.activePlayerSeat
+            if (active.kind == PlayerKind.HUMAN &&
+                (matchesLocalPlayerId(active.playerId, localKey) || active.playerId.startsWith("local-human-"))
+            ) {
+                return active.seatIndex
+            }
         }
         localRemoteSeatByMatchId[match.matchId]?.let { savedSeat ->
             if (match.seats.any { it.seatIndex == savedSeat && it.kind == PlayerKind.HUMAN }) {
                 return savedSeat
             }
         }
-        val localKey = _uiState.value.profile.publicKeyHex
         humanSeats.firstOrNull { matchesLocalPlayerId(it.playerId, localKey) }?.let { matched ->
             localRemoteSeatByMatchId[match.matchId] = matched.seatIndex
             return matched.seatIndex
@@ -2542,10 +2573,10 @@ class AppViewModel(
             return resolveLocalRemoteSeatIndex(match)
         }
         val active = match.activePlayerSeat
-        if (active.kind == PlayerKind.HUMAN && !active.playerId.startsWith("web-")) {
+        if (active.kind == PlayerKind.HUMAN && !isOtherDeviceHumanSeat(active)) {
             return active.seatIndex
         }
-        return match.seats.firstOrNull { it.kind == PlayerKind.HUMAN && !it.playerId.startsWith("web-") }?.seatIndex
+        return match.seats.firstOrNull { it.kind == PlayerKind.HUMAN && !isOtherDeviceHumanSeat(it) }?.seatIndex
             ?: match.activeSeatIndex
     }
 
@@ -2565,6 +2596,7 @@ class AppViewModel(
         if (isRemoteTurnExchangeMode()) {
             return resolveLocalRemoteSeatIndex(match) == match.activeSeatIndex
         }
+        if (isOtherDeviceHumanSeat(match.activePlayerSeat)) return false
         return true
     }
 

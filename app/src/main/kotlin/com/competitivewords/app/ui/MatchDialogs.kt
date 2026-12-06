@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
@@ -1017,233 +1019,267 @@ internal fun MatchSummaryDialog(
     }
     var showExportReplay by remember(match.matchId) { mutableStateOf(false) }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onInspectBoard,
-        icon = {
-            Icon(
-                AppIcons.EmojiEvents,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp)
-            )
-        },
-        title = { Text(tr(R.string.match_summary_title), fontWeight = FontWeight.Bold) },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        val a11y = LocalAccessibilitySettings.current
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .widthIn(max = 460.dp)
+                .testTag("match_summary_dialog")
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                // Header
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = headline,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = AppLocalization.matchEndReason(res, match),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        if (isReplay) {
-                            Text(
-                                text = tr(R.string.history_unrated_replay_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (usedHints) {
-                            Text(
-                                text = tr(R.string.match_summary_hints_unrated),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.testTag("match_summary_hints_unrated_notice")
-                            )
-                        }
-                    }
-                }
-
-                if (activeSeries != null) {
-                    Surface(
-                        color = if (activeSeries.isComplete && activeSeries.humanWonSeries) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val seriesText = when {
-                            activeSeries.isComplete && activeSeries.humanWonSeries ->
-                                tr(R.string.series_won_banner, activeSeries.humanWins, activeSeries.opponentWins)
-                            activeSeries.isComplete ->
-                                tr(R.string.series_lost_banner, activeSeries.humanWins, activeSeries.opponentWins)
-                            else ->
-                                tr(R.string.series_scoreboard, activeSeries.bestOfTotal, activeSeries.humanWins, activeSeries.opponentWins)
-                        }
-                        Text(
-                            text = seriesText,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    tr(R.string.match_summary_standings),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                rankedSeats.forEachIndexed { idx, seat ->
-                    val score = match.scores[seat.seatIndex] ?: 0
-                    val isWinner = score == topScore
-                    Surface(
-                        color = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "#${idx + 1}  ${seat.displayName}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isWinner) FontWeight.ExtraBold else FontWeight.Medium
-                            )
-                            Text(
-                                text = tr(R.string.unit_pts, score),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-                if (bestPlay != null) {
+                    Icon(
+                        AppIcons.EmojiEvents,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(34.dp)
+                    )
                     Text(
-                        text = tr(
-                            R.string.match_summary_best_word,
-                            bestPlay.first.displayLabel(),
-                            bestPlay.first.score,
-                            bestPlay.second
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
+                        text = tr(R.string.match_summary_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = tr(R.string.match_summary_total_turns, match.turnHistory.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
-                if (newlyUnlockedBadges.isNotEmpty()) {
-                    NewlyUnlockedBadgesBanner(newlyUnlocked = newlyUnlockedBadges)
-                }
-
-                // Post-Game Coaching Tips (Top 2-3 Best Missed Plays for Solo Human-vs-AI matches)
-                val resolvedMissed = if (missedPlays.isNotEmpty()) missedPlays else listOfNotNull(missedPlay)
-                if (isSoloVsAi && (coachingLoading || coachingEvaluated)) {
+                // Scrollable body (standings, stats, badges, coaching, share/replay actions)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("match_summary_missed_plays_card")
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    AppIcons.Lightbulb,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Text(
+                                text = headline,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = AppLocalization.matchEndReason(res, match),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (isReplay) {
                                 Text(
-                                    text = when {
-                                        coachingLoading -> tr(R.string.match_coach_analyzing)
-                                        resolvedMissed.isNotEmpty() -> tr(R.string.match_coach_top_missed_heading)
-                                        else -> tr(R.string.match_coach_great_game)
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = tr(R.string.history_unrated_replay_badge),
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            if (!coachingLoading && resolvedMissed.isNotEmpty()) {
-                                resolvedMissed.forEach { mp ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            if (usedHints) {
+                                Text(
+                                    text = tr(R.string.match_summary_hints_unrated),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.testTag("match_summary_hints_unrated_notice")
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeSeries != null) {
+                        Surface(
+                            color = if (activeSeries.isComplete && activeSeries.humanWonSeries) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val seriesText = when {
+                                activeSeries.isComplete && activeSeries.humanWonSeries ->
+                                    tr(R.string.series_won_banner, activeSeries.humanWins, activeSeries.opponentWins)
+                                activeSeries.isComplete ->
+                                    tr(R.string.series_lost_banner, activeSeries.humanWins, activeSeries.opponentWins)
+                                else ->
+                                    tr(R.string.series_scoreboard, activeSeries.bestOfTotal, activeSeries.humanWins, activeSeries.opponentWins)
+                            }
+                            Text(
+                                text = seriesText,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        tr(R.string.match_summary_standings),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    rankedSeats.forEachIndexed { idx, seat ->
+                        val score = match.scores[seat.seatIndex] ?: 0
+                        val isWinner = score == topScore
+                        Surface(
+                            color = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "#${idx + 1}  ${seat.displayName}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isWinner) FontWeight.ExtraBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = tr(R.string.unit_pts, score),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+                    if (bestPlay != null) {
+                        Text(
+                            text = tr(
+                                R.string.match_summary_best_word,
+                                bestPlay.first.displayLabel(),
+                                bestPlay.first.score,
+                                bestPlay.second
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = tr(R.string.match_summary_total_turns, match.turnHistory.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (newlyUnlockedBadges.isNotEmpty()) {
+                        NewlyUnlockedBadgesBanner(newlyUnlocked = newlyUnlockedBadges)
+                    }
+
+                    // Post-Game Coaching Tips (Top 2-3 Best Missed Plays for Solo Human-vs-AI matches)
+                    val resolvedMissed = if (missedPlays.isNotEmpty()) missedPlays else listOfNotNull(missedPlay)
+                    if (isSoloVsAi && (coachingLoading || coachingEvaluated)) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("match_summary_missed_plays_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        AppIcons.Lightbulb,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            coachingLoading -> tr(R.string.match_coach_analyzing)
+                                            resolvedMissed.isNotEmpty() -> tr(R.string.match_coach_top_missed_heading)
+                                            else -> tr(R.string.match_coach_great_game)
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                                if (!coachingLoading && resolvedMissed.isNotEmpty()) {
+                                    resolvedMissed.forEach { mp ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = tr(
-                                                    R.string.match_coach_missed_play,
-                                                    mp.turnNumber,
-                                                    mp.bestWords.joinToString(" + "),
-                                                    mp.bestScore,
-                                                    mp.pointsMissed
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            if (mp.hasHouseRuleBonus) {
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                                    shape = RoundedCornerShape(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = tr(R.string.match_coach_house_bonus_tag),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                            val leaveCode = mp.leaveReasonCode
-                                            if (leaveCode != null) {
-                                                val leaveReason = AppLocalization.leaveReasonLabel(res, leaveCode, mp.keptLeaveSymbols)
-                                                val sign = if (mp.leaveEquity >= 0.0) "+" else ""
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
                                                 Text(
                                                     text = tr(
-                                                        R.string.coach_leave_summary_line,
-                                                        leaveReason,
-                                                        "$sign${String.format("%.1f", mp.leaveEquity)}"
+                                                        R.string.match_coach_missed_play,
+                                                        mp.turnNumber,
+                                                        mp.bestWords.joinToString(" + "),
+                                                        mp.bestScore,
+                                                        mp.pointsMissed
                                                     ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 )
+                                                if (mp.hasHouseRuleBonus) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = tr(R.string.match_coach_house_bonus_tag),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                val leaveCode = mp.leaveReasonCode
+                                                if (leaveCode != null) {
+                                                    val leaveReason = AppLocalization.leaveReasonLabel(res, leaveCode, mp.keptLeaveSymbols)
+                                                    val sign = if (mp.leaveEquity >= 0.0) "+" else ""
+                                                    Text(
+                                                        text = tr(
+                                                            R.string.coach_leave_summary_line,
+                                                            leaveReason,
+                                                            "$sign${String.format("%.1f", mp.leaveEquity)}"
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1251,92 +1287,166 @@ internal fun MatchSummaryDialog(
                             }
                         }
                     }
-                }
-            }
-        },
-        confirmButton = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val a11y = LocalAccessibilitySettings.current
-                OutlinedButton(
-                    onClick = {
-                        ShareCardRenderer.shareMatchStateCard(
-                            context = context,
-                            match = match,
-                            boardTheme = a11y.boardTheme,
-                            tileTheme = a11y.tileTheme,
-                            suitEmblem = a11y.playerSuitEmblem.ifBlank { null }
-                        )
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("match_summary_share_png_btn")
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.share_card_image_btn))
-                }
-                OutlinedButton(
-                    onClick = { showExportReplay = true },
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("match_summary_export_replay_btn")
-                ) {
-                    Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.replay_export_btn))
-                }
-                OutlinedButton(
-                    onClick = {
-                        val card = MatchShareCardFormatter.format(
-                            MatchShareCardFormatter.fromMatchState(
-                                state = match,
-                                dailyIsoDate = dailyIsoDate
+
+                    // Secondary share & replay actions cleanly stacked in 2-column rows
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                ShareCardRenderer.shareMatchStateCard(
+                                    context = context,
+                                    match = match,
+                                    boardTheme = a11y.boardTheme,
+                                    tileTheme = a11y.tileTheme,
+                                    suitEmblem = a11y.playerSuitEmblem.ifBlank { null }
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("match_summary_share_png_btn")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                tr(R.string.share_card_image_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
                             )
-                        )
-                        runCatching {
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, match.ruleset.name)
-                                putExtra(Intent.EXTRA_TEXT, card)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, null))
                         }
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                        OutlinedButton(
+                            onClick = { showExportReplay = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("match_summary_export_replay_btn")
+                        ) {
+                            Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                tr(R.string.replay_export_btn),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val card = MatchShareCardFormatter.format(
+                                    MatchShareCardFormatter.fromMatchState(
+                                        state = match,
+                                        dailyIsoDate = dailyIsoDate
+                                    )
+                                )
+                                runCatching {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, match.ruleset.name)
+                                        putExtra(Intent.EXTRA_TEXT, card)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, null))
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                tr(R.string.action_share_result),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        if (canReplaySameTiles && onReplaySameTiles != null) {
+                            OutlinedButton(
+                                onClick = onReplaySameTiles,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    tr(R.string.replay_same_tiles_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Dedicated non-overlapping footer
+                HorizontalDivider()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr(R.string.action_share_result))
-                }
-                if (canReplaySameTiles && onReplaySameTiles != null) {
-                    OutlinedButton(
-                        onClick = onReplaySameTiles,
-                        modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.replay_same_tiles_btn))
+                        if (canRematch) {
+                            Button(
+                                onClick = onRematch,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    tr(R.string.match_btn_rematch),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onInspectBoard,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                tr(R.string.match_summary_inspect_board),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onExitToHome,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("match_summary_return_home_btn")
+                    ) {
+                        Text(tr(R.string.match_return_home))
                     }
                 }
-                if (canRematch) {
-                    Button(
-                        onClick = onRematch,
-                        modifier = Modifier.defaultMinSize(minHeight = 52.dp)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.match_btn_rematch))
-                    }
-                }
-                FilledTonalButton(
-                    onClick = onInspectBoard,
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp)
-                ) { Text(tr(R.string.match_summary_inspect_board)) }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onExitToHome,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) { Text(tr(R.string.match_return_home)) }
         }
-    )
+    }
 
     if (showExportReplay) {
         val replayEntry = remember(match.matchId, match.turnHistory.size) {

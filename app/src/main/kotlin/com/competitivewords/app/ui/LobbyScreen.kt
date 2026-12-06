@@ -756,12 +756,39 @@ fun LobbyScreen(
                     }
 
                     if (uiState.connectionMode != ConnectionMode.FIREBASE_CLOUD) {
+                    val isSameRoomMode = uiState.connectionMode == ConnectionMode.LAN_WIFI ||
+                        uiState.connectionMode == ConnectionMode.LOCAL_WEB_HOST ||
+                        uiState.connectionMode == ConnectionMode.NEARBY_OFFLINE ||
+                        uiState.connectionMode == ConnectionMode.UHF_RADIO
+                    val isRemoteMode = uiState.connectionMode == ConnectionMode.INTERNET_WEBRTC ||
+                        uiState.connectionMode == ConnectionMode.SMS_MMS_RCS
+                    val isMultiDeviceMode = isSameRoomMode || isRemoteMode
+                    val humanCount = uiState.lobbySeats.count { it.kind == PlayerKind.HUMAN }
+                    val needsMoreHumans = isMultiDeviceMode && humanCount < 2
+
                     HorizontalDivider()
 
                     Text(tr(R.string.lobby_players_count, uiState.lobbySeats.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     for (seat in uiState.lobbySeats) {
                         val isAi = seat.kind == PlayerKind.AI
                         val isWeb = seat.playerId.startsWith("web-")
+                        val isExplicitLocal = seat.playerId.startsWith("local-human-")
+                        val isExplicitNearby = seat.playerId.startsWith("nearby-human-")
+                        val isExplicitRemote = seat.playerId.startsWith("remote-human-")
+                        val isManualHuman = !isAi && !isWeb && seat.seatIndex >= 1 &&
+                            (isExplicitLocal || isExplicitNearby || isExplicitRemote)
+                        val roleBadgeLabel: String? = when {
+                            isAi -> null
+                            seat.seatIndex == 0 -> tr(R.string.lobby_badge_local_you)
+                            isWeb -> tr(R.string.lobby_badge_nearby_web)
+                            isExplicitNearby -> tr(R.string.lobby_badge_nearby_device)
+                            isExplicitRemote -> tr(R.string.lobby_badge_remote_device)
+                            isExplicitLocal -> tr(R.string.lobby_badge_local_device)
+                            isSameRoomMode -> tr(R.string.lobby_badge_nearby_connected)
+                            isRemoteMode -> tr(R.string.lobby_badge_remote_connected)
+                            else -> tr(R.string.lobby_badge_local_device)
+                        }
+                        val isOtherDeviceSeat = !isAi && seat.seatIndex >= 1 && !isExplicitLocal
                         OutlinedCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -772,7 +799,7 @@ fun LobbyScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(tr(R.string.lobby_seat_title, seat.seatIndex + 1, seat.displayName), fontWeight = FontWeight.Bold)
                                     if (isAi) {
                                         val styleTag = if (seat.aiStyle != AiStyle.BALANCED) {
@@ -784,22 +811,55 @@ fun LobbyScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                    } else if (isWeb) {
-                                        Text(
-                                            tr(R.string.lobby_joined_web),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    } else if (seat.seatIndex == 0) {
-                                        Text(
-                                            tr(R.string.lobby_host_device),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    } else if (roleBadgeLabel != null) {
+                                        Surface(
+                                            color = when {
+                                                seat.seatIndex == 0 -> MaterialTheme.colorScheme.secondaryContainer
+                                                isOtherDeviceSeat -> MaterialTheme.colorScheme.tertiaryContainer
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            },
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = roleBadgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = when {
+                                                    seat.seatIndex == 0 -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                    isOtherDeviceSeat -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isMultiDeviceMode && isManualHuman) {
+                                        IconButton(
+                                            onClick = {
+                                                val targetPrefix = when {
+                                                    isExplicitLocal && isSameRoomMode -> "nearby-human-"
+                                                    isExplicitLocal && isRemoteMode -> "remote-human-"
+                                                    else -> "local-human-"
+                                                }
+                                                val updated = uiState.lobbySeats.map { s ->
+                                                    if (s.seatIndex == seat.seatIndex) {
+                                                        s.copy(playerId = "$targetPrefix${s.seatIndex}")
+                                                    } else s
+                                                }
+                                                viewModel.updateLobbySeats(updated)
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("lobby_toggle_seat_scope_${seat.seatIndex}")
+                                        ) {
+                                            Icon(
+                                                AppIcons.SwapHoriz,
+                                                contentDescription = tr(R.string.lobby_a11y_toggle_seat_scope)
+                                            )
+                                        }
+                                    }
                                     if (isAi) {
                                         IconButton(onClick = { editingAiSeat = seat }, modifier = Modifier.size(48.dp)) {
                                             Icon(Icons.Default.Edit, tr(R.string.lobby_a11y_edit_ai, seat.displayName))
@@ -817,6 +877,49 @@ fun LobbyScreen(
 
                     if (uiState.lobbySeats.size < 4) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isSameRoomMode) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val idx = uiState.lobbySeats.size
+                                        viewModel.updateLobbySeats(
+                                            uiState.lobbySeats + PlayerSeat(
+                                                idx,
+                                                "nearby-human-$idx",
+                                                res.getString(R.string.label_player_number, idx + 1),
+                                                PlayerKind.HUMAN
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 52.dp)
+                                        .testTag("lobby_add_nearby_player_btn")
+                                ) {
+                                    Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.lobby_add_nearby_person))
+                                }
+                            } else if (isRemoteMode) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val idx = uiState.lobbySeats.size
+                                        viewModel.updateLobbySeats(
+                                            uiState.lobbySeats + PlayerSeat(
+                                                idx,
+                                                "remote-human-$idx",
+                                                res.getString(R.string.label_player_number, idx + 1),
+                                                PlayerKind.HUMAN
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 52.dp)
+                                        .testTag("lobby_add_remote_player_btn")
+                                ) {
+                                    Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.lobby_add_remote_person))
+                                }
+                            }
                             OutlinedButton(
                                 onClick = {
                                     val idx = uiState.lobbySeats.size
@@ -829,11 +932,13 @@ fun LobbyScreen(
                                         )
                                     )
                                 },
-                                modifier = Modifier.defaultMinSize(minHeight = 52.dp)
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .testTag("lobby_add_local_player_btn")
                             ) {
                                 Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.lobby_add_person))
+                                Text(tr(R.string.lobby_add_local_person))
                             }
                             OutlinedButton(
                                 onClick = {
@@ -868,6 +973,22 @@ fun LobbyScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                    } else if (needsMoreHumans) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("lobby_min_humans_warning")
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text(
+                                tr(
+                                    if (isSameRoomMode) R.string.lobby_same_room_min_humans_warning
+                                    else R.string.lobby_remote_min_humans_warning
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     uiState.statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
@@ -881,8 +1002,11 @@ fun LobbyScreen(
                                 onMatchStarted()
                             }
                         },
-                        enabled = uiState.lobbySeats.size in 2..4,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
+                        enabled = uiState.lobbySeats.size in 2..4 && !needsMoreHumans,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .testTag("lobby_start_game_btn")
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
