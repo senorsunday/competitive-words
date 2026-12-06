@@ -1191,6 +1191,18 @@ fun MatchScreen(
         ) { padding ->
             AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
                 Column(Modifier.fillMaxSize()) {
+                    // Visible Sync Status Pill for non-same-device multiplayer (1-tap Change Sync Method)
+                    val isRemoteMultiplayer = match.status != MatchStatus.FINISHED &&
+                        uiState.connectionMode != ConnectionMode.PASS_AND_PLAY &&
+                        match.seats.count { it.kind == PlayerKind.HUMAN } >= 2
+                    if (isRemoteMultiplayer) {
+                        MatchSyncStatusPill(
+                            uiState = uiState,
+                            isDisconnected = match.status == MatchStatus.PAUSED_DISCONNECTED,
+                            onChangeSyncClick = { showChangeSyncMethodDialog = true }
+                        )
+                    }
+
                     // Pending Mid-Match Player Location Switch Proposal / Veto Banner
                     match.pendingSeatChangeProposal?.let { proposal ->
                         val targetName = match.seats.getOrNull(proposal.targetSeatIndex)?.displayName ?: "Player"
@@ -1453,8 +1465,18 @@ fun MatchScreen(
                                 Text(
                                     tr(R.string.match_paused_banner),
                                     color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                FilledTonalButton(
+                                    onClick = { showChangeSyncMethodDialog = true },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 40.dp)
+                                        .testTag("match_disconnected_switch_sync_btn")
+                                ) {
+                                    Text(tr(R.string.sync_method_menu_item), style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }

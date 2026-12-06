@@ -42,7 +42,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -134,6 +135,7 @@ dependencies {
   // implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.okhttp)
   implementation(libs.play.services.nearby)
   implementation(libs.play.services.games.v2)
@@ -145,10 +147,10 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.org.json)
   testImplementation(libs.zstd.jni)
-  // testImplementation(libs.androidx.compose.ui.test.junit4)
-  // testImplementation(libs.androidx.core)
-  // testImplementation(libs.androidx.junit)
-  // testImplementation(libs.kotlinx.coroutines.test)
-  // testImplementation(libs.robolectric)
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  testImplementation(libs.androidx.core)
+  testImplementation(libs.androidx.junit)
+  testImplementation(libs.robolectric)
   debugImplementation(libs.androidx.compose.ui.tooling)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

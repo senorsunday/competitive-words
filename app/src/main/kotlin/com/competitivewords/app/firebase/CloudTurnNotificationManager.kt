@@ -16,12 +16,16 @@ import com.competitivewords.app.R
 
 /**
  * Posts gentle local turn-reminder and lobby-join notifications for signed-in Cloud Games.
- * Respects both the user's in-app preference and Android 13+ POST_NOTIFICATIONS runtime permission.
+ * Shares persisted per-room turn watermarks across foreground snapshot observers and
+ * background WorkManager polling so players are notified when the app is closed without duplicates.
  */
 class CloudTurnNotificationManager(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID = "cloud_turn_reminders"
+        private const val PREFS_NAME = "cloud_turn_notif_watermarks"
+        private const val TURN_KEY_PREFIX = "turn_"
+        private const val MEMBERS_KEY_PREFIX = "members_"
         private const val TURN_NOTIF_BASE_ID = 41000
         private const val JOIN_NOTIF_BASE_ID = 42000
 
@@ -34,6 +38,9 @@ class CloudTurnNotificationManager(private val context: Context) {
         }
     }
 
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
     private var channelCreated = false
     private val lastTurnNotifiedKey = mutableMapOf<String, Int>()
     private val lastMemberCountSeen = mutableMapOf<String, Int>()
@@ -43,6 +50,7 @@ class CloudTurnNotificationManager(private val context: Context) {
         lastTurnNotifiedKey.clear()
         lastMemberCountSeen.clear()
         initialSnapshotProcessed = false
+        runCatching { prefs.edit().clear().apply() }
     }
 
     fun onMyRoomsUpdated(
@@ -54,26 +62,57 @@ class CloudTurnNotificationManager(private val context: Context) {
         if (myUid.isBlank()) return
         if (!initialSnapshotProcessed) {
             initialSnapshotProcessed = true
-            rooms.forEach { room ->
-                lastTurnNotifiedKey[room.id] = room.turnNumber
-                lastMemberCountSeen[room.id] = room.members.size
-            }
+            recordWatermarks(rooms)
             return
         }
 
         if (!notificationsEnabled || !hasNotificationPermission(context)) {
-            rooms.forEach { room ->
-                lastTurnNotifiedKey[room.id] = room.turnNumber
-                lastMemberCountSeen[room.id] = room.members.size
-            }
+            recordWatermarks(rooms)
             return
         }
 
-        ensureChannel()
+        processRoomsAndNotify(
+            rooms = rooms,
+            myUid = myUid,
+            activeViewingMatchId = activeViewingMatchId
+        )
+    }
 
+    /**
+     * Called by [CloudTurnCheckWorker] while the app is backgrounded or closed.
+     * Compares against persisted SharedPreferences watermarks to alert on newly arrived turns.
+     */
+    fun onBackgroundRoomsFetched(
+        rooms: List<MultiplayerRoomDoc>,
+        myUid: String,
+        notificationsEnabled: Boolean
+    ) {
+        if (myUid.isBlank()) return
+        if (!notificationsEnabled || !hasNotificationPermission(context)) {
+            recordWatermarks(rooms)
+            return
+        }
+        processRoomsAndNotify(
+            rooms = rooms,
+            myUid = myUid,
+            activeViewingMatchId = null
+        )
+    }
+
+    private fun processRoomsAndNotify(
+        rooms: List<MultiplayerRoomDoc>,
+        myUid: String,
+        activeViewingMatchId: String?
+    ) {
+        ensureChannel()
+        val editor = prefs.edit()
         rooms.forEach { room ->
+            val turnKey = TURN_KEY_PREFIX + room.id
+            val membersKey = MEMBERS_KEY_PREFIX + room.id
             val prevTurn = lastTurnNotifiedKey[room.id]
+                ?: if (prefs.contains(turnKey)) prefs.getInt(turnKey, -1) else null
             val prevMembers = lastMemberCountSeen[room.id]
+                ?: if (prefs.contains(membersKey)) prefs.getInt(membersKey, -1) else null
 
             // 1. Notify when it becomes the local player's turn in an active Cloud Game not currently open
             if (room.status == RoomStatus.IN_PROGRESS &&
@@ -96,6 +135,7 @@ class CloudTurnNotificationManager(private val context: Context) {
             if (room.status == RoomStatus.WAITING &&
                 room.hostUid == myUid &&
                 prevMembers != null &&
+                prevMembers >= 0 &&
                 room.members.size > prevMembers
             ) {
                 val newestMember = room.members.lastOrNull { it.uid != myUid }?.displayName
@@ -110,7 +150,21 @@ class CloudTurnNotificationManager(private val context: Context) {
 
             lastTurnNotifiedKey[room.id] = room.turnNumber
             lastMemberCountSeen[room.id] = room.members.size
+            editor.putInt(turnKey, room.turnNumber)
+            editor.putInt(membersKey, room.members.size)
         }
+        editor.apply()
+    }
+
+    private fun recordWatermarks(rooms: List<MultiplayerRoomDoc>) {
+        val editor = prefs.edit()
+        rooms.forEach { room ->
+            lastTurnNotifiedKey[room.id] = room.turnNumber
+            lastMemberCountSeen[room.id] = room.members.size
+            editor.putInt(TURN_KEY_PREFIX + room.id, room.turnNumber)
+            editor.putInt(MEMBERS_KEY_PREFIX + room.id, room.members.size)
+        }
+        editor.apply()
     }
 
     private fun ensureChannel() {

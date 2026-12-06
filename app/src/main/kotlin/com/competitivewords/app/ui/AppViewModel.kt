@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.competitivewords.app.R
 import com.competitivewords.app.data.*
+import com.competitivewords.app.firebase.CloudTurnCheckScheduler
 import com.competitivewords.app.firebase.CloudTurnNotificationManager
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
@@ -210,6 +211,7 @@ class AppViewModel(
     private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
     private val duplicateCoordinator = DuplicateModeCoordinator(storage, lexiconRepo)
     private val growingBoardCoordinator = GrowingBoardCoordinator(storage, lexiconRepo)
+    private val turnTransferCoordinator = TurnTransferCoordinator()
     private val playGamesCoordinator: PlayGamesCoordinator = PlayGamesCoordinator(
         appContext = application,
         scope = viewModelScope,
@@ -325,6 +327,10 @@ class AppViewModel(
             }
         }
         if (firebaseCoordinator.isEnabled) {
+            CloudTurnCheckScheduler.syncSchedule(
+                getApplication(),
+                enabled = _uiState.value.accessibilitySettings.enableTurnNotifications
+            )
             firebaseCoordinator.startAccountObservers(
                 profile = _uiState.value.profile,
                 onMyRoomsChanged = { rooms ->
@@ -653,6 +659,12 @@ class AppViewModel(
         }
         if (prevLang != settings.appLanguageCode || prev.boardTheme != settings.boardTheme || prev.tileTheme != settings.tileTheme) {
             bumpWebStateVersion()
+        }
+        if (prev.enableTurnNotifications != settings.enableTurnNotifications) {
+            CloudTurnCheckScheduler.syncSchedule(
+                getApplication(),
+                enabled = firebaseCoordinator.isEnabled && settings.enableTurnNotifications
+            )
         }
         _uiState.value = _uiState.value.copy(
             accessibilitySettings = settings,
@@ -1471,6 +1483,7 @@ class AppViewModel(
     }
 
     fun prepareForSignOut() {
+        CloudTurnCheckScheduler.syncSchedule(getApplication(), enabled = false)
         turnNotificationManager.reset()
         firebaseCoordinator.prepareForSignOut()
         p2pSession = null
@@ -4511,20 +4524,14 @@ class AppViewModel(
             val bag = localBagTiles.toList().ifEmpty {
                 FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
             }
-            val code = runCatching {
-                com.competitivewords.core.util.MessageTurnCodec.encode(match, bag)
-            }.getOrNull() ?: return@synchronized null
-            lastHandledTurnCode = code
-            val body = com.competitivewords.core.util.MessageTurnCodec.formatShareMessage(match, code)
-            code to body
+            val encoded = turnTransferCoordinator.encodeMessageTurn(match, bag) ?: return@synchronized null
+            lastHandledTurnCode = encoded.code
+            encoded.code to encoded.shareBody
         }
     }
 
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
-        val extracted = com.competitivewords.core.util.MessageTurnCodec.extractCode(rawCodeOrLink)
-        val decoded = runCatching {
-            com.competitivewords.core.util.MessageTurnCodec.decode(rawCodeOrLink)
-        }.getOrNull() ?: return false
+        val (extracted, decoded) = turnTransferCoordinator.decodeMessageTurn(rawCodeOrLink) ?: return false
         if (extracted != null) {
             lastHandledTurnCode = extracted
         }
@@ -4670,69 +4677,29 @@ class AppViewModel(
             val bag = localBagTiles.toList().ifEmpty {
                 FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
             }
-            runCatching {
-                com.competitivewords.core.util.MessageTurnCodec.encodeCompressedProtoBytes(
-                    match,
-                    bag
-                )
-            }.getOrNull()
+            turnTransferCoordinator.encodeUhfTurnBytes(match, bag)
         }
     }
 
     fun importUhfTurnBytes(bytes: ByteArray): Boolean {
-        val decoded = runCatching {
-            com.competitivewords.core.util.MessageTurnCodec.decodeCompressedProtoBytes(bytes)
-        }.getOrNull() ?: return false
+        val decoded = turnTransferCoordinator.decodeUhfTurnBytes(bytes) ?: return false
         return applyDecodedTurnPacket(decoded, ConnectionMode.UHF_RADIO)
     }
 
     fun buildJoinInviteForCurrentLobby(): com.competitivewords.core.util.JoinInviteCodec.JoinInvite {
         val st = _uiState.value
-        val rulesetCode = runCatching { RulesetCodec.encode(st.activeRuleset) }.getOrDefault("")
-        val channel = when (st.connectionMode) {
-            ConnectionMode.FIREBASE_CLOUD -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD
-            ConnectionMode.LOCAL_WEB_HOST -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LOCAL_WEB_HOST
-            ConnectionMode.LAN_WIFI -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.LAN_WIFI
-            ConnectionMode.USB_DIRECT -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.USB_DIRECT
-            ConnectionMode.INTERNET_WEBRTC -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.INTERNET_WEBRTC
-            ConnectionMode.SMS_MMS_RCS -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.SMS_MMS_RCS
-            ConnectionMode.UHF_RADIO,
-            ConnectionMode.NEARBY_OFFLINE,
-            ConnectionMode.PASS_AND_PLAY -> com.competitivewords.core.util.JoinInviteCodec.JoinChannel.UHF_RADIO
-        }
-        val roomCode = when (st.connectionMode) {
-            ConnectionMode.FIREBASE_CLOUD -> st.activeFirebaseRoom?.roomCode.orEmpty()
-            ConnectionMode.INTERNET_WEBRTC -> st.roomCode.orEmpty()
-            else -> ""
-        }
-        val lanHost = when (st.connectionMode) {
-            ConnectionMode.LAN_WIFI -> resolveLocalIpv4Address().orEmpty()
-            ConnectionMode.USB_DIRECT -> st.usbDirectIp.ifBlank {
-                usbDirectTransport?.detectUsbInterfaceIp() ?: resolveLocalIpv4Address().orEmpty()
-            }
-            else -> ""
-        }
-        val lanPort = when (st.connectionMode) {
-            ConnectionMode.LAN_WIFI -> activeLanHostPort
-            ConnectionMode.USB_DIRECT -> com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
-            else -> 0
-        }
-        val webUrl = if (st.connectionMode == ConnectionMode.LOCAL_WEB_HOST) {
-            st.webHostUrls.firstOrNull().orEmpty()
-        } else {
-            ""
-        }
-        return com.competitivewords.core.util.JoinInviteCodec.JoinInvite(
-            channel = channel,
-            hostName = st.profile.displayName,
-            roomCode = roomCode,
-            webUrl = webUrl,
-            lanHost = lanHost,
-            lanPort = lanPort,
-            rulesetName = st.activeRuleset.name,
-            rulesetCode = rulesetCode,
-            uhfBandOrdinal = st.uhfBand.ordinal,
-            sessionId = st.activeMatch?.matchId.orEmpty()
+        return turnTransferCoordinator.buildJoinInvite(
+            connectionMode = st.connectionMode,
+            hostDisplayName = st.profile.displayName,
+            activeRuleset = st.activeRuleset,
+            activeFirebaseRoomCode = st.activeFirebaseRoom?.roomCode,
+            webrtcRoomCode = st.roomCode,
+            webHostUrl = st.webHostUrls.firstOrNull(),
+            usbDirectIp = st.usbDirectIp,
+            detectedUsbIp = usbDirectTransport?.detectUsbInterfaceIp(),
+            activeLanHostPort = activeLanHostPort,
+            uhfBand = st.uhfBand,
+            activeMatchId = st.activeMatch?.matchId
         )
     }
 
@@ -4742,34 +4709,17 @@ class AppViewModel(
      * target NavHost route (`"match"`, `"lobby"`, `"ruleset"`, `"finished/<id>"`), or `null` if invalid.
      */
     fun applyJoinInvitePayload(rawPayload: String, viaUhf: Boolean = false): String? {
-        val text = rawPayload.trim()
-        if (text.isEmpty()) return null
-
-        // 1. Direct turn packet (CWT2: / CWT1:)
-        if (com.competitivewords.core.util.MessageTurnCodec.extractCode(text) != null) {
-            val mode = if (viaUhf) ConnectionMode.UHF_RADIO else ConnectionMode.SMS_MMS_RCS
-            return if (importMessageTurn(text, targetMode = mode)) "match" else null
+        return when (val parsed = turnTransferCoordinator.classifyIncomingPayload(rawPayload, viaUhf)) {
+            is TurnTransferCoordinator.ParsedTransferPayload.TurnPacket ->
+                if (importMessageTurn(parsed.rawText, targetMode = parsed.targetMode)) "match" else null
+            is TurnTransferCoordinator.ParsedTransferPayload.JoinInvitePacket ->
+                applyJoinInvite(parsed.invite)
+            is TurnTransferCoordinator.ParsedTransferPayload.SharedReplay ->
+                importSharedReplay(parsed.rawText)?.let { "finished/$it" }
+            is TurnTransferCoordinator.ParsedTransferPayload.SharedRuleset ->
+                if (importRulesetFromDeepLink(parsed.rawText)) "ruleset" else null
+            null -> null
         }
-
-        // 2. Join invite packet (CWJ2:)
-        if (com.competitivewords.core.util.JoinInviteCodec.extractCode(text) != null) {
-            val invite = runCatching {
-                com.competitivewords.core.util.JoinInviteCodec.decode(text)
-            }.getOrNull() ?: return null
-            return applyJoinInvite(invite)
-        }
-
-        // 3. Shared replay (CWR2: / CWR1:)
-        if (com.competitivewords.core.util.ReplayCodec.extractCode(text) != null) {
-            val importedId = importSharedReplay(text)
-            return importedId?.let { "finished/$it" }
-        }
-
-        // 4. Shared ruleset (CW2: / CW1:)
-        if (text.contains("CW2:") || text.contains("CW1:")) {
-            return if (importRulesetFromDeepLink(text)) "ruleset" else null
-        }
-        return null
     }
 
     fun applyJoinInvite(invite: com.competitivewords.core.util.JoinInviteCodec.JoinInvite): String? {
@@ -4897,17 +4847,12 @@ class AppViewModel(
             localBagTiles = ArrayDeque(decoded.remainingBagTiles)
             currentMatchInitialBag = emptyList()
 
-            // Bind this device's local seat for remote turn-by-turn matches so we NEVER display
-            // another human player's rack. If this device already has a bound seat (or matches
-            // our public key), preserve it so importing your own outgoing code cannot reveal
-            // the opponent's rack.
-            val humanSeats = hydratedState.seats.filter { it.kind == PlayerKind.HUMAN }
-            if (humanSeats.size > 1 && localRemoteSeatByMatchId[hydratedState.matchId] == null) {
-                val localKey = _uiState.value.profile.publicKeyHex
-                val matchedByKey = humanSeats.firstOrNull { matchesLocalPlayerId(it.playerId, localKey) }
-                val boundSeat = matchedByKey?.seatIndex
-                    ?: hydratedState.activeSeatIndex.takeIf { hydratedState.activePlayerSeat.kind == PlayerKind.HUMAN }
-                    ?: humanSeats.first().seatIndex
+            turnTransferCoordinator.resolveLocalRemoteSeatIndex(
+                state = hydratedState,
+                existingBoundSeat = localRemoteSeatByMatchId[hydratedState.matchId],
+                localPublicKeyHex = _uiState.value.profile.publicKeyHex,
+                matchesLocalPlayerId = ::matchesLocalPlayerId
+            )?.let { boundSeat ->
                 localRemoteSeatByMatchId[hydratedState.matchId] = boundSeat
             }
 
@@ -4950,24 +4895,7 @@ class AppViewModel(
         return true
     }
 
-    private fun resolveLocalIpv4Address(): String? {
-        return runCatching {
-            val ifaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-            while (ifaces.hasMoreElements()) {
-                val iface = ifaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
-                val addrs = iface.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (!addr.isLoopbackAddress && addr is java.net.Inet4Address) {
-                        val host = addr.hostAddress
-                        if (!host.isNullOrBlank()) return@runCatching host
-                    }
-                }
-            }
-            null
-        }.getOrNull()
-    }
+    private fun resolveLocalIpv4Address(): String? = turnTransferCoordinator.resolveLocalIpv4Address()
 
     private fun postStatus(msg: String) {
         _uiState.value = _uiState.value.copy(statusMessage = msg)

@@ -154,6 +154,27 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
+    suspend fun fetchMyRoomsOnce(uid: String): Result<List<MultiplayerRoomDoc>> {
+        if (uid.isBlank()) return Result.success(emptyList())
+        val path = "rooms"
+        return try {
+            val snapshot = db.collection("rooms")
+                .whereArrayContains("memberUids", uid)
+                .limit(20)
+                .get()
+                .await()
+            val rooms = snapshot.documents.mapNotNull {
+                it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            Result.success(rooms)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     fun observeOpenRooms(): Flow<List<MultiplayerRoomDoc>> {
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank()) return flowOf(emptyList())

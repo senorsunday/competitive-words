@@ -28,7 +28,7 @@ class LanSocketTransport(
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
     }
 
-    private val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val ioExecutor = Executors.newCachedThreadPool()
     private val peerSockets = ConcurrentHashMap<String, Socket>()
     private val peerOutputs = ConcurrentHashMap<String, DataOutputStream>()
@@ -62,12 +62,16 @@ class LanSocketTransport(
     }
 
     fun startDiscovery(onLobbyFound: (DiscoveredLanLobby) -> Unit, onError: (String) -> Unit = {}) {
+        val manager = nsdManager ?: run {
+            onError("NSD discovery unavailable")
+            return
+        }
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) = Unit
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (serviceInfo.serviceType == SERVICE_TYPE) {
                     @Suppress("DEPRECATION")
-                    nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                    manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                         override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
                         override fun onServiceResolved(info: NsdServiceInfo) {
                             @Suppress("DEPRECATION")
@@ -85,7 +89,7 @@ class LanSocketTransport(
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
         discoveryListener = listener
-        nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     fun connectToHost(host: String, port: Int, onError: (String) -> Unit = {}) {
@@ -101,6 +105,7 @@ class LanSocketTransport(
     }
 
     private fun registerNsdService(port: Int) {
+        val manager = nsdManager ?: return
         val info = NsdServiceInfo().apply {
             serviceName = "CW-$displayName"
             serviceType = SERVICE_TYPE
@@ -113,7 +118,7 @@ class LanSocketTransport(
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
         }
         registrationListener = listener
-        nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        runCatching { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
     }
 
     private fun handleAcceptedSocket(socket: Socket) {
@@ -192,8 +197,8 @@ class LanSocketTransport(
 
     fun stopAll() {
         running = false
-        registrationListener?.let { runCatching { nsdManager.unregisterService(it) } }
-        discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
+        registrationListener?.let { runCatching { nsdManager?.unregisterService(it) } }
+        discoveryListener?.let { runCatching { nsdManager?.stopServiceDiscovery(it) } }
         runCatching { serverSocket?.close() }
         peerSockets.values.forEach { runCatching { it.close() } }
         peerSockets.clear()

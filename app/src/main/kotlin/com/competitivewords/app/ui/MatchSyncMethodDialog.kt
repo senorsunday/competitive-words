@@ -629,3 +629,92 @@ private fun SyncOptionCard(
         }
     }
 }
+
+/**
+ * Compact, high-visibility sync status strip displayed at the top of non-same-device multiplayer
+ * matches so players can see connection health and jump straight into Change Sync Method in 1 tap.
+ */
+@Composable
+fun MatchSyncStatusPill(
+    uiState: AppUiState,
+    isDisconnected: Boolean,
+    onChangeSyncClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val res = LocalAppResources.current
+    val modeLabel = AppLocalization.connectionModeLabel(res, uiState.connectionMode)
+    val detailSuffix = when (uiState.connectionMode) {
+        ConnectionMode.FIREBASE_CLOUD -> uiState.activeFirebaseRoom?.roomCode?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        ConnectionMode.LAN_WIFI -> uiState.activeLanHostDisplay.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        ConnectionMode.USB_DIRECT -> uiState.usbDirectIp.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        else -> ""
+    }
+    val containerColor = when {
+        isDisconnected -> MaterialTheme.colorScheme.errorContainer
+        uiState.connectionMode == ConnectionMode.SMS_MMS_RCS || uiState.connectionMode == ConnectionMode.UHF_RADIO ->
+            MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = when {
+        isDisconnected -> MaterialTheme.colorScheme.onErrorContainer
+        uiState.connectionMode == ConnectionMode.SMS_MMS_RCS || uiState.connectionMode == ConnectionMode.UHF_RADIO ->
+            MaterialTheme.colorScheme.onTertiaryContainer
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val statusDotColor = when {
+        isDisconnected -> MaterialTheme.colorScheme.error
+        uiState.connectionMode == ConnectionMode.SMS_MMS_RCS || uiState.connectionMode == ConnectionMode.UHF_RADIO ->
+            MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    Surface(
+        color = containerColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("match_sync_status_pill")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                color = statusDotColor,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.size(10.dp)
+            ) {}
+            Text(
+                text = "$modeLabel$detailSuffix",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onChangeSyncClick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("match_sync_status_switch_btn")
+            ) {
+                Icon(
+                    AppIcons.SwapHoriz,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = tr(R.string.sync_method_menu_item),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor
+                )
+            }
+        }
+    }
+}

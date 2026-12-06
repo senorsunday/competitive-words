@@ -138,7 +138,7 @@ jobs:
             export STORE_PASSWORD="ci-temp-pass"
             export KEY_PASSWORD="ci-temp-pass"
           fi
-          ./gradlew :app:assembleRelease --stacktrace
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
@@ -153,6 +153,14 @@ jobs:
         with:
           name: competitive-words-release-apk
           path: app/build/outputs/apk/release/*.apk
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: competitive-words-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           retention-days: 90
           if-no-files-found: ignore
 
