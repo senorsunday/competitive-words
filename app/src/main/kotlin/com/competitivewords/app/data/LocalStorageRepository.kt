@@ -9,6 +9,8 @@ import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.ai.MatchCoach
 import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.crypto.hexToBytesOrNull
+import com.competitivewords.core.crypto.toHex
 import com.competitivewords.core.engine.AchievementEngine
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.AchievementStatsSnapshot
@@ -114,22 +116,45 @@ data class DailyChallengeProgress(
     fun puzzleBestScoreFor(isoDate: String): Int = puzzleBestScoreByDate[isoDate] ?: 0
 }
 
+data class GrowingBoardStatsSummary(
+    val gamesPlayed: Int = 0,
+    val bestBoardSize: Int = 0,
+    val bestStageReached: Int = 0,
+    val bestSoloScore: Int = 0,
+    val bestCoopScore: Int = 0,
+    val bestCompetitiveScore: Int = 0,
+    val bestHardDecayBoardSize: Int = 0
+) {
+    val hasAnyRecord: Boolean
+        get() = gamesPlayed > 0 || bestBoardSize > 0 || bestSoloScore > 0 ||
+            bestCoopScore > 0 || bestCompetitiveScore > 0 || bestHardDecayBoardSize > 0
+}
+
 /**
  * Atomic file-backed local persistence for Player Profile (Ed25519 keypair),
  * saved Rulesets, reusable Word Override Lists, multi-slot paused Matches, Match History,
  * local competitive stats, Quick Play defaults, Word Bank, Duplicate Mode stats, Onboarding state,
  * and WebRTC Signaling/STUN/TURN NetworkSettings.
  */
-class LocalStorageRepository(private val rootDir: File) {
+class LocalStorageRepository(
+    private val rootDir: File,
+    private val secretsDir: File = File(rootDir, ".cw_secrets")
+) {
 
-    constructor(context: Context) : this(File(context.applicationContext.filesDir, "competitive_words"))
+    constructor(context: Context) : this(
+        File(context.applicationContext.filesDir, "competitive_words"),
+        File(context.applicationContext.filesDir, "cw_secrets")
+    )
 
     init {
         rootDir.mkdirs()
+        secretsDir.mkdirs()
+        restrictToOwner(secretsDir, isDir = true)
     }
 
     fun storageRootDir(): File = rootDir
 
+    private val secretsFile = File(secretsDir, "device_secrets.enc")
     private val profileFile = File(rootDir, "player_profile.json")
     private val rulesetsFile = File(rootDir, "rulesets.json")
     private val overridesFile = File(rootDir, "override_lists.json")
@@ -143,32 +168,143 @@ class LocalStorageRepository(private val rootDir: File) {
     private val wordBankFile = File(rootDir, "word_bank.json")
     private val duplicateStatsFile = File(rootDir, "duplicate_stats.json")
     private val onboardingFile = File(rootDir, "onboarding.json")
+    private val pinnedRulesetsFile = File(rootDir, "pinned_rulesets.json")
+    private val growingBoardStatsFile = File(rootDir, "growing_board_stats.json")
 
-    fun loadOrCreateProfile(defaultName: String = "Player"): PlayerProfile {
-        if (profileFile.exists()) {
-            runCatching {
-                val o = JSONObject(profileFile.readText())
-                return PlayerProfile(
-                    displayName = o.getString("displayName"),
-                    avatarColorHex = o.getLong("avatarColorHex"),
-                    publicKeyHex = o.getString("publicKeyHex"),
-                    privateKeyHex = o.getString("privateKeyHex")
-                )
-            }
+    private fun restrictToOwner(file: File, isDir: Boolean) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setWritable(false, false)
+            file.setExecutable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+            if (isDir) file.setExecutable(true, true)
         }
-        val created = Ed25519.createProfile(defaultName.ifBlank { "Player" })
-        saveProfile(created)
-        return created
     }
 
-    fun saveProfile(profile: PlayerProfile) {
+    private fun readBoundedText(file: File, maxBytes: Long = MAX_JSON_FILE_BYTES): String {
+        require(file.length() <= maxBytes) { "File ${file.name} exceeds $maxBytes byte limit" }
+        return file.readText()
+    }
+
+    private sealed class SecretsLoadResult {
+        object Missing : SecretsLoadResult()
+        data class Loaded(val json: JSONObject) : SecretsLoadResult()
+        data class Failed(val reason: String, val cause: Throwable? = null) : SecretsLoadResult()
+    }
+
+    private fun loadSecretsResult(): SecretsLoadResult {
+        if (!secretsFile.exists()) return SecretsLoadResult.Missing
+        return try {
+            val encrypted = readBoundedText(secretsFile, MAX_SMALL_FILE_BYTES).trim()
+            if (encrypted.isEmpty()) return SecretsLoadResult.Missing
+            val plain = SecretStorageCipher.decrypt(encrypted)
+                ?: return SecretsLoadResult.Failed("Unable to decrypt device_secrets.enc")
+            SecretsLoadResult.Loaded(JSONObject(plain))
+        } catch (t: Throwable) {
+            SecretsLoadResult.Failed(t.message ?: t.javaClass.simpleName, t)
+        }
+    }
+
+    private fun saveSecretsJson(obj: JSONObject) {
+        val encrypted = SecretStorageCipher.encrypt(obj.toString())
+        writeAtomic(secretsFile, encrypted, ownerOnly = true)
+    }
+
+    private fun deriveAuthoritativePublicKeyHex(privateKeyHex: String, fallbackPublicKeyHex: String): String {
+        val seed = hexToBytesOrNull(privateKeyHex.trim()) ?: return fallbackPublicKeyHex
+        if (seed.size != 32) return fallbackPublicKeyHex
+        return try {
+            Ed25519.derivePublicKey(seed).toHex()
+        } catch (_: Throwable) {
+            fallbackPublicKeyHex
+        } finally {
+            seed.fill(0)
+        }
+    }
+
+    private fun writeProfileJsonOnly(profile: PlayerProfile) {
         val o = JSONObject().apply {
             put("displayName", profile.displayName)
             put("avatarColorHex", profile.avatarColorHex)
             put("publicKeyHex", profile.publicKeyHex)
-            put("privateKeyHex", profile.privateKeyHex)
         }
-        writeAtomic(profileFile, o.toString(2))
+        writeAtomic(profileFile, o.toString(2), ownerOnly = true)
+    }
+
+    fun loadOrCreateProfile(defaultName: String = "Player"): PlayerProfile {
+        val secretsRes = loadSecretsResult()
+        val secretJson = (secretsRes as? SecretsLoadResult.Loaded)?.json
+        val secretPriv = secretJson?.optString(SECRET_PROFILE_PRIV_KEY, "").orEmpty()
+        val secretPub = secretJson?.optString("publicKeyHex", "").orEmpty()
+
+        if (profileFile.exists()) {
+            runCatching {
+                val o = JSONObject(readBoundedText(profileFile, MAX_SMALL_FILE_BYTES))
+                val legacyPriv = o.optString("privateKeyHex", "")
+                val privateKeyHex = secretPriv.ifBlank { legacyPriv }
+                val filePublicKey = o.optString("publicKeyHex", "")
+                val displayName = o.optString("displayName", defaultName.ifBlank { "Player" })
+                val avatarColorHex = o.optLong("avatarColorHex", 0xFF2E7D32L)
+                if (privateKeyHex.isNotBlank()) {
+                    val authoritativePub = deriveAuthoritativePublicKeyHex(
+                        privateKeyHex,
+                        secretPub.ifBlank { filePublicKey }
+                    )
+                    val loaded = PlayerProfile(
+                        displayName = displayName,
+                        avatarColorHex = avatarColorHex,
+                        publicKeyHex = authoritativePub,
+                        privateKeyHex = privateKeyHex
+                    )
+                    // One-way migration: scrub legacy plaintext privateKeyHex from player_profile.json
+                    // ONLY when the encrypted secrets store is healthy; on failure keep legacy copy for retry.
+                    if ((legacyPriv.isNotBlank() || secretPriv.isBlank() || filePublicKey != authoritativePub) &&
+                        secretsRes !is SecretsLoadResult.Failed
+                    ) {
+                        runCatching { saveProfile(loaded) }
+                    }
+                    return loaded
+                }
+                // Restored from backup without device_secrets.enc: preserve displayName & avatar with a fresh keypair
+                if (secretsRes !is SecretsLoadResult.Failed) {
+                    val regenerated = Ed25519.createProfile(displayName.ifBlank { "Player" }, avatarColorHex)
+                    saveProfile(regenerated)
+                    return regenerated
+                }
+            }
+        }
+        if (secretPriv.isNotBlank()) {
+            val authoritativePub = deriveAuthoritativePublicKeyHex(secretPriv, secretPub)
+            val recovered = PlayerProfile(
+                displayName = defaultName.ifBlank { "Player" },
+                avatarColorHex = 0xFF2E7D32L,
+                publicKeyHex = authoritativePub,
+                privateKeyHex = secretPriv
+            )
+            runCatching { writeProfileJsonOnly(recovered) }
+            return recovered
+        }
+        val created = Ed25519.createProfile(defaultName.ifBlank { "Player" })
+        if (secretsRes !is SecretsLoadResult.Failed) {
+            saveProfile(created)
+        }
+        return created
+    }
+
+    fun saveProfile(profile: PlayerProfile) {
+        val authoritativePub = deriveAuthoritativePublicKeyHex(profile.privateKeyHex, profile.publicKeyHex)
+        val normalized = if (authoritativePub == profile.publicKeyHex) profile else profile.copy(publicKeyHex = authoritativePub)
+        val secretsRes = loadSecretsResult()
+        if (secretsRes is SecretsLoadResult.Failed) {
+            throw IllegalStateException("Refusing to overwrite unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
+        }
+        val secrets = (secretsRes as? SecretsLoadResult.Loaded)?.json ?: JSONObject()
+        secrets.put(SECRET_PROFILE_PRIV_KEY, normalized.privateKeyHex)
+        secrets.put("publicKeyHex", normalized.publicKeyHex)
+        // Commit encrypted keypair FIRST before updating backup-eligible player_profile.json
+        saveSecretsJson(secrets)
+        writeProfileJsonOnly(normalized)
     }
 
     fun loadRulesets(): List<Ruleset> {
@@ -206,6 +342,164 @@ class LocalStorageRepository(private val rootDir: File) {
         val remaining = loadRulesets().filterNot { it.isBuiltIn || it.id == rulesetId }
         val arr = JSONArray().apply { remaining.forEach { put(WireCodec.encodeRuleset(it)) } }
         writeAtomic(rulesetsFile, arr.toString(2))
+        val pinned = loadPinnedRulesetIds()
+        if (rulesetId in pinned) {
+            savePinnedRulesetIds(pinned - rulesetId)
+        }
+    }
+
+    fun loadPinnedRulesetIds(): Set<String> {
+        if (!pinnedRulesetsFile.exists()) return emptySet()
+        return runCatching {
+            val arr = JSONArray(pinnedRulesetsFile.readText())
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i, "").trim()
+                    if (id.isNotEmpty()) add(id)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    fun savePinnedRulesetIds(ids: Set<String>) {
+        val arr = JSONArray().apply { ids.sorted().forEach { put(it) } }
+        writeAtomic(pinnedRulesetsFile, arr.toString(2))
+    }
+
+    fun togglePinnedRulesetId(rulesetId: String): Set<String> {
+        val current = loadPinnedRulesetIds()
+        val next = if (rulesetId in current) current - rulesetId else current + rulesetId
+        savePinnedRulesetIds(next)
+        return next
+    }
+
+    fun loadGrowingBoardStats(): GrowingBoardStatsSummary {
+        if (growingBoardStatsFile.exists()) {
+            return runCatching {
+                decodeGrowingBoardStats(JSONObject(growingBoardStatsFile.readText()))
+            }.getOrDefault(GrowingBoardStatsSummary())
+        }
+        // One-time backfill from existing Growing Board entries in match history
+        val backfilled = backfillGrowingBoardStatsFromHistory()
+        if (backfilled.hasAnyRecord) {
+            saveGrowingBoardStats(backfilled)
+        }
+        return backfilled
+    }
+
+    fun saveGrowingBoardStats(summary: GrowingBoardStatsSummary) {
+        writeAtomic(growingBoardStatsFile, encodeGrowingBoardStats(summary).toString(2))
+    }
+
+    fun recordGrowingBoardProgress(
+        modeName: String,
+        hardModeDecay: Boolean,
+        peakBoardSize: Int,
+        highestStage: Int,
+        score: Int,
+        incrementGamesPlayed: Boolean = true
+    ): GrowingBoardStatsSummary {
+        val cur = loadGrowingBoardStats()
+        val cleanScore = score.coerceAtLeast(0)
+        val cleanSize = peakBoardSize.coerceAtLeast(0)
+        val cleanStage = highestStage.coerceAtLeast(0)
+        val next = GrowingBoardStatsSummary(
+            gamesPlayed = cur.gamesPlayed + if (incrementGamesPlayed) 1 else 0,
+            bestBoardSize = maxOf(cur.bestBoardSize, cleanSize),
+            bestStageReached = maxOf(cur.bestStageReached, cleanStage),
+            bestSoloScore = if (modeName == "SOLO") maxOf(cur.bestSoloScore, cleanScore) else cur.bestSoloScore,
+            bestCoopScore = if (modeName == "COOPERATIVE") maxOf(cur.bestCoopScore, cleanScore) else cur.bestCoopScore,
+            bestCompetitiveScore = if (modeName == "COMPETITIVE") maxOf(cur.bestCompetitiveScore, cleanScore) else cur.bestCompetitiveScore,
+            bestHardDecayBoardSize = if (hardModeDecay) maxOf(cur.bestHardDecayBoardSize, cleanSize) else cur.bestHardDecayBoardSize
+        )
+        saveGrowingBoardStats(next)
+        return next
+    }
+
+    private fun backfillGrowingBoardStatsFromHistory(): GrowingBoardStatsSummary {
+        val gbEntries = loadHistory().filter { it.rulesetName.startsWith("Growing Board") }
+        if (gbEntries.isEmpty()) return GrowingBoardStatsSummary()
+        var games = 0
+        var bestSize = 0
+        var bestStage = 0
+        var bestSolo = 0
+        var bestCoop = 0
+        var bestComp = 0
+        var bestDecay = 0
+        for (entry in gbEntries) {
+            games++
+            val parsedSize = entry.boardSizeLabel
+                .substringBefore('×')
+                .substringBefore('x')
+                .trim()
+                .toIntOrNull() ?: 0
+            bestSize = maxOf(bestSize, parsedSize)
+            if (parsedSize >= 5) {
+                bestStage = maxOf(bestStage, ((parsedSize - 5) / 2) + 1)
+            }
+            val isCoop = entry.rulesetName.contains("Co-op", ignoreCase = true)
+            val isComp = entry.rulesetName.contains("Competitive", ignoreCase = true)
+            val isDecay = entry.rulesetName.contains("Decay", ignoreCase = true)
+            val score = if (isCoop) entry.finalScores.values.sum() else (entry.finalScores.values.maxOrNull() ?: 0)
+            when {
+                isCoop -> bestCoop = maxOf(bestCoop, score)
+                isComp -> bestComp = maxOf(bestComp, score)
+                else -> bestSolo = maxOf(bestSolo, score)
+            }
+            if (isDecay) {
+                bestDecay = maxOf(bestDecay, parsedSize)
+            }
+        }
+        return GrowingBoardStatsSummary(
+            gamesPlayed = games,
+            bestBoardSize = bestSize,
+            bestStageReached = bestStage,
+            bestSoloScore = bestSolo,
+            bestCoopScore = bestCoop,
+            bestCompetitiveScore = bestComp,
+            bestHardDecayBoardSize = bestDecay
+        )
+    }
+
+    private fun encodeGrowingBoardStats(s: GrowingBoardStatsSummary): JSONObject = JSONObject().apply {
+        put("gamesPlayed", s.gamesPlayed)
+        put("bestBoardSize", s.bestBoardSize)
+        put("bestStageReached", s.bestStageReached)
+        put("bestSoloScore", s.bestSoloScore)
+        put("bestCoopScore", s.bestCoopScore)
+        put("bestCompetitiveScore", s.bestCompetitiveScore)
+        put("bestHardDecayBoardSize", s.bestHardDecayBoardSize)
+    }
+
+    private fun decodeGrowingBoardStats(o: JSONObject): GrowingBoardStatsSummary = GrowingBoardStatsSummary(
+        gamesPlayed = o.optInt("gamesPlayed", 0).coerceAtLeast(0),
+        bestBoardSize = o.optInt("bestBoardSize", 0).coerceAtLeast(0),
+        bestStageReached = o.optInt("bestStageReached", 0).coerceAtLeast(0),
+        bestSoloScore = o.optInt("bestSoloScore", 0).coerceAtLeast(0),
+        bestCoopScore = o.optInt("bestCoopScore", 0).coerceAtLeast(0),
+        bestCompetitiveScore = o.optInt("bestCompetitiveScore", 0).coerceAtLeast(0),
+        bestHardDecayBoardSize = o.optInt("bestHardDecayBoardSize", 0).coerceAtLeast(0)
+    )
+
+    fun clearLocalStatsAndHistory() {
+        historyFile.delete()
+        legacyActiveMatchFile.delete()
+        activeMatchesDir.listFiles()?.forEach { it.delete() }
+        dailyProgressFile.delete()
+        achievementsFile.delete()
+        wordBankFile.delete()
+        duplicateStatsFile.delete()
+        growingBoardStatsFile.delete()
+    }
+
+    fun clearAllLocalData(includeCustomRulesets: Boolean) {
+        clearLocalStatsAndHistory()
+        if (includeCustomRulesets) {
+            rulesetsFile.delete()
+            overridesFile.delete()
+            pinnedRulesetsFile.delete()
+            quickPlayFile.delete()
+        }
     }
 
     fun loadOverrideLists(): List<WordOverrideList> {
@@ -709,30 +1003,51 @@ class LocalStorageRepository(private val rootDir: File) {
     fun loadNetworkSettings(): NetworkSettings {
         if (!networkFile.exists()) return NetworkSettings()
         return runCatching {
-            val o = JSONObject(networkFile.readText())
-            val stuns = o.optJSONArray("stuns")?.let { a -> (0 until a.length()).map { a.getString(it) } }
-                ?: NetworkSettings().stunUrls
-            NetworkSettings(
+            val o = JSONObject(readBoundedText(networkFile, MAX_SMALL_FILE_BYTES))
+            val stuns = o.optJSONArray("stuns")?.let { a ->
+                (0 until minOf(a.length(), 16)).map { a.getString(it) }
+            } ?: NetworkSettings().stunUrls
+            val secretsRes = loadSecretsResult()
+            val secretCred = (secretsRes as? SecretsLoadResult.Loaded)?.json?.optString(SECRET_TURN_CRED, "").orEmpty()
+            val legacyCred = o.optString("turnCred", "")
+            val resolvedCred = secretCred.ifBlank { legacyCred }
+            val loaded = NetworkSettings(
                 signalingServerUrl = o.optString("signalingUrl", NetworkSettings().signalingServerUrl),
                 stunUrls = stuns,
                 turnUrl = o.optString("turnUrl", ""),
                 turnUsername = o.optString("turnUser", ""),
-                turnCredential = o.optString("turnCred", ""),
+                turnCredential = resolvedCred,
                 autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false)
             )
+            // One-way migration: scrub legacy plaintext turnCred only when encrypted secrets store is healthy
+            if (legacyCred.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
+                runCatching { saveNetworkSettings(loaded) }
+            }
+            loaded
         }.getOrDefault(NetworkSettings())
     }
 
     fun saveNetworkSettings(settings: NetworkSettings) {
+        val secretsRes = loadSecretsResult()
+        if (secretsRes is SecretsLoadResult.Failed) {
+            throw IllegalStateException("Refusing to overwrite unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
+        }
+        val secrets = (secretsRes as? SecretsLoadResult.Loaded)?.json ?: JSONObject()
+        if (settings.turnCredential.isNotBlank()) {
+            secrets.put(SECRET_TURN_CRED, settings.turnCredential)
+        } else {
+            secrets.remove(SECRET_TURN_CRED)
+        }
+        // Commit encrypted secrets FIRST before updating network_settings.json
+        saveSecretsJson(secrets)
         val o = JSONObject().apply {
             put("signalingUrl", settings.signalingServerUrl)
-            put("stuns", JSONArray(settings.stunUrls))
+            put("stuns", JSONArray(settings.stunUrls.take(16)))
             put("turnUrl", settings.turnUrl)
             put("turnUser", settings.turnUsername)
-            put("turnCred", settings.turnCredential)
             put("autoImportMessageTurns", settings.autoImportMessageTurns)
         }
-        writeAtomic(networkFile, o.toString(2))
+        writeAtomic(networkFile, o.toString(2), ownerOnly = true)
     }
 
     fun computeAnalytics(localPublicKeyHex: String): PlayerAnalyticsEngine.AnalyticsReport {
@@ -1479,27 +1794,57 @@ class LocalStorageRepository(private val rootDir: File) {
     }
 
     /**
-     * Exports a single-file versioned JSON backup containing player identity, custom rulesets,
+     * Exports a single-file versioned JSON backup containing player profile, custom rulesets,
      * word overrides, match history, daily challenge records, achievements, Quick Play defaults,
      * network & display settings.
+     *
+     * Pass [includeDeviceSecrets] = false for any cloud-synced snapshot (e.g. Play Games Cloud)
+     * so device-only Ed25519 signing keys and TURN credentials never leave the device.
      */
-    fun exportBackupJson(): String {
+    fun exportBackupJson(includeDeviceSecrets: Boolean = true): String {
         val accessibilityFile = File(rootDir, "accessibility_settings.json")
         val bundle = JSONObject().apply {
             put("format", "competitive-words-backup")
             put("version", 1)
+            if (!includeDeviceSecrets) {
+                put("deviceSecretsOmitted", true)
+            }
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (profileFile.exists()) runCatching { put("profile", JSONObject(profileFile.readText())) }
+            if (profileFile.exists()) runCatching {
+                val p = loadOrCreateProfile()
+                put("profile", JSONObject().apply {
+                    put("displayName", p.displayName)
+                    put("avatarColorHex", p.avatarColorHex)
+                    if (includeDeviceSecrets) {
+                        put("publicKeyHex", p.publicKeyHex)
+                        put("privateKeyHex", p.privateKeyHex)
+                    }
+                })
+            }
             if (rulesetsFile.exists()) runCatching { put("rulesets", JSONArray(rulesetsFile.readText())) }
             if (overridesFile.exists()) runCatching { put("overrides", JSONArray(overridesFile.readText())) }
             if (historyFile.exists()) runCatching { put("history", JSONArray(historyFile.readText())) }
             if (dailyProgressFile.exists()) runCatching { put("dailyProgress", JSONObject(dailyProgressFile.readText())) }
             if (achievementsFile.exists()) runCatching { put("achievements", JSONObject(achievementsFile.readText())) }
-            if (networkFile.exists()) runCatching { put("network", JSONObject(networkFile.readText())) }
+            if (networkFile.exists()) runCatching {
+                val net = loadNetworkSettings()
+                put("network", JSONObject().apply {
+                    put("signalingUrl", net.signalingServerUrl)
+                    put("stuns", JSONArray(net.stunUrls))
+                    put("turnUrl", net.turnUrl)
+                    put("turnUser", net.turnUsername)
+                    if (includeDeviceSecrets) {
+                        put("turnCred", net.turnCredential)
+                    }
+                    put("autoImportMessageTurns", net.autoImportMessageTurns)
+                })
+            }
             if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
             if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
             if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
             if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
+            if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
+            if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
         }
         return bundle.toString(2)
     }
@@ -1508,16 +1853,39 @@ class LocalStorageRepository(private val rootDir: File) {
      * Validates and atomically restores a single-file JSON backup exported by [exportBackupJson].
      */
     fun importBackupJson(rawJson: String): Result<Int> = runCatching {
+        require(rawJson.length <= MAX_IMPORT_BACKUP_CHARS) {
+            "Backup file exceeds maximum allowed size"
+        }
         val o = JSONObject(rawJson)
         require(o.optString("format") == "competitive-words-backup") {
             "Not a Competitive Words backup file"
         }
+        val secretsOmitted = o.optBoolean("deviceSecretsOmitted", false)
         var sections = 0
         o.optJSONObject("profile")?.let { prof ->
-            require(prof.has("displayName") && prof.has("publicKeyHex") && prof.has("privateKeyHex")) {
-                "Invalid profile section"
+            require(prof.has("displayName")) { "Invalid profile section" }
+            val importedPriv = prof.optString("privateKeyHex", "").trim()
+            val importedPub = prof.optString("publicKeyHex", "").trim()
+            if (importedPriv.isNotEmpty() && importedPub.isNotEmpty()) {
+                saveProfile(
+                    PlayerProfile(
+                        displayName = prof.getString("displayName"),
+                        avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
+                        publicKeyHex = importedPub,
+                        privateKeyHex = importedPriv
+                    )
+                )
+            } else {
+                require(secretsOmitted) { "Invalid profile section" }
+                // Secret-free cloud snapshot: preserve this device's Ed25519 keypair
+                val existing = loadOrCreateProfile()
+                saveProfile(
+                    existing.copy(
+                        displayName = prof.getString("displayName"),
+                        avatarColorHex = prof.optLong("avatarColorHex", existing.avatarColorHex)
+                    )
+                )
             }
-            writeAtomic(profileFile, prof.toString(2))
             sections++
         }
         o.optJSONArray("rulesets")?.let { arr ->
@@ -1541,7 +1909,19 @@ class LocalStorageRepository(private val rootDir: File) {
             sections++
         }
         o.optJSONObject("network")?.let { net ->
-            writeAtomic(networkFile, net.toString(2))
+            val stuns = net.optJSONArray("stuns")?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                ?: NetworkSettings().stunUrls
+            val existingCred = if (net.has("turnCred")) net.optString("turnCred", "") else loadNetworkSettings().turnCredential
+            saveNetworkSettings(
+                NetworkSettings(
+                    signalingServerUrl = net.optString("signalingUrl", NetworkSettings().signalingServerUrl),
+                    stunUrls = stuns,
+                    turnUrl = net.optString("turnUrl", ""),
+                    turnUsername = net.optString("turnUser", ""),
+                    turnCredential = existingCred,
+                    autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false)
+                )
+            )
             sections++
         }
         o.optJSONObject("accessibility")?.let { acc ->
@@ -1558,6 +1938,14 @@ class LocalStorageRepository(private val rootDir: File) {
         }
         o.optJSONObject("duplicateStats")?.let { ds ->
             writeAtomic(duplicateStatsFile, ds.toString(2))
+            sections++
+        }
+        o.optJSONArray("pinnedRulesets")?.let { pr ->
+            writeAtomic(pinnedRulesetsFile, pr.toString(2))
+            sections++
+        }
+        o.optJSONObject("growingBoardStats")?.let { gb ->
+            writeAtomic(growingBoardStatsFile, gb.toString(2))
             sections++
         }
         require(sections > 0) { "Backup file contained no restorable sections" }
@@ -1584,6 +1972,8 @@ class LocalStorageRepository(private val rootDir: File) {
             if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
             if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
             if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
+            if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
+            if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
             if (historyFile.exists()) {
                 runCatching {
                     val raw = JSONArray(historyFile.readText())
@@ -1759,6 +2149,37 @@ class LocalStorageRepository(private val rootDir: File) {
             mergedSections++
         }
 
+        // 5b. Pinned Rulesets (union)
+        o.optJSONArray("pinnedRulesets")?.let { pr ->
+            val cloudPinned = buildSet {
+                for (i in 0 until pr.length()) {
+                    val id = pr.optString(i, "").trim()
+                    if (id.isNotEmpty()) add(id)
+                }
+            }
+            if (cloudPinned.isNotEmpty()) {
+                savePinnedRulesetIds(loadPinnedRulesetIds() + cloudPinned)
+                mergedSections++
+            }
+        }
+
+        // 5c. Growing Board Stats (take max records)
+        o.optJSONObject("growingBoardStats")?.let { gb ->
+            val localGb = loadGrowingBoardStats()
+            val cloudGb = decodeGrowingBoardStats(gb)
+            val mergedGb = GrowingBoardStatsSummary(
+                gamesPlayed = maxOf(localGb.gamesPlayed, cloudGb.gamesPlayed),
+                bestBoardSize = maxOf(localGb.bestBoardSize, cloudGb.bestBoardSize),
+                bestStageReached = maxOf(localGb.bestStageReached, cloudGb.bestStageReached),
+                bestSoloScore = maxOf(localGb.bestSoloScore, cloudGb.bestSoloScore),
+                bestCoopScore = maxOf(localGb.bestCoopScore, cloudGb.bestCoopScore),
+                bestCompetitiveScore = maxOf(localGb.bestCompetitiveScore, cloudGb.bestCompetitiveScore),
+                bestHardDecayBoardSize = maxOf(localGb.bestHardDecayBoardSize, cloudGb.bestHardDecayBoardSize)
+            )
+            saveGrowingBoardStats(mergedGb)
+            mergedSections++
+        }
+
         // 6. Optional settings restore
         if (overwriteSettings) {
             o.optJSONObject("quickPlay")?.let { qp ->
@@ -1777,14 +2198,25 @@ class LocalStorageRepository(private val rootDir: File) {
         mergedSections
     }
 
-    private fun writeAtomic(target: File, content: String) {
+    private fun writeAtomic(target: File, content: String, ownerOnly: Boolean = false) {
+        target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.tmp")
         tmp.writeText(content)
-        tmp.renameTo(target)
+        if (ownerOnly) restrictToOwner(tmp, isDir = false)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content)
+            runCatching { tmp.delete() }
+        }
+        if (ownerOnly) restrictToOwner(target, isDir = false)
     }
 
     companion object {
         const val MAX_SAVED_IN_PROGRESS_MATCHES = 8
+        private const val MAX_JSON_FILE_BYTES = 16L * 1024L * 1024L
+        private const val MAX_IMPORT_BACKUP_CHARS = 10 * 1024 * 1024
+        private const val MAX_SMALL_FILE_BYTES = 256L * 1024L
+        private const val SECRET_PROFILE_PRIV_KEY = "profile_private_key_hex"
+        private const val SECRET_TURN_CRED = "turn_credential"
 
         private fun encodeSeat(seat: PlayerSeat): JSONObject = JSONObject().apply {
             put("idx", seat.seatIndex)

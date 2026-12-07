@@ -353,6 +353,86 @@ class LocalWebHostServerTest {
         }
     }
 
+    @Test
+    fun localWebHostEnforcesJoinPinAndSecurityHeaders() {
+        val ruleset = Ruleset.classic()
+        val version = AtomicLong(1L)
+        var lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
+        var issuedToken: String? = null
+
+        val bridge = object : WebHostBridge {
+            override fun currentStateVersion(): Long = version.get()
+            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
+            override fun currentMatchState(): MatchState? = null
+            override fun currentAiCommentary(): AiCommentaryMessage? = null
+            override fun requiredJoinPin(): String = "4829"
+            override fun invalidPinErrorMessage(): String = "Wrong PIN"
+            override fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult {
+                val tok = existingToken ?: "tok-pin-1"
+                issuedToken = tok
+                if (lobbySeats.none { it.seatIndex == 1 }) {
+                    lobbySeats = lobbySeats + PlayerSeat(1, "web-1", displayName, PlayerKind.HUMAN)
+                }
+                version.incrementAndGet()
+                return WebJoinResult(true, token = tok, seatIndex = 1, displayName = displayName)
+            }
+            override fun resolveSeatForToken(token: String): Pair<Int, String>? =
+                if (token == issuedToken) 1 to "Guest" else null
+            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                MatchEngine.MovePreviewResult.Invalid("No match")
+            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                WebActionResult(false)
+            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
+            override fun submitBrowserPass(token: String) = WebActionResult(false)
+            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
+            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
+        }
+
+        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
+        val started = CountDownLatch(1)
+        var boundPort = -1
+        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        try {
+            val base = "http://127.0.0.1:$boundPort"
+
+            // Security headers and requiresPin=true in /api/info
+            val infoConn = (URL("$base/api/info").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }
+            assertEquals(200, infoConn.responseCode)
+            assertEquals("nosniff", infoConn.getHeaderField("X-Content-Type-Options"))
+            assertEquals("DENY", infoConn.getHeaderField("X-Frame-Options"))
+            assertEquals("no-referrer", infoConn.getHeaderField("Referrer-Policy"))
+            val infoJson = JSONObject(infoConn.inputStream.bufferedReader(StandardCharsets.UTF_8).readText())
+            infoConn.disconnect()
+            assertTrue(infoJson.getBoolean("requiresPin"))
+
+            // Missing or wrong PIN rejected with 403
+            val (noPinCode, noPinBody) = httpPost("$base/api/join", """{"name":"Guest"}""")
+            assertEquals(403, noPinCode)
+            assertEquals("Wrong PIN", JSONObject(noPinBody).getString("error"))
+
+            val (badPinCode, _) = httpPost("$base/api/join", """{"name":"Guest","pin":"0000"}""")
+            assertEquals(403, badPinCode)
+
+            // Correct PIN joins successfully
+            val (okCode, okBody) = httpPost("$base/api/join", """{"name":"Guest","pin":"4829"}""")
+            assertEquals(200, okCode)
+            val tok = JSONObject(okBody).getString("token")
+            assertEquals("tok-pin-1", tok)
+
+            // Authorized reconnect token bypasses PIN requirement
+            val (reconnectCode, reconnectBody) = httpPost("$base/api/join", """{"name":"Guest","token":"$tok"}""")
+            assertEquals(200, reconnectCode)
+            assertTrue(JSONObject(reconnectBody).getBoolean("ok"))
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun httpGet(urlStr: String): Pair<Int, String> {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"

@@ -21,6 +21,9 @@ func main() {
 		Addr:              ":" + port,
 		Handler:           sigServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 * 1024,
 	}
 
 	stopCleanup := make(chan struct{})
@@ -33,6 +36,7 @@ func main() {
 				if n := sigServer.CleanupExpiredRooms(); n > 0 {
 					log.Printf("cleaned up %d expired signaling rooms", n)
 				}
+				sigServer.PruneRateLimiters()
 			case <-stopCleanup:
 				return
 			}
@@ -40,7 +44,7 @@ func main() {
 	}()
 
 	go func() {
-		log.Printf("Competitive Words WebRTC signaling server listening on :%s", port)
+		log.Printf("Competitive Words signaling server listening on :%s", port)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}

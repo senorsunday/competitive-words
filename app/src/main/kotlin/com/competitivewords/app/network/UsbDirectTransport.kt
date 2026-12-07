@@ -10,13 +10,16 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 
 /**
@@ -35,10 +38,19 @@ class UsbDirectTransport(
     companion object {
         const val DEFAULT_USB_TCP_PORT = 41928
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
+        private const val MAX_PEERS = 8
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
     }
 
     private val usbManager: UsbManager? = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-    private val ioExecutor = Executors.newCachedThreadPool()
+    private val ioExecutor = ThreadPoolExecutor(
+        24,
+        24,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(64),
+        ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
     private val peerOutputs = ConcurrentHashMap<String, DataOutputStream>()
     private val peerSockets = ConcurrentHashMap<String, Socket>()
 
@@ -96,6 +108,11 @@ class UsbDirectTransport(
             while (running) {
                 try {
                     val sock = srv.accept()
+                    val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
+                    if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || peerSockets.size >= MAX_PEERS) {
+                        runCatching { sock.close() }
+                        continue
+                    }
                     handleTcpPeerSocket(sock)
                 } catch (_: Exception) {
                     if (!running) break
@@ -106,9 +123,9 @@ class UsbDirectTransport(
     }
 
     fun connectToHost(hostIp: String, port: Int = DEFAULT_USB_TCP_PORT) {
+        val trimmedHost = hostIp.trim()
         stop()
         running = true
-        onStatusUpdate("Connecting via USB to $hostIp:$port…")
 
         connectedUsbAccessory()?.let { acc ->
             if (usbManager?.hasPermission(acc) == true) {
@@ -117,14 +134,21 @@ class UsbDirectTransport(
             }
         }
 
+        if (!LocalWebHostServer.isStrictLocalIpOrLoopback(trimmedHost) || port !in 1..65535) {
+            running = false
+            onStatusUpdate("USB connect only allows local USB/LAN IP addresses")
+            return
+        }
+        onStatusUpdate("Connecting via USB to $trimmedHost:$port…")
+
         ioExecutor.execute {
             var attempt = 0
             while (running && attempt < 3) {
                 attempt++
                 try {
                     val sock = Socket()
-                    sock.connect(InetSocketAddress(hostIp.trim(), port), 4000)
-                    onStatusUpdate("Connected over USB ($hostIp:$port)")
+                    sock.connect(InetSocketAddress(trimmedHost, port), 4000)
+                    onStatusUpdate("Connected over USB ($trimmedHost:$port)")
                     handleTcpPeerSocket(sock)
                     return@execute
                 } catch (e: Exception) {
@@ -159,15 +183,21 @@ class UsbDirectTransport(
                     val raw = readCrcFrame(input) ?: continue
                     val msg = runCatching { WireCodec.decode(raw) }.getOrNull() ?: continue
                     if (msg is PeerMessage.LobbyHello) {
-                        knownPeerId = msg.peerId
-                        peerOutputs[knownPeerId] = output
-                        connectionListener?.invoke(knownPeerId, true)
+                        val claimed = msg.peerId.trim()
+                        if (isValidPeerId(claimed) && claimed != localPeerId && knownPeerId == remoteKey) {
+                            if (peerOutputs.putIfAbsent(claimed, output) == null) {
+                                peerOutputs.remove(remoteKey, output)
+                                knownPeerId = claimed
+                                connectionListener?.invoke(knownPeerId, true)
+                            }
+                        }
                     }
                     messageListener?.invoke(knownPeerId, msg)
                 }
             } catch (_: Exception) {
             } finally {
-                peerOutputs.remove(knownPeerId)
+                peerOutputs.remove(knownPeerId, output)
+                peerOutputs.remove(remoteKey, output)
                 connectionListener?.invoke(knownPeerId, false)
             }
         }
@@ -176,30 +206,39 @@ class UsbDirectTransport(
     private fun handleTcpPeerSocket(socket: Socket) {
         ioExecutor.execute {
             var remotePeerId: String? = null
+            var outputRef: DataOutputStream? = null
             try {
                 socket.tcpNoDelay = true
+                socket.soTimeout = HANDSHAKE_TIMEOUT_MS
                 val input = DataInputStream(socket.getInputStream())
                 val output = DataOutputStream(socket.getOutputStream())
+                outputRef = output
                 writeCrcFrame(output, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
 
                 while (running && !socket.isClosed) {
                     val raw = readCrcFrame(input) ?: continue
                     val msg = runCatching { WireCodec.decode(raw) }.getOrNull() ?: continue
                     if (msg is PeerMessage.LobbyHello && remotePeerId == null) {
-                        remotePeerId = msg.peerId
-                        peerOutputs[msg.peerId] = output
-                        peerSockets[msg.peerId] = socket
-                        connectionListener?.invoke(msg.peerId, true)
+                        val claimed = msg.peerId.trim()
+                        if (!isValidPeerId(claimed) || claimed == localPeerId) break
+                        if (peerSockets.size >= MAX_PEERS) break
+                        // Atomic registration prevents a second socket from hijacking an active peerId
+                        if (peerSockets.putIfAbsent(claimed, socket) != null) break
+                        peerOutputs[claimed] = output
+                        remotePeerId = claimed
+                        socket.soTimeout = 0
+                        connectionListener?.invoke(claimed, true)
                     }
-                    val sender = remotePeerId ?: "usb-peer"
+                    val sender = remotePeerId ?: continue
                     messageListener?.invoke(sender, msg)
                 }
             } catch (_: Exception) {
             } finally {
                 remotePeerId?.let { id ->
-                    peerOutputs.remove(id)
-                    peerSockets.remove(id)
-                    connectionListener?.invoke(id, false)
+                    if (peerSockets.remove(id, socket)) {
+                        outputRef?.let { peerOutputs.remove(id, it) }
+                        connectionListener?.invoke(id, false)
+                    }
                 }
                 runCatching { socket.close() }
             }
@@ -219,7 +258,9 @@ class UsbDirectTransport(
     private fun readCrcFrame(inp: DataInputStream): ByteArray? {
         val len = inp.readInt()
         val expectedCrc = inp.readInt()
-        if (len <= 0 || len > MAX_FRAME_BYTES) return null
+        if (len <= 0 || len > MAX_FRAME_BYTES) {
+            throw IOException("Invalid USB frame length: $len")
+        }
         val buf = ByteArray(len)
         inp.readFully(buf)
         val actualCrc = CRC32().apply { update(buf) }.value.toInt()
@@ -227,8 +268,15 @@ class UsbDirectTransport(
         return buf
     }
 
+    private fun isValidPeerId(peerId: String): Boolean =
+        peerId.length in 1..128 && peerId.none { it.isISOControl() }
+
     override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
-        val out = peerOutputs[targetPeerId] ?: peerOutputs.values.firstOrNull() ?: return
+        // Strictly route to targetPeerId; only fall back to the unnamed point-to-point USB accessory link
+        // prior to its LobbyHello binding so private key shares can never misroute to another peer.
+        val out = (peerOutputs[targetPeerId]
+            ?: if (peerOutputs.size == 1) peerOutputs["usb-accessory"] else null)
+            ?: return
         val bytes = WireCodec.encode(message)
         ioExecutor.execute {
             runCatching { writeCrcFrame(out, bytes) }

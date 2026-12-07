@@ -463,6 +463,10 @@
       <div id="lobbyMeta" style="color:var(--muted)" data-i18n="connectingHost">Connecting to host on Wi-Fi…</div>
       <label for="nameInput" style="font-weight:700" data-i18n="yourName">Your Name</label>
       <input id="nameInput" type="text" maxlength="24" placeholder="Enter your name" data-i18n-placeholder="enterName" autocomplete="name" />
+      <div id="pinWrap" class="hidden" style="display:flex;flex-direction:column;gap:6px">
+        <label for="pinInput" style="font-weight:700">4-Digit Join PIN</label>
+        <input id="pinInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="one-time-code" />
+      </div>
       <button class="primary play-btn" onclick="joinGame()" data-i18n="joinBtn">Join Game</button>
       <button class="tonal" onclick="enterSpectatorMode()" data-i18n="spectateBtn">Watch as Spectator (TV)</button>
       <div id="joinError" style="color:var(--danger);font-weight:700" class="hidden"></div>
@@ -2680,7 +2684,12 @@ const STORAGE_NAME = "cw_web_name";
 const STORAGE_PREFS = "cw_web_prefs";
 
 let prefs = Object.assign({ light: false, hc: false, fontScale: 1, aiMessages: true, turnChime: false, lang: "" }, JSON.parse(localStorage.getItem(STORAGE_PREFS) || "{}"));
-let token = localStorage.getItem(STORAGE_TOKEN) || "";
+// Keep session token scoped to the browser tab (sessionStorage) and scrub any legacy localStorage copy.
+let token = sessionStorage.getItem(STORAGE_TOKEN) || "";
+if (localStorage.getItem(STORAGE_TOKEN)) {
+  try { localStorage.removeItem(STORAGE_TOKEN); } catch (_) {}
+}
+let pollGeneration = 0;
 let serverVersion = -1;
 let state = null;
 let drafts = []; // { x, y, tile, assignedBlankSymbol? }
@@ -2836,18 +2845,40 @@ function applyPrefs() {
 
 applyPrefs();
 document.getElementById("nameInput").value = localStorage.getItem(STORAGE_NAME) || "";
+(function prefillPinFromQuery() {
+  try {
+    const params = new URLSearchParams(window.location.search || "");
+    const qPin = (params.get("pin") || "").replace(/[^0-9]/g, "").slice(0, 4);
+    const pinEl = document.getElementById("pinInput");
+    if (qPin && pinEl) pinEl.value = qPin;
+    // Immediately scrub ?pin=... from the browser address bar so the table PIN is not kept in history.
+    if (params.has("pin") && window.history && window.history.replaceState) {
+      params.delete("pin");
+      const cleanQuery = params.toString();
+      const cleanUrl = window.location.pathname + (cleanQuery ? "?" + cleanQuery : "") + window.location.hash;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+  } catch (_) {}
+})();
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
+  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  if (token) headers["X-CW-Token"] = token;
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
   return await res.json();
 }
 
 async function joinGame() {
   const name = document.getElementById("nameInput").value.trim() || t("guest");
+  const pinEl = document.getElementById("pinInput");
+  const pin = pinEl ? pinEl.value.trim() : "";
   const errEl = document.getElementById("joinError");
   errEl.classList.add("hidden");
   try {
-    const res = await api("/api/join", { method: "POST", body: JSON.stringify({ name, token: token || undefined }) });
+    const res = await api("/api/join", {
+      method: "POST",
+      body: JSON.stringify({ name, token: token || undefined, pin: pin || undefined })
+    });
     if (!res.ok) {
       errEl.textContent = res.error || t("joinErr");
       errEl.classList.remove("hidden");
@@ -2855,7 +2886,7 @@ async function joinGame() {
     }
     spectatorMode = false;
     token = res.token;
-    localStorage.setItem(STORAGE_TOKEN, token);
+    sessionStorage.setItem(STORAGE_TOKEN, token);
     localStorage.setItem(STORAGE_NAME, res.displayName || name);
     await forceImmediatePoll();
   } catch (e) {
@@ -2877,6 +2908,7 @@ function exitSpectatorMode() {
 
 async function forceImmediatePoll() {
   serverVersion = -1;
+  pollGeneration++;
   if (pollAbortController) {
     try { pollAbortController.abort(); } catch (_) {}
     pollAbortController = null;
@@ -2886,11 +2918,11 @@ async function forceImmediatePoll() {
 
 async function pollState(waitMs = 0) {
   if (pollInFlight && waitMs > 0) return false;
+  const myGen = ++pollGeneration;
   pollInFlight = true;
   let ctrl = null;
   try {
     const q = new URLSearchParams();
-    if (token) q.set("token", token);
     if (serverVersion >= 0) {
       q.set("version", String(serverVersion));
       if (waitMs > 0) q.set("waitMs", String(waitMs));
@@ -2901,7 +2933,9 @@ async function pollState(waitMs = 0) {
       pollAbortController = ctrl;
       opts.signal = ctrl.signal;
     }
-    const data = await api("/api/state?" + q.toString(), opts);
+    const qs = q.toString();
+    const data = await api(qs ? "/api/state?" + qs : "/api/state", opts);
+    if (myGen !== pollGeneration) return true;
     if (!data.ok || data.unchanged) return true;
     serverVersion = data.version;
     const prevMatchId = state && state.match ? state.match.matchId : null;
@@ -2947,7 +2981,7 @@ async function pollState(waitMs = 0) {
     return false;
   } finally {
     if (pollAbortController === ctrl) pollAbortController = null;
-    pollInFlight = false;
+    if (myGen === pollGeneration) pollInFlight = false;
   }
 }
 
@@ -3008,6 +3042,8 @@ function renderAll() {
 
     const joined = !!state.you;
     const showWaiting = joined || isSpectating;
+    const pinWrap = document.getElementById("pinWrap");
+    if (pinWrap) pinWrap.classList.toggle("hidden", !state.requiresPin);
     document.getElementById("joinCard").classList.toggle("hidden", showWaiting);
     document.getElementById("waitingCard").classList.toggle("hidden", !showWaiting);
     const waitingJoinBtn = document.getElementById("waitingJoinBtn");
@@ -3041,6 +3077,8 @@ function renderAll() {
     bagLogBtn.classList.add("hidden");
     minimapBtn.classList.add("hidden");
     webMinimap.classList.add("hidden");
+    const pinWrap = document.getElementById("pinWrap");
+    if (pinWrap) pinWrap.classList.toggle("hidden", !state.requiresPin);
     document.getElementById("lobbyMeta").textContent = t("runningRejoin");
     return;
   }
@@ -3250,7 +3288,7 @@ function renderBoard() {
       const draft = draftMap.get(key);
       if (!placed && !draft) {
         if (startSet.has(key)) cell.classList.add("start");
-        else if (bcode) cell.innerHTML = `<span class="bcode">${bcode}</span>`;
+        else if (bcode) cell.innerHTML = `<span class="bcode">${escapeHtml(bcode)}</span>`;
       }
 
       if (selectedCursor && selectedCursor.x === x && selectedCursor.y === y && !placed && !draft) {
@@ -3763,7 +3801,7 @@ function renderBlankPickerList(query) {
   const renderBtn = s => {
     const pts = ctx.symbolPoints[s];
     const sub = (isLargeSet && pts !== undefined) ? ` <span style="font-size:0.75em;opacity:0.75">${pts}</span>` : "";
-    const safeArg = JSON.stringify(s).replace(/'/g, "&#39;");
+    const safeArg = escapeHtml(JSON.stringify(s));
     return `<button class="tonal" onclick='assignBlank(${ctx.tileId},${ctx.x},${ctx.y},${safeArg})'>${escapeHtml(s)}${sub}</button>`;
   };
   if (!isLargeSet || Object.keys(ctx.symbolPoints).length === 0) {

@@ -35,6 +35,8 @@ class ReliablePeerTransport(
     private val seqGen = AtomicLong(1L)
     private val pendingByKey = ConcurrentHashMap<String, PendingSend>()
     private val seenSeqByPeer = ConcurrentHashMap<String, MutableSet<Long>>()
+    private val minAcceptedSeqByPeer = ConcurrentHashMap<String, Long>()
+    private val seenLock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "cw-reliable-transport").apply { isDaemon = true }
     }
@@ -141,8 +143,18 @@ class ReliablePeerTransport(
                 }
             }
             is PeerMessage.ReliableEnvelope -> {
+                if (msg.seqId <= 0L) {
+                    onIntegrityError?.invoke(fromPeerId, "Invalid seq=${msg.seqId}")
+                    return
+                }
+                if (msg.payloadBase64.length > MAX_ENVELOPE_BASE64_CHARS) {
+                    onIntegrityError?.invoke(fromPeerId, "Oversized envelope on seq=${msg.seqId}")
+                    return
+                }
                 val raw = runCatching { Base64.getDecoder().decode(msg.payloadBase64) }.getOrNull()
-                if (raw == null || !computeCrc32Hex(raw).equals(msg.crc32Hex, ignoreCase = true)) {
+                if (raw == null || raw.size > MAX_ENVELOPE_PAYLOAD_BYTES ||
+                    !computeCrc32Hex(raw).equals(msg.crc32Hex, ignoreCase = true)
+                ) {
                     onIntegrityError?.invoke(fromPeerId, "Checksum mismatch on seq=${msg.seqId}; requesting retry")
                     runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false)) }
                     return
@@ -150,14 +162,30 @@ class ReliablePeerTransport(
                 // Send positive ACK immediately
                 runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = true)) }
 
-                val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { ConcurrentHashMap.newKeySet() }
-                if (!seen.add(msg.seqId)) {
-                    // Duplicate retransmission already delivered upstream
-                    return
+                val accepted = synchronized(seenLock) {
+                    if (!seenSeqByPeer.containsKey(fromPeerId) && seenSeqByPeer.size >= MAX_TRACKED_PEERS) {
+                        return@synchronized false
+                    }
+                    val floor = minAcceptedSeqByPeer[fromPeerId] ?: 1L
+                    if (msg.seqId < floor) {
+                        return@synchronized false
+                    }
+                    val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { HashSet() }
+                    if (!seen.add(msg.seqId)) {
+                        return@synchronized false
+                    }
+                    if (seen.size > MAX_SEEN_PER_PEER) {
+                        val newFloor = (seen.maxOrNull() ?: msg.seqId) - (MAX_SEEN_PER_PEER / 2)
+                        if (newFloor > floor) {
+                            minAcceptedSeqByPeer[fromPeerId] = newFloor
+                            seen.removeIf { it < newFloor }
+                        }
+                    }
+                    true
                 }
-                if (seen.size > 512) {
-                    val minKeep = msg.seqId - 256
-                    seen.removeIf { it < minKeep }
+                if (!accepted) {
+                    // Duplicate retransmission or stale replay below monotonic window floor
+                    return
                 }
                 val inner = runCatching { decodePayload(raw) }.getOrNull()
                 if (inner == null) {
@@ -174,6 +202,11 @@ class ReliablePeerTransport(
     }
 
     companion object {
+        private const val MAX_ENVELOPE_PAYLOAD_BYTES = 2 * 1024 * 1024
+        private const val MAX_ENVELOPE_BASE64_CHARS = ((MAX_ENVELOPE_PAYLOAD_BYTES + 2) / 3) * 4 + 16
+        private const val MAX_SEEN_PER_PEER = 512
+        private const val MAX_TRACKED_PEERS = 64
+
         fun computeCrc32Hex(data: ByteArray): String {
             val crc = CRC32()
             crc.update(data)

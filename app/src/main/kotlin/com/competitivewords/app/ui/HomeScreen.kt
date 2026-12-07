@@ -1235,13 +1235,20 @@ fun HomeScreen(
 
     @Composable
     fun RulesetsSection() {
-        val orderedRulesets = remember(uiState.savedRulesets, uiState.activeRuleset.id) {
-            uiState.savedRulesets.sortedByDescending { it.id == uiState.activeRuleset.id }
+        val pinnedIds = uiState.pinnedRulesetIds
+        val orderedRulesets = remember(uiState.savedRulesets, uiState.activeRuleset.id, pinnedIds) {
+            uiState.savedRulesets.sortedWith(
+                compareByDescending<Ruleset> { it.id == uiState.activeRuleset.id }
+                    .thenByDescending { it.id in pinnedIds }
+            )
         }
-        val displayedRulesets = if (showAllRulesets || orderedRulesets.size <= 2) {
+        val collapsedCount = remember(orderedRulesets, uiState.activeRuleset.id, pinnedIds) {
+            maxOf(2, orderedRulesets.count { it.id == uiState.activeRuleset.id || it.id in pinnedIds })
+        }
+        val displayedRulesets = if (showAllRulesets || orderedRulesets.size <= collapsedCount) {
             orderedRulesets
         } else {
-            orderedRulesets.take(2)
+            orderedRulesets.take(collapsedCount)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -1271,12 +1278,14 @@ fun HomeScreen(
 
             for (r in displayedRulesets) {
                 val isSelected = uiState.activeRuleset.id == r.id
+                val isPinned = r.id in pinnedIds
                 val bonusLabel = AppLocalization.bonusLayoutPillLabel(res, r.bonusLayout.kind)
                 val specParts = buildList {
                     add(tr(R.string.home_spec_board, r.boardWidth, r.boardHeight))
                     add(AppLocalization.topologyLabel(res, r.topology))
                     add(tr(R.string.home_spec_tiles, r.rackSize))
                     add(bonusLabel)
+                    if (r.customTileDistribution != null) add(tr(R.string.home_spec_custom_tiles))
                     val revDirTag = buildString {
                         if (r.allowReverseHorizontal) append("←")
                         if (r.allowReverseVertical) append("↑")
@@ -1308,7 +1317,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
@@ -1332,8 +1341,23 @@ fun HomeScreen(
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (isPinned) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            tr(R.string.home_pinned_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 if (r.isBuiltIn) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -1355,6 +1379,18 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.togglePinnedRuleset(r.id) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("pin_ruleset_${r.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isPinned) AppIcons.Bookmark else AppIcons.BookmarkBorder,
+                                contentDescription = tr(if (isPinned) R.string.home_unpin_ruleset else R.string.home_pin_ruleset),
+                                tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
@@ -1381,7 +1417,7 @@ fun HomeScreen(
                 }
             }
 
-            if (orderedRulesets.size > 2) {
+            if (orderedRulesets.size > collapsedCount) {
                 TextButton(
                     onClick = { showAllRulesets = !showAllRulesets },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)

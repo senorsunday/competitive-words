@@ -113,8 +113,16 @@ object SharedBoardControls {
 
     /**
      * Preserves a custom tile-id ordering over [rack], appending any newly drawn tiles at the end.
+     * When a deterministic [sortMode] (`ALPHABETICAL`, `HIGH_POINTS`, or `VOWELS_FIRST`) is active,
+     * returns [rack] sorted according to [sortMode] so newly drawn and returned tiles always slot
+     * into the chosen order.
      */
-    fun applyRackOrder(rack: List<Tile>, orderIds: List<Int>): List<Tile> {
+    fun applyRackOrder(
+        rack: List<Tile>,
+        orderIds: List<Int>,
+        sortMode: RackSortMode = RackSortMode.SHUFFLE
+    ): List<Tile> {
+        if (sortMode.isDeterministic) return RackSorter.sortIfAuto(rack, sortMode)
         if (orderIds.isEmpty()) return rack
         val byId = rack.associateBy { it.id }
         val ordered = orderIds.mapNotNull { byId[it] }

@@ -3,18 +3,30 @@ package main
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"math/big"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
-	MaxPeersPerRoom = 4
-	MaxMessageBytes = 256 * 1024
-	DefaultRoomTTL  = 60 * time.Minute
-	roomCodeChars   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Excludes ambiguous 0/O/1/I
+	MaxPeersPerRoom      = 4
+	MaxActiveRooms       = 10_000
+	MaxTotalConns        = 4096
+	MaxConnsPerIP        = 64
+	MaxPeerIDLength      = 128
+	MaxMessageBytes      = 256 * 1024
+	DefaultRoomTTL       = 60 * time.Minute
+	DefaultPreJoinTTL    = 30 * time.Second
+	maxPreJoinErrors     = 8
+	maxRateLimiterKeys   = 10_000
+	rateLimiterStaleAge  = 10 * time.Minute
+	roomCodeChars        = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Excludes ambiguous 0/O/1/I
 )
 
 type SignalEnvelope struct {
@@ -28,6 +40,69 @@ type SignalEnvelope struct {
 	Error        string          `json:"error,omitempty"`
 }
 
+type tokenBucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+type ipRateLimiter struct {
+	mu      sync.Mutex
+	rate    float64 // tokens per second
+	burst   float64
+	buckets map[string]*tokenBucket
+}
+
+func newIPRateLimiter(ratePerSec, burst float64) *ipRateLimiter {
+	return &ipRateLimiter{
+		rate:    ratePerSec,
+		burst:   burst,
+		buckets: make(map[string]*tokenBucket),
+	}
+}
+
+func (l *ipRateLimiter) Allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		if len(l.buckets) >= maxRateLimiterKeys {
+			l.pruneLocked(now)
+			if len(l.buckets) >= maxRateLimiterKeys {
+				return false
+			}
+		}
+		b = &tokenBucket{tokens: l.burst, lastRefill: now}
+		l.buckets[key] = b
+	}
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	if elapsed > 0 {
+		b.tokens += elapsed * l.rate
+		if b.tokens > l.burst {
+			b.tokens = l.burst
+		}
+		b.lastRefill = now
+	}
+	if b.tokens < 1.0 {
+		return false
+	}
+	b.tokens -= 1.0
+	return true
+}
+
+func (l *ipRateLimiter) Prune(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.pruneLocked(now)
+}
+
+func (l *ipRateLimiter) pruneLocked(now time.Time) {
+	for k, b := range l.buckets {
+		if now.Sub(b.lastRefill) > rateLimiterStaleAge {
+			delete(l.buckets, k)
+		}
+	}
+}
+
 type room struct {
 	code       string
 	peers      map[string]*wsConn
@@ -35,10 +110,19 @@ type room struct {
 }
 
 type SignalingServer struct {
-	mu      sync.Mutex
-	rooms   map[string]*room
-	roomTTL time.Duration
-	nowFunc func() time.Time
+	mu              sync.Mutex
+	rooms           map[string]*room
+	roomTTL         time.Duration
+	maxRooms        int
+	maxTotalConns   int
+	maxConnsPerIP   int
+	totalConns      int
+	connsByIP       map[string]int
+	upgradeLimiter  *ipRateLimiter
+	createLimiter   *ipRateLimiter
+	trustFlyIP      bool
+	trustXFF        bool
+	nowFunc         func() time.Time
 }
 
 func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
@@ -46,9 +130,17 @@ func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
 		roomTTL = DefaultRoomTTL
 	}
 	return &SignalingServer{
-		rooms:   make(map[string]*room),
-		roomTTL: roomTTL,
-		nowFunc: time.Now,
+		rooms:          make(map[string]*room),
+		roomTTL:        roomTTL,
+		maxRooms:       MaxActiveRooms,
+		maxTotalConns:  MaxTotalConns,
+		maxConnsPerIP:  MaxConnsPerIP,
+		connsByIP:      make(map[string]int),
+		upgradeLimiter: newIPRateLimiter(1.0, 30.0),
+		createLimiter:  newIPRateLimiter(0.5, 15.0),
+		trustFlyIP:     strings.TrimSpace(os.Getenv("FLY_APP_NAME")) != "" || os.Getenv("TRUST_FLY_CLIENT_IP") == "1",
+		trustXFF:       os.Getenv("TRUST_X_FORWARDED_FOR") == "1",
+		nowFunc:        time.Now,
 	}
 }
 
@@ -59,7 +151,42 @@ func (s *SignalingServer) Handler() http.Handler {
 	return mux
 }
 
+func setSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+}
+
+func (s *SignalingServer) extractClientIP(r *http.Request) string {
+	if s.trustFlyIP {
+		if flyIP := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); flyIP != "" {
+			if ip := net.ParseIP(flyIP); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	if s.trustXFF {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if ip := net.ParseIP(first); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
 func (s *SignalingServer) handleHealth(w http.ResponseWriter, r *http.Request) {
+	setSecurityHeaders(w)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	s.mu.Lock()
 	count := len(s.rooms)
 	s.mu.Unlock()
@@ -87,15 +214,64 @@ func (s *SignalingServer) CleanupExpiredRooms() int {
 	return removed
 }
 
+func (s *SignalingServer) PruneRateLimiters() {
+	now := s.nowFunc()
+	s.upgradeLimiter.Prune(now)
+	s.createLimiter.Prune(now)
+}
+
+func (s *SignalingServer) acquireConnSlot(clientIP string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.maxTotalConns > 0 && s.totalConns >= s.maxTotalConns {
+		return false
+	}
+	if s.maxConnsPerIP > 0 && s.connsByIP[clientIP] >= s.maxConnsPerIP {
+		return false
+	}
+	s.totalConns++
+	s.connsByIP[clientIP]++
+	return true
+}
+
+func (s *SignalingServer) releaseConnSlot(clientIP string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.totalConns > 0 {
+		s.totalConns--
+	}
+	if n := s.connsByIP[clientIP]; n <= 1 {
+		delete(s.connsByIP, clientIP)
+	} else {
+		s.connsByIP[clientIP] = n - 1
+	}
+}
+
 func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
-	conn, err := upgradeWebSocket(w, r)
-	if err != nil {
+	setSecurityHeaders(w)
+	clientIP := s.extractClientIP(r)
+	if !s.upgradeLimiter.Allow(clientIP, s.nowFunc()) {
+		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
-	defer func() { _ = conn.Close() }()
+	if !s.acquireConnSlot(clientIP) {
+		http.Error(w, "too many active connections", http.StatusTooManyRequests)
+		return
+	}
+	conn, err := upgradeWebSocket(w, r)
+	if err != nil {
+		s.releaseConnSlot(clientIP)
+		return
+	}
+	defer func() {
+		_ = conn.Close()
+		s.releaseConnSlot(clientIP)
+	}()
 
 	var currentRoom string
 	var currentPeerID string
+	preJoinErrors := 0
+	msgLimiter := newIPRateLimiter(60.0, 120.0)
 
 	defer func() {
 		if currentRoom != "" && currentPeerID != "" {
@@ -104,70 +280,130 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
-		raw, err := conn.ReadText(MaxMessageBytes)
+		readTimeout := defaultReadTimeout
+		if currentRoom == "" {
+			readTimeout = DefaultPreJoinTTL
+		}
+		raw, err := conn.ReadTextWithTimeout(MaxMessageBytes, readTimeout)
 		if err != nil {
+			return
+		}
+		if !msgLimiter.Allow("self", s.nowFunc()) {
+			s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "message rate limit exceeded"})
 			return
 		}
 		var env SignalEnvelope
 		if err := json.Unmarshal(raw, &env); err != nil {
 			s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "malformed JSON"})
+			if currentRoom == "" {
+				preJoinErrors++
+				if preJoinErrors >= maxPreJoinErrors {
+					return
+				}
+			}
 			continue
 		}
 
 		switch env.Type {
 		case "create_room":
-			if env.PeerID == "" {
-				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "peerId required"})
+			peerID := strings.TrimSpace(env.PeerID)
+			if !isValidPeerID(peerID) {
+				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "valid peerId required (1-128 chars)"})
+				if currentRoom == "" {
+					preJoinErrors++
+					if preJoinErrors >= maxPreJoinErrors {
+						return
+					}
+				}
+				continue
+			}
+			if !s.createLimiter.Allow(clientIP, s.nowFunc()) {
+				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "room creation rate limit exceeded"})
 				continue
 			}
 			if currentRoom != "" {
 				s.removePeer(currentRoom, currentPeerID, conn)
+				currentRoom = ""
+				currentPeerID = ""
 			}
-			code := s.createRoom(env.PeerID, conn)
+			// Hold writeMu across room creation and response write so room_created always precedes any peer events.
+			conn.writeMu.Lock()
+			code, createErr := s.createRoom(peerID, conn)
+			if createErr != "" {
+				_ = s.sendEnvelopeLocked(conn, SignalEnvelope{Type: "error", Error: createErr})
+				conn.writeMu.Unlock()
+				continue
+			}
 			currentRoom = code
-			currentPeerID = env.PeerID
-			s.sendEnvelope(conn, SignalEnvelope{
+			currentPeerID = peerID
+			writeErr := s.sendEnvelopeLocked(conn, SignalEnvelope{
 				Type:         "room_created",
 				Room:         code,
-				PeerID:       env.PeerID,
-				Peers:        []string{env.PeerID},
+				PeerID:       peerID,
+				Peers:        []string{peerID},
 				Capabilities: []string{"relay"},
 			})
+			conn.writeMu.Unlock()
+			if writeErr != nil {
+				return
+			}
 
 		case "join_room":
 			code := strings.ToUpper(strings.TrimSpace(env.Room))
-			if code == "" || env.PeerID == "" {
-				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "room and peerId required"})
+			peerID := strings.TrimSpace(env.PeerID)
+			if !isValidRoomCode(code) || !isValidPeerID(peerID) {
+				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "valid 6-char room and peerId required"})
+				if currentRoom == "" {
+					preJoinErrors++
+					if preJoinErrors >= maxPreJoinErrors {
+						return
+					}
+				}
 				continue
 			}
 			if currentRoom != "" {
 				s.removePeer(currentRoom, currentPeerID, conn)
+				currentRoom = ""
+				currentPeerID = ""
 			}
-			existingPeers, others, joinErr := s.joinRoom(code, env.PeerID, conn)
+			// Hold writeMu across join + room_joined write so room_joined always precedes relayed messages.
+			conn.writeMu.Lock()
+			existingPeers, others, joinErr := s.joinRoom(code, peerID, conn)
 			if joinErr != "" {
-				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Room: code, Error: joinErr})
+				_ = s.sendEnvelopeLocked(conn, SignalEnvelope{Type: "error", Room: code, Error: joinErr})
+				conn.writeMu.Unlock()
 				continue
 			}
 			currentRoom = code
-			currentPeerID = env.PeerID
-			s.sendEnvelope(conn, SignalEnvelope{
+			currentPeerID = peerID
+			writeErr := s.sendEnvelopeLocked(conn, SignalEnvelope{
 				Type:         "room_joined",
 				Room:         code,
-				PeerID:       env.PeerID,
+				PeerID:       peerID,
 				Peers:        existingPeers,
 				Capabilities: []string{"relay"},
 			})
+			conn.writeMu.Unlock()
+			if writeErr != nil {
+				return
+			}
 			for _, otherConn := range others {
-				s.sendEnvelope(otherConn, SignalEnvelope{
+				if err := s.sendEnvelope(otherConn, SignalEnvelope{
 					Type:   "peer_joined",
 					Room:   code,
-					PeerID: env.PeerID,
-				})
+					PeerID: peerID,
+				}); err != nil {
+					_ = otherConn.Close()
+				}
 			}
 
 		case "relay", "offer", "answer", "ice":
 			if currentRoom == "" || currentPeerID == "" {
 				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "must join a room first"})
+				preJoinErrors++
+				if preJoinErrors >= maxPreJoinErrors {
+					return
+				}
 				continue
 			}
 			env.Room = currentRoom
@@ -176,24 +412,77 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 
 		default:
 			s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "unknown message type"})
+			if currentRoom == "" {
+				preJoinErrors++
+				if preJoinErrors >= maxPreJoinErrors {
+					return
+				}
+			}
 		}
 	}
 }
 
-func (s *SignalingServer) createRoom(peerID string, conn *wsConn) string {
+func isValidPeerID(peerID string) bool {
+	if peerID == "" || len(peerID) > MaxPeerIDLength {
+		return false
+	}
+	return !containsControlRune(peerID)
+}
+
+func containsControlRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SignalingServer) createRoom(peerID string, conn *wsConn) (string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for {
-		code := generateRoomCode()
+	now := s.nowFunc()
+	if s.maxRooms > 0 && len(s.rooms) >= s.maxRooms {
+		for code, rm := range s.rooms {
+			if now.Sub(rm.lastActive) > s.roomTTL {
+				for _, c := range rm.peers {
+					_ = c.Close()
+				}
+				delete(s.rooms, code)
+			}
+		}
+		if len(s.rooms) >= s.maxRooms {
+			return "", "server at capacity (try again shortly)"
+		}
+	}
+	for attempt := 0; attempt < 32; attempt++ {
+		code, err := generateRoomCode()
+		if err != nil {
+			return "", "entropy source unavailable"
+		}
 		if _, exists := s.rooms[code]; !exists {
 			s.rooms[code] = &room{
 				code:       code,
 				peers:      map[string]*wsConn{peerID: conn},
-				lastActive: s.nowFunc(),
+				lastActive: now,
 			}
-			return code
+			return code, ""
 		}
 	}
+	return "", "could not allocate room code"
+}
+
+func isValidRoomCode(code string) bool {
+	if len(code) != 6 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *SignalingServer) joinRoom(code, peerID string, conn *wsConn) ([]string, []*wsConn, string) {
@@ -204,10 +493,18 @@ func (s *SignalingServer) joinRoom(code, peerID string, conn *wsConn) ([]string,
 		return nil, nil, "room not found"
 	}
 	if s.nowFunc().Sub(rm.lastActive) > s.roomTTL {
+		for _, c := range rm.peers {
+			_ = c.Close()
+		}
 		delete(s.rooms, code)
 		return nil, nil, "room expired"
 	}
-	if _, already := rm.peers[peerID]; !already && len(rm.peers) >= MaxPeersPerRoom {
+	// Prevent hijacking an already-active peerId in the room
+	if existing, already := rm.peers[peerID]; already {
+		if existing != conn {
+			return nil, nil, "peerId already active in room"
+		}
+	} else if len(rm.peers) >= MaxPeersPerRoom {
 		return nil, nil, "room full (max 4 peers)"
 	}
 
@@ -250,7 +547,9 @@ func (s *SignalingServer) relaySignal(code string, env SignalEnvelope) {
 	s.mu.Unlock()
 
 	for _, dest := range targets {
-		s.sendEnvelope(dest, env)
+		if err := s.sendEnvelope(dest, env); err != nil {
+			_ = dest.Close()
+		}
 	}
 }
 
@@ -274,28 +573,41 @@ func (s *SignalingServer) removePeer(code, peerID string, conn *wsConn) {
 	s.mu.Unlock()
 
 	for _, c := range remaining {
-		s.sendEnvelope(c, SignalEnvelope{
+		if err := s.sendEnvelope(c, SignalEnvelope{
 			Type:   "peer_left",
 			Room:   code,
 			PeerID: peerID,
-		})
+		}); err != nil {
+			_ = c.Close()
+		}
 	}
 }
 
-func (s *SignalingServer) sendEnvelope(conn *wsConn, env SignalEnvelope) {
+func (s *SignalingServer) sendEnvelope(conn *wsConn, env SignalEnvelope) error {
 	data, err := json.Marshal(env)
 	if err != nil {
-		return
+		return err
 	}
-	_ = conn.WriteText(data)
+	return conn.WriteText(data)
 }
 
-func generateRoomCode() string {
+func (s *SignalingServer) sendEnvelopeLocked(conn *wsConn, env SignalEnvelope) error {
+	data, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	return conn.WriteTextLocked(data)
+}
+
+func generateRoomCode() (string, error) {
 	b := make([]byte, 6)
 	max := big.NewInt(int64(len(roomCodeChars)))
 	for i := range b {
-		n, _ := rand.Int(rand.Reader, max)
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", errors.New("failed to generate random room code")
+		}
 		b[i] = roomCodeChars[n.Int64()]
 	}
-	return string(b)
+	return string(b), nil
 }

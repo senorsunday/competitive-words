@@ -59,470 +59,6 @@ import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.Ruleset
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun LexiconManagerScreen(
-    uiState: AppUiState,
-    viewModel: AppViewModel,
-    onBack: () -> Unit
-) {
-    val activeLang = LocalAppLanguageCode.current
-    val defaultImportName = tr(R.string.lexicon_default_import_name)
-    var importLang by remember(activeLang) { mutableStateOf(activeLang) }
-    var importName by remember(defaultImportName) { mutableStateOf(defaultImportName) }
-
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            viewModel.importLocalLexicon(uri, importLang, importName)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(tr(R.string.lexicon_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
-            CenteredReadableColumn {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        Text(
-                            tr(R.string.lexicon_installed_heading),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                    }
-                    items(uiState.installedLexicons) { ref ->
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${ref.displayName} (${ref.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
-                                Text(
-                                    if (ref.isUserImported) tr(R.string.lexicon_imported_label) else tr(R.string.lexicon_builtin_label),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        HorizontalDivider()
-                        Text(
-                            tr(R.string.lexicon_add_own_heading),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = importLang,
-                                onValueChange = { importLang = it.replace("\r", "").replace("\n", "") },
-                                label = { Text(tr(R.string.lexicon_lang_code_label)) },
-                                singleLine = true,
-                                modifier = Modifier.width(150.dp)
-                            )
-                            OutlinedTextField(
-                                value = importName,
-                                onValueChange = { importName = it.replace("\r", "").replace("\n", "") },
-                                label = { Text(tr(R.string.lexicon_name_label)) },
-                                singleLine = true,
-                                modifier = Modifier.widthIn(min = 200.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { filePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) },
-                            modifier = Modifier.defaultMinSize(minHeight = 52.dp)
-                        ) { Text(tr(R.string.lexicon_choose_file_btn)) }
-                    }
-                    item {
-                        HorizontalDivider()
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                tr(R.string.lexicon_more_languages),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            TextButton(
-                                onClick = { viewModel.refreshRemoteLexiconCatalog() },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) { Text(tr(R.string.action_refresh)) }
-                        }
-                    }
-                    items(uiState.remoteCatalog) { pack ->
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Column {
-                                    Text("${pack.displayName} (${pack.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
-                                    Text(tr(R.string.lexicon_word_count, pack.wordCount), style = MaterialTheme.typography.bodySmall)
-                                }
-                                Button(
-                                    onClick = { viewModel.downloadLexiconPack(pack) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                ) { Text(tr(R.string.action_download)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun MatchHistoryScreen(
-    uiState: AppUiState,
-    onOpenFinishedMatch: (matchId: String) -> Unit,
-    onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
-    onToggleFavorite: (String) -> Unit = {},
-    onImportReplay: ((String) -> String?)? = null,
-    onBack: () -> Unit
-) {
-    val res = LocalAppResources.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var searchQuery by remember { mutableStateOf("") }
-    var filterTab by remember { mutableStateOf(0) } // 0=All, 1=Favorites, 2=Wins
-    var showImportDialog by remember { mutableStateOf(false) }
-    var importCodeInput by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf<String?>(null) }
-    val filteredHistory = remember(uiState.matchHistory, searchQuery, filterTab, uiState.profile.displayName) {
-        val q = searchQuery.trim().lowercase()
-        uiState.matchHistory.filter { h ->
-            val passesFilter = when (filterTab) {
-                1 -> h.isFavorite
-                2 -> {
-                    val top = h.finalScores.values.maxOrNull() ?: 0
-                    val seat0Score = h.finalScores[0] ?: Int.MIN_VALUE
-                    seat0Score == top && top > 0
-                }
-                else -> true
-            }
-            val passesQuery = q.isEmpty() ||
-                h.rulesetName.lowercase().contains(q) ||
-                h.highestWord.lowercase().contains(q) ||
-                h.playerNamesBySeat.values.any { it.lowercase().contains(q) }
-            passesFilter && passesQuery
-        }
-    }
-    if (showImportDialog && onImportReplay != null) {
-        AlertDialog(
-            onDismissRequest = {
-                showImportDialog = false
-                importError = null
-            },
-            title = { Text(tr(R.string.replay_import_dialog_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        tr(R.string.replay_import_dialog_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = importCodeInput,
-                        onValueChange = {
-                            importCodeInput = it
-                            importError = null
-                        },
-                        placeholder = { Text(tr(R.string.replay_import_placeholder)) },
-                        maxLines = 4,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("replay_import_input")
-                    )
-                    TextButton(
-                        onClick = {
-                            val pasted = clipboard.getText()?.text.orEmpty()
-                            if (pasted.isNotBlank()) {
-                                importCodeInput = pasted
-                                importError = null
-                            }
-                        }
-                    ) {
-                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.replay_import_paste_btn))
-                    }
-                    importError?.let { err ->
-                        Text(
-                            err,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val importedId = onImportReplay(importCodeInput)
-                        if (importedId != null) {
-                            showImportDialog = false
-                            importCodeInput = ""
-                            importError = null
-                            onOpenFinishedMatch(importedId)
-                        } else {
-                            importError = res.getString(R.string.replay_import_invalid_error)
-                        }
-                    },
-                    enabled = importCodeInput.isNotBlank(),
-                    modifier = Modifier.testTag("replay_import_confirm_btn")
-                ) {
-                    Text(tr(R.string.replay_import_btn))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showImportDialog = false
-                    importError = null
-                }) {
-                    Text(tr(R.string.action_cancel))
-                }
-            }
-        )
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(tr(R.string.history_title, uiState.matchHistory.size)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                },
-                actions = {
-                    if (onImportReplay != null) {
-                        TextButton(
-                            onClick = {
-                                importCodeInput = ""
-                                importError = null
-                                showImportDialog = true
-                            },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("history_import_replay_btn")
-                        ) {
-                            Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.replay_import_btn))
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
-            CenteredReadableColumn {
-                if (uiState.matchHistory.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        EmptyStateBoardIllustration(
-                            message = tr(R.string.history_empty),
-                            tileTheme = uiState.accessibilitySettings.tileTheme
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(tr(R.string.history_search_hint)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = tr(R.string.action_close))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("history_search_input")
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            FilterChip(
-                                selected = filterTab == 0,
-                                onClick = { filterTab = 0 },
-                                label = { Text(tr(R.string.history_filter_all)) },
-                                modifier = Modifier.testTag("history_filter_all")
-                            )
-                            FilterChip(
-                                selected = filterTab == 1,
-                                onClick = { filterTab = 1 },
-                                label = { Text(tr(R.string.history_filter_favorites)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                modifier = Modifier.testTag("history_filter_favorites")
-                            )
-                            FilterChip(
-                                selected = filterTab == 2,
-                                onClick = { filterTab = 2 },
-                                label = { Text(tr(R.string.history_filter_wins)) },
-                                modifier = Modifier.testTag("history_filter_wins")
-                            )
-                        }
-                        if (filteredHistory.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = tr(R.string.history_no_matches_filter),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(filteredHistory, key = { it.matchId }) { h ->
-                                    val topScore = h.finalScores.values.maxOrNull() ?: 0
-                                    ElevatedCard(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onOpenFinishedMatch(h.matchId) }
-                                    ) {
-                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                FlowRow(
-                                                    modifier = Modifier.weight(1f),
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Text(h.rulesetName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                                    if (h.isReplay) {
-                                                        Surface(
-                                                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                                                            shape = RoundedCornerShape(6.dp)
-                                                        ) {
-                                                            Text(
-                                                                tr(R.string.history_unrated_replay_badge),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    if (h.usedHints) {
-                                                        Surface(
-                                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                                            shape = RoundedCornerShape(6.dp)
-                                                        ) {
-                                                            Text(
-                                                                tr(R.string.history_unrated_hints_badge),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(h.boardSizeLabel, style = MaterialTheme.typography.labelMedium)
-                                                    IconButton(
-                                                        onClick = { onToggleFavorite(h.matchId) },
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .testTag("history_favorite_btn_${h.matchId}")
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Star,
-                                                            contentDescription = tr(R.string.history_favorite_cd),
-                                                            tint = if (h.isFavorite) Color(0xFFFFB300)
-                                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            val scoreLine = h.playerNamesBySeat.entries
-                                                .sortedBy { it.key }
-                                                .joinToString("  •  ") { (seat, name) ->
-                                                    val s = h.finalScores[seat] ?: 0
-                                                    if (s == topScore) res.getString(R.string.history_winner_score, name, s) else "$name — $s"
-                                                }
-                                            Text(scoreLine, style = MaterialTheme.typography.bodyMedium)
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    tr(R.string.history_best_and_turns, h.highestWord, h.highestWordScore, h.totalTurns),
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Icon(
-                                                        AppIcons.Visibility,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Text(
-                                                        tr(R.string.home_view_board),
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                            }
-                                            if (h.endReason.isNotBlank()) {
-                                                Text(h.endReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            if (h.canReplaySameTiles && onReplaySameTiles != null) {
-                                                FilledTonalButton(
-                                                    onClick = { onReplaySameTiles(h) },
-                                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                                                ) {
-                                                    Icon(AppIcons.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(tr(R.string.replay_same_tiles_btn))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -545,9 +81,7 @@ fun ProfileAndSettingsScreen(
     var showMultiplayerGuide by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
-    var isDeletingAccount by remember { mutableStateOf(false) }
-    var deleteAccountError by remember { mutableStateOf<String?>(null) }
-    val settingsScope = rememberCoroutineScope()
+    var showClearLocalDataDialog by remember { mutableStateOf(false) }
 
     if (showMultiplayerGuide) {
         MultiplayerImplicationsDialog(
@@ -561,104 +95,20 @@ fun ProfileAndSettingsScreen(
         )
     }
 
+    if (showClearLocalDataDialog) {
+        SettingsClearLocalDataDialog(
+            onConfirmClear = { includeCustomRulesets ->
+                viewModel.clearLocalData(includeCustomRulesets)
+                showClearLocalDataDialog = false
+            },
+            onDismiss = { showClearLocalDataDialog = false }
+        )
+    }
+
     if (showDeleteAccountDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!isDeletingAccount) {
-                    deleteAccountError = null
-                    showDeleteAccountDialog = false
-                }
-            },
-            modifier = Modifier.testTag("delete_account_confirm_dialog"),
-            title = {
-                Text(
-                    text = tr(R.string.settings_delete_account_dialog_title),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = tr(R.string.settings_delete_account_dialog_body),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = tr(R.string.settings_delete_account_local_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    deleteAccountError?.let { errMsg ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = errMsg,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (isDeletingAccount) return@Button
-                        deleteAccountError = null
-                        isDeletingAccount = true
-                        settingsScope.launch {
-                            when (val outcome = onDeleteAccount()) {
-                                is AuthDeleteOutcome.Success -> {
-                                    isDeletingAccount = false
-                                    showDeleteAccountDialog = false
-                                }
-                                is AuthDeleteOutcome.Cancelled -> {
-                                    isDeletingAccount = false
-                                }
-                                is AuthDeleteOutcome.Error -> {
-                                    isDeletingAccount = false
-                                    deleteAccountError = outcome.message
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isDeletingAccount,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("delete_account_confirm_btn")
-                ) {
-                    if (isDeletingAccount) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onError
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.settings_delete_account_deleting))
-                    } else {
-                        Text(tr(R.string.settings_delete_account_confirm))
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        deleteAccountError = null
-                        showDeleteAccountDialog = false
-                    },
-                    enabled = !isDeletingAccount,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(tr(R.string.action_cancel))
-                }
-            }
+        SettingsDeleteAccountDialog(
+            onDeleteAccount = onDeleteAccount,
+            onDismiss = { showDeleteAccountDialog = false }
         )
     }
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
@@ -674,173 +124,9 @@ fun ProfileAndSettingsScreen(
     }
 
     if (showLicensesDialog) {
-        val context = LocalContext.current
-        var selectedLicense by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-        val licenseEntries = remember {
-            listOf(
-                Triple(
-                    "ENABLE1 English Word List",
-                    "Public Domain (M. Cooper & A. Beale, 1997) · Tap for full notice",
-                    "SCOWL-COPYRIGHT.txt"
-                ),
-                Triple(
-                    "SCOWL & UKACD Familiarity Ranks",
-                    "Permissive MIT-like (Kevin Atkinson 2000–2020) & UKACD (J. Ross Beresford 1993–1999) · Tap for full notice",
-                    "SCOWL-COPYRIGHT.txt"
-                ),
-                Triple(
-                    "Built-in Word Glossary & Starter Word Lists",
-                    "Public Domain Dedication (CC0 1.0) · Tap for full notice",
-                    "SCOWL-COPYRIGHT.txt"
-                ),
-                Triple(
-                    "Wiktionary Online Word Definitions",
-                    "Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) — Wikimedia Contributors · Tap for full notice",
-                    "SCOWL-COPYRIGHT.txt"
-                ),
-                Triple(
-                    "Fraunces & Plus Jakarta Sans Fonts",
-                    "SIL Open Font License 1.1 (OFL-1.1 · Undercase Type & Tokotype) · Tap for full text",
-                    "OFL-1.1.txt"
-                ),
-                Triple(
-                    "Zstd-JNI & Meta Zstandard Compression",
-                    "BSD 2-Clause (Luben Karavelov) & BSD 3-Clause (Meta Platforms, Inc.) · Tap for full text",
-                    "BSD-MIT-MPL-NOTICES.txt"
-                ),
-                Triple(
-                    "Protobuf JavaLite, RE2J, CameraX libyuv & Animal Sniffer",
-                    "BSD 3-Clause (Google Inc., The Go Authors, LibYuv) & MIT License · Tap for full text",
-                    "BSD-MIT-MPL-NOTICES.txt"
-                ),
-                Triple(
-                    "Mozilla Public Suffix List (bundled in OkHttp)",
-                    "Mozilla Public License 2.0 (MPL-2.0 · publicsuffix.org) · Tap for full notice",
-                    "BSD-MIT-MPL-NOTICES.txt"
-                ),
-                Triple(
-                    "AndroidX, Jetpack Compose, Material Icons, Kotlin, Firebase, OkHttp, ZXing & gRPC",
-                    "Apache License, Version 2.0 · Tap for full text",
-                    "APACHE-2.0.txt"
-                ),
-                Triple(
-                    "Google Play Services, Play Core & Play Integrity SDKs",
-                    "Android SDK License & Google Play SDK Terms of Service · Tap for details",
-                    "BSD-MIT-MPL-NOTICES.txt"
-                ),
-                Triple(
-                    "Trademark & Independence Notice",
-                    "Independent crossword board game; not affiliated with or endorsed by third-party trademark holders · Tap for details",
-                    "BSD-MIT-MPL-NOTICES.txt"
-                )
-            )
-        }
-
-        AlertDialog(
-            onDismissRequest = {
-                selectedLicense = null
-                showLicensesDialog = false
-            },
-            modifier = Modifier.testTag("settings_licenses_dialog"),
-            title = { Text(tr(R.string.settings_licenses_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        tr(R.string.settings_licenses_intro),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    licenseEntries.forEachIndexed { index, item ->
-                        val (name, summary, _) = item
-                        Surface(
-                            onClick = { selectedLicense = item },
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("license_item_$index")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        summary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = AppIcons.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        selectedLicense = null
-                        showLicensesDialog = false
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(tr(R.string.action_close)) }
-            }
+        SettingsLicensesDialog(
+            onDismiss = { showLicensesDialog = false }
         )
-
-        selectedLicense?.let { (title, _, assetName) ->
-            val fullText = remember(assetName) {
-                runCatching {
-                    context.assets.open("licenses/$assetName").bufferedReader().use { it.readText() }
-                }.getOrElse { "License text file ($assetName) unavailable." }
-            }
-            AlertDialog(
-                onDismissRequest = { selectedLicense = null },
-                modifier = Modifier.testTag("settings_license_detail_dialog"),
-                title = { Text(title, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 440.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = fullText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { selectedLicense = null },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) { Text(tr(R.string.action_close)) }
-                }
-            )
-        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -932,10 +218,7 @@ fun ProfileAndSettingsScreen(
                             }
                             if (isSignedIn) {
                                 OutlinedButton(
-                                    onClick = {
-                                        deleteAccountError = null
-                                        showDeleteAccountDialog = true
-                                    },
+                                    onClick = { showDeleteAccountDialog = true },
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = MaterialTheme.colorScheme.error
                                     ),
@@ -1678,102 +961,116 @@ fun ProfileAndSettingsScreen(
                             Text(tr(R.string.backup_import_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-
-                    HorizontalDivider()
-                    val pgs = uiState.playGamesStatus
-                    Text(
-                        tr(R.string.pgs_section_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        tr(R.string.pgs_section_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val pgsStatusLabel = when {
-                        !pgs.isConfigured -> tr(R.string.pgs_status_not_configured)
-                        pgs.isSignedIn && !pgs.playerDisplayName.isNullOrBlank() ->
-                            tr(R.string.pgs_status_signed_in, pgs.playerDisplayName)
-                        pgs.isSignedIn -> tr(R.string.pgs_status_signed_in_generic)
-                        else -> tr(R.string.pgs_status_signed_out)
-                    }
-                    Surface(
-                        color = if (pgs.isSignedIn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    OutlinedButton(
+                        onClick = { showClearLocalDataDialog = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("clear_local_data_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Icon(AppIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.settings_clear_local_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    val pgs = uiState.playGamesStatus
+                    if (pgs.isConfigured) {
+                        HorizontalDivider()
+                        Text(
+                            tr(R.string.pgs_section_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            tr(R.string.pgs_section_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val pgsStatusLabel = when {
+                            pgs.isSignedIn && !pgs.playerDisplayName.isNullOrBlank() ->
+                                tr(R.string.pgs_status_signed_in, pgs.playerDisplayName)
+                            pgs.isSignedIn -> tr(R.string.pgs_status_signed_in_generic)
+                            else -> tr(R.string.pgs_status_signed_out)
+                        }
+                        Surface(
+                            color = if (pgs.isSignedIn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = AppIcons.SportsEsports,
-                                contentDescription = null,
-                                tint = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = pgsStatusLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (pgs.cloudSyncInProgress) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.SportsEsports,
+                                    contentDescription = null,
+                                    tint = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = pgsStatusLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (pgs.cloudSyncInProgress) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
                             }
                         }
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (!pgs.isSignedIn) {
-                            Button(
-                                onClick = { viewModel.signInToPlayGames() },
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!pgs.isSignedIn) {
+                                Button(
+                                    onClick = { viewModel.signInToPlayGames() },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(AppIcons.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.pgs_sign_in_btn))
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = onOpenPlayGamesAchievements,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Icon(AppIcons.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.pgs_sign_in_btn))
+                                Text(tr(R.string.pgs_achievements_btn))
                             }
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenPlayGamesAchievements,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.pgs_achievements_btn))
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenPlayGamesLeaderboards,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.Leaderboard, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.pgs_leaderboards_btn))
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.saveBackupToPlayGamesCloud() },
-                            enabled = !pgs.cloudSyncInProgress,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.pgs_cloud_save_btn))
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.restoreBackupFromPlayGamesCloud() },
-                            enabled = !pgs.cloudSyncInProgress,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.pgs_cloud_restore_btn))
+                            FilledTonalButton(
+                                onClick = onOpenPlayGamesLeaderboards,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(AppIcons.Leaderboard, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.pgs_leaderboards_btn))
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.saveBackupToPlayGamesCloud() },
+                                enabled = !pgs.cloudSyncInProgress,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.pgs_cloud_save_btn))
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.restoreBackupFromPlayGamesCloud() },
+                                enabled = !pgs.cloudSyncInProgress,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.pgs_cloud_restore_btn))
+                            }
                         }
                     }
 
@@ -1961,84 +1258,4 @@ fun ProfileAndSettingsScreen(
             }
         }
     }
-}
-
-private const val PRIVACY_POLICY_WEB_URL = "https://senorsunday.github.io/competitive-words/privacy-policy.html"
-private const val ACCOUNT_DELETION_WEB_URL = "https://senorsunday.github.io/competitive-words/account-deletion.html"
-
-@Composable
-fun PrivacyPolicyDialog(
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val policyText = remember {
-        runCatching {
-            context.assets.open("licenses/PRIVACY_POLICY.txt").bufferedReader().use { it.readText() }
-        }.getOrElse {
-            "Privacy Policy: $PRIVACY_POLICY_WEB_URL\nAccount Deletion: $ACCOUNT_DELETION_WEB_URL"
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("privacy_policy_dialog"),
-        title = {
-            Text(
-                text = tr(R.string.settings_privacy_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = policyText,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_WEB_URL)))
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("privacy_open_web_btn")
-                    ) {
-                        Text(tr(R.string.settings_privacy_open_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACCOUNT_DELETION_WEB_URL)))
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("privacy_open_deletion_web_btn")
-                    ) {
-                        Text(tr(R.string.settings_privacy_deletion_web), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(tr(R.string.action_close))
-            }
-        }
-    )
 }

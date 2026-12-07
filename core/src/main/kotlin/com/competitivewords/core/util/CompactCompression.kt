@@ -125,6 +125,7 @@ object CompactCompression {
     }
 
     fun inflateRaw(input: ByteArray, maxOutputBytes: Int = 512 * 1024): ByteArray {
+        require(maxOutputBytes > 0) { "maxOutputBytes must be positive" }
         val inflater = Inflater(true)
         return try {
             inflater.setInput(input)
@@ -141,6 +142,7 @@ object CompactCompression {
                 require(total <= maxOutputBytes) { "Inflated payload exceeds $maxOutputBytes bytes" }
                 out.write(buf, 0, n)
             }
+            require(inflater.finished()) { "Truncated or malformed deflate stream" }
             out.toByteArray()
         } finally {
             inflater.end()

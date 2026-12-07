@@ -77,6 +77,7 @@ fun RulesetEditorScreen(
     var splitDigraphs by remember(initial.id) { mutableStateOf(initial.splitDigraphsInMixedLanguage) }
     var autoScaleBag by remember(initial.id) { mutableStateOf(initial.autoScaleTileBag) }
     var manualBagSize by remember(initial.id) { mutableIntStateOf(initial.targetTileBagSize ?: Ruleset.autoScaledBagSize(width, height)) }
+    var customTileDist by remember(initial.id) { mutableStateOf(initial.customTileDistribution) }
     var rackSize by remember(initial.id) { mutableIntStateOf(initial.rackSize) }
     var fullRackBonus by remember(initial.id) { mutableIntStateOf(initial.fullRackBonus) }
     var minSwapBag by remember(initial.id) { mutableIntStateOf(initial.minBagSizeForSwap) }
@@ -92,7 +93,7 @@ fun RulesetEditorScreen(
 
     // Collapsible Advanced section toggles (compact by default on phones)
     var expandBonusSection by rememberSaveable(initial.id) { mutableStateOf(initial.bonusLayout.kind == BonusLayoutKind.CUSTOM) }
-    var expandBagSection by rememberSaveable(initial.id) { mutableStateOf(false) }
+    var expandBagSection by rememberSaveable(initial.id) { mutableStateOf(initial.customTileDistribution != null) }
     var expandRulesSection by rememberSaveable(initial.id) { mutableStateOf(false) }
     var expandOverridesSection by rememberSaveable(initial.id) {
         mutableStateOf(initial.wordOverrides.addedWords.isNotEmpty() || initial.wordOverrides.bannedWords.isNotEmpty())
@@ -144,6 +145,7 @@ fun RulesetEditorScreen(
         splitDigraphs = imported.splitDigraphsInMixedLanguage
         autoScaleBag = imported.autoScaleTileBag
         manualBagSize = imported.targetTileBagSize ?: Ruleset.autoScaledBagSize(imported.boardWidth, imported.boardHeight)
+        customTileDist = imported.customTileDistribution
         rackSize = imported.rackSize
         fullRackBonus = imported.fullRackBonus
         minSwapBag = imported.minBagSizeForSwap
@@ -186,6 +188,7 @@ fun RulesetEditorScreen(
             splitDigraphsInMixedLanguage = splitDigraphs,
             autoScaleTileBag = autoScaleBag,
             targetTileBagSize = if (autoScaleBag) null else manualBagSize.coerceIn(12, 10_000),
+            customTileDistribution = customTileDist,
             rackSize = rackSize.coerceIn(3, 12),
             fullRackBonus = fullRackBonus.coerceAtLeast(0),
             minBagSizeForSwap = minSwapBag.coerceAtLeast(1),
@@ -785,11 +788,43 @@ fun RulesetEditorScreen(
                 )
             }
 
-            // 2. Tile Bag & Rack Size
-            val effectiveBagSize = if (autoScaleBag) Ruleset.autoScaledBagSize(width, height) else manualBagSize
+            // 2. Tile Bag, Ratios & Rack Size
+            val activeLangList = remember(selectedLangs) { selectedLangs.toList().ifEmpty { listOf("en") } }
+            val languageBaseDist = remember(activeLangList, splitDigraphs) {
+                LanguageRegistry.mergeLanguages(
+                    languageCodes = activeLangList,
+                    splitDigraphs = splitDigraphs && activeLangList.size > 1
+                )
+            }
+            val effectiveBagSize = remember(autoScaleBag, manualBagSize, width, height, customTileDist, languageBaseDist) {
+                val baseTotal = customTileDist?.totalTiles ?: languageBaseDist.totalTiles
+                if (!autoScaleBag) {
+                    manualBagSize.coerceIn(12, 10_000)
+                } else if (width != 15 || height != 15) {
+                    Ruleset.autoScaledBagSize(width, height)
+                } else {
+                    baseTotal
+                }
+            }
+            val bagSectionSummary = buildString {
+                append(
+                    if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, effectiveBagSize)
+                    else tr(R.string.ruleset_manual_bag, effectiveBagSize)
+                )
+                customTileDist?.let { custom ->
+                    append(" • ")
+                    append(
+                        if (custom.totalTiles != effectiveBagSize) {
+                            tr(R.string.ruleset_tile_ratios_custom_scaled_summary, custom.totalTiles, effectiveBagSize)
+                        } else {
+                            tr(R.string.ruleset_tile_ratios_custom_summary, custom.totalTiles)
+                        }
+                    )
+                }
+            }
             RulesetAccordionCard(
                 title = tr(R.string.ruleset_tray_and_bonus, rackSize, fullRackBonus),
-                summary = if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, effectiveBagSize) else tr(R.string.ruleset_manual_bag, effectiveBagSize),
+                summary = bagSectionSummary,
                 expanded = expandBagSection,
                 onToggle = { expandBagSection = !expandBagSection }
             ) {
@@ -797,7 +832,7 @@ fun RulesetEditorScreen(
                     Switch(checked = autoScaleBag, onCheckedChange = { autoScaleBag = it })
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, Ruleset.autoScaledBagSize(width, height))
+                        if (autoScaleBag) tr(R.string.ruleset_auto_scale_bag, effectiveBagSize)
                         else tr(R.string.ruleset_manual_bag, manualBagSize)
                     )
                 }
@@ -826,6 +861,17 @@ fun RulesetEditorScreen(
                     ) { Icon(Icons.Default.Add, tr(R.string.ruleset_a11y_inc_tray)) }
                 }
                 Slider(value = rackSize.toFloat(), onValueChange = { rackSize = it.roundToInt() }, valueRange = 3f..12f, steps = 8)
+
+                TileRatioControlsSection(
+                    languageBase = languageBaseDist,
+                    customDistribution = customTileDist,
+                    effectiveBagSize = effectiveBagSize,
+                    onCustomDistributionChange = { customTileDist = it },
+                    onUseExactCount = { exactCount ->
+                        autoScaleBag = false
+                        manualBagSize = exactCount.coerceIn(12, 10_000)
+                    }
+                )
             }
 
             // 3. Challenge, Honor & Override Lock Rules

@@ -443,7 +443,10 @@ object LanguageRegistry {
      * - And scales proportionally to targetTileBagSize (or Board-area auto-scale if enabled).
      */
     fun resolveTileDistribution(ruleset: Ruleset): TileDistribution {
-        val base = ruleset.customTileDistribution ?: mergeLanguages(
+        val custom = ruleset.customTileDistribution
+            ?.let { dist -> TileDistribution(dist.specs.filter { it.count > 0 }) }
+            ?.takeIf { it.totalTiles > 0 && it.nonBlankSymbols.isNotEmpty() }
+        val base = custom ?: mergeLanguages(
             languageCodes = ruleset.languageCodes,
             splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
         )
@@ -511,6 +514,7 @@ object LanguageRegistry {
     fun scaleDistribution(source: TileDistribution, targetTotal: Int): TileDistribution {
         require(targetTotal >= 12) { "Target Tile Bag size must be at least 12" }
         val nonZero = source.specs.filter { it.count > 0 }
+        if (nonZero.isEmpty()) return source
         val srcTotal = nonZero.sumOf { it.count }.toDouble().coerceAtLeast(1.0)
         val scaled = nonZero.map { spec ->
             val exact = (spec.count / srcTotal) * targetTotal

@@ -113,6 +113,7 @@ object SeededTurnCodec {
                 ruleset.splitDigraphsInMixedLanguage == base.splitDigraphsInMixedLanguage &&
                 ruleset.autoScaleTileBag == base.autoScaleTileBag &&
                 ruleset.targetTileBagSize == base.targetTileBagSize &&
+                ruleset.customTileDistribution == base.customTileDistribution &&
                 ruleset.rackSize == base.rackSize &&
                 ruleset.fullRackBonus == base.fullRackBonus &&
                 ruleset.minBagSizeForSwap == base.minBagSizeForSwap &&

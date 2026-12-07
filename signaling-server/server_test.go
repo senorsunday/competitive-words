@@ -145,3 +145,197 @@ func TestSignalingRoomLifecycleRelayCapacityAndTTL(t *testing.T) {
 		t.Fatalf("expected 1 expired room cleaned up, got %d", cleaned)
 	}
 }
+
+func TestSignalingServerValidationAndCapacity(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	srv.maxRooms = 1
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	c1, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial c1: %v", err)
+	}
+	defer c1.Close()
+
+	// Reject oversized peerId
+	mustSend(t, c1, SignalEnvelope{Type: "create_room", PeerID: strings.Repeat("a", MaxPeerIDLength+1)})
+	oversizedErr := mustRead(t, c1)
+	if oversizedErr.Type != "error" {
+		t.Fatalf("expected error for oversized peerId, got %+v", oversizedErr)
+	}
+
+	// Reject invalid room code format
+	mustSend(t, c1, SignalEnvelope{Type: "join_room", Room: "BAD!", PeerID: "peer-1"})
+	badCodeErr := mustRead(t, c1)
+	if badCodeErr.Type != "error" {
+		t.Fatalf("expected error for invalid room code, got %+v", badCodeErr)
+	}
+
+	// Fill single room slot
+	mustSend(t, c1, SignalEnvelope{Type: "create_room", PeerID: "peer-1"})
+	created := mustRead(t, c1)
+	if created.Type != "room_created" {
+		t.Fatalf("expected room_created, got %+v", created)
+	}
+
+	// Second room creation fails when at maxRooms capacity
+	c2, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial c2: %v", err)
+	}
+	defer c2.Close()
+
+	mustSend(t, c2, SignalEnvelope{Type: "create_room", PeerID: "peer-2"})
+	capErr := mustRead(t, c2)
+	if capErr.Type != "error" || !strings.Contains(capErr.Error, "capacity") {
+		t.Fatalf("expected capacity error, got %+v", capErr)
+	}
+}
+
+func TestSignalingServerSecurityHardening(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	srv.maxConnsPerIP = 2
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	// 1. Security headers on /healthz
+	resp, err := http.Get(ts.URL + "/healthz")
+	if err != nil {
+		t.Fatalf("healthz request failed: %v", err)
+	}
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("missing security headers on /healthz: %+v", resp.Header)
+	}
+	_ = resp.Body.Close()
+
+	// 2. Reject browser CSWSH upgrade with Origin header
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/ws", nil)
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	req.Header.Set("Origin", "https://evil.example.com")
+	originResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("origin check request failed: %v", err)
+	}
+	if originResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for Origin header, got %d", originResp.StatusCode)
+	}
+	_ = originResp.Body.Close()
+
+	// 3. Reject control runes in peerId and active peerId hijacking
+	c1, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial c1: %v", err)
+	}
+	defer c1.Close()
+
+	mustSend(t, c1, SignalEnvelope{Type: "create_room", PeerID: "bad\npeer"})
+	ctrlErr := mustRead(t, c1)
+	if ctrlErr.Type != "error" {
+		t.Fatalf("expected error for control rune in peerId, got %+v", ctrlErr)
+	}
+
+	mustSend(t, c1, SignalEnvelope{Type: "create_room", PeerID: "alice"})
+	created := mustRead(t, c1)
+	if created.Type != "room_created" {
+		t.Fatalf("expected room_created, got %+v", created)
+	}
+
+	c2, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial c2: %v", err)
+	}
+	defer c2.Close()
+
+	mustSend(t, c2, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "alice"})
+	hijackErr := mustRead(t, c2)
+	if hijackErr.Type != "error" || !strings.Contains(hijackErr.Error, "already active") {
+		t.Fatalf("expected peerId hijack rejection, got %+v", hijackErr)
+	}
+
+	// 4. Third concurrent connection from same IP exceeds maxConnsPerIP=2 -> 429
+	if _, err := dialWebSocket(addr, "/ws"); err == nil {
+		t.Fatalf("expected 3rd connection from same IP to be rejected by maxConnsPerIP")
+	}
+}
+
+func TestSignalingServerProxyTrustAndFragmentedFrames(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	srv.trustFlyIP = false
+	srv.trustXFF = false
+
+	// Spoofed Fly-Client-IP must be ignored when trustFlyIP is false
+	req, _ := http.NewRequest(http.MethodGet, "http://example.local/ws", nil)
+	req.RemoteAddr = "203.0.113.10:54321"
+	req.Header.Set("Fly-Client-IP", "198.51.100.99")
+	if got := srv.extractClientIP(req); got != "203.0.113.10" {
+		t.Fatalf("expected RemoteAddr IP when trustFlyIP=false, got %q", got)
+	}
+
+	// Trusted Fly-Client-IP is respected only when explicitly enabled
+	srv.trustFlyIP = true
+	if got := srv.extractClientIP(req); got != "198.51.100.99" {
+		t.Fatalf("expected Fly-Client-IP when trustFlyIP=true, got %q", got)
+	}
+
+	// Fragmented RFC 6455 text message (opTextFrame FIN=0 + opContinuationFrame FIN=1) is reassembled cleanly
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	c1, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial c1: %v", err)
+	}
+	defer c1.Close()
+
+	writeRawFragment := func(fin bool, opcode byte, payload []byte) error {
+		c1.writeMu.Lock()
+		defer c1.writeMu.Unlock()
+		first := opcode & 0x0F
+		if fin {
+			first |= 0x80
+		}
+		if err := c1.bw.WriteByte(first); err != nil {
+			return err
+		}
+		if err := c1.bw.WriteByte(0x80 | byte(len(payload))); err != nil {
+			return err
+		}
+		mask := [4]byte{0x12, 0x34, 0x56, 0x78}
+		if _, err := c1.bw.Write(mask[:]); err != nil {
+			return err
+		}
+		masked := make([]byte, len(payload))
+		for i := range payload {
+			masked[i] = payload[i] ^ mask[i%4]
+		}
+		if _, err := c1.bw.Write(masked); err != nil {
+			return err
+		}
+		return c1.bw.Flush()
+	}
+
+	part1 := []byte(`{"type":"create_room",`)
+	part2 := []byte(`"peerId":"frag-peer"}`)
+	if err := writeRawFragment(false, opTextFrame, part1); err != nil {
+		t.Fatalf("write frag 1: %v", err)
+	}
+	if err := writeRawFragment(true, opContinuationFrame, part2); err != nil {
+		t.Fatalf("write frag 2: %v", err)
+	}
+	created := mustRead(t, c1)
+	if created.Type != "room_created" || created.PeerID != "frag-peer" {
+		t.Fatalf("expected room_created from fragmented message, got %+v", created)
+	}
+}
+
+
+

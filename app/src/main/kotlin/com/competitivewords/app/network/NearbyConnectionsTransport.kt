@@ -1,6 +1,9 @@
 package com.competitivewords.app.network
 
 import android.content.Context
+import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.crypto.hexToBytesOrNull
+import com.competitivewords.core.crypto.toHex
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
 import com.google.android.gms.nearby.Nearby
@@ -10,18 +13,55 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Local Offline P2P Transport backed by Google Nearby Connections (Bluetooth + Wi-Fi Direct/Hotspot).
  * Requires no internet or Wi-Fi router (ADR-0002).
+ *
+ * When [localPrivateKeyHex] is provided, each Nearby endpoint cryptographically proves its
+ * Ed25519 identity by signing Google Nearby's UKEY2 `authenticationDigits` before any game
+ * message is accepted, preventing nearby attackers from spoofing another player's peer ID.
  */
 class NearbyConnectionsTransport(
     context: Context,
     override val localPeerId: String,
-    private val displayName: String
+    private val displayName: String,
+    private val localPrivateKeyHex: String? = null
 ) : PeerTransport {
 
     companion object {
         const val SERVICE_ID = "com.competitivewords.app.NEARBY_P2P"
+        private const val MAX_PEERS = 8
+        private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
+        private const val AUTH_FRAME_PREFIX = "CW-NAUTH:"
+
+        internal fun buildAuthSignPayload(peerId: String, authDigits: String): ByteArray =
+            "CW-NEARBY-AUTH:$SERVICE_ID:$peerId:$authDigits".toByteArray(Charsets.UTF_8)
+
+        internal fun signAuthDigits(privateKeyHex: String, peerId: String, authDigits: String): String? {
+            val seed = hexToBytesOrNull(privateKeyHex.trim()) ?: return null
+            if (seed.size != 32) return null
+            return try {
+                Ed25519.sign(buildAuthSignPayload(peerId, authDigits), seed).toHex()
+            } catch (_: Throwable) {
+                null
+            } finally {
+                seed.fill(0)
+            }
+        }
+
+        internal fun verifyAuthDigits(claimedPeerId: String, authDigits: String, signatureHex: String): Boolean {
+            val cleanPeerId = claimedPeerId.trim()
+            if (!PeerChannelCrypto.isValidEd25519Hex(cleanPeerId)) return false
+            val sigBytes = hexToBytesOrNull(signatureHex.trim()) ?: return false
+            val pubBytes = hexToBytesOrNull(cleanPeerId) ?: return false
+            if (sigBytes.size != 64 || pubBytes.size != 32) return false
+            return runCatching {
+                Ed25519.verify(buildAuthSignPayload(cleanPeerId, authDigits), sigBytes, pubBytes)
+            }.getOrDefault(false)
+        }
     }
 
     private val client: ConnectionsClient = Nearby.getConnectionsClient(context.applicationContext)
+    private val pendingEndpoints = ConcurrentHashMap.newKeySet<String>()
+    private val connectedEndpoints = ConcurrentHashMap.newKeySet<String>()
+    private val endpointAuthDigits = ConcurrentHashMap<String, String>()
     private val endpointToPeerId = ConcurrentHashMap<String, String>()
     private val peerIdToEndpoint = ConcurrentHashMap<String, String>()
 
@@ -29,13 +69,74 @@ class NearbyConnectionsTransport(
     @Volatile private var connListener: ((String, Boolean) -> Unit)? = null
     @Volatile private var discoveryListener: ((endpointId: String, name: String) -> Unit)? = null
 
+    private fun requiresCryptographicAuth(): Boolean =
+        !localPrivateKeyHex.isNullOrBlank() && PeerChannelCrypto.isValidEd25519Hex(localPeerId)
+
+    private fun sendIdentityProof(endpointId: String) {
+        val privHex = localPrivateKeyHex?.takeIf { it.isNotBlank() } ?: return
+        val authDigits = endpointAuthDigits[endpointId] ?: return
+        val sigHex = signAuthDigits(privHex, localPeerId, authDigits) ?: return
+        val frame = "$AUTH_FRAME_PREFIX$localPeerId|$sigHex".toByteArray(Charsets.UTF_8)
+        client.sendPayload(endpointId, Payload.fromBytes(frame))
+    }
+
+    private fun bindVerifiedEndpointPeerId(endpointId: String, claimedPeerId: String, signatureHex: String): Boolean {
+        val clean = claimedPeerId.trim()
+        if (clean.isEmpty() || clean == localPeerId) return false
+        val authDigits = endpointAuthDigits[endpointId] ?: return false
+        if (!verifyAuthDigits(clean, authDigits, signatureHex)) return false
+        val alreadyBound = endpointToPeerId[endpointId]
+        if (alreadyBound != null) return alreadyBound == clean
+        val existingOwner = peerIdToEndpoint.putIfAbsent(clean, endpointId)
+        if (existingOwner != null && existingOwner != endpointId) return false
+        endpointToPeerId[endpointId] = clean
+        return true
+    }
+
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
+            if (endpointId !in connectedEndpoints) return
             val bytes = payload.asBytes() ?: return
+            if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return
+
+            // Intercept Ed25519 identity proof frame bound to Nearby UKEY2 authDigits before decoding PeerMessage
+            if (bytes.size <= 512) {
+                val prefixBytes = AUTH_FRAME_PREFIX.toByteArray(Charsets.UTF_8)
+                if (bytes.size > prefixBytes.size &&
+                    bytes.copyOfRange(0, prefixBytes.size).contentEquals(prefixBytes)
+                ) {
+                    val body = String(bytes, prefixBytes.size, bytes.size - prefixBytes.size, Charsets.UTF_8)
+                    val sep = body.indexOf('|')
+                    if (sep > 0) {
+                        val claimedPeerId = body.substring(0, sep)
+                        val sigHex = body.substring(sep + 1)
+                        if (bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)) {
+                            connListener?.invoke(claimedPeerId, true)
+                        }
+                    }
+                    return
+                }
+            }
+
+            // Fail closed when local Ed25519 identity is configured: drop unauthenticated game frames
+            val verifiedPeerId = endpointToPeerId[endpointId]
+            if (verifiedPeerId == null && requiresCryptographicAuth()) {
+                return
+            }
+
             val message = runCatching { WireCodec.decode(bytes) }.getOrNull() ?: return
-            if (message is PeerMessage.LobbyHello) {
-                endpointToPeerId[endpointId] = message.peerId
-                peerIdToEndpoint[message.peerId] = endpointId
+            if (verifiedPeerId == null && message is PeerMessage.LobbyHello) {
+                // Legacy/test mode without Ed25519 keys
+                val claimed = message.peerId.trim()
+                if (claimed.isEmpty() || claimed == localPeerId) return
+                val existingEndpoint = peerIdToEndpoint[claimed]
+                if (existingEndpoint != null && existingEndpoint != endpointId && existingEndpoint in connectedEndpoints) {
+                    return
+                }
+                if (peerIdToEndpoint.putIfAbsent(claimed, endpointId) != null && peerIdToEndpoint[claimed] != endpointId) {
+                    return
+                }
+                endpointToPeerId[endpointId] = claimed
             }
             val peerId = endpointToPeerId[endpointId] ?: endpointId
             msgListener?.invoke(peerId, message)
@@ -46,20 +147,48 @@ class NearbyConnectionsTransport(
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            // Auto-accept lobby peer connections; cryptographic Ed25519 identity is verified in LobbyHello
+            if (connectedEndpoints.size + pendingEndpoints.size >= MAX_PEERS &&
+                endpointId !in connectedEndpoints &&
+                endpointId !in pendingEndpoints
+            ) {
+                client.rejectConnection(endpointId)
+                return
+            }
+            pendingEndpoints.add(endpointId)
+            endpointAuthDigits[endpointId] = info.authenticationDigits
             client.acceptConnection(endpointId, payloadCallback)
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+            pendingEndpoints.remove(endpointId)
             if (result.status.isSuccess) {
-                val peerId = endpointToPeerId[endpointId] ?: endpointId
-                connListener?.invoke(peerId, true)
+                if (connectedEndpoints.size >= MAX_PEERS && endpointId !in connectedEndpoints) {
+                    endpointAuthDigits.remove(endpointId)
+                    client.disconnectFromEndpoint(endpointId)
+                    return
+                }
+                connectedEndpoints.add(endpointId)
+                sendIdentityProof(endpointId)
+                if (!requiresCryptographicAuth()) {
+                    val peerId = endpointToPeerId[endpointId] ?: endpointId
+                    connListener?.invoke(peerId, true)
+                }
+            } else {
+                connectedEndpoints.remove(endpointId)
+                endpointAuthDigits.remove(endpointId)
+                val peerId = endpointToPeerId.remove(endpointId)
+                if (peerId != null) {
+                    peerIdToEndpoint.remove(peerId, endpointId)
+                }
             }
         }
 
         override fun onDisconnected(endpointId: String) {
+            pendingEndpoints.remove(endpointId)
+            connectedEndpoints.remove(endpointId)
+            endpointAuthDigits.remove(endpointId)
             val peerId = endpointToPeerId.remove(endpointId) ?: endpointId
-            peerIdToEndpoint.remove(peerId)
+            peerIdToEndpoint.remove(peerId, endpointId)
             connListener?.invoke(peerId, false)
         }
     }
@@ -95,6 +224,9 @@ class NearbyConnectionsTransport(
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
+        pendingEndpoints.clear()
+        connectedEndpoints.clear()
+        endpointAuthDigits.clear()
         endpointToPeerId.clear()
         peerIdToEndpoint.clear()
     }

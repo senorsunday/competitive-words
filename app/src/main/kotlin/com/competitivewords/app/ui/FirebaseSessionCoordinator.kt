@@ -231,6 +231,9 @@ class FirebaseSessionCoordinator(
             localUid = authenticatedUid,
             localPeerId = localPeerId,
             initialMemberUids = room.memberUids,
+            initialUidToPeerId = room.members
+                .filter { it.uid.isNotBlank() && it.peerId.isNotBlank() }
+                .associate { it.uid to it.peerId },
             onRoomUpdated = { updatedRoom ->
                 if (updatedRoom == null) {
                     firebaseTransport?.close()

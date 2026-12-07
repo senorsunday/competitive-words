@@ -28,6 +28,7 @@ class FirebasePeerTransport(
     private val localUid: String,
     override val localPeerId: String,
     initialMemberUids: List<String>,
+    initialUidToPeerId: Map<String, String> = emptyMap(),
     private val onRoomUpdated: (MultiplayerRoomDoc?) -> Unit,
     private val onTransportError: (String) -> Unit
 ) : PeerTransport {
@@ -42,10 +43,11 @@ class FirebasePeerTransport(
     private val sendChannel = Channel<OutgoingPacket>(capacity = Channel.UNLIMITED)
     private val deliveryMutex = Mutex()
     private val seqCounter = AtomicLong(0L)
-    private val seenMessageIds: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val seenMessageIds: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
 
     @Volatile private var currentMemberUids: List<String> = initialMemberUids.distinct()
     @Volatile private var currentPeerIds: Set<String> = emptySet()
+    @Volatile private var uidToPeerId: Map<String, String> = initialUidToPeerId
     @Volatile private var messageListener: ((fromPeerId: String, message: PeerMessage) -> Unit)? = null
     @Volatile private var connectionListener: ((peerId: String, connected: Boolean) -> Unit)? = null
 
@@ -82,6 +84,9 @@ class FirebasePeerTransport(
                 if (room != null) {
                     val prevPeers = currentPeerIds
                     currentMemberUids = room.memberUids.distinct()
+                    uidToPeerId = room.members
+                        .filter { it.uid.isNotBlank() && it.peerId.isNotBlank() }
+                        .associate { it.uid to it.peerId }
                     val nextPeers = room.members
                         .map { it.peerId }
                         .filter { it.isNotBlank() && it != localPeerId }
@@ -107,10 +112,14 @@ class FirebasePeerTransport(
         scope.launch {
             repo.observeRoomMessages(roomId, localUid).collect { docs ->
                 for (doc in docs) {
-                    if (doc.id.isBlank() || !seenMessageIds.add(doc.id)) continue
+                    if (doc.id.isBlank()) continue
                     if (doc.messageType == RoomMessageType.REACTION) continue
-                    if (doc.senderPeerId == localPeerId) continue
+                    if (doc.senderUid == localUid || doc.senderPeerId == localPeerId) continue
+                    // Authenticate senderPeerId against Firestore-verified senderUid in room.members
+                    val authoritativePeerId = uidToPeerId[doc.senderUid]
+                    if (authoritativePeerId == null || authoritativePeerId != doc.senderPeerId) continue
                     if (doc.targetPeerId.isNotBlank() && doc.targetPeerId != localPeerId) continue
+                    if (!markSeenMessageId(doc.id)) continue
 
                     val decoded = runCatching {
                         FirestoreWirePayloadCodec.decodeFromPayload(doc.payload)
@@ -119,10 +128,24 @@ class FirebasePeerTransport(
                     }.getOrNull() ?: continue
 
                     deliveryMutex.withLock {
-                        messageListener?.invoke(doc.senderPeerId, decoded)
+                        messageListener?.invoke(authoritativePeerId, decoded)
                     }
                 }
             }
+        }
+    }
+
+    private fun markSeenMessageId(id: String): Boolean {
+        synchronized(seenMessageIds) {
+            if (!seenMessageIds.add(id)) return false
+            while (seenMessageIds.size > MAX_SEEN_MESSAGE_IDS) {
+                val it = seenMessageIds.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                } else break
+            }
+            return true
         }
     }
 
@@ -153,5 +176,6 @@ class FirebasePeerTransport(
 
     companion object {
         private const val TAG = "FirebasePeerTransport"
+        private const val MAX_SEEN_MESSAGE_IDS = 2048
     }
 }

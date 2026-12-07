@@ -291,6 +291,18 @@ object WireCodec {
         put("splitDigraphs", r.splitDigraphsInMixedLanguage)
         put("autoScale", r.autoScaleTileBag)
         if (r.targetTileBagSize != null) put("bagTarget", r.targetTileBagSize)
+        r.customTileDistribution?.specs?.filter { it.count > 0 }?.takeIf { it.isNotEmpty() }?.let { specs ->
+            put("customTiles", JSONArray().apply {
+                specs.forEach { spec ->
+                    put(JSONObject().apply {
+                        put("s", if (spec.isBlank) "" else spec.symbol)
+                        put("c", spec.count)
+                        put("p", if (spec.isBlank) 0 else spec.points)
+                        if (spec.isBlank) put("b", true)
+                    })
+                }
+            })
+        }
         put("rackSize", r.rackSize)
         put("fullRackBonus", r.fullRackBonus)
         put("minSwap", r.minBagSizeForSwap)
@@ -342,6 +354,28 @@ object WireCodec {
                 customBonuses[Coord(co.getInt("x"), co.getInt("y"))] = b
             }
         }
+        val customTileSpecs = mutableListOf<TileSpec>()
+        val ctArr = o.optJSONArray("customTiles")
+        if (ctArr != null) {
+            for (i in 0 until ctArr.length()) {
+                val to = ctArr.optJSONObject(i) ?: continue
+                val count = to.optInt("c", 0).coerceIn(0, 10_000)
+                if (count <= 0) continue
+                val isBlank = to.optBoolean("b", false)
+                if (isBlank) {
+                    customTileSpecs.add(TileSpec("", count, 0, isBlank = true))
+                } else {
+                    val sym = to.optString("s", "").trim().take(8)
+                    val pts = to.optInt("p", 1).coerceIn(0, 100)
+                    if (sym.isNotEmpty()) {
+                        customTileSpecs.add(TileSpec(sym, count, pts, isBlank = false))
+                    }
+                }
+            }
+        }
+        val customTileDist = customTileSpecs
+            .takeIf { specs -> specs.any { !it.isBlank && it.count > 0 } }
+            ?.let { TileDistribution(it) }
         return Ruleset(
             id = o.getString("id"),
             name = o.getString("name"),
@@ -365,6 +399,7 @@ object WireCodec {
             splitDigraphsInMixedLanguage = o.optBoolean("splitDigraphs", true),
             autoScaleTileBag = o.optBoolean("autoScale", true),
             targetTileBagSize = if (o.has("bagTarget")) o.getInt("bagTarget") else null,
+            customTileDistribution = customTileDist,
             rackSize = o.getInt("rackSize"),
             fullRackBonus = o.getInt("fullRackBonus"),
             minBagSizeForSwap = o.getInt("minSwap"),

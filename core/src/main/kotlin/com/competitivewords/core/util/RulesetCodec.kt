@@ -111,6 +111,14 @@ object RulesetCodec {
             writeUInt32(29, (density.doubleWordRatio * 1000.0).roundToInt().coerceIn(0, 1000), omitIfDefault = false)
             writeUInt32(30, (density.tripleWordRatio * 1000.0).roundToInt().coerceIn(0, 1000), omitIfDefault = false)
         }
+        ruleset.customTileDistribution?.specs?.filter { it.count > 0 }?.forEach { spec ->
+            writeMessage(31) {
+                if (!spec.isBlank) writeString(1, spec.symbol)
+                writeUInt32(2, spec.count.coerceIn(1, 10_000), omitIfDefault = false)
+                if (!spec.isBlank) writeUInt32(3, spec.points.coerceIn(0, 100), omitIfDefault = false)
+                if (spec.isBlank) writeBool(4, true)
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray, newId: String = UUID.randomUUID().toString()): Ruleset {
@@ -144,6 +152,7 @@ object RulesetCodec {
         var densityTlMilli: Int? = null
         var densityDwMilli: Int? = null
         var densityTwMilli: Int? = null
+        val customTileSpecs = ArrayList<TileSpec>()
 
         val bonusKinds = BonusLayoutKind.entries
         val geoPatterns = GeometricPattern.entries
@@ -212,6 +221,30 @@ object RulesetCodec {
                 28 -> densityTlMilli = reader.readUInt32().coerceIn(0, 1000)
                 29 -> densityDwMilli = reader.readUInt32().coerceIn(0, 1000)
                 30 -> densityTwMilli = reader.readUInt32().coerceIn(0, 1000)
+                31 -> {
+                    val sub = reader.readSubMessage()
+                    var sym = ""
+                    var cnt = 0
+                    var pts = 0
+                    var blank = false
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        when (sub.fieldNumber(st)) {
+                            1 -> sym = sub.readString().trim().take(8)
+                            2 -> cnt = sub.readUInt32().coerceIn(0, 10_000)
+                            3 -> pts = sub.readUInt32().coerceIn(0, 100)
+                            4 -> blank = sub.readBool()
+                            else -> sub.skipField(sub.wireType(st))
+                        }
+                    }
+                    if (cnt > 0) {
+                        if (blank) {
+                            customTileSpecs.add(TileSpec("", cnt, 0, isBlank = true))
+                        } else if (sym.isNotEmpty()) {
+                            customTileSpecs.add(TileSpec(sym, cnt, pts, isBlank = false))
+                        }
+                    }
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -255,6 +288,9 @@ object RulesetCodec {
             splitDigraphsInMixedLanguage = !keepDigraphsUnsplit,
             autoScaleTileBag = autoScaleBag,
             targetTileBagSize = if (autoScaleBag) null else targetBag,
+            customTileDistribution = customTileSpecs
+                .takeIf { list -> list.any { !it.isBlank && it.count > 0 } }
+                ?.let { TileDistribution(it) },
             rackSize = rackSize,
             fullRackBonus = fullRackBonus,
             minBagSizeForSwap = minSwap,

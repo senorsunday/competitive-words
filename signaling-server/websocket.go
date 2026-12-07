@@ -13,22 +13,31 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Minimal, strict RFC 6455 WebSocket implementation using Go standard library only
 // so the signaling server builds with zero third-party module dependencies.
 
 const (
-	wsMagicGUID  = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-	opTextFrame  = 0x1
-	opCloseFrame = 0x8
-	opPingFrame  = 0x9
-	opPongFrame  = 0xA
+	wsMagicGUID             = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	opContinuationFrame     = 0x0
+	opTextFrame             = 0x1
+	opCloseFrame            = 0x8
+	opPingFrame             = 0x9
+	opPongFrame             = 0xA
+	maxControlPayloadBytes  = 125
+	maxControlFramesPerWin  = 16
+	controlFrameWindow      = 10 * time.Second
+	defaultReadTimeout      = 5 * time.Minute
+	defaultWriteTimeout     = 10 * time.Second
 )
 
 var (
 	ErrPayloadTooLarge = errors.New("websocket payload exceeds max size")
 	ErrClosed          = errors.New("websocket connection closed")
+	ErrUnmaskedFrame   = errors.New("client websocket frame must be masked")
+	ErrProtocolError   = errors.New("websocket protocol error")
 )
 
 type wsConn struct {
@@ -40,14 +49,27 @@ type wsConn struct {
 }
 
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return nil, errors.New("method not allowed")
+	}
+	// Native mobile clients do not send browser Origin headers; reject cross-site browser upgrades (CSWSH).
+	if strings.TrimSpace(r.Header.Get("Origin")) != "" {
+		http.Error(w, "origin header not allowed", http.StatusForbidden)
+		return nil, errors.New("disallowed browser Origin header")
+	}
 	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		http.Error(w, "expected Upgrade: websocket", http.StatusBadRequest)
 		return nil, errors.New("missing websocket upgrade header")
 	}
+	if ver := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")); ver != "" && ver != "13" {
+		http.Error(w, "unsupported Sec-WebSocket-Version", http.StatusUpgradeRequired)
+		return nil, errors.New("unsupported Sec-WebSocket-Version")
+	}
 	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
-	if key == "" {
-		http.Error(w, "missing Sec-WebSocket-Key", http.StatusBadRequest)
-		return nil, errors.New("missing Sec-WebSocket-Key")
+	if len(key) < 16 || len(key) > 64 {
+		http.Error(w, "invalid Sec-WebSocket-Key", http.StatusBadRequest)
+		return nil, errors.New("invalid Sec-WebSocket-Key")
 	}
 	hj, ok := w.(http.Hijacker)
 	if !ok {
@@ -58,7 +80,10 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Clear any HTTP server ReadTimeout inherited prior to Hijack().
+	_ = netConn.SetReadDeadline(time.Time{})
 
+	_ = netConn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout))
 	accept := computeAcceptKey(key)
 	resp := fmt.Sprintf(
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
@@ -72,11 +97,12 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 		_ = netConn.Close()
 		return nil, err
 	}
+	_ = netConn.SetWriteDeadline(time.Time{})
 	return &wsConn{conn: netConn, br: rw.Reader, bw: rw.Writer, isClient: false}, nil
 }
 
 func dialWebSocket(addr, path string) (*wsConn, error) {
-	conn, err := net.Dial("tcp", addr)
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -116,14 +142,41 @@ func computeAcceptKey(key string) string {
 }
 
 func (c *wsConn) ReadText(maxBytes int64) ([]byte, error) {
+	return c.ReadTextWithTimeout(maxBytes, defaultReadTimeout)
+}
+
+func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]byte, error) {
+	if timeout > 0 {
+		_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
+	} else {
+		_ = c.conn.SetReadDeadline(time.Time{})
+	}
+	controlCount := 0
+	controlWindowStart := time.Now()
+	inFragment := false
+	var fragBuf []byte
 	for {
 		header := make([]byte, 2)
 		if _, err := io.ReadFull(c.br, header); err != nil {
 			return nil, err
 		}
+		fin := (header[0] & 0x80) != 0
+		rsv := header[0] & 0x70
 		opcode := header[0] & 0x0F
 		masked := (header[1] & 0x80) != 0
 		length := int64(header[1] & 0x7F)
+
+		if rsv != 0 {
+			return nil, ErrProtocolError
+		}
+		if !c.isClient && !masked {
+			return nil, ErrUnmaskedFrame
+		}
+
+		isControl := (opcode & 0x08) != 0
+		if isControl && (!fin || length > maxControlPayloadBytes) {
+			return nil, ErrProtocolError
+		}
 
 		switch length {
 		case 126:
@@ -141,6 +194,9 @@ func (c *wsConn) ReadText(maxBytes int64) ([]byte, error) {
 		}
 
 		if length < 0 || length > maxBytes {
+			return nil, ErrPayloadTooLarge
+		}
+		if opcode == opContinuationFrame && int64(len(fragBuf))+length > maxBytes {
 			return nil, ErrPayloadTooLarge
 		}
 
@@ -163,16 +219,55 @@ func (c *wsConn) ReadText(maxBytes int64) ([]byte, error) {
 
 		switch opcode {
 		case opTextFrame:
-			return payload, nil
+			if inFragment {
+				return nil, ErrProtocolError
+			}
+			if fin {
+				return payload, nil
+			}
+			inFragment = true
+			fragBuf = append(fragBuf[:0], payload...)
+		case opContinuationFrame:
+			if !inFragment {
+				return nil, ErrProtocolError
+			}
+			fragBuf = append(fragBuf, payload...)
+			if fin {
+				return fragBuf, nil
+			}
 		case opPingFrame:
+			now := time.Now()
+			if now.Sub(controlWindowStart) >= controlFrameWindow {
+				controlWindowStart = now
+				controlCount = 0
+			}
+			controlCount++
+			if controlCount > maxControlFramesPerWin {
+				return nil, ErrProtocolError
+			}
+			if timeout > 0 {
+				_ = c.conn.SetReadDeadline(now.Add(timeout))
+			}
 			_ = c.writeFrame(opPongFrame, payload)
 		case opPongFrame:
+			now := time.Now()
+			if now.Sub(controlWindowStart) >= controlFrameWindow {
+				controlWindowStart = now
+				controlCount = 0
+			}
+			controlCount++
+			if controlCount > maxControlFramesPerWin {
+				return nil, ErrProtocolError
+			}
+			if timeout > 0 {
+				_ = c.conn.SetReadDeadline(now.Add(timeout))
+			}
 			continue
 		case opCloseFrame:
 			_ = c.writeFrame(opCloseFrame, nil)
 			return nil, ErrClosed
 		default:
-			continue
+			return nil, ErrProtocolError
 		}
 	}
 }
@@ -181,9 +276,20 @@ func (c *wsConn) WriteText(payload []byte) error {
 	return c.writeFrame(opTextFrame, payload)
 }
 
+// WriteTextLocked writes a text frame assuming the caller already holds c.writeMu.
+func (c *wsConn) WriteTextLocked(payload []byte) error {
+	return c.writeFrameLocked(opTextFrame, payload)
+}
+
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	return c.writeFrameLocked(opcode, payload)
+}
+
+func (c *wsConn) writeFrameLocked(opcode byte, payload []byte) error {
+	_ = c.conn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout))
+	defer func() { _ = c.conn.SetWriteDeadline(time.Time{}) }()
 
 	finAndOp := byte(0x80) | (opcode & 0x0F)
 	if err := c.bw.WriteByte(finAndOp); err != nil {

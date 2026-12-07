@@ -916,4 +916,38 @@ test("Account deletion: non-host member deletes own FINISHED messages and remove
   );
 });
 
+test("Room board dimension bounds: 4x4 and 100x100 succeed; <4 and >100 rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_min_board").set({
+      ...buildRoomCreate(ALICE_UID, "M1N4B4"),
+      boardWidth: 4,
+      boardHeight: 4,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_max_board").set({
+      ...buildRoomCreate(ALICE_UID, "M4X100"),
+      boardWidth: 100,
+      boardHeight: 100,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_too_small").set({
+      ...buildRoomCreate(ALICE_UID, "S3M4LL"),
+      boardWidth: 3,
+      boardHeight: 4,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_too_large").set({
+      ...buildRoomCreate(ALICE_UID, "B1G101"),
+      boardWidth: 101,
+      boardHeight: 15,
+    })
+  );
+});
+
+
 

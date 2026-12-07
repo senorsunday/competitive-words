@@ -21,7 +21,9 @@ import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,7 +56,14 @@ internal class DirectPeerLink(
         private const val STUN_ATTR_MAPPED_ADDRESS = 0x0001
         private const val STUN_ATTR_XOR_MAPPED_ADDRESS = 0x0020
         private const val STUN_TIMEOUT_MS = 1000
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
         private const val MAX_TCP_FRAME_BYTES = 2 * 1024 * 1024
+        private const val MAX_INVITE_TOKEN_CHARS = 8 * 1024
+        private const val MAX_DIRECT_CANDIDATES = 12
+        private const val MAX_PENDING_TCP_CANDIDATES = 16
+        private const val MAX_INFLIGHT_UDP_MESSAGES = 32
+        private const val MAX_UDP_CHUNKS_PER_MSG = 1024
+        private const val MAX_COMPLETED_MSG_IDS = 256
         private const val UDP_PROTOCOL_VERSION: Byte = 2
         private const val UDP_TYPE_HELLO: Byte = 1
         private const val UDP_TYPE_DATA: Byte = 2
@@ -66,6 +75,24 @@ internal class DirectPeerLink(
 
         private val AAD_TCP = "CW-DIRECT-TCP-V2".toByteArray(Charsets.UTF_8)
         private val AAD_UDP = "CW-DIRECT-UDP-V2".toByteArray(Charsets.UTF_8)
+        private val IPV4_REGEX = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
+
+        internal fun parseStunUrl(url: String): Pair<String, Int>? {
+            val trimmed = url.trim()
+            val lower = trimmed.lowercase()
+            // Strictly require `stun:` (reject `stuns:` so callers never silently downgrade TLS/DTLS STUN to plaintext UDP)
+            if (!lower.startsWith("stun:")) return null
+            val clean = trimmed.substring(5).trim()
+            if (clean.isEmpty() || clean.contains('/') || clean.contains('@')) return null
+            val colon = clean.lastIndexOf(':')
+            return if (colon > 0) {
+                val host = clean.substring(0, colon)
+                val port = clean.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                if (host.isBlank()) null else host to port
+            } else {
+                clean to 3478
+            }
+        }
     }
 
     internal data class InvitePayload(
@@ -100,12 +127,20 @@ internal class DirectPeerLink(
     ) {
         val nextSeq = AtomicInteger(1)
         val nextMsgId = AtomicInteger(1)
+        val minAcceptedMsgId = AtomicInteger(1)
         val pendingAcks = ConcurrentHashMap<Int, PendingUdpFrame>()
         val inboundChunks = ConcurrentHashMap<Int, ConcurrentHashMap<Int, ByteArray>>()
-        val completedMsgIds = Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
+        val completedMsgIds = LinkedHashSet<Int>()
     }
 
-    private val ioExecutor = Executors.newCachedThreadPool()
+    private val ioExecutor = ThreadPoolExecutor(
+        48,
+        48,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(128),
+        ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val sessionsByPlaceholder = ConcurrentHashMap<String, PendingDirectSession>()
     private val activeSessionsByPeer = ConcurrentHashMap<String, PendingDirectSession>()
@@ -269,8 +304,14 @@ internal class DirectPeerLink(
 
     private fun startAcceptLoop(session: PendingDirectSession) {
         ioExecutor.execute {
+            var acceptedCount = 0
             while (!closed.get() && !session.closed.get() && !session.tcpServer.isClosed) {
                 val socket = runCatching { session.tcpServer.accept() }.getOrNull() ?: break
+                if (acceptedCount >= MAX_PENDING_TCP_CANDIDATES || session.activeTcpSocket != null) {
+                    runCatching { socket.close() }
+                    continue
+                }
+                acceptedCount++
                 ioExecutor.execute { handleTcpCandidateSocket(session, socket) }
             }
         }
@@ -330,8 +371,14 @@ internal class DirectPeerLink(
             return
         }
 
+        val expectedRemoteNonce = session.remoteNonce ?: run {
+            runCatching { socket.close() }
+            return
+        }
+
         try {
             socket.tcpNoDelay = true
+            socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             val dis = DataInputStream(socket.getInputStream())
             val dos = DataOutputStream(socket.getOutputStream())
 
@@ -353,18 +400,26 @@ internal class DirectPeerLink(
             dis.readFully(respBuf)
             val respPlain = PeerChannelCrypto.decrypt(key, respBuf, AAD_TCP).toString(Charsets.UTF_8)
             val parts = respPlain.split(":")
-            if (parts.size < 3 || parts[0] != "HELLO" || parts[1] != expectedPeerId) {
+            if (parts.size != 3 || parts[0] != "HELLO" || parts[1] != expectedPeerId || parts[2] != expectedRemoteNonce) {
                 runCatching { socket.close() }
                 return
             }
 
-            if (session.activeTcpSocket != null) {
+            val claimed = synchronized(session) {
+                if (session.activeTcpSocket != null) {
+                    false
+                } else {
+                    session.activeTcpSocket = socket
+                    session.activeTcpOut = dos
+                    true
+                }
+            }
+            if (!claimed) {
                 // Another TCP socket already won the race
                 runCatching { socket.close() }
                 return
             }
-            session.activeTcpSocket = socket
-            session.activeTcpOut = dos
+            socket.soTimeout = 0
             runCatching { session.tcpServer.close() }
 
             if (session.connected.compareAndSet(false, true)) {
@@ -405,6 +460,7 @@ internal class DirectPeerLink(
 
                 val key = session.sharedKey ?: continue
                 val expectedPeerId = session.remotePeerId ?: continue
+                val expectedRemoteNonce = session.remoteNonce ?: continue
                 if (packet.length < 2 || buf[0] != UDP_PROTOCOL_VERSION) continue
 
                 val encrypted = buf.copyOfRange(1, packet.length)
@@ -416,9 +472,16 @@ internal class DirectPeerLink(
                     UDP_TYPE_HELLO -> {
                         val text = inner.copyOfRange(1, inner.size).toString(Charsets.UTF_8)
                         val remoteId = text.substringBefore("|")
-                        if (remoteId != expectedPeerId) continue
-                        val firstLatch = session.activeUdpRemote == null
-                        session.activeUdpRemote = senderAddr
+                        val remoteNonce = text.substringAfter("|", "")
+                        if (remoteId != expectedPeerId || remoteNonce != expectedRemoteNonce) continue
+                        val firstLatch = synchronized(session) {
+                            if (session.activeUdpRemote == null) {
+                                session.activeUdpRemote = senderAddr
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         if (firstLatch) {
                             // Immediately reflect HELLO back so the other side also latches our NAT mapping
                             val reply = buildEncryptedUdpPacket(
@@ -434,10 +497,10 @@ internal class DirectPeerLink(
                     }
 
                     UDP_TYPE_DATA -> {
-                        if (session.activeUdpRemote == null) {
-                            session.activeUdpRemote = senderAddr
+                        val latched = session.activeUdpRemote ?: synchronized(session) {
+                            session.activeUdpRemote ?: senderAddr.also { session.activeUdpRemote = it }
                         }
-                        handleInboundUdpData(session, key, expectedPeerId, senderAddr, inner)
+                        handleInboundUdpData(session, key, expectedPeerId, latched, inner)
                     }
 
                     UDP_TYPE_ACK -> {
@@ -448,7 +511,7 @@ internal class DirectPeerLink(
                     }
 
                     UDP_TYPE_KEEPALIVE -> {
-                        session.activeUdpRemote = senderAddr
+                        // Do not rebind activeUdpRemote on keepalive once latched
                     }
                 }
             }
@@ -510,17 +573,39 @@ internal class DirectPeerLink(
         val ackPacket = buildEncryptedUdpPacket(key, UDP_TYPE_ACK, ackOut.toByteArray())
         runCatching { session.udpSocket.send(DatagramPacket(ackPacket, ackPacket.size, senderAddr)) }
 
-        if (totalChunks <= 0 || chunkIdx >= totalChunks) return
-        if (session.completedMsgIds.contains(msgId)) return
+        if (totalChunks <= 0 || totalChunks > MAX_UDP_CHUNKS_PER_MSG || chunkIdx >= totalChunks) return
+        if (msgId < session.minAcceptedMsgId.get()) return
+        val alreadyDone = synchronized(session.completedMsgIds) { msgId in session.completedMsgIds }
+        if (alreadyDone) return
 
-        val chunkMap = session.inboundChunks.computeIfAbsent(msgId) { ConcurrentHashMap() }
+        val existingMap = session.inboundChunks[msgId]
+        val chunkMap = if (existingMap != null) {
+            existingMap
+        } else {
+            if (session.inboundChunks.size >= MAX_INFLIGHT_UDP_MESSAGES) return
+            session.inboundChunks.computeIfAbsent(msgId) { ConcurrentHashMap() }
+        }
         chunkMap[chunkIdx] = chunkBytes
         if (chunkMap.size == totalChunks) {
-            if (!session.completedMsgIds.add(msgId)) return
+            val newlyCompleted = synchronized(session.completedMsgIds) {
+                if (msgId < session.minAcceptedMsgId.get()) return@synchronized false
+                if (!session.completedMsgIds.add(msgId)) return@synchronized false
+                while (session.completedMsgIds.size > MAX_COMPLETED_MSG_IDS) {
+                    val oldest = session.completedMsgIds.minOrNull() ?: break
+                    session.completedMsgIds.remove(oldest)
+                    val curFloor = session.minAcceptedMsgId.get()
+                    if (oldest + 1 > curFloor) {
+                        session.minAcceptedMsgId.set(oldest + 1)
+                    }
+                }
+                true
+            }
+            if (!newlyCompleted) return
             session.inboundChunks.remove(msgId)
             val assembled = ByteArrayOutputStream()
             for (i in 0 until totalChunks) {
                 val part = chunkMap[i] ?: return
+                if (assembled.size() + part.size > MAX_TCP_FRAME_BYTES) return
                 assembled.write(part)
             }
             val msg = runCatching { WireCodec.decode(assembled.toByteArray()) }.getOrNull() ?: return
@@ -610,6 +695,8 @@ internal class DirectPeerLink(
                     val respBuf = ByteArray(512)
                     val resp = DatagramPacket(respBuf, respBuf.size)
                     socket.receive(resp)
+                    // Verify STUN response originated from the queried server IP and port
+                    if (resp.address != addr || resp.port != port) return@runCatching null
                     parseStunBindingResponse(respBuf, resp.length, txId)
                 }.getOrNull()
                 if (endpoint != null) return endpoint
@@ -658,19 +745,6 @@ internal class DirectPeerLink(
         return null
     }
 
-    private fun parseStunUrl(url: String): Pair<String, Int>? {
-        val clean = url.trim().removePrefix("stun:").removePrefix("stuns:").trim()
-        if (clean.isEmpty()) return null
-        val colon = clean.lastIndexOf(':')
-        return if (colon > 0) {
-            val host = clean.substring(0, colon)
-            val port = clean.substring(colon + 1).toIntOrNull() ?: 3478
-            host to port
-        } else {
-            clean to 3478
-        }
-    }
-
     private fun discoverLocalIpv4Addresses(): List<String> = runCatching {
         val result = LinkedHashSet<String>()
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching emptyList()
@@ -691,10 +765,21 @@ internal class DirectPeerLink(
     private fun parseHostPort(candidate: String): Pair<String, Int>? {
         val idx = candidate.lastIndexOf(':')
         if (idx <= 0 || idx >= candidate.lastIndex) return null
-        val host = candidate.substring(0, idx).trim()
+        val rawHost = candidate.substring(0, idx).trim()
+        val host = rawHost.removePrefix("[").removeSuffix("]")
         val port = candidate.substring(idx + 1).trim().toIntOrNull() ?: return null
         if (host.isEmpty() || port !in 1..65535) return null
+        if (!isNumericIpLiteral(host)) return null
         return host to port
+    }
+
+    private fun isNumericIpLiteral(host: String): Boolean {
+        if (IPV4_REGEX.matches(host)) {
+            val parts = host.split('.')
+            return parts.all { (it.toIntOrNull() ?: -1) in 0..255 }
+        }
+        // Allow numeric IPv6 literals (hex digits and colons only, no DNS hostnames)
+        return host.contains(':') && host.length in 2..45 && host.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }
     }
 
     internal fun encodeToken(payload: InvitePayload): String {
@@ -713,21 +798,34 @@ internal class DirectPeerLink(
 
     internal fun decodeToken(token: String): InvitePayload {
         val trimmed = token.trim()
+        require(trimmed.length <= MAX_INVITE_TOKEN_CHARS) { "Invite token exceeds maximum size" }
         if (trimmed.startsWith(TOKEN_PREFIX_V1)) {
             error("Legacy WebRTC CW1 token is no longer supported; both devices must use the updated app.")
         }
         require(trimmed.startsWith(TOKEN_PREFIX_V2)) { "Unrecognized invite token format" }
         val encoded = trimmed.removePrefix(TOKEN_PREFIX_V2)
         val json = JSONObject(Base64.getUrlDecoder().decode(encoded).toString(Charsets.UTF_8))
+        val peerId = json.getString("p").trim()
+        val type = json.getString("t").trim()
+        val pubKey = json.getString("k").trim()
+        val nonce = json.getString("n").trim()
+        require(peerId.isNotEmpty() && peerId.length <= 128) { "Invalid peerId in invite token" }
+        require(nonce.isNotEmpty() && nonce.length <= 64) { "Invalid nonce in invite token" }
         val udpArr = json.optJSONArray("u") ?: JSONArray()
         val tcpArr = json.optJSONArray("tcp") ?: JSONArray()
+        val udpCandidates = (0 until minOf(udpArr.length(), MAX_DIRECT_CANDIDATES))
+            .map { udpArr.getString(it).trim() }
+            .filter { parseHostPort(it) != null }
+        val tcpCandidates = (0 until minOf(tcpArr.length(), MAX_DIRECT_CANDIDATES))
+            .map { tcpArr.getString(it).trim() }
+            .filter { parseHostPort(it) != null }
         return InvitePayload(
-            peerId = json.getString("p"),
-            type = json.getString("t"),
-            publicKeyEncoded = json.getString("k"),
-            udpCandidates = (0 until udpArr.length()).map { udpArr.getString(it) },
-            tcpCandidates = (0 until tcpArr.length()).map { tcpArr.getString(it) },
-            nonce = json.getString("n")
+            peerId = peerId,
+            type = type,
+            publicKeyEncoded = pubKey,
+            udpCandidates = udpCandidates,
+            tcpCandidates = tcpCandidates,
+            nonce = nonce
         )
     }
 }

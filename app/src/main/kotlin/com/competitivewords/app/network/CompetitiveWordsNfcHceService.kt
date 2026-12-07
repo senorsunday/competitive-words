@@ -8,6 +8,9 @@ import java.nio.charset.StandardCharsets
  * In-memory handoff store shared between the foreground UI and [CompetitiveWordsNfcHceService].
  * Holding the active `CWJ2:` join invite or `CWT2:` turn packet here lets two modern Android
  * devices tap back-to-back via Host Card Emulation (HCE) + ReaderMode without deprecated Android Beam.
+ *
+ * Payloads automatically expire after [DEFAULT_TTL_MS] so an abandoned tap cannot be silently
+ * skimmed by a nearby NFC reader minutes later.
  */
 object NfcHcePayloadStore {
     /** Custom Application ID (`F0` + ASCII `"CWORDS"` + `0x01`). */
@@ -15,20 +18,64 @@ object NfcHcePayloadStore {
         0xF0.toByte(), 0x43, 0x57, 0x4F, 0x52, 0x44, 0x53, 0x01
     )
 
+    const val DEFAULT_TTL_MS: Long = 120_000L
+    const val MAX_HCE_PAYLOAD_BYTES: Int = 32 * 1024
+
     @Volatile
-    var activePayload: ByteArray = ByteArray(0)
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+
+    @Volatile
+    private var storedPayload: ByteArray = ByteArray(0)
+
+    @Volatile
+    private var expiresAtEpochMs: Long = 0L
 
     @Volatile
     var onTapServed: (() -> Unit)? = null
 
-    fun setPayloadText(text: String, onServed: (() -> Unit)? = null) {
-        activePayload = text.toByteArray(StandardCharsets.UTF_8)
+    val activePayload: ByteArray
+        get() {
+            val payload = storedPayload
+            if (payload.isEmpty()) return ByteArray(0)
+            if (clockMs() > expiresAtEpochMs) {
+                clear()
+                return ByteArray(0)
+            }
+            return payload
+        }
+
+    fun setPayloadText(
+        text: String,
+        ttlMs: Long = DEFAULT_TTL_MS,
+        onServed: (() -> Unit)? = null
+    ) {
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        require(bytes.size <= MAX_HCE_PAYLOAD_BYTES) {
+            "NFC HCE payload exceeds $MAX_HCE_PAYLOAD_BYTES byte limit"
+        }
+        storedPayload = bytes
+        expiresAtEpochMs = clockMs() + ttlMs.coerceIn(1_000L, 10 * 60_000L)
         onTapServed = onServed
     }
 
     fun clear() {
-        activePayload = ByteArray(0)
+        storedPayload = ByteArray(0)
+        expiresAtEpochMs = 0L
         onTapServed = null
+    }
+
+    internal fun matchesSelectAidApdu(apdu: ByteArray): Boolean {
+        if (apdu.size < 5 + AID_BYTES.size) return false
+        if ((apdu[0].toInt() and 0xFF) != 0x00) return false
+        if ((apdu[1].toInt() and 0xFF) != 0xA4) return false
+        if (apdu[2] != 0x04.toByte()) return false
+        val lc = apdu[4].toInt() and 0xFF
+        if (lc != AID_BYTES.size) return false
+        if (apdu.size < 5 + lc) return false
+        for (i in AID_BYTES.indices) {
+            if (apdu[5 + i] != AID_BYTES[i]) return false
+        }
+        return true
     }
 }
 
@@ -37,7 +84,8 @@ object NfcHcePayloadStore {
  *
  * Protocol:
  *  1. Reader sends `SELECT AID` (`00 A4 04 00 08 F043574F52445301 [00]`).
- *     - If no payload is active, responds `6A 82` (File not found).
+ *     - Rejects any SELECT APDU whose AID does not exactly match [NfcHcePayloadStore.AID_BYTES].
+ *     - If no active (unexpired) payload is set, responds `6A 82` (File not found).
  *     - Otherwise responds with 2-byte big-endian payload length + `90 00`.
  *  2. Reader sends `READ CHUNK` (`00 B0 <offsetHi> <offsetLo> <maxLen>`).
  *     - Responds with slice `payload[offset until end]` + `90 00`.
@@ -53,6 +101,7 @@ class CompetitiveWordsNfcHceService : HostApduService() {
 
         // SELECT AID (00 A4 04 00 Lc AID...)
         if (cla == 0x00 && ins == 0xA4 && apdu[2] == 0x04.toByte()) {
+            if (!NfcHcePayloadStore.matchesSelectAidApdu(apdu)) return SW_FILE_NOT_FOUND
             val payload = NfcHcePayloadStore.activePayload
             if (payload.isEmpty()) return SW_FILE_NOT_FOUND
             val len = payload.size.coerceAtMost(0xFFFF)

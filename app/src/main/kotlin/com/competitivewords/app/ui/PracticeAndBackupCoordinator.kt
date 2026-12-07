@@ -97,8 +97,26 @@ internal class PracticeAndBackupCoordinator(
             val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
                 "Unable to open selected backup file"
             }
-            val raw = input.use { it.readBytes().toString(Charsets.UTF_8) }
-            storage.importBackupJson(raw).getOrThrow()
+            val rawBytes = input.use { stream ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    require(total <= MAX_BACKUP_IMPORT_BYTES) {
+                        "Backup file exceeds maximum allowed size (10 MB)"
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+            storage.importBackupJson(rawBytes.toString(Charsets.UTF_8)).getOrThrow()
         }
+    }
+
+    companion object {
+        private const val MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024
     }
 }

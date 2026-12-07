@@ -154,7 +154,7 @@ class P2pMatchSession(
         }
 
         val syncMsg = PeerMessage.RulesetSync(newMatchId, targetRuleset, targetSeats)
-        handleRulesetSync(syncMsg)
+        handleRulesetSync(profile.publicKeyHex, syncMsg)
         transport.broadcast(syncMsg)
 
         // Kick off Mental Poker Step 1 (Shuffle) starting with physicalPeerIds[0]
@@ -331,7 +331,7 @@ class P2pMatchSession(
             record = signed,
             releasedUndrawnKeysHex = releasedKeysHex
         )
-        handleResignKeyRelease(msg)
+        handleResignKeyRelease(profile.publicKeyHex, msg)
         transport.broadcast(msg)
     }
 
@@ -348,7 +348,7 @@ class P2pMatchSession(
             isBan = isBan,
             proposedByPlayerId = profile.publicKeyHex
         )
-        handleWordOverrideProposed(msg)
+        handleWordOverrideProposed(profile.publicKeyHex, msg)
         transport.broadcast(msg)
     }
 
@@ -360,7 +360,7 @@ class P2pMatchSession(
             voterPlayerId = profile.publicKeyHex,
             approve = approve
         )
-        handleWordOverrideVoted(msg)
+        handleWordOverrideVoted(profile.publicKeyHex, msg)
         transport.broadcast(msg)
     }
 
@@ -383,7 +383,7 @@ class P2pMatchSession(
             newScope = newScope,
             proposerSeatIndex = proposerSeatIndex
         )
-        handleSeatScopeChangeProposed(msg)
+        handleSeatScopeChangeProposed(profile.publicKeyHex, msg)
         transport.broadcast(msg)
     }
 
@@ -395,13 +395,15 @@ class P2pMatchSession(
             voterSeatIndex = voterSeatIndex,
             approve = approve
         )
-        handleSeatScopeChangeVoted(msg)
+        handleSeatScopeChangeVoted(profile.publicKeyHex, msg)
         transport.broadcast(msg)
     }
 
-    private fun handleSeatScopeChangeProposed(msg: PeerMessage.SeatScopeChangeProposed) {
+    private fun handleSeatScopeChangeProposed(fromPeerId: String, msg: PeerMessage.SeatScopeChangeProposed) {
         val current = state ?: return
         if (msg.matchId != current.matchId) return
+        val proposerSeat = current.seats.getOrNull(msg.proposerSeatIndex) ?: return
+        if (physicalPeerForSeat(proposerSeat) != fromPeerId) return
         val remoteHumanSeats = current.seats.filter {
             it.kind == PlayerKind.HUMAN &&
                 it.seatIndex != msg.proposerSeatIndex &&
@@ -424,10 +426,12 @@ class P2pMatchSession(
         }
     }
 
-    private fun handleSeatScopeChangeVoted(msg: PeerMessage.SeatScopeChangeVoted) {
+    private fun handleSeatScopeChangeVoted(fromPeerId: String, msg: PeerMessage.SeatScopeChangeVoted) {
         val current = state ?: return
         val pending = current.pendingSeatChangeProposal ?: return
         if (msg.matchId != current.matchId || msg.proposalId != pending.proposalId) return
+        val voterSeat = current.seats.getOrNull(msg.voterSeatIndex) ?: return
+        if (physicalPeerForSeat(voterSeat) != fromPeerId) return
         if (!msg.approve) {
             // Vetoed by a remote or same-room human player!
             updateState(
@@ -456,8 +460,12 @@ class P2pMatchSession(
     private fun onMessage(fromPeerId: String, message: PeerMessage) {
         try {
             when (message) {
-                is PeerMessage.LobbyHello -> peerChecksums[message.peerId] = message.lexiconChecksums
-                is PeerMessage.RulesetSync -> handleRulesetSync(message)
+                is PeerMessage.LobbyHello -> {
+                    if (message.peerId == fromPeerId) {
+                        peerChecksums[fromPeerId] = message.lexiconChecksums
+                    }
+                }
+                is PeerMessage.RulesetSync -> handleRulesetSync(fromPeerId, message)
                 is PeerMessage.ShuffleDeckStep -> handleShuffleDeckStep(message)
                 is PeerMessage.LockSlotsStep -> handleLockSlotsStep(message)
                 is PeerMessage.DrawKeyShares -> handleDrawKeyShares(fromPeerId, message)
@@ -465,12 +473,12 @@ class P2pMatchSession(
                 is PeerMessage.SwapShuffleStep -> handleSwapShuffleStep(message)
                 is PeerMessage.SwapLockStep -> handleSwapLockStep(message)
                 is PeerMessage.SignedTurnBroadcast -> applyVerifiedSignedTurn(message, isLocal = false)
-                is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(message)
-                is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(message)
-                is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(message)
-                is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(message)
-                is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(message)
-                is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(message)
+                is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(fromPeerId, message)
+                is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(fromPeerId, message)
+                is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(fromPeerId, message)
+                is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(fromPeerId, message)
+                is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(fromPeerId, message)
+                is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(fromPeerId, message)
                 is PeerMessage.ReliableEnvelope, is PeerMessage.AckFrame, is PeerMessage.TurnStateSync -> {
                     // Handled by ReliablePeerTransport wrapper or live turn-relay sync when active
                 }
@@ -496,11 +504,20 @@ class P2pMatchSession(
         }
     }
 
-    private fun handleRulesetSync(msg: PeerMessage.RulesetSync) {
+    private fun handleRulesetSync(fromPeerId: String, msg: PeerMessage.RulesetSync) {
+        // Prevent a remote peer from hijacking or resetting an already-active match
+        val current = state
+        if (current != null && current.status == MatchStatus.IN_PROGRESS && fromPeerId != profile.publicKeyHex) {
+            return
+        }
+        val candidatePeers = extractPhysicalPeerOrder(msg.seats)
+        if (fromPeerId != profile.publicKeyHex && fromPeerId !in candidatePeers) {
+            return
+        }
         matchId = msg.matchId
         ruleset = msg.ruleset
         seats = msg.seats
-        physicalPeerIds = extractPhysicalPeerOrder(msg.seats)
+        physicalPeerIds = candidatePeers
         lexicon.applyOverrides(msg.ruleset.wordOverrides)
 
         val distribution = LanguageRegistry.resolveTileDistribution(msg.ruleset)
@@ -938,10 +955,16 @@ class P2pMatchSession(
         }
     }
 
-    private fun handleResignKeyRelease(msg: PeerMessage.ResignKeyRelease) {
+    private fun handleResignKeyRelease(fromPeerId: String, msg: PeerMessage.ResignKeyRelease) {
         val current = state ?: return
-        val seat = current.seats[msg.seatIndex]
+        if (msg.matchId != current.matchId) return
+        val seat = current.seats.getOrNull(msg.seatIndex) ?: return
         val resigningPeerId = physicalPeerForSeat(seat)
+        if (fromPeerId != resigningPeerId) return
+        if (msg.record.seatIndex != msg.seatIndex || msg.record.playerId != seat.playerId) return
+        if (seat.kind == PlayerKind.HUMAN && !MatchEngine.verifyTurnSignature(current.matchId, msg.record)) {
+            return
+        }
 
         // Store all released undrawn keys from the resigning peer so future draws succeed without them!
         for ((slotId, keyHex) in msg.releasedUndrawnKeysHex) {
@@ -960,9 +983,14 @@ class P2pMatchSession(
         updateState(updated)
     }
 
-    private fun handleWordOverrideProposed(msg: PeerMessage.WordOverrideProposed) {
+    private fun handleWordOverrideProposed(fromPeerId: String, msg: PeerMessage.WordOverrideProposed) {
         val current = state ?: return
-        if (current.ruleset.overrideLock) return
+        if (msg.matchId != current.matchId || current.ruleset.overrideLock) return
+        if (msg.proposedByPlayerId != fromPeerId) return
+        val isSeatedHuman = current.seats.any {
+            it.kind == PlayerKind.HUMAN && it.playerId == fromPeerId && it.seatIndex !in current.resignedSeats
+        }
+        if (!isSeatedHuman) return
         val proposal = MatchEngine.OverrideProposal(
             proposalId = msg.proposalId,
             word = msg.word,
@@ -974,7 +1002,14 @@ class P2pMatchSession(
         checkAndFinalizeOverrideProposal(msg.proposalId)
     }
 
-    private fun handleWordOverrideVoted(msg: PeerMessage.WordOverrideVoted) {
+    private fun handleWordOverrideVoted(fromPeerId: String, msg: PeerMessage.WordOverrideVoted) {
+        val current = state ?: return
+        if (msg.matchId != current.matchId) return
+        if (msg.voterPlayerId != fromPeerId) return
+        val isSeatedHuman = current.seats.any {
+            it.kind == PlayerKind.HUMAN && it.playerId == fromPeerId && it.seatIndex !in current.resignedSeats
+        }
+        if (!isSeatedHuman) return
         val existing = activeOverrideProposals[msg.proposalId] ?: return
         val updated = if (msg.approve) {
             existing.copy(approvals = existing.approvals + msg.voterPlayerId)
@@ -1003,7 +1038,11 @@ class P2pMatchSession(
         }
     }
 
-    private fun handleEndGameRackReveal(msg: PeerMessage.EndGameRackReveal) {
+    private fun handleEndGameRackReveal(fromPeerId: String, msg: PeerMessage.EndGameRackReveal) {
+        val current = state ?: return
+        if (msg.matchId != current.matchId) return
+        val seat = current.seats.getOrNull(msg.seatIndex) ?: return
+        if (physicalPeerForSeat(seat) != fromPeerId) return
         val tiles = msg.rackTileSlots.keys.mapNotNull { tileCatalog[it] }
         revealedEndGameRacks[msg.seatIndex] = tiles
     }

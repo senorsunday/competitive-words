@@ -44,6 +44,7 @@ internal class WebHostLifecycleCoordinator(
         server = created
         created.start(
             preferredPort = 8080,
+            bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
             onStarted = { _, urls ->
                 LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
                 onLive(urls, false)

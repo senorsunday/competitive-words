@@ -47,31 +47,45 @@ object Ed25519 {
     fun derivePublicKey(privateSeed: ByteArray): ByteArray {
         require(privateSeed.size == 32) { "Ed25519 private seed must be 32 bytes" }
         val h = sha512(privateSeed)
-        val a = clampScalar(h.copyOfRange(0, 32))
-        return encodePoint(scalarMult(BASE, a))
+        return try {
+            val a = clampScalar(h.copyOfRange(0, 32))
+            encodePoint(scalarMult(BASE, a))
+        } finally {
+            h.fill(0)
+        }
     }
 
     fun sign(message: ByteArray, privateSeed: ByteArray): ByteArray {
         require(privateSeed.size == 32) { "Ed25519 private seed must be 32 bytes" }
         val h = sha512(privateSeed)
-        val a = clampScalar(h.copyOfRange(0, 32))
-        val prefix = h.copyOfRange(32, 64)
-        val publicKey = encodePoint(scalarMult(BASE, a))
+        var prefix: ByteArray? = null
+        var rHash: ByteArray? = null
+        return try {
+            val a = clampScalar(h.copyOfRange(0, 32))
+            prefix = h.copyOfRange(32, 64)
+            val publicKey = encodePoint(scalarMult(BASE, a))
 
-        val rHash = sha512(prefix + message)
-        val r = decodeLittleEndian(rHash).mod(L)
-        val rPoint = encodePoint(scalarMult(BASE, r))
+            rHash = sha512(prefix + message)
+            val r = decodeLittleEndian(rHash).mod(L)
+            val rPoint = encodePoint(scalarMult(BASE, r))
 
-        val kHash = sha512(rPoint + publicKey + message)
-        val k = decodeLittleEndian(kHash).mod(L)
-        val s = r.add(k.multiply(a)).mod(L)
+            val kHash = sha512(rPoint + publicKey + message)
+            val k = decodeLittleEndian(kHash).mod(L)
+            val s = r.add(k.multiply(a)).mod(L)
 
-        return rPoint + encodeLittleEndian32(s)
+            rPoint + encodeLittleEndian32(s)
+        } finally {
+            h.fill(0)
+            prefix?.fill(0)
+            rHash?.fill(0)
+        }
     }
 
     fun verify(message: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean {
         if (signature.size != 64 || publicKey.size != 32) return false
         val aPoint = decodePoint(publicKey) ?: return false
+        // Reject small-order / identity public keys (order 1, 2, 4, or 8 torsion points)
+        if (pointsEqual(scalarMult(aPoint, BigInteger.valueOf(8)), NEUTRAL)) return false
         val rBytes = signature.copyOfRange(0, 32)
         val sBytes = signature.copyOfRange(32, 64)
         val rPoint = decodePoint(rBytes) ?: return false
@@ -203,3 +217,6 @@ fun String.hexToBytes(): ByteArray {
         substring(i * 2, i * 2 + 2).toInt(16).toByte()
     }
 }
+
+fun hexToBytesOrNull(hex: String): ByteArray? =
+    if (hex.length % 2 != 0) null else runCatching { hex.hexToBytes() }.getOrNull()

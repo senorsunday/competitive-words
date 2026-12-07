@@ -9,6 +9,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.URI
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -31,7 +32,26 @@ data class NetworkSettings(
     val turnUsername: String = "",
     val turnCredential: String = "",
     val autoImportMessageTurns: Boolean = false
-)
+) {
+    companion object {
+        /**
+         * Returns true if [rawUrl] uses plaintext `ws://` or `http://` targeting a non-loopback
+         * host, contains embedded userinfo credentials, or cannot be parsed.
+         * Matches Android's `network_security_config.xml` which restricts cleartext to loopback.
+         */
+        fun isInsecureRemoteRelayUrl(rawUrl: String): Boolean {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) return false
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return true
+            if (uri.userInfo != null) return true
+            val scheme = uri.scheme?.lowercase() ?: return true
+            if (scheme == "wss" || scheme == "https") return false
+            if (scheme != "ws" && scheme != "http") return true
+            val host = uri.host?.trim()?.lowercase()?.removePrefix("[")?.removeSuffix("]") ?: return true
+            return host != "localhost" && host != "127.0.0.1" && host != "::1"
+        }
+    }
+}
 
 /**
  * Pure-Kotlin Remote Internet Transport replacing `io.getstream:stream-webrtc-android`
@@ -40,7 +60,8 @@ data class NetworkSettings(
  * Supports BOTH:
  *  1. 1-step 6-character Room Codes via the Go WebSocket signaling/relay server
  *     (`wss://competitive-words-signaling.fly.dev/ws` or any user-configured URL), with
- *     end-to-end ECDH P-256 + AES-256-GCM encryption and transparent payload chunking.
+ *     end-to-end ECDH P-256 + AES-256-GCM encryption, Ed25519-signed key exchange (when keys are
+ *     present), 6-digit SAS safety codes, replay protection, and transparent payload chunking.
  *     Uses the clean `"relay"` envelope type when advertised by the server, and seamlessly
  *     falls back to `"ice"` envelope relaying on older un-redeployed signaling servers.
  *  2. Zero-server manual CW2 invite/reply code exchange via [DirectPeerLink] (STUN + UDP
@@ -49,26 +70,56 @@ data class NetworkSettings(
 class RemoteRelayTransport(
     override val localPeerId: String,
     private val settings: NetworkSettings = NetworkSettings(),
-    private val httpClient: OkHttpClient = defaultHttpClient()
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val localPrivateKeyHex: String? = null
 ) : PeerTransport {
 
     companion object {
         private const val RELAY_CHUNK_RAW_BYTES = 24 * 1024
-        private val AAD_RELAY = "CW-WS-RELAY-V1".toByteArray(Charsets.UTF_8)
+        private const val MAX_RELAY_CHUNKS = 64
+        private const val MAX_RELAY_CHUNK_B64_CHARS = 48 * 1024
+        private const val MAX_RELAY_CIPHERTEXT_BYTES = 2 * 1024 * 1024 + 4096
+        private const val MAX_INBOUND_CHUNK_BUFFERS = 32
+        private const val MAX_PENDING_OUTBOUND_PEERS = 32
+        private const val MAX_PENDING_OUTBOUND_PER_PEER = 64
+        private const val MAX_SEEN_MSG_IDS_PER_PEER = 256
+
+        internal fun relayDataAad(fromPeerId: String, toPeerId: String, msgId: Int): ByteArray =
+            "CW-WS-RELAY-V1:$fromPeerId:$toPeerId:$msgId".toByteArray(Charsets.UTF_8)
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .pingInterval(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
 
-    private val localKeyPair = PeerChannelCrypto.generateEphemeralKeyPair()
-    private val localPubKeyEncoded = PeerChannelCrypto.encodePublicKey(localKeyPair)
+    private data class EphemeralKeyState(
+        val keyPair: java.security.KeyPair,
+        val pubEncoded: String
+    )
+
+    private fun newEphemeralKeyState(): EphemeralKeyState {
+        val kp = PeerChannelCrypto.generateEphemeralKeyPair()
+        return EphemeralKeyState(kp, PeerChannelCrypto.encodePublicKey(kp))
+    }
+
+    @Volatile private var relayKeyState: EphemeralKeyState = newEphemeralKeyState()
+    internal val currentLocalPubKeyEncoded: String get() = relayKeyState.pubEncoded
+    private val directLinkKeyPair = PeerChannelCrypto.generateEphemeralKeyPair()
 
     // E2E session state per remote peer connected via WebSocket relay
     private val relayPeerKeys = ConcurrentHashMap<String, SecretKey>()
     private val relayConnectedPeers = ConcurrentHashMap.newKeySet<String>()
     private val sentKxToPeers = ConcurrentHashMap.newKeySet<String>()
+    private val peerSafetyCodes = ConcurrentHashMap<String, String>()
+    private val authenticatedRelayPeers = ConcurrentHashMap.newKeySet<String>()
+    private val seenRelayMsgIds = ConcurrentHashMap<String, LinkedHashSet<Int>>()
+    private val minSeenRelayMsgId = ConcurrentHashMap<String, Int>()
     private val pendingOutbound = ConcurrentHashMap<String, ConcurrentLinkedQueue<ByteArray>>()
     private val inboundChunkBuffers = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
     private val nextMsgId = AtomicInteger(1)
@@ -81,12 +132,16 @@ class RemoteRelayTransport(
 
     private val directLink = DirectPeerLink(
         localPeerId = localPeerId,
-        localKeyPair = localKeyPair,
+        localKeyPair = directLinkKeyPair,
         stunUrls = settings.stunUrls,
         onPeerConnected = { remotePeerId -> connListener?.invoke(remotePeerId, true) },
         onPeerDisconnected = { remotePeerId -> connListener?.invoke(remotePeerId, false) },
         onMessage = { remotePeerId, msg -> msgListener?.invoke(remotePeerId, msg) }
     )
+
+    fun safetyCodeForPeer(peerId: String): String? = peerSafetyCodes[peerId]
+
+    fun isPeerAuthenticated(peerId: String): Boolean = peerId in authenticatedRelayPeers
 
     // ---- Mode 1: 1-Step 6-Character Room Codes via Go WebSocket Signaling/Relay Server ----
 
@@ -141,6 +196,10 @@ class RemoteRelayTransport(
             onError("Signaling server URL is empty")
             return
         }
+        if (NetworkSettings.isInsecureRemoteRelayUrl(url)) {
+            onError("Refusing insecure plaintext relay URL; use wss:// for remote servers")
+            return
+        }
         val request = try {
             Request.Builder().url(url).build()
         } catch (e: Exception) {
@@ -149,6 +208,9 @@ class RemoteRelayTransport(
         }
 
         relaySocket?.close(1000, "reconnecting")
+        disconnectAllRelayPeers()
+        // Rotate ephemeral ECDH keypair on every fresh relay connection for forward secrecy
+        relayKeyState = newEphemeralKeyState()
         serverSupportsRelayType = false
 
         relaySocket = httpClient.newWebSocket(request, object : WebSocketListener() {
@@ -193,9 +255,7 @@ class RemoteRelayTransport(
                     "peer_left" -> {
                         val leftPeer = json.optString("peerId")
                         if (leftPeer.isNotBlank()) {
-                            relayPeerKeys.remove(leftPeer)
-                            sentKxToPeers.remove(leftPeer)
-                            pendingOutbound.remove(leftPeer)
+                            cleanupPeerState(leftPeer)
                             if (relayConnectedPeers.remove(leftPeer)) {
                                 connListener?.invoke(leftPeer, false)
                             }
@@ -235,10 +295,17 @@ class RemoteRelayTransport(
 
     private fun initiateKeyExchange(remotePeerId: String) {
         sentKxToPeers.add(remotePeerId)
+        val pubEncoded = relayKeyState.pubEncoded
         val payload = JSONObject().apply {
             put("cw_relay", true)
             put("k", "kx")
-            put("pub", localPubKeyEncoded)
+            put("pub", pubEncoded)
+            val privHex = localPrivateKeyHex
+            if (!privHex.isNullOrBlank() && PeerChannelCrypto.isValidEd25519Hex(localPeerId)) {
+                runCatching {
+                    PeerChannelCrypto.signKeyExchange(privHex, localPeerId, remotePeerId, pubEncoded)
+                }.getOrNull()?.let { put("sig", it) }
+            }
         }
         sendEnvelope(targetPeerId = remotePeerId, payload = payload)
     }
@@ -246,18 +313,50 @@ class RemoteRelayTransport(
     private fun handleRelayPayload(fromPeerId: String, payload: JSONObject) {
         when (payload.optString("k")) {
             "kx" -> {
-                val remotePub = payload.optString("pub")
+                // Reject unsolicited mid-session key replacement (prevents relay MITM rekeying)
+                if (relayPeerKeys.containsKey(fromPeerId)) return
+                val remotePub = payload.optString("pub").trim()
                 if (remotePub.isBlank()) return
+                val sigHex = payload.optString("sig", "").trim()
+                val localHasEd25519 = !localPrivateKeyHex.isNullOrBlank() &&
+                    PeerChannelCrypto.isValidEd25519Hex(localPeerId)
+                val remoteHasEd25519 = PeerChannelCrypto.isValidEd25519Hex(fromPeerId)
+                var peerAuthenticated = false
+                if (sigHex.isNotEmpty()) {
+                    val valid = PeerChannelCrypto.verifyKeyExchange(
+                        remotePeerIdPublicKeyHex = fromPeerId,
+                        remotePeerId = fromPeerId,
+                        localPeerId = localPeerId,
+                        remoteEphemeralPubKeyEncoded = remotePub,
+                        signatureHex = sigHex
+                    )
+                    if (!valid) return
+                    peerAuthenticated = true
+                } else if (localHasEd25519 && remoteHasEd25519) {
+                    // Downgrade protection: both peers have Ed25519 identity keys, so reject unsigned KX
+                    return
+                }
+
+                val keyState = relayKeyState
                 val sharedKey = runCatching {
                     PeerChannelCrypto.deriveSharedAesKey(
-                        localPrivateKey = localKeyPair.private,
+                        localPrivateKey = keyState.keyPair.private,
                         remotePublicKeyEncoded = remotePub,
                         peerIdA = localPeerId,
                         peerIdB = fromPeerId
                     )
                 }.getOrNull() ?: return
 
-                relayPeerKeys[fromPeerId] = sharedKey
+                if (relayPeerKeys.putIfAbsent(fromPeerId, sharedKey) != null) return
+                peerSafetyCodes[fromPeerId] = PeerChannelCrypto.computeSafetyCode(
+                    localPubKeyEncoded = keyState.pubEncoded,
+                    remotePubKeyEncoded = remotePub,
+                    peerIdA = localPeerId,
+                    peerIdB = fromPeerId
+                )
+                if (peerAuthenticated) {
+                    authenticatedRelayPeers.add(fromPeerId)
+                }
                 // Reply with our own public key if we haven't already sent it to this peer
                 if (sentKxToPeers.add(fromPeerId)) {
                     initiateKeyExchange(fromPeerId)
@@ -274,32 +373,88 @@ class RemoteRelayTransport(
                 val idx = payload.optInt("i", 0)
                 val total = payload.optInt("n", 1)
                 val dataB64 = payload.optString("b")
-                if (msgId < 0 || total <= 0 || idx < 0 || idx >= total || dataB64.isBlank()) return
+                if (
+                    msgId < 0 ||
+                    total <= 0 ||
+                    total > MAX_RELAY_CHUNKS ||
+                    idx < 0 ||
+                    idx >= total ||
+                    dataB64.isBlank() ||
+                    dataB64.length > MAX_RELAY_CHUNK_B64_CHARS
+                ) return
+                if (isSeenRelayMsgId(fromPeerId, msgId)) return
 
                 val chunkBytes = runCatching { Base64.getUrlDecoder().decode(dataB64) }.getOrNull() ?: return
                 val fullCiphertext = if (total == 1) {
                     chunkBytes
                 } else {
                     val bufKey = "$fromPeerId:$msgId"
-                    val parts = inboundChunkBuffers.computeIfAbsent(bufKey) { ConcurrentHashMap() }
+                    val existingParts = inboundChunkBuffers[bufKey]
+                    val parts = if (existingParts != null) {
+                        existingParts
+                    } else {
+                        if (inboundChunkBuffers.size >= MAX_INBOUND_CHUNK_BUFFERS) return
+                        inboundChunkBuffers.computeIfAbsent(bufKey) { ConcurrentHashMap() }
+                    }
                     parts[idx] = chunkBytes
                     if (parts.size < total) return
                     inboundChunkBuffers.remove(bufKey)
                     val out = ByteArrayOutputStream()
                     for (i in 0 until total) {
                         val part = parts[i] ?: return
+                        if (out.size() + part.size > MAX_RELAY_CIPHERTEXT_BYTES) return
                         out.write(part)
                     }
                     out.toByteArray()
                 }
+                if (fullCiphertext.size > MAX_RELAY_CIPHERTEXT_BYTES) return
 
+                val aad = relayDataAad(fromPeerId = fromPeerId, toPeerId = localPeerId, msgId = msgId)
                 val plaintext = runCatching {
-                    PeerChannelCrypto.decrypt(sharedKey, fullCiphertext, AAD_RELAY)
+                    PeerChannelCrypto.decrypt(sharedKey, fullCiphertext, aad)
                 }.getOrNull() ?: return
+                // Record message ID only AFTER AES-GCM authentication succeeds so spoofed frames
+                // cannot poison the replay window.
+                if (!recordSeenRelayMsgId(fromPeerId, msgId)) return
                 val msg = runCatching { WireCodec.decode(plaintext) }.getOrNull() ?: return
                 msgListener?.invoke(fromPeerId, msg)
             }
         }
+    }
+
+    private fun isSeenRelayMsgId(peerId: String, msgId: Int): Boolean {
+        val floor = minSeenRelayMsgId[peerId] ?: 0
+        if (msgId < floor) return true
+        val set = seenRelayMsgIds[peerId] ?: return false
+        return synchronized(set) { msgId in set }
+    }
+
+    private fun recordSeenRelayMsgId(peerId: String, msgId: Int): Boolean {
+        val set = seenRelayMsgIds.computeIfAbsent(peerId) { LinkedHashSet() }
+        return synchronized(set) {
+            val floor = minSeenRelayMsgId[peerId] ?: 0
+            if (msgId < floor) return@synchronized false
+            if (!set.add(msgId)) return@synchronized false
+            while (set.size > MAX_SEEN_MSG_IDS_PER_PEER) {
+                val oldest = set.minOrNull() ?: break
+                set.remove(oldest)
+                val nextFloor = maxOf(floor, oldest + 1)
+                minSeenRelayMsgId[peerId] = nextFloor
+            }
+            true
+        }
+    }
+
+    private fun cleanupPeerState(peerId: String) {
+        relayPeerKeys.remove(peerId)
+        sentKxToPeers.remove(peerId)
+        peerSafetyCodes.remove(peerId)
+        authenticatedRelayPeers.remove(peerId)
+        seenRelayMsgIds.remove(peerId)
+        minSeenRelayMsgId.remove(peerId)
+        pendingOutbound.remove(peerId)
+        val prefix = "$peerId:"
+        inboundChunkBuffers.keys.removeIf { it.startsWith(prefix) }
     }
 
     private fun flushPendingOutbound(targetPeerId: String, key: SecretKey) {
@@ -311,8 +466,9 @@ class RemoteRelayTransport(
     }
 
     private fun sendEncryptedRelayBytes(targetPeerId: String, key: SecretKey, rawWireBytes: ByteArray) {
-        val ciphertext = PeerChannelCrypto.encrypt(key, rawWireBytes, AAD_RELAY)
         val msgId = nextMsgId.getAndIncrement()
+        val aad = relayDataAad(fromPeerId = localPeerId, toPeerId = targetPeerId, msgId = msgId)
+        val ciphertext = PeerChannelCrypto.encrypt(key, rawWireBytes, aad)
         val totalChunks = ((ciphertext.size + RELAY_CHUNK_RAW_BYTES - 1) / RELAY_CHUNK_RAW_BYTES).coerceAtLeast(1)
 
         for (i in 0 until totalChunks) {
@@ -346,6 +502,10 @@ class RemoteRelayTransport(
         relayConnectedPeers.clear()
         relayPeerKeys.clear()
         sentKxToPeers.clear()
+        peerSafetyCodes.clear()
+        authenticatedRelayPeers.clear()
+        seenRelayMsgIds.clear()
+        minSeenRelayMsgId.clear()
         pendingOutbound.clear()
         inboundChunkBuffers.clear()
         for (peer in peers) {
@@ -384,7 +544,13 @@ class RemoteRelayTransport(
         if (key != null) {
             sendEncryptedRelayBytes(targetPeerId, key, raw)
         } else if (relaySocket != null) {
-            pendingOutbound.computeIfAbsent(targetPeerId) { ConcurrentLinkedQueue() }.add(raw)
+            val queue = pendingOutbound[targetPeerId] ?: run {
+                if (pendingOutbound.size >= MAX_PENDING_OUTBOUND_PEERS) return
+                pendingOutbound.computeIfAbsent(targetPeerId) { ConcurrentLinkedQueue() }
+            }
+            if (queue.size < MAX_PENDING_OUTBOUND_PER_PEER) {
+                queue.add(raw)
+            }
         }
     }
 
@@ -421,6 +587,9 @@ class RemoteRelayTransport(
         relayConnectedPeers.clear()
         relayPeerKeys.clear()
         sentKxToPeers.clear()
+        peerSafetyCodes.clear()
+        authenticatedRelayPeers.clear()
+        seenRelayMsgIds.clear()
         pendingOutbound.clear()
         inboundChunkBuffers.clear()
         directLink.closeAll()

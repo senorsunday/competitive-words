@@ -32,3 +32,16 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# Keep E2E channel & secret storage crypto helpers intact
+-keep class com.competitivewords.app.network.PeerChannelCrypto { *; }
+-keep class com.competitivewords.app.network.LanFrameCrypto { *; }
+-keep class com.competitivewords.app.data.SecretStorageCipher { *; }
+
+# Strip diagnostic log calls in release builds so peer/game details never leak to logcat
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

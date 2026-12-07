@@ -465,6 +465,67 @@ fun LobbyScreen(
                                         )
                                     }
 
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clickable { viewModel.setWebHostRequirePin(!uiState.webHostRequirePin) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = tr(R.string.web_pin_toggle_title),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = tr(R.string.web_pin_toggle_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = uiState.webHostRequirePin,
+                                            onCheckedChange = { viewModel.setWebHostRequirePin(it) },
+                                            modifier = Modifier.testTag("web_host_pin_toggle")
+                                        )
+                                    }
+
+                                    if (uiState.webHostRequirePin && uiState.webHostJoinPin.isNotBlank()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = tr(R.string.web_pin_badge, uiState.webHostJoinPin),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.testTag("web_host_pin_badge")
+                                                )
+                                                TextButton(
+                                                    onClick = { viewModel.regenerateWebHostPin() },
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("web_host_pin_regenerate")
+                                                ) {
+                                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(tr(R.string.web_pin_regenerate))
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     if (!uiState.webHostRunning) {
                                         Text(
                                             tr(R.string.web_server_start_desc),
@@ -479,13 +540,18 @@ fun LobbyScreen(
                                             Text(tr(R.string.web_server_start_btn))
                                         }
                                     } else {
-                                        val primaryUrl = uiState.webHostUrls.firstOrNull() ?: "http://localhost:8080"
+                                        val basePrimaryUrl = uiState.webHostUrls.firstOrNull() ?: "http://localhost:8080"
+                                        val shareablePrimaryUrl = if (uiState.webHostRequirePin && uiState.webHostJoinPin.isNotBlank()) {
+                                            "$basePrimaryUrl/?pin=${uiState.webHostJoinPin}"
+                                        } else {
+                                            basePrimaryUrl
+                                        }
                                         Text(
                                             tr(R.string.web_server_open_prompt),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                         QrCodeCard(
-                                            url = primaryUrl,
+                                            url = shareablePrimaryUrl,
                                             caption = tr(R.string.web_server_scan_qr),
                                             qrSize = 180.dp
                                         )
@@ -521,7 +587,7 @@ fun LobbyScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             OutlinedButton(
-                                                onClick = { clipboard.setText(AnnotatedString(primaryUrl)) },
+                                                onClick = { clipboard.setText(AnnotatedString(shareablePrimaryUrl)) },
                                                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                             ) {
                                                 Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -532,7 +598,7 @@ fun LobbyScreen(
                                                 onClick = {
                                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                                         type = "text/plain"
-                                                        putExtra(Intent.EXTRA_TEXT, res.getString(R.string.web_server_share_text, primaryUrl))
+                                                        putExtra(Intent.EXTRA_TEXT, res.getString(R.string.web_server_share_text, shareablePrimaryUrl))
                                                     }
                                                     context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.web_server_share_chooser)))
                                                 },

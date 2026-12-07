@@ -60,6 +60,36 @@ class ShareDuplicateLadderTest {
     }
 
     @Test
+    fun rackSorterAutoSortRespectsDeterministicModesOnly() {
+        assertFalse(RackSortMode.SHUFFLE.isDeterministic)
+        assertTrue(RackSortMode.ALPHABETICAL.isDeterministic)
+        assertTrue(RackSortMode.HIGH_POINTS.isDeterministic)
+        assertTrue(RackSortMode.VOWELS_FIRST.isDeterministic)
+
+        // Simulate existing sorted rack + newly drawn / returned tiles appended at the end
+        val withNewTiles = listOf(
+            Tile(1, "C", 3),
+            Tile(2, "T", 1),
+            Tile(3, "A", 1),
+            Tile(4, "Z", 10),
+            Tile(5, "E", 1)
+        )
+        assertEquals(withNewTiles, RackSorter.sortIfAuto(withNewTiles, RackSortMode.SHUFFLE))
+        assertEquals(
+            listOf("A", "C", "E", "T", "Z"),
+            RackSorter.sortIfAuto(withNewTiles, RackSortMode.ALPHABETICAL).map { it.symbol }
+        )
+        assertEquals(
+            listOf("Z", "C", "A", "E", "T"),
+            RackSorter.sortIfAuto(withNewTiles, RackSortMode.HIGH_POINTS).map { it.symbol }
+        )
+        assertEquals(
+            listOf("A", "E", "C", "T", "Z"),
+            RackSorter.sortIfAuto(withNewTiles, RackSortMode.VOWELS_FIRST).map { it.symbol }
+        )
+    }
+
+    @Test
     fun duplicateModeResolvesSharedRackRoundAndAdvancesBoard() {
         val words = "CAT\nCATS\nACT\nACTS\nCAST\nAT\nTA\nSAT\n"
         val single = LexiconLoader.loadFromStream("dup", "en", "Dup", words.byteInputStream())

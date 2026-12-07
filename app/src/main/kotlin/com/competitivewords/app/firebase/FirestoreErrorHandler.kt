@@ -26,29 +26,13 @@ object FirestoreErrorHandler {
         path: String?
     ) {
         val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
-        val providerArray = JSONArray().apply {
-            currentUser?.providerData?.forEach { info ->
-                put(
-                    JSONObject().apply {
-                        put("providerId", info.providerId)
-                        put("displayName", info.displayName ?: JSONObject.NULL)
-                        put("email", info.email ?: JSONObject.NULL)
-                    }
-                )
-            }
-        }
-        val authInfo = JSONObject().apply {
-            put("userId", currentUser?.uid ?: JSONObject.NULL)
-            put("email", currentUser?.email ?: JSONObject.NULL)
-            put("emailVerified", currentUser?.isEmailVerified ?: false)
-            put("isAnonymous", currentUser?.isAnonymous ?: false)
-            put("providerInfo", providerArray)
-        }
+        val ffe = unwrapFirestoreException(exception)
         val errPayload = JSONObject().apply {
-            put("error", exception.message ?: exception.javaClass.simpleName)
+            put("error", ffe?.code?.name ?: exception.javaClass.simpleName)
             put("operationType", operationType.name.lowercase())
             put("path", path ?: JSONObject.NULL)
-            put("authInfo", authInfo)
+            put("isSignedIn", currentUser != null)
+            put("isAnonymous", currentUser?.isAnonymous ?: false)
         }
         Log.e(TAG, "Firestore Error: $errPayload", exception)
     }

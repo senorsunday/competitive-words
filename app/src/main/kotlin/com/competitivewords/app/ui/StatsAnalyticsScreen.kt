@@ -39,6 +39,7 @@ fun StatsAnalyticsScreen(
     onBack: () -> Unit
 ) {
     val report = uiState.analytics
+    val gbStats = uiState.growingBoardStats
     val res = LocalAppResources.current
     var showEloDisclaimerDialog by remember { mutableStateOf(false) }
 
@@ -91,7 +92,7 @@ fun StatsAnalyticsScreen(
             )
         }
     ) { pad ->
-        if (report.totalMatches == 0) {
+        if (report.totalMatches == 0 && !gbStats.hasAnyRecord) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -129,6 +130,121 @@ fun StatsAnalyticsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (gbStats.hasAnyRecord) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("stats_growing_board_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tr(R.string.stats_gb_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnalyticsStatPill(
+                                    label = tr(R.string.stats_gb_best_size),
+                                    value = if (gbStats.bestBoardSize > 0) "${gbStats.bestBoardSize}×${gbStats.bestBoardSize}" else "—",
+                                    subtitle = if (gbStats.bestStageReached > 0) tr(R.string.stats_gb_best_stage, gbStats.bestStageReached) else "—",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AnalyticsStatPill(
+                                    label = tr(R.string.stats_gb_games_played),
+                                    value = gbStats.gamesPlayed.toString(),
+                                    subtitle = if (gbStats.bestHardDecayBoardSize > 0) {
+                                        tr(R.string.stats_gb_best_decay, gbStats.bestHardDecayBoardSize)
+                                    } else {
+                                        "—"
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (gbStats.bestSoloScore > 0 || gbStats.bestCoopScore > 0 || gbStats.bestCompetitiveScore > 0) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (gbStats.bestSoloScore > 0) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = tr(R.string.stats_gb_best_solo, gbStats.bestSoloScore),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    if (gbStats.bestCoopScore > 0) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = tr(R.string.stats_gb_best_coop, gbStats.bestCoopScore),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    if (gbStats.bestCompetitiveScore > 0) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = tr(R.string.stats_gb_best_comp, gbStats.bestCompetitiveScore),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (report.totalMatches > 0) {
             // Elo Hero Card
             item {
                 ElevatedCard(
@@ -518,6 +634,7 @@ fun StatsAnalyticsScreen(
                 items(report.headToHead, key = { it.peerId }) { h2h ->
                     HeadToHeadCard(record = h2h)
                 }
+            }
             }
         }
     }

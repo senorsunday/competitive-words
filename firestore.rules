@@ -72,8 +72,8 @@ service cloud.firestore {
         && data.status in ['WAITING', 'IN_PROGRESS', 'FINISHED']
         && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4
         && data.rulesetName is string && data.rulesetName.size() >= 1 && data.rulesetName.size() <= 80
-        && data.boardWidth is int && data.boardWidth >= 5 && data.boardWidth <= 31
-        && data.boardHeight is int && data.boardHeight >= 5 && data.boardHeight <= 31
+        && data.boardWidth is int && data.boardWidth >= 4 && data.boardWidth <= 100
+        && data.boardHeight is int && data.boardHeight >= 4 && data.boardHeight <= 100
         && data.languageCode is string && data.languageCode.size() >= 1 && data.languageCode.size() <= 20
         && data.matchId is string && data.matchId.size() <= 80
         && data.memberUids is list

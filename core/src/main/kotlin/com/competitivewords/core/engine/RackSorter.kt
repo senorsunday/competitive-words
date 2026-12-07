@@ -9,6 +9,10 @@ enum class RackSortMode {
     HIGH_POINTS,
     VOWELS_FIRST;
 
+    /** True when this mode maintains a deterministic sort order rather than random/manual order. */
+    val isDeterministic: Boolean
+        get() = this != SHUFFLE
+
     fun next(): RackSortMode = when (this) {
         SHUFFLE -> ALPHABETICAL
         ALPHABETICAL -> HIGH_POINTS
@@ -48,4 +52,11 @@ object RackSorter {
                 .thenBy { it.id }
         )
     }
+
+    /**
+     * Sorts [rack] according to [mode] when a deterministic sort mode is active; otherwise leaves
+     * [rack] in its current order so manual/shuffled arrangements remain untouched.
+     */
+    fun sortIfAuto(rack: List<Tile>, mode: RackSortMode): List<Tile> =
+        if (mode.isDeterministic && rack.size > 1) sort(rack, mode) else rack
 }

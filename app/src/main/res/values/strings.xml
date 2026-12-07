@@ -1226,6 +1226,10 @@
     <string name="usb_direct_host_btn">Host over USB Cable</string>
     <string name="usb_direct_connect_btn">Connect</string>
     <string name="usb_direct_ip_hint">Host USB IP (e.g. 192.168.42.129)</string>
+    <string name="usb_accessory_confirm_title">Start Direct USB Host?</string>
+    <string name="usb_accessory_confirm_body">A Competitive Words USB accessory was attached. Only confirm if you intentionally connected a trusted device over USB cable.</string>
+    <string name="usb_accessory_confirm_btn">Start USB Host</string>
+    <string name="usb_accessory_dismiss_btn">Cancel</string>
     <string name="word_definition_loading">Loading definition…</string>
     <string name="word_definition_unavailable">No public-domain or CC-licensed definition found for this word.</string>
     <string name="word_definition_license_source">Source: %1$s</string>
@@ -1406,6 +1410,45 @@
     <string name="stats_gb_best_coop">Co-op: %1$d</string>
     <string name="stats_gb_best_comp">Comp: %1$d</string>
     <string name="stats_gb_best_decay">Decay peak: %1$d×%1$d</string>
+    <string name="ruleset_tile_ratios_heading">Tile Ratios &amp; Distribution</string>
+    <string name="ruleset_tile_ratios_default_summary">Standard language ratios</string>
+    <string name="ruleset_tile_ratios_custom_summary">Custom ratios (%1$d tiles)</string>
+    <string name="ruleset_tile_ratios_custom_scaled_summary">Custom ratios (%1$d → %2$d scaled)</string>
+    <string name="ruleset_tile_ratios_toggle_title">Customize tile ratios</string>
+    <string name="ruleset_tile_ratios_toggle_desc">Adjust letter counts, blanks, or point values. Ratios scale automatically if the bag size changes.</string>
+    <string name="ruleset_tile_ratios_vcb_summary">Vowels %1$d%% · Consonants %2$d%% · Blanks %3$d%%</string>
+    <string name="ruleset_tile_ratios_avg_pts">Avg %1$.1f pts/tile</string>
+    <string name="ruleset_tile_ratios_excluded_count">%1$d off</string>
+    <string name="ruleset_tile_ratios_scaled_hint">Base ratio total: %1$d → scaled to %2$d tiles in bag</string>
+    <string name="ruleset_tile_ratios_use_exact_btn">Use exact count (%1$d)</string>
+    <string name="ruleset_tile_ratios_preset_default">Default</string>
+    <string name="ruleset_tile_ratios_preset_vowels">Vowel Boost</string>
+    <string name="ruleset_tile_ratios_preset_high_value">High-Value Chaos</string>
+    <string name="ruleset_tile_ratios_preset_blanks">Extra Blanks</string>
+    <string name="ruleset_tile_ratios_preset_equal">Equal Ratios</string>
+    <string name="ruleset_tile_ratios_preset_no_rare">No Rare Tiles</string>
+    <string name="ruleset_tile_ratios_quick_vowels_plus">+Vowels</string>
+    <string name="ruleset_tile_ratios_quick_vowels_minus">−Vowels</string>
+    <string name="ruleset_tile_ratios_quick_high_plus">+High-Val</string>
+    <string name="ruleset_tile_ratios_quick_blanks_plus">+Blanks</string>
+    <string name="ruleset_tile_ratios_open_studio_btn">Edit Individual Tiles (%1$d)</string>
+    <string name="ruleset_tile_ratios_studio_title">Customize Tile Ratios</string>
+    <string name="ruleset_tile_ratios_reset_btn">Reset</string>
+    <string name="ruleset_tile_ratios_edit_points">Edit Points</string>
+    <string name="ruleset_tile_ratios_filter_all">All</string>
+    <string name="ruleset_tile_ratios_filter_vowels">Vowels</string>
+    <string name="ruleset_tile_ratios_filter_consonants">Consonants</string>
+    <string name="ruleset_tile_ratios_filter_high_value">4+ pts</string>
+    <string name="ruleset_tile_ratios_filter_zero">Off (0)</string>
+    <string name="ruleset_tile_ratios_blank_label">Blank</string>
+    <string name="ruleset_tile_ratios_share_label">%1$.1f%%</string>
+    <string name="ruleset_tile_ratios_scaled_to">→ %1$d in bag</string>
+    <string name="ruleset_tile_ratios_pts_label">%1$d pts</string>
+    <string name="ruleset_tile_ratios_a11y_dec_count">Decrease count for %1$s</string>
+    <string name="ruleset_tile_ratios_a11y_inc_count">Increase count for %1$s</string>
+    <string name="ruleset_tile_ratios_a11y_dec_points">Decrease points for %1$s</string>
+    <string name="ruleset_tile_ratios_a11y_inc_points">Increase points for %1$s</string>
+    <string name="home_spec_custom_tiles">Custom Tiles</string>
 </resources>
 
 

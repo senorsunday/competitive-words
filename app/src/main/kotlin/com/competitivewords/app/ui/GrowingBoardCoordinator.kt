@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import com.competitivewords.app.data.GrowingBoardStatsSummary
 import com.competitivewords.app.data.GrowingBoardStorage
 import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.data.LocalStorageRepository
@@ -31,7 +32,8 @@ internal class GrowingBoardCoordinator(
         val session: GrowingBoardSession,
         val savedHistory: List<MatchHistoryEntry>? = null,
         val finishedEntry: MatchHistoryEntry? = null,
-        val savedSlots: List<SavedGrowingBoardSummary> = emptyList()
+        val savedSlots: List<SavedGrowingBoardSummary> = emptyList(),
+        val stats: GrowingBoardStatsSummary? = null
     )
 
     fun listSavedSlots(): List<SavedGrowingBoardSummary> = slotStorage.listSavedSummaries()
@@ -41,6 +43,11 @@ internal class GrowingBoardCoordinator(
     fun deleteSavedSlot(slotKey: String): List<SavedGrowingBoardSummary> {
         slotStorage.deleteSlot(slotKey)
         return slotStorage.listSavedSummaries()
+    }
+
+    fun clearAllSavedSlots(): List<SavedGrowingBoardSummary> {
+        slotStorage.clearAllSlots()
+        return emptyList()
     }
 
     fun persistSession(session: GrowingBoardSession): List<SavedGrowingBoardSummary> {
@@ -288,11 +295,27 @@ internal class GrowingBoardCoordinator(
         slotStorage.deleteSlot(session.slotKey)
         val entry = buildHistoryEntryForSlot(session)
         val updatedHistory = storage.saveMatchHistoryEntry(entry)
+        val slot = session.sharedSlot()
+        val finalScore = when (session.mode) {
+            GrowingBoardMode.COOPERATIVE -> session.teamScore()
+            else -> session.scores.values.maxOrNull() ?: 0
+        }
+        val peakSize = maxOf(session.peakBoardSize, slot.board.width)
+        val highestStage = (session.playerStages.values.maxOrNull() ?: slot.stageIndex) + 1
+        val updatedStats = storage.recordGrowingBoardProgress(
+            modeName = session.mode.name,
+            hardModeDecay = session.hardModeDecay,
+            peakBoardSize = peakSize,
+            highestStage = highestStage,
+            score = finalScore,
+            incrementGamesPlayed = true
+        )
         return StepOutcome(
             session = session,
             savedHistory = updatedHistory,
             finishedEntry = entry,
-            savedSlots = slotStorage.listSavedSummaries()
+            savedSlots = slotStorage.listSavedSummaries(),
+            stats = updatedStats
         )
     }
 

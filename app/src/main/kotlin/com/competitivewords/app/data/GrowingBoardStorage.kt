@@ -55,6 +55,10 @@ class GrowingBoardStorage(rootDir: File) {
         File(slotsDir, "$slotKey.json").delete()
     }
 
+    fun clearAllSlots() {
+        slotsDir.listFiles()?.forEach { it.delete() }
+    }
+
     fun loadSession(slotKey: String): GrowingBoardSession? {
         val file = File(slotsDir, "$slotKey.json")
         if (!file.exists()) return null

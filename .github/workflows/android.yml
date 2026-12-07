@@ -122,7 +122,8 @@ jobs:
       - name: Run app unit tests & assemble Debug APK
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
-      - name: Assemble Release APK (CI verification)
+      - name: Assemble Release APK & AAB (release tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -150,20 +151,22 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v7
         with:
           name: competitive-words-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 90
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Upload Release AAB
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v7
         with:
           name: competitive-words-release-aab
           path: app/build/outputs/bundle/release/*.aab
           retention-days: 90
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Upload Test Reports on Failure
         if: failure()

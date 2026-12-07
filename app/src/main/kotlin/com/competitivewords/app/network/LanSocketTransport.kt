@@ -5,33 +5,66 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
+import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.SecretKey
 
 /**
- * Local Wi-Fi P2P Transport using Android NSD (mDNS) + length-prefixed TCP sockets.
- * Works on any Android device on the same LAN without requiring Google Play Services (ADR-0002).
+ * Local Wi-Fi P2P Transport using Android NSD (mDNS) + encrypted length-prefixed TCP sockets.
+ * Every TCP link performs an ephemeral ECDH (P-256) handshake with optional Ed25519 identity
+ * binding and encrypts all subsequent PeerMessage frames with AES-256-GCM so passive Wi-Fi
+ * observers cannot read hidden tile racks or tamper with messages.
  */
 class LanSocketTransport(
     context: Context,
     override val localPeerId: String,
-    private val displayName: String
+    private val displayName: String,
+    private val localPrivateKeyHex: String? = null
 ) : PeerTransport {
 
     companion object {
         const val SERVICE_TYPE = "_competitivewords._tcp."
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
+        private const val MAX_HANDSHAKE_BYTES = 4 * 1024
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        private const val CONNECT_TIMEOUT_MS = 5_000
+        private const val MAX_PEERS = 16
+        private const val LAN_KX_SCOPE = "LAN"
+
+        internal fun lanFrameAad(fromPeerId: String, toPeerId: String, seq: Long): ByteArray =
+            "CW-LAN-TCP-V2|$fromPeerId|$toPeerId|$seq".toByteArray(Charsets.UTF_8)
     }
 
+    private class LanPeerSession(
+        val peerId: String,
+        val socket: Socket,
+        val output: DataOutputStream,
+        val aesKey: SecretKey,
+        val safetyCode: String,
+        val authenticated: Boolean,
+        val txSeq: AtomicLong = AtomicLong(0L)
+    )
+
     private val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
-    private val ioExecutor = Executors.newCachedThreadPool()
-    private val peerSockets = ConcurrentHashMap<String, Socket>()
-    private val peerOutputs = ConcurrentHashMap<String, DataOutputStream>()
+    private val ioExecutor = ThreadPoolExecutor(
+        48,
+        48,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(128),
+        ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
+    private val peerSessions = ConcurrentHashMap<String, LanPeerSession>()
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
@@ -43,6 +76,10 @@ class LanSocketTransport(
 
     data class DiscoveredLanLobby(val serviceName: String, val host: InetAddress, val port: Int)
 
+    fun safetyCodeForPeer(peerId: String): String? = peerSessions[peerId]?.safetyCode
+
+    fun isPeerAuthenticated(peerId: String): Boolean = peerSessions[peerId]?.authenticated == true
+
     fun startHosting(onStarted: (port: Int) -> Unit = {}, onError: (String) -> Unit = {}) {
         running = true
         ioExecutor.execute {
@@ -53,6 +90,11 @@ class LanSocketTransport(
                 onStarted(ss.localPort)
                 while (running && !ss.isClosed) {
                     val client = ss.accept()
+                    val remoteIp = client.inetAddress?.hostAddress.orEmpty()
+                    if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || peerSessions.size >= MAX_PEERS) {
+                        runCatching { client.close() }
+                        continue
+                    }
                     handleAcceptedSocket(client)
                 }
             } catch (e: Exception) {
@@ -93,10 +135,16 @@ class LanSocketTransport(
     }
 
     fun connectToHost(host: String, port: Int, onError: (String) -> Unit = {}) {
+        val trimmedHost = host.trim()
+        if (!LocalWebHostServer.isStrictLocalIpOrLoopback(trimmedHost) || port !in 1..65535) {
+            onError("LAN connections only allow local network IP addresses")
+            return
+        }
         running = true
         ioExecutor.execute {
             try {
-                val socket = Socket(host, port)
+                val socket = Socket()
+                socket.connect(InetSocketAddress(trimmedHost, port), CONNECT_TIMEOUT_MS)
                 handleAcceptedSocket(socket)
             } catch (e: Exception) {
                 onError(e.message ?: "LAN connect failed")
@@ -123,62 +171,161 @@ class LanSocketTransport(
 
     private fun handleAcceptedSocket(socket: Socket) {
         ioExecutor.execute {
-            val dis = DataInputStream(socket.getInputStream())
-            val dos = DataOutputStream(socket.getOutputStream())
-            var remotePeerId = socket.remoteSocketAddress.toString()
-            peerSockets[remotePeerId] = socket
-            peerOutputs[remotePeerId] = dos
+            var registeredSession: LanPeerSession? = null
             try {
+                socket.tcpNoDelay = true
+                socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+                val dis = DataInputStream(socket.getInputStream())
+                val dos = DataOutputStream(socket.getOutputStream())
+
+                // 1. Ephemeral ECDH P-256 + optional Ed25519 identity-bound handshake
+                val localKp = PeerChannelCrypto.generateEphemeralKeyPair()
+                val localPub = PeerChannelCrypto.encodePublicKey(localKp)
+                val kxOut = JSONObject().apply {
+                    put("v", 1)
+                    put("peerId", localPeerId)
+                    put("pub", localPub)
+                    val privHex = localPrivateKeyHex
+                    if (!privHex.isNullOrBlank() && PeerChannelCrypto.isValidEd25519Hex(localPeerId)) {
+                        runCatching {
+                            PeerChannelCrypto.signKeyExchange(privHex, localPeerId, LAN_KX_SCOPE, localPub)
+                        }.getOrNull()?.let { put("sig", it) }
+                    }
+                }.toString().toByteArray(Charsets.UTF_8)
+                synchronized(dos) {
+                    dos.writeInt(kxOut.size)
+                    dos.write(kxOut)
+                    dos.flush()
+                }
+
+                val kxLen = dis.readInt()
+                if (kxLen <= 0 || kxLen > MAX_HANDSHAKE_BYTES) return@execute
+                val kxBuf = ByteArray(kxLen)
+                dis.readFully(kxBuf)
+                val kxJson = JSONObject(kxBuf.toString(Charsets.UTF_8))
+                val remotePeerId = kxJson.optString("peerId", "").trim()
+                val remotePub = kxJson.optString("pub", "").trim()
+                val remoteSig = kxJson.optString("sig", "").trim()
+                if (remotePeerId.isEmpty() || remotePeerId == localPeerId || remotePub.isEmpty()) return@execute
+
+                val localHasEd25519 = !localPrivateKeyHex.isNullOrBlank() &&
+                    PeerChannelCrypto.isValidEd25519Hex(localPeerId)
+                val remoteHasEd25519 = PeerChannelCrypto.isValidEd25519Hex(remotePeerId)
+                var authenticated = false
+                if (remoteSig.isNotEmpty()) {
+                    val ok = PeerChannelCrypto.verifyKeyExchange(
+                        remotePeerIdPublicKeyHex = remotePeerId,
+                        remotePeerId = remotePeerId,
+                        localPeerId = LAN_KX_SCOPE,
+                        remoteEphemeralPubKeyEncoded = remotePub,
+                        signatureHex = remoteSig
+                    )
+                    if (!ok) return@execute
+                    authenticated = true
+                } else if (localHasEd25519 && remoteHasEd25519) {
+                    // Downgrade protection: both peers have Ed25519 identity keys
+                    return@execute
+                }
+
+                val aesKey = PeerChannelCrypto.deriveSharedAesKey(
+                    localPrivateKey = localKp.private,
+                    remotePublicKeyEncoded = remotePub,
+                    peerIdA = localPeerId,
+                    peerIdB = remotePeerId
+                )
+                val safetyCode = PeerChannelCrypto.computeSafetyCode(
+                    localPubKeyEncoded = localPub,
+                    remotePubKeyEncoded = remotePub,
+                    peerIdA = localPeerId,
+                    peerIdB = remotePeerId
+                )
+
+                val session = LanPeerSession(
+                    peerId = remotePeerId,
+                    socket = socket,
+                    output = dos,
+                    aesKey = aesKey,
+                    safetyCode = safetyCode,
+                    authenticated = authenticated
+                )
+                // Atomic check prevents a rogue socket from hijacking an active peerId
+                if (peerSessions.size >= MAX_PEERS) return@execute
+                if (peerSessions.putIfAbsent(remotePeerId, session) != null) return@execute
+                registeredSession = session
+                socket.soTimeout = 0
+                connListener?.invoke(remotePeerId, true)
+
+                // 2. AES-256-GCM encrypted frame loop with directional monotonic sequence binding
+                var lastRxSeq = 0L
                 while (running && !socket.isClosed) {
+                    val seq = dis.readLong()
+                    if (seq <= lastRxSeq) break
                     val len = dis.readInt()
                     if (len <= 0 || len > MAX_FRAME_BYTES) break
-                    val buf = ByteArray(len)
-                    dis.readFully(buf)
-                    val msg = WireCodec.decode(buf)
-                    if (msg is PeerMessage.LobbyHello && remotePeerId != msg.peerId) {
-                        peerSockets.remove(remotePeerId)
-                        peerOutputs.remove(remotePeerId)
-                        remotePeerId = msg.peerId
-                        peerSockets[remotePeerId] = socket
-                        peerOutputs[remotePeerId] = dos
-                        connListener?.invoke(remotePeerId, true)
-                    }
+                    val encrypted = ByteArray(len)
+                    dis.readFully(encrypted)
+                    val plain = PeerChannelCrypto.decrypt(
+                        aesKey,
+                        encrypted,
+                        lanFrameAad(fromPeerId = remotePeerId, toPeerId = localPeerId, seq = seq)
+                    )
+                    lastRxSeq = seq
+                    val msg = WireCodec.decode(plain)
                     msgListener?.invoke(remotePeerId, msg)
                 }
             } catch (_: Exception) {
-                // Socket closed
+                // Socket closed, timeout, or AEAD verification failure
             } finally {
-                peerSockets.remove(remotePeerId)
-                peerOutputs.remove(remotePeerId)
+                val session = registeredSession
+                if (session != null && peerSessions.remove(session.peerId, session)) {
+                    connListener?.invoke(session.peerId, false)
+                }
                 runCatching { socket.close() }
-                connListener?.invoke(remotePeerId, false)
             }
         }
     }
 
     override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
-        val dos = peerOutputs[targetPeerId] ?: return
-        val bytes = WireCodec.encode(message)
+        val session = peerSessions[targetPeerId] ?: return
+        val plain = WireCodec.encode(message)
         ioExecutor.execute {
-            synchronized(dos) {
+            synchronized(session.output) {
+                val seq = session.txSeq.incrementAndGet()
+                val encrypted = runCatching {
+                    PeerChannelCrypto.encrypt(
+                        session.aesKey,
+                        plain,
+                        lanFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
+                    )
+                }.getOrNull() ?: return@synchronized
                 runCatching {
-                    dos.writeInt(bytes.size)
-                    dos.write(bytes)
-                    dos.flush()
+                    session.output.writeLong(seq)
+                    session.output.writeInt(encrypted.size)
+                    session.output.write(encrypted)
+                    session.output.flush()
                 }
             }
         }
     }
 
     override fun broadcast(message: PeerMessage) {
-        val bytes = WireCodec.encode(message)
-        for (dos in peerOutputs.values) {
+        val plain = WireCodec.encode(message)
+        for (session in peerSessions.values) {
             ioExecutor.execute {
-                synchronized(dos) {
+                synchronized(session.output) {
+                    val seq = session.txSeq.incrementAndGet()
+                    val encrypted = runCatching {
+                        PeerChannelCrypto.encrypt(
+                            session.aesKey,
+                            plain,
+                            lanFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
+                        )
+                    }.getOrNull() ?: return@synchronized
                     runCatching {
-                        dos.writeInt(bytes.size)
-                        dos.write(bytes)
-                        dos.flush()
+                        session.output.writeLong(seq)
+                        session.output.writeInt(encrypted.size)
+                        session.output.write(encrypted)
+                        session.output.flush()
                     }
                 }
             }
@@ -193,15 +340,14 @@ class LanSocketTransport(
         connListener = listener
     }
 
-    override fun connectedPeerIds(): Set<String> = peerSockets.keys.toSet()
+    override fun connectedPeerIds(): Set<String> = peerSessions.keys.toSet()
 
     fun stopAll() {
         running = false
         registrationListener?.let { runCatching { nsdManager?.unregisterService(it) } }
         discoveryListener?.let { runCatching { nsdManager?.stopServiceDiscovery(it) } }
         runCatching { serverSocket?.close() }
-        peerSockets.values.forEach { runCatching { it.close() } }
-        peerSockets.clear()
-        peerOutputs.clear()
+        peerSessions.values.forEach { runCatching { it.socket.close() } }
+        peerSessions.clear()
     }
 }

@@ -234,8 +234,8 @@ fun GrowingBoardScreen(
         }
         val usedIds = remember(drafts) { drafts.map { it.tile.id }.toSet() }
         val activeRack = session.activeRack()
-        val orderedActiveRack = remember(activeRack, rackOrderIds) {
-            SharedBoardControls.applyRackOrder(activeRack, rackOrderIds)
+        val orderedActiveRack = remember(activeRack, rackOrderIds, rackSortMode) {
+            SharedBoardControls.applyRackOrder(activeRack, rackOrderIds, rackSortMode)
         }
         val remainingRack = remember(orderedActiveRack, usedIds) {
             orderedActiveRack.filterNot { it.id in usedIds }

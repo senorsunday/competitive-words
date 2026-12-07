@@ -80,6 +80,27 @@ class TransportAndWireCodecLoopbackTest {
     }
 
     @Test
+    fun wireCodec_roundTripsCustomTileDistributionInRuleset() {
+        val customDist = com.competitivewords.core.model.TileDistribution(
+            listOf(
+                com.competitivewords.core.model.TileSpec("", 4, 0, isBlank = true),
+                com.competitivewords.core.model.TileSpec("A", 15, 1, isBlank = false),
+                com.competitivewords.core.model.TileSpec("Q", 3, 12, isBlank = false)
+            )
+        )
+        val ruleset = Ruleset.classic().copy(
+            id = "custom-ratios-wire",
+            name = "Custom Ratios Wire",
+            targetTileBagSize = 60,
+            customTileDistribution = customDist
+        )
+        val decoded = WireCodec.decodeRuleset(WireCodec.encodeRuleset(ruleset))
+        assertEquals(customDist, decoded.customTileDistribution)
+        assertEquals(60, decoded.targetTileBagSize)
+        assertEquals("Custom Ratios Wire", decoded.name)
+    }
+
+    @Test
     fun lanSocketTransport_localhostTcpLoopback_deliversReliableTurnStateSync() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val hostLan = LanSocketTransport(context, localPeerId = "host-peer", displayName = "Host")
@@ -325,6 +346,19 @@ class TransportAndWireCodecLoopbackTest {
         assertEquals(listOf("A", "E", "Z"), alpha.map { it.symbol })
         val reordered = SharedBoardControls.applyRackOrder(rack, listOf(3, 1))
         assertEquals(listOf(3, 1, 2), reordered.map { it.id })
+        val rackWithNewTile = rack + Tile(4, "B", 3, false)
+        assertEquals(
+            listOf("A", "B", "E", "Z"),
+            SharedBoardControls.applyRackOrder(rackWithNewTile, listOf(3, 1), RackSortMode.ALPHABETICAL).map { it.symbol }
+        )
+        assertEquals(
+            listOf("Z", "B", "A", "E"),
+            SharedBoardControls.applyRackOrder(rackWithNewTile, emptyList(), RackSortMode.HIGH_POINTS).map { it.symbol }
+        )
+        assertEquals(
+            listOf("A", "E", "B", "Z"),
+            SharedBoardControls.applyRackOrder(rackWithNewTile, listOf(1, 2, 3), RackSortMode.VOWELS_FIRST).map { it.symbol }
+        )
         assertNotNull(SharedBoardControls.advanceCursorPast(board, emptySet(), Coord(0, 0), Axis.VERTICAL, 1))
     }
 

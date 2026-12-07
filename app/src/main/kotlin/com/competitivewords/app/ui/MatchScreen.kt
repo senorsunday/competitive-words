@@ -265,7 +265,14 @@ fun MatchScreen(
         } else null
     }
     val effectiveBoard = appliedBlankState?.first ?: board
-    val effectiveSeatRack = appliedBlankState?.second ?: rawSeatRack
+    val effectiveSeatRack = remember(appliedBlankState, rawSeatRack, uiState.rackSortMode) {
+        val base = appliedBlankState?.second ?: rawSeatRack
+        if (appliedBlankState != null && uiState.rackSortMode.isDeterministic) {
+            SharedBoardControls.sortRackTiles(base, uiState.rackSortMode)
+        } else {
+            base
+        }
+    }
     val activeRack = effectiveSeatRack.filterNot { it.id in draftTileIds }
     val stealableBlankCoords = remember(effectiveBoard, activeRack, match.ruleset.allowStealBlank, isLocalTurn) {
         if (match.ruleset.allowStealBlank && isLocalTurn) {
@@ -1548,7 +1555,12 @@ fun MatchScreen(
     // Local Web Server Address Dialog (for players rejoining from a browser mid-match)
     if (showWebHostDialog) {
         val clipboard = LocalClipboardManager.current
-        val primaryUrl = uiState.webHostUrls.firstOrNull() ?: "http://localhost:8080"
+        val basePrimaryUrl = uiState.webHostUrls.firstOrNull() ?: "http://localhost:8080"
+        val shareablePrimaryUrl = if (uiState.webHostRequirePin && uiState.webHostJoinPin.isNotBlank()) {
+            "$basePrimaryUrl/?pin=${uiState.webHostJoinPin}"
+        } else {
+            basePrimaryUrl
+        }
         AlertDialog(
             onDismissRequest = { showWebHostDialog = false },
             title = { Text(tr(R.string.match_web_dialog_title)) },
@@ -1561,8 +1573,23 @@ fun MatchScreen(
                         tr(R.string.match_web_dialog_body),
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (uiState.webHostRequirePin && uiState.webHostJoinPin.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = tr(R.string.web_pin_badge, uiState.webHostJoinPin),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                     QrCodeCard(
-                        url = primaryUrl,
+                        url = shareablePrimaryUrl,
                         caption = tr(R.string.web_server_scan_qr),
                         qrSize = 168.dp
                     )
@@ -1588,7 +1615,7 @@ fun MatchScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        clipboard.setText(AnnotatedString(primaryUrl))
+                        clipboard.setText(AnnotatedString(shareablePrimaryUrl))
                         showWebHostDialog = false
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 52.dp)

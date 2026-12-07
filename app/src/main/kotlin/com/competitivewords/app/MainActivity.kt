@@ -3,6 +3,9 @@ package com.competitivewords.app
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbAccessory
+import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,11 +52,14 @@ class MainActivity : ComponentActivity() {
     private val pendingReplayDeepLink = mutableStateOf<String?>(null)
     private val pendingTurnDeepLink = mutableStateOf<String?>(null)
     private val pendingJoinDeepLink = mutableStateOf<String?>(null)
+    private val pendingUsbHostConfirm = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        extractIncomingDeepLinks(intent)
+        if (savedInstanceState == null) {
+            extractIncomingDeepLinks(intent)
+        }
 
         setContent {
             val auth = remember { Firebase.auth }
@@ -111,6 +117,7 @@ class MainActivity : ComponentActivity() {
                         pendingReplayDeepLink = pendingReplayDeepLink,
                         pendingTurnDeepLink = pendingTurnDeepLink,
                         pendingJoinDeepLink = pendingJoinDeepLink,
+                        pendingUsbHostConfirm = pendingUsbHostConfirm,
                         shouldOfferGuestSync = shouldOfferGuestSync,
                         onGuestSyncConsumed = { wasGuestBeforeSignIn = false },
                         onRequestSignIn = { skippedSignIn = false }
@@ -127,18 +134,59 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractIncomingDeepLinks(intent: Intent?) {
-        extractRulesetDeepLink(intent)?.let { pendingRulesetDeepLink.value = it }
-        extractReplayDeepLink(intent)?.let { pendingReplayDeepLink.value = it }
-        extractTurnDeepLink(intent)?.let { pendingTurnDeepLink.value = it }
-        extractJoinDeepLink(intent)?.let { pendingJoinDeepLink.value = it }
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_INTENT_CONSUMED, false)) return
+
+        var consumed = false
+        extractRulesetDeepLink(intent)?.let {
+            pendingRulesetDeepLink.value = it
+            consumed = true
+        }
+        extractReplayDeepLink(intent)?.let {
+            pendingReplayDeepLink.value = it
+            consumed = true
+        }
+        extractTurnDeepLink(intent)?.let {
+            pendingTurnDeepLink.value = it
+            consumed = true
+        }
+        extractJoinDeepLink(intent)?.let {
+            pendingJoinDeepLink.value = it
+            consumed = true
+        }
         com.competitivewords.app.network.NfcJoinManager.extractPayloadFromIntent(intent)?.let { payload ->
             pendingJoinDeepLink.value = payload
+            consumed = true
         }
-        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrBlank()) {
                 pendingJoinDeepLink.value = sharedText
+                consumed = true
             }
+        }
+        if (intent.action == UsbManager.ACTION_USB_ACCESSORY_ATTACHED && isVerifiedUsbAccessoryAttached(intent)) {
+            pendingUsbHostConfirm.value = true
+            consumed = true
+        }
+        if (consumed) {
+            intent.putExtra(EXTRA_INTENT_CONSUMED, true)
+        }
+    }
+
+    private fun isVerifiedUsbAccessoryAttached(intent: Intent): Boolean {
+        val intentAccessory: UsbAccessory? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY, UsbAccessory::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY)
+        }
+        val usbManager = getSystemService(UsbManager::class.java) ?: return false
+        val attachedList = runCatching { usbManager.accessoryList }.getOrNull().orEmpty()
+        if (attachedList.isEmpty()) return false
+        return attachedList.any { acc ->
+            val matchesFilter = acc.manufacturer == USB_ACCESSORY_MANUFACTURER && acc.model == USB_ACCESSORY_MODEL
+            matchesFilter && (intentAccessory == null || acc == intentAccessory)
         }
     }
 
@@ -181,6 +229,11 @@ class MainActivity : ComponentActivity() {
         }
         return null
     }
+    companion object {
+        private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
+        private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
+        private const val USB_ACCESSORY_MODEL = "DirectLink"
+    }
 }
 
 @Composable
@@ -191,6 +244,7 @@ private fun AppContent(
     pendingReplayDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingTurnDeepLink: androidx.compose.runtime.MutableState<String?>,
     pendingJoinDeepLink: androidx.compose.runtime.MutableState<String?>,
+    pendingUsbHostConfirm: androidx.compose.runtime.MutableState<Boolean>,
     shouldOfferGuestSync: Boolean,
     onGuestSyncConsumed: () -> Unit,
     onRequestSignIn: () -> Unit
@@ -298,6 +352,29 @@ private fun AppContent(
                 )
             }
 
+            val showUsbConfirm by pendingUsbHostConfirm
+            if (showUsbConfirm) {
+                AlertDialog(
+                    onDismissRequest = { pendingUsbHostConfirm.value = false },
+                    title = { Text(tr(R.string.usb_accessory_confirm_title)) },
+                    text = { Text(tr(R.string.usb_accessory_confirm_body)) },
+                    confirmButton = {
+                        Button(onClick = {
+                            pendingUsbHostConfirm.value = false
+                            vm.startUsbDirectHost()
+                            nav.navigate("lobby")
+                        }) {
+                            Text(tr(R.string.usb_accessory_confirm_btn))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingUsbHostConfirm.value = false }) {
+                            Text(tr(R.string.usb_accessory_dismiss_btn))
+                        }
+                    }
+                )
+            }
+
             NavHost(navController = nav, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
@@ -339,22 +416,26 @@ private fun AppContent(
                 composable("achievements") {
                     AchievementsScreen(
                         uiState = uiState,
-                        onOpenPlayGamesAchievements = {
-                            vm.openPlayGamesAchievements { intent ->
-                                runCatching { playGamesOverlayLauncher.launch(intent) }
+                        onOpenPlayGamesAchievements = if (uiState.playGamesStatus.isConfigured) {
+                            {
+                                vm.openPlayGamesAchievements { intent ->
+                                    runCatching { playGamesOverlayLauncher.launch(intent) }
+                                }
                             }
-                        },
+                        } else null,
                         onBack = { nav.popBackStack() }
                     )
                 }
                 composable("stats") {
                     StatsAnalyticsScreen(
                         uiState = uiState,
-                        onOpenPlayGamesLeaderboards = {
-                            vm.openPlayGamesLeaderboards { intent ->
-                                runCatching { playGamesOverlayLauncher.launch(intent) }
+                        onOpenPlayGamesLeaderboards = if (uiState.playGamesStatus.isConfigured) {
+                            {
+                                vm.openPlayGamesLeaderboards { intent ->
+                                    runCatching { playGamesOverlayLauncher.launch(intent) }
+                                }
                             }
-                        },
+                        } else null,
                         onBack = { nav.popBackStack() }
                     )
                 }
