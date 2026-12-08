@@ -258,7 +258,8 @@ fun MatchScreen(
     }
     val visibleSeatIndex = viewModel.visibleLocalSeatIndex(match)
     val isLocalTurn = viewModel.isLocalHumansTurn(match)
-    val rawSeatRack = match.racks[visibleSeatIndex].orEmpty()
+    val isPrivacyHandoffPending = uiState.handoffSeatName != null
+    val rawSeatRack = if (isPrivacyHandoffPending) emptyList() else match.racks[visibleSeatIndex].orEmpty()
     val appliedBlankState = remember(match.board, rawSeatRack, uiState.draftBlankExchanges, isLocalTurn) {
         if (isLocalTurn && uiState.draftBlankExchanges.isNotEmpty()) {
             MatchEngine.applyBlankExchanges(match.board, rawSeatRack, uiState.draftBlankExchanges)
@@ -1945,23 +1946,67 @@ fun MatchScreen(
         )
     }
 
-    // Pass-and-Play Privacy Handoff Overlay
+    // Pass-and-Play Privacy Handoff Cover (opaque full-screen cover hides board & rack while clock stays paused)
     uiState.handoffSeatName?.let { nextName ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(tr(R.string.match_handoff_title, nextName)) },
-            text = { Text(tr(R.string.match_handoff_body, nextName)) },
-            confirmButton = {
-                Button(
-                    onClick = { viewModel.dismissHandoffScreen() },
-                    modifier = Modifier.defaultMinSize(minWidth = 120.dp, minHeight = 52.dp)
-                ) { Text(tr(R.string.match_handoff_ready)) }
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("match_handoff_cover")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ElevatedCard(
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.match_handoff_title, nextName),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = tr(R.string.match_handoff_body, nextName),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        )
+                        Button(
+                            onClick = { viewModel.dismissHandoffScreen() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 120.dp, minHeight = 56.dp)
+                                .testTag("match_handoff_ready_btn")
+                        ) {
+                            Text(
+                                text = tr(R.string.match_handoff_ready),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 
-    // Mid-game Fair Tile Bag & Turn History Dialog (Issue #7)
-    if (showBagHistoryDialog) {
+    // Mid-game Fair Tile Bag & Turn History Dialog (Issue #7) — suppressed during Pass-and-Play privacy handoff
+    if (showBagHistoryDialog && !isPrivacyHandoffPending) {
         BagAndHistoryDialog(
             match = match,
             viewerSeatIndex = visibleSeatIndex,
@@ -1970,7 +2015,7 @@ fun MatchScreen(
     }
 
     // Pre-Submit Score Breakdown Dialog (opened by tapping the floating +pts score pill)
-    if (showDraftBreakdownDialog) {
+    if (showDraftBreakdownDialog && !isPrivacyHandoffPending) {
         val validPreview = uiState.livePreview as? MatchEngine.MovePreviewResult.Valid
         if (validPreview != null && uiState.draftPlacements.isNotEmpty()) {
             val draftTilesByCoord = remember(uiState.draftPlacements) {

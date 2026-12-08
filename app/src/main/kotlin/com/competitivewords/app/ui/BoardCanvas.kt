@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -410,6 +411,13 @@ internal fun InteractiveBoardCanvas(
     stealableBlankCoords: Set<Coord> = emptySet(),
     mysteryBonusSquares: Boolean = false,
     heatmapScores: Map<Coord, Int> = emptyMap(),
+    decayActive: Boolean = false,
+    decaySecondsRemaining: Int = 0,
+    decayGraceSecondsRemaining: Int = 0,
+    decayResetSeconds: Int = 30,
+    decayDangerRingCoords: Set<Coord> = emptySet(),
+    decayedBlockedCoords: Set<Coord> = emptySet(),
+    decayPulse: Float = 0f,
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
     onTapSquare: (Coord) -> Unit,
     onDoubleTapSquare: ((Coord) -> Unit)? = null
@@ -546,13 +554,96 @@ internal fun InteractiveBoardCanvas(
                     topLeft = Offset(left + 0.5f, top + 0.5f),
                     size = Size(cell - 1f, cell - 1f)
                 )
-                // Beveled diagonal hatch for impassable obstacle squares
+                // Beveled diagonal hatch for impassable obstacle squares; charred cracked rubble for decayed squares
                 if (bonus == BonusSquareType.BLOCKED && cell >= 10f) {
-                    val hatchColor = Color(0xFFFFFFFF).copy(alpha = alpha * 0.16f)
-                    val hatchW = maxOf(1.2f, cell * 0.045f)
-                    drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.18f), hatchW)
-                    drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.45f), Offset(left + cell * 0.45f, top + cell * 0.18f), hatchW)
-                    drawLine(hatchColor, Offset(left + cell * 0.55f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.55f), hatchW)
+                    val isDecayedRubble = !isGhost && coord in decayedBlockedCoords
+                    if (isDecayedRubble) {
+                        // Deep charred obsidian-ash rubble fill + fracture cracks + ember edge
+                        drawRect(
+                            color = Color(0xFF1E1722).copy(alpha = alpha),
+                            topLeft = Offset(left + 0.5f, top + 0.5f),
+                            size = Size(cell - 1f, cell - 1f)
+                        )
+                        drawRect(
+                            color = Color(0xFF3A2429).copy(alpha = alpha * 0.9f),
+                            topLeft = Offset(left + cell * 0.10f, top + cell * 0.10f),
+                            size = Size(cell * 0.80f, cell * 0.80f)
+                        )
+                        val crackW = maxOf(1.3f, cell * 0.048f)
+                        val crackDark = Color(0xFF0B080D).copy(alpha = alpha * 0.85f)
+                        val emberColor = Color(0xFFFF6E40).copy(alpha = alpha * 0.42f)
+                        // Jagged rubble fracture lines
+                        drawLine(crackDark, Offset(left + cell * 0.12f, top + cell * 0.24f), Offset(left + cell * 0.48f, top + cell * 0.52f), crackW)
+                        drawLine(crackDark, Offset(left + cell * 0.48f, top + cell * 0.52f), Offset(left + cell * 0.86f, top + cell * 0.34f), crackW)
+                        drawLine(crackDark, Offset(left + cell * 0.48f, top + cell * 0.52f), Offset(left + cell * 0.34f, top + cell * 0.88f), crackW)
+                        drawLine(emberColor, Offset(left + cell * 0.14f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.14f), maxOf(1f, cell * 0.032f))
+                        drawRect(
+                            color = Color(0xFF5D2A2C).copy(alpha = alpha * 0.72f),
+                            topLeft = Offset(left + 1.5f, top + 1.5f),
+                            size = Size(cell - 3f, cell - 3f),
+                            style = Stroke(width = maxOf(1.2f, cell * 0.04f))
+                        )
+                    } else {
+                        val hatchColor = Color(0xFFFFFFFF).copy(alpha = alpha * 0.16f)
+                        val hatchW = maxOf(1.2f, cell * 0.045f)
+                        drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.18f), hatchW)
+                        drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.45f), Offset(left + cell * 0.45f, top + cell * 0.18f), hatchW)
+                        drawLine(hatchColor, Offset(left + cell * 0.55f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.55f), hatchW)
+                    }
+                }
+
+                // Endangered outer ring base tint & crumbling cracks (Hard Mode Decay)
+                val isEndangeredCell = !isGhost && decayActive && coord in decayDangerRingCoords
+                if (isEndangeredCell) {
+                    val urgency = when {
+                        decaySecondsRemaining <= 10 -> 1f
+                        decaySecondsRemaining <= 20 -> 0.65f
+                        else -> 0.32f
+                    }
+                    val pulseBoost = decayPulse * (0.22f + urgency * 0.25f)
+                    val dangerColor = when {
+                        decaySecondsRemaining <= 10 -> Color(0xFFFF1744)
+                        decaySecondsRemaining <= 20 -> Color(0xFFFF5722)
+                        else -> Color(0xFFFF9100)
+                    }
+                    // Warm danger wash over endangered empty/bonus squares
+                    drawRect(
+                        color = dangerColor.copy(alpha = (0.14f + urgency * 0.18f + pulseBoost * 0.55f).coerceIn(0.10f, 0.54f)),
+                        topLeft = Offset(left + 0.5f, top + 0.5f),
+                        size = Size(cell - 1f, cell - 1f)
+                    )
+                    // Subtle diagonal hazard corner slashes + fracture cracks as timer drops
+                    if (cell >= 14f) {
+                        val crackAlpha = (0.28f + urgency * 0.42f + pulseBoost * 0.3f).coerceIn(0.20f, 0.92f)
+                        val crackStroke = maxOf(1.2f, cell * 0.045f)
+                        drawLine(
+                            color = dangerColor.copy(alpha = crackAlpha),
+                            start = Offset(left + cell * 0.08f, top + cell * 0.24f),
+                            end = Offset(left + cell * 0.24f, top + cell * 0.08f),
+                            strokeWidth = crackStroke
+                        )
+                        drawLine(
+                            color = dangerColor.copy(alpha = crackAlpha),
+                            start = Offset(left + cell * 0.76f, top + cell * 0.92f),
+                            end = Offset(left + cell * 0.92f, top + cell * 0.76f),
+                            strokeWidth = crackStroke
+                        )
+                        if (decaySecondsRemaining <= 18) {
+                            // Fracturing corner fissure creeping inward
+                            drawLine(
+                                color = Color(0xFF4A0A0A).copy(alpha = crackAlpha * 0.85f),
+                                start = Offset(left + cell * 0.04f, top + cell * 0.04f),
+                                end = Offset(left + cell * 0.26f, top + cell * 0.30f),
+                                strokeWidth = maxOf(1.3f, cell * 0.042f)
+                            )
+                            drawLine(
+                                color = Color(0xFF4A0A0A).copy(alpha = crackAlpha * 0.85f),
+                                start = Offset(left + cell * 0.96f, top + cell * 0.96f),
+                                end = Offset(left + cell * 0.72f, top + cell * 0.70f),
+                                strokeWidth = maxOf(1.3f, cell * 0.042f)
+                            )
+                        }
+                    }
                 }
 
                 // Stage 1 Hint Coach: golden anchor highlight + direction cue (without spoiling the word)
@@ -794,6 +885,33 @@ internal fun InteractiveBoardCanvas(
                     }
                 }
 
+                // Endangered tile overlay: clearly flag placed/draft tiles sitting on the decaying outer ring
+                if (isEndangeredCell && symbol != null) {
+                    val urgent = decaySecondsRemaining <= 12
+                    val tileWarnColor = if (urgent) Color(0xFFFF1744) else Color(0xFFFF6D00)
+                    val warnAlpha = (0.68f + decayPulse * 0.32f).coerceIn(0.55f, 1f)
+                    drawRect(
+                        color = tileWarnColor.copy(alpha = if (urgent) 0.20f + decayPulse * 0.14f else 0.11f),
+                        topLeft = Offset(left + 1.5f, top + 1.5f),
+                        size = Size(cell - 3f, cell - 3f)
+                    )
+                    drawRect(
+                        color = tileWarnColor.copy(alpha = warnAlpha),
+                        topLeft = Offset(left + 2f, top + 2f),
+                        size = Size(cell - 4f, cell - 4f),
+                        style = Stroke(width = maxOf(2.2f, cell * 0.07f))
+                    )
+                    if (cell >= 22f) {
+                        val pipR = cell * 0.14f
+                        val pipCenter = Offset(left + pipR * 1.15f, top + pipR * 1.15f)
+                        drawCircle(color = tileWarnColor, radius = pipR, center = pipCenter)
+                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.textSize = pipR * 1.45f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText("!", pipCenter.x, pipCenter.y + pipR * 0.48f, textPaint)
+                    }
+                }
+
                 // Optional Post-Game Scoring Heatmap Overlay
                 if (!isGhost && heatmapScores.isNotEmpty()) {
                     val heatVal = heatmapScores[coord] ?: 0
@@ -840,6 +958,114 @@ internal fun InteractiveBoardCanvas(
         if (board.topology.wrapVertical) {
             drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop), Offset(boardLeft + boardW, boardTop), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
             drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop + boardH), Offset(boardLeft + boardW, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
+        }
+
+        // Pass 2b: Hard Mode Decay perimeter danger frame + draining fuse bar directly on the active board rim
+        if (decayActive && decayDangerRingCoords.isNotEmpty()) {
+            var minX = Int.MAX_VALUE
+            var maxX = Int.MIN_VALUE
+            var minY = Int.MAX_VALUE
+            var maxY = Int.MIN_VALUE
+            for (c in decayDangerRingCoords) {
+                if (c.x < minX) minX = c.x
+                if (c.x > maxX) maxX = c.x
+                if (c.y < minY) minY = c.y
+                if (c.y > maxY) maxY = c.y
+            }
+            if (minX <= maxX && minY <= maxY) {
+                val rLeft = originX + (minX + ghostMarginX) * cell
+                val rTop = originY + (minY + ghostMarginY) * cell
+                val rW = (maxX - minX + 1) * cell
+                val rH = (maxY - minY + 1) * cell
+                val urgent = decaySecondsRemaining <= 12
+                val rimColor = when {
+                    decaySecondsRemaining <= 10 -> Color(0xFFFF1744)
+                    decaySecondsRemaining <= 20 -> Color(0xFFFF5722)
+                    else -> Color(0xFFFF9100)
+                }
+                val frameStroke = maxOf(3.5f, cell * 0.085f)
+                val decayDash = PathEffect.dashPathEffect(floatArrayOf(maxOf(10f, cell * 0.24f), maxOf(6f, cell * 0.14f)), 0f)
+
+                // Dark contrast backing + pulsing dashed danger border along the outer rim of the active ring
+                drawRect(
+                    color = Color(0xFF1A0707).copy(alpha = 0.72f),
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW, rH),
+                    style = Stroke(width = frameStroke * 1.35f)
+                )
+                drawRect(
+                    color = rimColor.copy(alpha = (0.72f + decayPulse * 0.28f).coerceIn(0.65f, 1f)),
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW, rH),
+                    style = Stroke(width = frameStroke, pathEffect = decayDash)
+                )
+
+                // Inner dotted line separating the doomed outer ring from the safe inner sanctuary
+                if (maxX - minX >= 2 && maxY - minY >= 2) {
+                    val innerDash = PathEffect.dashPathEffect(floatArrayOf(maxOf(6f, cell * 0.14f), maxOf(6f, cell * 0.14f)), 0f)
+                    drawRect(
+                        color = rimColor.copy(alpha = 0.62f + decayPulse * 0.25f),
+                        topLeft = Offset(rLeft + cell, rTop + cell),
+                        size = Size(rW - cell * 2f, rH - cell * 2f),
+                        style = Stroke(width = maxOf(2f, cell * 0.048f), pathEffect = innerDash)
+                    )
+                }
+
+                // Live burning fuse progress bar draining along the top edge of the active ring
+                val fuseFraction = (decaySecondsRemaining.toFloat() / decayResetSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                val fuseH = maxOf(4.5f, cell * 0.10f)
+                drawRect(
+                    color = Color(0xFF2B0909).copy(alpha = 0.85f),
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW, fuseH)
+                )
+                drawRect(
+                    color = rimColor,
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW * fuseFraction, fuseH)
+                )
+
+                // Compact live on-board countdown badge centered on the top rim of the active ring
+                if (cell >= 16f && rW >= 96f) {
+                    val inGrace = decayGraceSecondsRemaining > 0
+                    val pillH = maxOf(18f, minOf(cell * 0.42f, 28f))
+                    val pillText = when {
+                        inGrace -> "⏸ GRACE ${decayGraceSecondsRemaining}s"
+                        urgent -> "⚠ DECAY ${decaySecondsRemaining}s"
+                        else -> "DECAY ${decaySecondsRemaining}s"
+                    }
+                    textPaint.textSize = pillH * 0.64f
+                    textPaint.isFakeBoldText = true
+                    val textW = textPaint.measureText(pillText)
+                    val pillW = (textW + pillH * 0.9f).coerceAtMost(rW - 8f)
+                    val pillLeft = rLeft + (rW - pillW) / 2f
+                    val pillTop = rTop + fuseH + 2f
+                    drawRoundRect(
+                        color = when {
+                            inGrace -> Color(0xFF006064).copy(alpha = 0.94f)
+                            urgent -> Color(0xFFD50000)
+                            else -> Color(0xFF2B1208).copy(alpha = 0.90f)
+                        },
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                    )
+                    drawRoundRect(
+                        color = if (inGrace) Color(0xFF4DD0E1) else rimColor,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+                        style = Stroke(width = 1.8f)
+                    )
+                    textPaint.color = android.graphics.Color.WHITE
+                    drawContext.canvas.nativeCanvas.drawText(
+                        pillText,
+                        pillLeft + pillW / 2f,
+                        pillTop + pillH * 0.72f,
+                        textPaint
+                    )
+                }
+            }
         }
 
         // Pass 3 (Topmost Overlay): Unmistakable High-Visibility Selected Square Spotlight

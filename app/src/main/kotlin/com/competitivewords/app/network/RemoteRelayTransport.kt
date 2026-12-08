@@ -31,8 +31,12 @@ data class NetworkSettings(
     val turnUrl: String = "",
     val turnUsername: String = "",
     val turnCredential: String = "",
-    val autoImportMessageTurns: Boolean = false
+    val autoImportMessageTurns: Boolean = false,
+    val useWebRedirectLinks: Boolean = false
 ) {
+    fun shareLinkFormat(): com.competitivewords.core.util.ShareLinkFormat =
+        com.competitivewords.core.util.ShareLinkFormat.fromUseWebRedirect(useWebRedirectLinks)
+
     companion object {
         /**
          * Returns true if [rawUrl] uses plaintext `ws://` or `http://` targeting a non-loopback
@@ -121,14 +125,19 @@ class RemoteRelayTransport(
     private val seenRelayMsgIds = ConcurrentHashMap<String, LinkedHashSet<Int>>()
     private val minSeenRelayMsgId = ConcurrentHashMap<String, Int>()
     private val pendingOutbound = ConcurrentHashMap<String, ConcurrentLinkedQueue<ByteArray>>()
+    private val peerChannelLocks = ConcurrentHashMap<String, Any>()
     private val inboundChunkBuffers = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
     private val nextMsgId = AtomicInteger(1)
 
     @Volatile private var relaySocket: WebSocket? = null
+    @Volatile private var activeRoomCode: String? = null
+    @Volatile private var hostReconnectToken: String? = null
     @Volatile private var serverSupportsRelayType: Boolean = false
     @Volatile private var msgListener: ((String, PeerMessage) -> Unit)? = null
     @Volatile private var connListener: ((String, Boolean) -> Unit)? = null
     private val closed = AtomicBoolean(false)
+
+    private fun peerLock(peerId: String): Any = peerChannelLocks.computeIfAbsent(peerId) { Any() }
 
     private val directLink = DirectPeerLink(
         localPeerId = localPeerId,
@@ -149,6 +158,8 @@ class RemoteRelayTransport(
         onRoomCreated: (roomCode: String) -> Unit,
         onError: (String) -> Unit
     ) {
+        activeRoomCode = null
+        hostReconnectToken = null
         connectRelay(
             onOpen = { ws ->
                 ws.send(JSONObject().apply {
@@ -166,12 +177,20 @@ class RemoteRelayTransport(
         onJoined: (roomCode: String, existingPeers: List<String>) -> Unit,
         onError: (String) -> Unit
     ) {
+        val normalizedRoom = roomCode.trim().uppercase()
+        val tokenForRoom = if (activeRoomCode == normalizedRoom) hostReconnectToken else null
+        if (tokenForRoom == null) {
+            hostReconnectToken = null
+        }
         connectRelay(
             onOpen = { ws ->
                 ws.send(JSONObject().apply {
                     put("type", "join_room")
-                    put("room", roomCode.trim().uppercase())
+                    put("room", normalizedRoom)
                     put("peerId", localPeerId)
+                    if (!tokenForRoom.isNullOrBlank()) {
+                        put("hostToken", tokenForRoom)
+                    }
                 }.toString())
             },
             onRoomReady = { code, peers ->
@@ -236,6 +255,13 @@ class RemoteRelayTransport(
                             }
                         }
                         val code = json.getString("room")
+                        activeRoomCode = code
+                        if (json.optString("type") == "room_created") {
+                            val token = json.optString("hostToken", "").trim()
+                            if (token.isNotEmpty()) {
+                                hostReconnectToken = token
+                            }
+                        }
                         val peersArr = json.optJSONArray("peers")
                         val peers = buildList {
                             if (peersArr != null) {
@@ -347,16 +373,24 @@ class RemoteRelayTransport(
                     )
                 }.getOrNull() ?: return
 
-                if (relayPeerKeys.putIfAbsent(fromPeerId, sharedKey) != null) return
-                peerSafetyCodes[fromPeerId] = PeerChannelCrypto.computeSafetyCode(
-                    localPubKeyEncoded = keyState.pubEncoded,
-                    remotePubKeyEncoded = remotePub,
-                    peerIdA = localPeerId,
-                    peerIdB = fromPeerId
-                )
-                if (peerAuthenticated) {
-                    authenticatedRelayPeers.add(fromPeerId)
+                val installed = synchronized(peerLock(fromPeerId)) {
+                    if (relayPeerKeys.putIfAbsent(fromPeerId, sharedKey) != null) {
+                        false
+                    } else {
+                        peerSafetyCodes[fromPeerId] = PeerChannelCrypto.computeSafetyCode(
+                            localPubKeyEncoded = keyState.pubEncoded,
+                            remotePubKeyEncoded = remotePub,
+                            peerIdA = localPeerId,
+                            peerIdB = fromPeerId
+                        )
+                        if (peerAuthenticated) {
+                            authenticatedRelayPeers.add(fromPeerId)
+                        }
+                        flushPendingOutboundLocked(fromPeerId, sharedKey)
+                        true
+                    }
                 }
+                if (!installed) return
                 // Reply with our own public key if we haven't already sent it to this peer
                 if (sentKxToPeers.add(fromPeerId)) {
                     initiateKeyExchange(fromPeerId)
@@ -364,7 +398,6 @@ class RemoteRelayTransport(
                 if (relayConnectedPeers.add(fromPeerId)) {
                     connListener?.invoke(fromPeerId, true)
                 }
-                flushPendingOutbound(fromPeerId, sharedKey)
             }
 
             "d" -> {
@@ -446,19 +479,21 @@ class RemoteRelayTransport(
     }
 
     private fun cleanupPeerState(peerId: String) {
-        relayPeerKeys.remove(peerId)
+        synchronized(peerLock(peerId)) {
+            relayPeerKeys.remove(peerId)
+            pendingOutbound.remove(peerId)
+        }
         sentKxToPeers.remove(peerId)
         peerSafetyCodes.remove(peerId)
         authenticatedRelayPeers.remove(peerId)
         seenRelayMsgIds.remove(peerId)
         minSeenRelayMsgId.remove(peerId)
-        pendingOutbound.remove(peerId)
         val prefix = "$peerId:"
         inboundChunkBuffers.keys.removeIf { it.startsWith(prefix) }
     }
 
-    private fun flushPendingOutbound(targetPeerId: String, key: SecretKey) {
-        val queue = pendingOutbound[targetPeerId] ?: return
+    private fun flushPendingOutboundLocked(targetPeerId: String, key: SecretKey) {
+        val queue = pendingOutbound.remove(targetPeerId) ?: return
         while (true) {
             val raw = queue.poll() ?: break
             sendEncryptedRelayBytes(targetPeerId, key, raw)
@@ -507,6 +542,7 @@ class RemoteRelayTransport(
         seenRelayMsgIds.clear()
         minSeenRelayMsgId.clear()
         pendingOutbound.clear()
+        peerChannelLocks.clear()
         inboundChunkBuffers.clear()
         for (peer in peers) {
             connListener?.invoke(peer, false)
@@ -540,16 +576,18 @@ class RemoteRelayTransport(
         val raw = WireCodec.encode(message)
         if (directLink.sendToPeer(targetPeerId, raw)) return
 
-        val key = relayPeerKeys[targetPeerId]
-        if (key != null) {
-            sendEncryptedRelayBytes(targetPeerId, key, raw)
-        } else if (relaySocket != null) {
-            val queue = pendingOutbound[targetPeerId] ?: run {
-                if (pendingOutbound.size >= MAX_PENDING_OUTBOUND_PEERS) return
-                pendingOutbound.computeIfAbsent(targetPeerId) { ConcurrentLinkedQueue() }
-            }
-            if (queue.size < MAX_PENDING_OUTBOUND_PER_PEER) {
-                queue.add(raw)
+        synchronized(peerLock(targetPeerId)) {
+            val key = relayPeerKeys[targetPeerId]
+            if (key != null) {
+                sendEncryptedRelayBytes(targetPeerId, key, raw)
+            } else if (relaySocket != null) {
+                val queue = pendingOutbound[targetPeerId] ?: run {
+                    if (pendingOutbound.size >= MAX_PENDING_OUTBOUND_PEERS) return
+                    pendingOutbound.computeIfAbsent(targetPeerId) { ConcurrentLinkedQueue() }
+                }
+                if (queue.size < MAX_PENDING_OUTBOUND_PER_PEER) {
+                    queue.add(raw)
+                }
             }
         }
     }
@@ -563,8 +601,10 @@ class RemoteRelayTransport(
         }
         for (peerId in relayConnectedPeers) {
             if (peerId !in directPeers) {
-                val key = relayPeerKeys[peerId] ?: continue
-                sendEncryptedRelayBytes(peerId, key, raw)
+                synchronized(peerLock(peerId)) {
+                    val key = relayPeerKeys[peerId] ?: continue
+                    sendEncryptedRelayBytes(peerId, key, raw)
+                }
             }
         }
     }
@@ -584,13 +624,17 @@ class RemoteRelayTransport(
         if (!closed.compareAndSet(false, true)) return
         relaySocket?.close(1000, "closed")
         relaySocket = null
+        activeRoomCode = null
+        hostReconnectToken = null
         relayConnectedPeers.clear()
         relayPeerKeys.clear()
         sentKxToPeers.clear()
         peerSafetyCodes.clear()
         authenticatedRelayPeers.clear()
         seenRelayMsgIds.clear()
+        minSeenRelayMsgId.clear()
         pendingOutbound.clear()
+        peerChannelLocks.clear()
         inboundChunkBuffers.clear()
         directLink.closeAll()
     }

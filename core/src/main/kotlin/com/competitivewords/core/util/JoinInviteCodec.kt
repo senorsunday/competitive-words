@@ -16,6 +16,7 @@ object JoinInviteCodec {
 
     const val PREFIX = "CWJ2:"
     const val DEEP_LINK_PREFIX = "competitivewords://join?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/join/?data="
     private val TOKEN_REGEX = Regex("""CWJ2:[A-Za-z0-9_-]{6,}""")
 
     enum class JoinChannel {
@@ -43,7 +44,10 @@ object JoinInviteCodec {
         val sessionId: String = ""
     )
 
-    fun buildDeepLink(code: String): String = "$DEEP_LINK_PREFIX${code.trim()}"
+    fun buildDeepLink(
+        code: String,
+        format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
+    ): String = ShareLinkFormat.buildLink("join", code, format)
 
     fun extractCode(raw: String): String? = TOKEN_REGEX.find(raw)?.value
 

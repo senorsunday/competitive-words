@@ -1,0 +1,308 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.engine.FreeForAllEngine
+import com.competitivewords.core.engine.FreeForAllEngine.BotPhase
+import com.competitivewords.core.engine.FreeForAllEngine.EventKind
+import com.competitivewords.core.engine.GrowingBoardEngine
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.lexicon.LexiconLoader
+import com.competitivewords.core.model.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * Verifies real-time Free-for-All (No Turns) mechanics and critical AI balance guarantees:
+ * 1. Bot play delay strictly scales with word length, tiles placed, AI skill tier, and bot count.
+ * 2. Spot-taken reconsideration delay scales with canceled plan complexity & directness.
+ * 3. When a human takes a bot's planned spot (or invalidates its cross-word), the bot immediately
+ *    drops its plan, enters RECONSIDERING, and waits extra time before scanning again.
+ * 4. True turnless simultaneous play: human can play back-to-back words without waiting for bots,
+ *    bots commit plays on their own clocks, and MatchReplay reconstructs the full history.
+ * 5. Optional Growing Board Free-for-All expands smoothly and shifts bots' planned coords (+1, +1).
+ */
+class FreeForAllEngineTest {
+
+    private fun loadTestLexicon(): CompositeLexicon {
+        val candidates = listOf(
+            File("app/src/main/assets/lexicons/en-open.lex"),
+            File("../app/src/main/assets/lexicons/en-open.lex")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+        val single = if (file != null) {
+            val rawBytes = file.readBytes()
+            val isGzip = rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()
+            val stream = if (isGzip) java.util.zip.GZIPInputStream(rawBytes.inputStream()) else rawBytes.inputStream()
+            stream.use { s -> LexiconLoader.loadFromStream("en-ffa", "en", "English Open", s) }
+        } else {
+            val fallback = listOf(
+                "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "BE", "DO", "GO", "NO", "SO", "UP", "WE",
+                "CAT", "DOG", "BAT", "RAT", "HAT", "MAT", "SAT", "PAT", "TAP", "TOP", "POT", "COT", "DOT",
+                "CAR", "BAR", "TAR", "FAR", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA", "SEA", "SET", "NET",
+                "TEN", "PEN", "PAN", "PIN", "TIN", "SIN", "WIN", "RUN", "SUN", "FUN", "TON", "OAT", "OATS",
+                "CATS", "BATS", "RATS", "HATS", "MATS", "PATS", "TAPS", "TOPS", "POTS", "COTS", "DOTS",
+                "STAR", "RATE", "TARE", "TEAR", "CART", "PART", "TRAP", "ART", "ARTS", "TONE", "NOTE",
+                "STONE", "STONES", "WATER", "LATER", "RATED", "TRADE", "GREAT", "SLATE", "STALE", "STEAL"
+            )
+            LexiconLoader.loadFromStream("en-ffa", "en", "English Test", fallback.joinToString("\n").byteInputStream())
+        }
+        return CompositeLexicon(lexicons = listOf(single), splitDigraphs = false)
+    }
+
+    @Test
+    fun playDelayScalesStrictlyWithWordLengthTilesPlacedTierAndBotCount() {
+        for (tier in listOf(1, 6, 12)) {
+            val d2 = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 2, tilesPlaced = 2, botCount = 1, applyJitter = false)
+            val d4 = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 4, tilesPlaced = 3, botCount = 1, applyJitter = false)
+            val d6 = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 6, tilesPlaced = 5, botCount = 1, applyJitter = false)
+            val d7 = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 7, tilesPlaced = 7, botCount = 1, applyJitter = false)
+
+            assertTrue("Tier $tier: 4-letter ($d4) must take longer than 2-letter ($d2)", d4 > d2)
+            assertTrue("Tier $tier: 6-letter ($d6) must take longer than 4-letter ($d4)", d6 > d4)
+            assertTrue("Tier $tier: 7-letter bingo ($d7) must take longer than 6-letter ($d6)", d7 > d6)
+            // Long-word extra kicks in cleanly at 6+ letters
+            val d5Same = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 5, tilesPlaced = 5, botCount = 1, applyJitter = false)
+            val d6Same = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 6, tilesPlaced = 5, botCount = 1, applyJitter = false)
+            assertTrue(
+                "6-letter word should include LONG_WORD_EXTRA_PER_LETTER_MS above 5-letter word",
+                (d6Same - d5Same) >= FreeForAllEngine.LONG_WORD_EXTRA_PER_LETTER_MS
+            )
+        }
+
+        // Higher AI tier plays faster than lower AI tier for the same word
+        val lv1 = FreeForAllEngine.computePlayDelayMs(1, wordLength = 5, tilesPlaced = 4, botCount = 1, applyJitter = false)
+        val lv6 = FreeForAllEngine.computePlayDelayMs(6, wordLength = 5, tilesPlaced = 4, botCount = 1, applyJitter = false)
+        val lv12 = FreeForAllEngine.computePlayDelayMs(12, wordLength = 5, tilesPlaced = 4, botCount = 1, applyJitter = false)
+        assertTrue("Lv1 ($lv1) > Lv6 ($lv6) > Lv12 ($lv12)", lv1 > lv6 && lv6 > lv12)
+
+        // Multi-bot pace scaling slows individual bots when 2 or 3 bots play simultaneously
+        val oneBot = FreeForAllEngine.computePlayDelayMs(6, wordLength = 4, tilesPlaced = 3, botCount = 1, applyJitter = false)
+        val twoBots = FreeForAllEngine.computePlayDelayMs(6, wordLength = 4, tilesPlaced = 3, botCount = 2, applyJitter = false)
+        val threeBots = FreeForAllEngine.computePlayDelayMs(6, wordLength = 4, tilesPlaced = 3, botCount = 3, applyJitter = false)
+        assertTrue("1 bot ($oneBot) < 2 bots ($twoBots) < 3 bots ($threeBots)", oneBot < twoBots && twoBots < threeBots)
+    }
+
+    @Test
+    fun reconsiderDelayScalesWithCanceledPlanComplexityDirectnessAndTier() {
+        val directSmall = FreeForAllEngine.computeReconsiderDelayMs(6, plannedTilesCount = 2, directCollision = true, botCount = 1, applyJitter = false)
+        val directLarge = FreeForAllEngine.computeReconsiderDelayMs(6, plannedTilesCount = 6, directCollision = true, botCount = 1, applyJitter = false)
+        val indirectSmall = FreeForAllEngine.computeReconsiderDelayMs(6, plannedTilesCount = 2, directCollision = false, botCount = 1, applyJitter = false)
+        val lv1Direct = FreeForAllEngine.computeReconsiderDelayMs(1, plannedTilesCount = 4, directCollision = true, botCount = 1, applyJitter = false)
+        val lv12Direct = FreeForAllEngine.computeReconsiderDelayMs(12, plannedTilesCount = 4, directCollision = true, botCount = 1, applyJitter = false)
+
+        assertTrue("Larger canceled plan ($directLarge) must add more rethink time than small ($directSmall)", directLarge > directSmall)
+        assertTrue("Direct square collision ($directSmall) hurts more than indirect invalidation ($indirectSmall)", directSmall > indirectSmall)
+        assertTrue("Lv1 ($lv1Direct) rethinks slower than Lv12 ($lv12Direct)", lv1Direct > lv12Direct)
+        assertTrue("Even Lv12 reconsideration enforces a meaningful >= 1.2s pause", lv12Direct >= 1_200L)
+    }
+
+    @Test
+    fun takingBotsPlannedSpotForcesImmediateReconsiderationWithExtraDelay() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(42)
+        var session = FreeForAllEngine.startSession(
+            sessionId = "ffa-reconsider-test",
+            baseRuleset = Ruleset.classic(),
+            humanName = "Tester",
+            botCount = 1,
+            aiTier = 8,
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+        // Give both human and bot clean racks that can play on center (5,5)
+        val humanRack = listOf(
+            Tile(9001, "C", 3), Tile(9002, "A", 1), Tile(9003, "T", 1),
+            Tile(9004, "S", 1), Tile(9005, "E", 1), Tile(9006, "R", 1), Tile(9007, "N", 1)
+        )
+        val botRack = listOf(
+            Tile(9101, "R", 1), Tile(9102, "A", 1), Tile(9103, "T", 1),
+            Tile(9104, "E", 1), Tile(9105, "S", 1), Tile(9106, "T", 1), Tile(9107, "O", 1)
+        )
+        session = session.copy(racks = mapOf(0 to humanRack, 1 to botRack))
+
+        // Tick just enough for Bot 1's initial SCANNING timer to expire and enter PLACING
+        val initialScanMs = session.botStates[1]!!.remainingDelayMs
+        val afterScan = FreeForAllEngine.tick(session, deltaMs = initialScanMs, lexicon = lexicon, rng = rng, aiSearchBudgetMs = 400L)
+        session = afterScan.session
+        val botAfterScan = session.botStates[1]!!
+        assertEquals("Bot should now be in PLACING phase after scanning", BotPhase.PLACING, botAfterScan.phase)
+        assertTrue("Bot must have concrete planned placements covering center (5,5)", botAfterScan.plannedPlacements.any { it.coord == Coord(5, 5) })
+        assertTrue("Bot must wait a word-length-scaled delay >= 1500ms before committing", botAfterScan.remainingDelayMs >= 1_500L)
+
+        // Before the bot finishes placing, the human steals center (5,5) by playing "CAT" across (4,5)-(6,5)!
+        val humanPlay = listOf(
+            TilePlacementInput(Coord(4, 5), 9001),
+            TilePlacementInput(Coord(5, 5), 9002),
+            TilePlacementInput(Coord(6, 5), 9003)
+        )
+        val afterHuman = requireNotNull(
+            FreeForAllEngine.applyHumanPlay(session, humanPlay, lexicon, rng = rng)
+        )
+        val botAfterCollision = afterHuman.session.botStates[1]!!
+        assertTrue("Bot 1 must be reported in botsForcedToReconsider", 1 in afterHuman.botsForcedToReconsider)
+        assertEquals("Bot must immediately switch to RECONSIDERING when its spot is taken", BotPhase.RECONSIDERING, botAfterCollision.phase)
+        assertTrue("Canceled plan placements must be cleared", botAfterCollision.plannedPlacements.isEmpty())
+        assertEquals("Reconsider counter must increment to 1", 1, botAfterCollision.reconsiderCount)
+        assertTrue(
+            "Bot must wait meaningful reconsideration delay (>= 1200ms) before scanning again",
+            botAfterCollision.remainingDelayMs >= 1_200L
+        )
+        assertTrue(
+            "Live event feed should announce BOT_RECONSIDERING",
+            afterHuman.session.recentEvents.any { it.kind == EventKind.BOT_RECONSIDERING && it.seatIndex == 1 }
+        )
+
+        // Ticking 500ms while reconsidering must NOT let the bot place or scan yet!
+        val midRethink = FreeForAllEngine.tick(afterHuman.session, deltaMs = 500L, lexicon = lexicon, rng = rng)
+        assertEquals(BotPhase.RECONSIDERING, midRethink.session.botStates[1]!!.phase)
+        assertTrue(midRethink.botsCommittedPlay.isEmpty())
+    }
+
+    @Test
+    fun humanCanPlayConsecutivelyWithoutTurnsWhileBotsPlaySimultaneouslyAndReplayWorks() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(77)
+        var session = FreeForAllEngine.startSession(
+            sessionId = "ffa-turnless-test",
+            baseRuleset = Ruleset.classic(),
+            humanName = "Speedster",
+            botCount = 2,
+            aiTier = 9,
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+        val humanRack = listOf(
+            Tile(9201, "C", 3), Tile(9202, "A", 1), Tile(9203, "T", 1),
+            Tile(9204, "O", 1), Tile(9205, "T", 1), Tile(9206, "S", 1), Tile(9207, "E", 1)
+        )
+        session = session.copy(racks = session.racks + (0 to humanRack))
+
+        // Play #1 by human: "CAT" horizontally at (4,5)-(6,5)
+        val play1 = requireNotNull(
+            FreeForAllEngine.applyHumanPlay(
+                session,
+                listOf(
+                    TilePlacementInput(Coord(4, 5), 9201),
+                    TilePlacementInput(Coord(5, 5), 9202),
+                    TilePlacementInput(Coord(6, 5), 9203)
+                ),
+                lexicon,
+                rng = rng
+            )
+        )
+        session = play1.session
+        assertEquals(1, session.turnHistory.size)
+        assertEquals(0, session.turnHistory.last().seatIndex)
+
+        // Immediately play #2 by human (no waiting for any bot turn!): "OAT" vertically through 'A' at (5,5)
+        val play2 = requireNotNull(
+            FreeForAllEngine.applyHumanPlay(
+                session,
+                listOf(
+                    TilePlacementInput(Coord(5, 4), 9204),
+                    TilePlacementInput(Coord(5, 6), 9205)
+                ),
+                lexicon,
+                rng = rng
+            )
+        )
+        session = play2.session
+        assertEquals("Human must be able to play back-to-back words without turns", 2, session.turnHistory.size)
+        assertEquals(0, session.turnHistory[0].seatIndex)
+        assertEquals(0, session.turnHistory[1].seatIndex)
+
+        // Now advance real-time simulation in 500ms steps until at least one bot commits a word
+        var botPlayed = false
+        var steps = 0
+        while (!botPlayed && steps < 60 && !session.isFinished) {
+            val tickRes = FreeForAllEngine.tick(session, deltaMs = 500L, lexicon = lexicon, rng = rng, aiSearchBudgetMs = 250L)
+            session = tickRes.session
+            if (tickRes.botsCommittedPlay.isNotEmpty()) botPlayed = true
+            steps++
+        }
+        assertTrue("At least one bot should commit a real-time word within 30s simulated time", botPlayed)
+        assertTrue("Turn history should record both human and bot plays", session.turnHistory.any { it.seatIndex > 0 })
+
+        // Verify full MatchReplay frame reconstruction works cleanly on Free-for-All history
+        val finished = FreeForAllEngine.finishSession(session, "Test complete")
+        val playTurns = finished.turnHistory.filter { it.action is TurnAction.PlayWords }
+        val frames = MatchReplay.buildFrames(
+            finalBoard = finished.board,
+            playRecords = playTurns,
+            seatIndices = finished.seats.map { it.seatIndex }
+        )
+        assertEquals(playTurns.size + 1, frames.size)
+    }
+
+    @Test
+    fun growingBoardFreeForAllExpandsAndShiftsBotPlannedCoords() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(101)
+        var session = FreeForAllEngine.startSession(
+            sessionId = "ffa-growing-test",
+            baseRuleset = Ruleset.classic(),
+            humanName = "Grower",
+            botCount = 1,
+            aiTier = 7,
+            growingBoard = true,
+            rng = rng
+        )
+        assertEquals(5, session.board.width)
+        assertEquals(5, session.board.height)
+
+        // Stage 1 is TILES (refill) and Stage 2 is BOARD_SIZE (5x5 -> 7x7).
+        // Seed score high enough that a single human play crosses Stage 2's threshold!
+        val stage2Thresh = GrowingBoardEngine.effectiveStageThreshold(
+            stage = GrowingBoardEngine.STAGES[2],
+            mode = GrowingBoardEngine.GrowingBoardMode.COOPERATIVE,
+            seatCount = session.seats.size,
+            decayedRingInset = 0,
+            languageScale = session.languageThresholdScale
+        )
+        val humanRack = listOf(
+            Tile(9501, "C", 3), Tile(9502, "A", 1), Tile(9503, "T", 1),
+            Tile(9504, "E", 1), Tile(9505, "R", 1), Tile(9506, "S", 1), Tile(9507, "N", 1)
+        )
+        // Place a fake bot PLACING plan at (0,0) so we can verify coordinate shifting (+1, +1) -> (1, 1)
+        val seededBot = session.botStates[1]!!.copy(
+            phase = BotPhase.PLACING,
+            remainingDelayMs = 4_000L,
+            totalPhaseDelayMs = 4_000L,
+            plannedPlacements = listOf(TilePlacementInput(Coord(0, 0), session.racks[1]!!.first().id)),
+            plannedWordLength = 3
+        )
+        session = session.copy(
+            scores = mapOf(0 to (stage2Thresh - 1), 1 to 0),
+            racks = session.racks + (0 to humanRack),
+            botStates = mapOf(1 to seededBot)
+        )
+
+        val res = requireNotNull(
+            FreeForAllEngine.applyHumanPlay(
+                session,
+                listOf(
+                    TilePlacementInput(Coord(1, 2), 9501),
+                    TilePlacementInput(Coord(2, 2), 9502),
+                    TilePlacementInput(Coord(3, 2), 9503)
+                ),
+                lexicon,
+                rng = rng
+            )
+        )
+        assertTrue("Crossing Stage 2 threshold must expand Growing Board FFA", res.boardExpandedByOneRing)
+        assertEquals(7, res.session.board.width)
+        assertEquals(7, res.session.board.height)
+        assertTrue(
+            "Live event feed should log BOARD_EXPANDED",
+            res.session.recentEvents.any { it.kind == EventKind.BOARD_EXPANDED && it.boardExpandedFrom == 5 && it.boardExpandedTo == 7 }
+        )
+        // Newly occupied human coords must be shifted by (+1, +1) -> (2,3), (3,3), (4,3)
+        assertTrue(Coord(3, 3) in res.newlyOccupiedCoords)
+        assertEquals("A", res.session.board.tileAt(Coord(3, 3))?.tile?.symbol)
+    }
+}

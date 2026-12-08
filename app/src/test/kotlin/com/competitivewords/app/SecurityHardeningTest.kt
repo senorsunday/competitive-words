@@ -14,15 +14,19 @@ import com.competitivewords.app.network.WebActionResult
 import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.network.WebJoinResult
 import com.competitivewords.app.network.WebLobbySnapshot
+import com.competitivewords.app.ui.TurnTransferCoordinator
 import com.competitivewords.core.ai.AiCommentaryMessage
 import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.model.Board
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchState
+import com.competitivewords.core.model.MatchStatus
 import com.competitivewords.core.model.PlayerKind
 import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.model.StartZone
 import com.competitivewords.core.model.TilePlacementInput
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -395,6 +399,174 @@ class SecurityHardeningTest {
         } finally {
             NfcHcePayloadStore.clear()
             NfcHcePayloadStore.clockMs = { System.currentTimeMillis() }
+        }
+    }
+
+    @Test
+    fun turnTransferCoordinatorRejectsStaleReplaysAndEd25519SeatHijacking() {
+        val coordinator = TurnTransferCoordinator()
+        val alice = Ed25519.createProfile("Alice")
+        val bob = Ed25519.createProfile("Bob")
+        val mallory = Ed25519.createProfile("Mallory")
+        val ruleset = Ruleset.classic()
+        val board = Board(
+            width = ruleset.boardWidth,
+            height = ruleset.boardHeight,
+            topology = ruleset.topology,
+            startZone = StartZone.forDimensions(ruleset.boardWidth, ruleset.boardHeight),
+            bonusSquares = emptyMap()
+        )
+        val seats = listOf(
+            PlayerSeat(0, alice.publicKeyHex, alice.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, bob.publicKeyHex, bob.displayName, PlayerKind.HUMAN)
+        )
+        val activeMatch = MatchState(
+            matchId = "match-replay-guard",
+            ruleset = ruleset,
+            board = board,
+            seats = seats,
+            scores = mapOf(0 to 12, 1 to 18),
+            racks = mapOf(0 to emptyList(), 1 to emptyList()),
+            rackCounts = mapOf(0 to 7, 1 to 7),
+            remainingBagCount = 60,
+            activeSeatIndex = 0,
+            turnNumber = 5,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS
+        )
+
+        // 1. Stale turn (turn 4 < 5) and exact replay (turn 5 == 5 while still in progress) must be rejected
+        assertTrue(
+            coordinator.validateIncomingTurnPacket(activeMatch.copy(turnNumber = 4), activeMatch, 5)
+                is TurnTransferCoordinator.TurnImportValidationResult.Rejected
+        )
+        assertTrue(
+            coordinator.validateIncomingTurnPacket(activeMatch.copy(turnNumber = 5), activeMatch, 5)
+                is TurnTransferCoordinator.TurnImportValidationResult.Rejected
+        )
+
+        // 2. Finishing transition on same turn number is allowed
+        assertEquals(
+            TurnTransferCoordinator.TurnImportValidationResult.Accepted,
+            coordinator.validateIncomingTurnPacket(
+                activeMatch.copy(turnNumber = 5, status = MatchStatus.FINISHED),
+                activeMatch,
+                5
+            )
+        )
+
+        // 3. Newer turn with an unauthorized Ed25519 seat swap must be rejected
+        val hijackedSeats = listOf(
+            PlayerSeat(0, alice.publicKeyHex, alice.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, mallory.publicKeyHex, "Mallory", PlayerKind.HUMAN)
+        )
+        assertTrue(
+            coordinator.validateIncomingTurnPacket(
+                activeMatch.copy(turnNumber = 6, seats = hijackedSeats),
+                activeMatch,
+                5
+            ) is TurnTransferCoordinator.TurnImportValidationResult.Rejected
+        )
+
+        // 4. Legitimate newer turn with intact seats is accepted
+        assertEquals(
+            TurnTransferCoordinator.TurnImportValidationResult.Accepted,
+            coordinator.validateIncomingTurnPacket(activeMatch.copy(turnNumber = 6), activeMatch, 5)
+        )
+    }
+
+    @Test
+    fun directPeerLinkDirectionalAadPreventsReflectionAttacks() {
+        val aliceKp = PeerChannelCrypto.generateEphemeralKeyPair()
+        val bobKp = PeerChannelCrypto.generateEphemeralKeyPair()
+        val key = PeerChannelCrypto.deriveSharedAesKey(
+            localPrivateKey = aliceKp.private,
+            remotePublicKeyEncoded = PeerChannelCrypto.encodePublicKey(bobKp),
+            peerIdA = "alice-id",
+            peerIdB = "bob-id"
+        )
+
+        val tcpForward = DirectPeerLink.directTcpAad("alice-id", "bob-id")
+        val tcpReverse = DirectPeerLink.directTcpAad("bob-id", "alice-id")
+        val udpForward = DirectPeerLink.directUdpAad("alice-id", "bob-id")
+        val udpReverse = DirectPeerLink.directUdpAad("bob-id", "alice-id")
+
+        assertFalse(tcpForward.contentEquals(tcpReverse))
+        assertFalse(udpForward.contentEquals(udpReverse))
+        assertFalse(tcpForward.contentEquals(udpForward))
+
+        val payload = "HELLO:alice-id:nonce123".toByteArray(StandardCharsets.UTF_8)
+        val encryptedTcp = PeerChannelCrypto.encrypt(key, payload, tcpForward)
+        assertEquals("HELLO:alice-id:nonce123", PeerChannelCrypto.decrypt(key, encryptedTcp, tcpForward).toString(StandardCharsets.UTF_8))
+
+        // Reflecting Alice's ciphertext back to Alice (which decrypts using bob->alice AAD) must fail AEAD auth
+        var reflectedFailed = false
+        try {
+            PeerChannelCrypto.decrypt(key, encryptedTcp, tcpReverse)
+        } catch (_: Exception) {
+            reflectedFailed = true
+        }
+        assertTrue("Reflected direct TCP ciphertext must fail authentication", reflectedFailed)
+    }
+
+    @Test
+    fun localWebHostLongPollCapLeavesWorkersAvailableForGameplayApi() {
+        val ruleset = Ruleset.classic()
+        val version = AtomicLong(1L)
+        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
+        val bridge = object : WebHostBridge {
+            override fun currentStateVersion(): Long = version.get()
+            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
+            override fun currentMatchState(): MatchState? = null
+            override fun currentAiCommentary(): AiCommentaryMessage? = null
+            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
+                WebJoinResult(true, token = "tok-ok", seatIndex = 1, displayName = displayName)
+            override fun resolveSeatForToken(token: String) = if (token == "tok-ok") 1 to "Guest" else null
+            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                MatchEngine.MovePreviewResult.Invalid("No match")
+            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                WebActionResult(false)
+            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
+            override fun submitBrowserPass(token: String) = WebActionResult(false)
+            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
+            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
+        }
+
+        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
+        val started = CountDownLatch(1)
+        var boundPort = -1
+        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val pollThreads = mutableListOf<Thread>()
+        try {
+            // Flood 18 concurrent long-polls (exceeding MAX_CONCURRENT_LONG_POLLS = 16)
+            val excessReturnedImmediately = CountDownLatch(2)
+            repeat(18) {
+                val t = Thread {
+                    runCatching {
+                        val (status, _, _) = rawHttp(
+                            boundPort,
+                            "GET /api/state?version=1&waitMs=5000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                        )
+                        if (status == 200) excessReturnedImmediately.countDown()
+                    }
+                }.apply { isDaemon = true; start() }
+                pollThreads.add(t)
+            }
+            // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 5 seconds
+            assertTrue(
+                "Excess long-polls beyond cap should return immediately instead of starving workers",
+                excessReturnedImmediately.await(2, TimeUnit.SECONDS)
+            )
+            // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
+            val (infoStatus, _, _) = rawHttp(
+                boundPort,
+                "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+            )
+            assertEquals(200, infoStatus)
+        } finally {
+            server.stop()
+            pollThreads.forEach { it.join(1000) }
         }
     }
 

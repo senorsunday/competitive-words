@@ -15,6 +15,7 @@ import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
 import com.competitivewords.core.protocol.ReliablePeerTransport
 import com.competitivewords.core.util.CompactCompression
+import com.competitivewords.core.util.UhfAcousticModem
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -208,6 +209,52 @@ class CoreSecurityHardeningTest {
         } finally {
             reliable.shutdown()
         }
+    }
+
+    @Test
+    fun uhfStreamDemodulatorClampsLengthPreBoundsMemoryAndExpiresStaleTransfers() {
+        val demod = UhfAcousticModem.StreamDemodulator(UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK)
+
+        // 1. Passing an out-of-bounds length must clamp safely without throwing or allocating huge arrays
+        demod.feed(ShortArray(64), length = Int.MAX_VALUE)
+        assertEquals(0 to 0, demod.chunkProgress)
+
+        // 2. Feed only chunk 0 of a 2-chunk transfer (packetId = 7)
+        val stalePayload = "STALE-PARTIAL-PAYLOAD-".repeat(4).toByteArray(Charsets.UTF_8) // > 48 bytes -> 2 chunks
+        val staleBursts = UhfAcousticModem.modulatePacket(
+            type = UhfAcousticModem.PacketType.TURN_STATE,
+            payload = stalePayload,
+            band = UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+            packetId = 7
+        )
+        assertEquals(2, staleBursts.size)
+        val decodedPackets = mutableListOf<UhfAcousticModem.DecodedPacket>()
+        demod.feed(staleBursts[0], onPacket = { decodedPackets.add(it) })
+        demod.feed(ShortArray(UhfAcousticModem.SYMBOL_SAMPLES * 2), onPacket = { decodedPackets.add(it) })
+        assertEquals(1 to 2, demod.chunkProgress)
+        assertTrue(decodedPackets.isEmpty())
+
+        // 3. Feed >30 seconds of silence -> stale partial transfer must expire
+        val oneSecondSilence = ShortArray(UhfAcousticModem.SAMPLE_RATE)
+        repeat(31) {
+            demod.feed(oneSecondSilence, onPacket = { decodedPackets.add(it) })
+        }
+        assertEquals(0 to 0, demod.chunkProgress)
+
+        // 4. Reusing packetId = 7 for a fresh 2-chunk transfer must assemble cleanly without stale chunk 0 collision
+        val freshPayload = "FRESH-REPLACEMENT-MSG-".repeat(4).toByteArray(Charsets.UTF_8)
+        val freshBursts = UhfAcousticModem.modulatePacket(
+            type = UhfAcousticModem.PacketType.TURN_STATE,
+            payload = freshPayload,
+            band = UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
+            packetId = 7
+        )
+        for (burst in freshBursts) {
+            demod.feed(burst, onPacket = { decodedPackets.add(it) })
+        }
+        demod.feed(ShortArray(UhfAcousticModem.SYMBOL_SAMPLES * 2), onPacket = { decodedPackets.add(it) })
+        assertEquals(1, decodedPackets.size)
+        assertArrayEquals(freshPayload, decodedPackets.single().payload)
     }
 
     private class TestPeerTransport(

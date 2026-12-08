@@ -3,6 +3,7 @@ package com.competitivewords.core
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
 import com.competitivewords.core.engine.GrowingBoardEngine.StageRewardType
+import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.LexiconLoader
@@ -180,32 +181,106 @@ class GrowingBoardBalanceTest {
             decaySecondsRemaining = 1
         )
 
-        // Tick 1 second -> hits 0 -> outer ring decays (7x7 -> 5x5)
+        // Tick 1 second -> hits 0 -> outer ring decays in-place (7x7 playable -> 5x5 playable)
         session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = 1)
-        assertEquals(5, session.sharedSlot().board.width)
+        assertEquals(7, session.sharedSlot().board.width)
+        assertEquals(5, session.sharedSlot().activePlayableSize)
+        assertEquals(1, session.sharedSlot().decayedRingInset)
         assertEquals(1, session.decayRingsLost)
         assertEquals(1, session.voidedTilesCount)
-        assertNotNull(session.lastDecayEvent)
-        assertEquals(1, session.lastDecayEvent!!.fallenTilesCount)
-        // Fallen outer tile MUST NOT return to the tile bag!
+        val decayEvent = requireNotNull(session.lastDecayEvent)
+        assertEquals(1, decayEvent.fallenTilesCount)
+        assertEquals(7, decayEvent.fromSize)
+        assertEquals(5, decayEvent.toSize)
+        assertEquals(GrowingBoardEngine.DECAY_GRACE_SECONDS, session.decayGraceSecondsRemaining)
+        // Fallen outer tile MUST NOT return to the tile bag and MUST be replaced by a BLOCKED tile!
         assertEquals(bagSizeBefore, session.sharedSlot().tileBag.size)
         assertFalse(session.sharedSlot().tileBag.any { it.id == outerTile.id })
-        // Inner tile shifted from (3,3) to (2,2)
-        assertEquals(innerTile, session.sharedSlot().board.placedTiles[Coord(2, 2)]?.tile)
+        assertNull(session.sharedSlot().board.placedTiles[Coord(0, 0)])
+        assertEquals(BonusSquareType.BLOCKED, session.sharedSlot().board.bonusAt(Coord(0, 0)))
+        assertTrue(Coord(0, 0) in session.sharedSlot().decayedTileCoords)
+        // Inner tile stays in place at (3,3)
+        assertEquals(innerTile, session.sharedSlot().board.placedTiles[Coord(3, 3)]?.tile)
 
-        // If the ring later reappears via expansion (5x5 -> 7x7), fallen tile MUST NOT come back!
+        // If the ring later reappears via expansion, empty squares reopen while decayed tile stays BLOCKED!
         val regrown = GrowingBoardEngine.expandBoardRing(session.sharedSlot().board, newStageIndex = 4)
-        assertEquals(7, regrown.width)
-        assertNull("Fallen tile must remain unusable/gone when outer ring reappears", regrown.placedTiles[Coord(0, 0)])
-        assertEquals(innerTile, regrown.placedTiles[Coord(3, 3)]?.tile)
+        assertEquals(9, regrown.width)
+        assertNull("Fallen tile must remain unusable/gone when board expands", regrown.placedTiles[Coord(1, 1)])
+        assertEquals(BonusSquareType.BLOCKED, regrown.bonusAt(Coord(1, 1)))
+        assertEquals(innerTile, regrown.placedTiles[Coord(4, 4)]?.tile)
+    }
+
+    @Test
+    fun hardModeDecayBelowFiveByFiveReplacesOuterRingWithBlockedTilesWithoutCrashing() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-hard-5x5-decay",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            hardModeDecay = true,
+            lexicon = lexicon,
+            rng = Random(99)
+        )
+        assertEquals(5, session.sharedSlot().board.width)
+        assertEquals(5, session.sharedSlot().activePlayableSize)
+
+        // Place a tile on the 5x5 outer edge (0,2) and center (2,2)
+        val edgeTile = Tile(id = 9101, symbol = "Q", points = 10)
+        val centerTile = Tile(id = 9102, symbol = "A", points = 1)
+        val seededBoard = session.sharedSlot().board.copy(
+            placedTiles = mapOf(
+                Coord(0, 2) to PlacedTile(Coord(0, 2), edgeTile, 1),
+                Coord(2, 2) to PlacedTile(Coord(2, 2), centerTile, 1)
+            )
+        )
+        session = session.copy(
+            slots = mapOf(
+                GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = seededBoard)
+            ),
+            decaySecondsRemaining = 1
+        )
+
+        // Decay 1: 5x5 playable -> 3x3 playable center (must NOT crash!)
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = 1)
+        assertEquals(5, session.sharedSlot().board.width)
+        assertEquals(3, session.sharedSlot().activePlayableSize)
+        assertEquals(1, session.sharedSlot().decayedRingInset)
+        assertEquals(1, session.decayRingsLost)
+        assertEquals(1, session.voidedTilesCount)
+        assertNull(session.sharedSlot().board.placedTiles[Coord(0, 2)])
+        assertEquals(BonusSquareType.BLOCKED, session.sharedSlot().board.bonusAt(Coord(0, 2)))
+        assertEquals(BonusSquareType.BLOCKED, session.sharedSlot().board.bonusAt(Coord(4, 4)))
+        assertEquals(centerTile, session.sharedSlot().board.placedTiles[Coord(2, 2)]?.tile)
+        assertEquals(3, session.lastDecayEvent?.toSize)
+        assertFalse(session.lastDecayEvent?.collapsed ?: true)
+        assertEquals(GrowingBoardEngine.DECAY_GRACE_SECONDS, session.decayGraceSecondsRemaining)
+        assertEquals(GrowingBoardEngine.DECAY_RESET_SECONDS, session.decaySecondsRemaining)
+
+        // Post-decay grace pause absorbs DECAY_GRACE_SECONDS before the countdown resumes
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = GrowingBoardEngine.DECAY_GRACE_SECONDS)
+        assertEquals(0, session.decayGraceSecondsRemaining)
+        assertEquals(GrowingBoardEngine.DECAY_RESET_SECONDS, session.decaySecondsRemaining)
+
+        // Decay 2 from 3x3 playable -> collapses cleanly without crashing, replacing remaining tiles with BLOCKED
+        session = session.copy(decaySecondsRemaining = 1)
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = 1)
+        assertTrue(session.isFinished)
+        assertEquals(0, session.sharedSlot().activePlayableSize)
+        assertTrue(session.sharedSlot().board.placedTiles.isEmpty())
+        assertEquals(BonusSquareType.BLOCKED, session.sharedSlot().board.bonusAt(Coord(2, 2)))
+        assertEquals(2, session.voidedTilesCount)
+        assertEquals(true, session.lastDecayEvent?.collapsed)
+        assertEquals(0, session.decayGraceSecondsRemaining)
     }
 
     @Test
     fun cooperativeModeSharesBoardAndTogglesShowAllRacks() {
         val lexicon = loadEnglishLexicon()
         val seats = listOf(
-            PlayerSeat(0, "p1", "Alice", PlayerKind.AI, aiTier = 9),
-            PlayerSeat(1, "p2", "Bob", PlayerKind.AI, aiTier = 9)
+            PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN, aiTier = 9),
+            PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN, aiTier = 9)
         )
         var session = GrowingBoardEngine.startSession(
             sessionId = "gb-coop-test",
@@ -285,4 +360,705 @@ class GrowingBoardBalanceTest {
             assertTrue("Outer ring must be blocked for trailing player", verifiedOuterRingBlockedForSmallerPlayer)
         }
     }
+
+    @Test
+    fun hardModeDecayTimeGainCapsAndDiminishesAtHigherStages() {
+        assertEquals(120, GrowingBoardEngine.MAX_DECAY_SECONDS)
+        assertEquals(25, GrowingBoardEngine.MAX_PLAY_DECAY_GAIN_SECONDS)
+
+        // Stage 0: 1.0 pts/sec, capped at 25s
+        assertEquals(15, GrowingBoardEngine.computePlayDecayTimeGain(score = 15, stageIndex = 0))
+        assertEquals(25, GrowingBoardEngine.computePlayDecayTimeGain(score = 80, stageIndex = 0))
+
+        // Stage 6: 1.35 pts/sec -> 20 pts gives floor(20 / 1.35) = 14s
+        val stage6Gain = GrowingBoardEngine.computePlayDecayTimeGain(score = 20, stageIndex = 6)
+        assertTrue("Stage 6 gain ($stage6Gain) should be lower than Stage 0 (20)", stage6Gain in 10..16)
+
+        // Stage 12: 1.70 pts/sec -> diminishes further while always awarding >= 1s for positive score
+        val stage12Gain = GrowingBoardEngine.computePlayDecayTimeGain(score = 20, stageIndex = 12)
+        assertTrue("Stage 12 gain ($stage12Gain) should be lower than Stage 6 ($stage6Gain)", stage12Gain < stage6Gain)
+        assertEquals(1, GrowingBoardEngine.computePlayDecayTimeGain(score = 1, stageIndex = 30))
+        assertEquals(0, GrowingBoardEngine.computePlayDecayTimeGain(score = 0, stageIndex = 0))
+    }
+
+    @Test
+    fun hardModeEdgeSaveExpansionBonusAndSwapBreatherWorkTogether() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-hard-bonuses",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            hardModeDecay = true,
+            lexicon = lexicon,
+            rng = Random(123)
+        )
+
+        // Swap breather anti-farm: swapping 3+ tiles on first consecutive swap adds +5s; 2nd consecutive swap does NOT
+        session = session.copy(decaySecondsRemaining = 30)
+        val threeTiles = session.activeRack().take(3).map { it.id }
+        session = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 0, threeTiles, lexicon, rng = Random(123))
+        ).first
+        assertEquals(
+            30 + GrowingBoardEngine.SWAP_DECAY_BREATHER_SECONDS,
+            session.decaySecondsRemaining
+        )
+        // Second consecutive swap must not farm another +5s
+        val nextThree = session.activeRack().take(3).map { it.id }
+        session = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 0, nextThree, lexicon, rng = Random(123))
+        ).first
+        assertEquals(
+            30 + GrowingBoardEngine.SWAP_DECAY_BREATHER_SECONDS,
+            session.decaySecondsRemaining
+        )
+
+        // Place a word that touches the outer edge of the 5x5 board (x=0..2, y=2 -> "CAT" spanning center (2,2) to edge (0,2))
+        // and set starting score just below Stage 1 threshold so this play triggers BOARD_SIZE expansion too!
+        val cTile = Tile(id = 8001, symbol = "C", points = 3)
+        val aTile = Tile(id = 8002, symbol = "A", points = 1)
+        val tTile = Tile(id = 8003, symbol = "T", points = 1)
+        val extraTiles = listOf(
+            Tile(id = 8004, symbol = "E", points = 1),
+            Tile(id = 8005, symbol = "R", points = 1),
+            Tile(id = 8006, symbol = "S", points = 1),
+            Tile(id = 8007, symbol = "N", points = 1)
+        )
+        val stage1Threshold = session.effectiveThreshold(GrowingBoardEngine.STAGES[1])
+        session = session.copy(
+            racks = mapOf(0 to listOf(cTile, aTile, tTile) + extraTiles),
+            scores = mapOf(0 to (stage1Threshold - 1)),
+            decaySecondsRemaining = 20,
+            decayGraceSecondsRemaining = 3
+        )
+        val placements = listOf(
+            TilePlacementInput(Coord(0, 2), cTile.id),
+            TilePlacementInput(Coord(1, 2), aTile.id),
+            TilePlacementInput(Coord(2, 2), tTile.id)
+        )
+        val preview = GrowingBoardEngine.previewPlay(session, 0, placements, lexicon)
+        assertTrue("Expected CAT on row 2 touching edge to be valid, got $preview", preview is MatchEngine.MovePreviewResult.Valid)
+        val validPreview = preview as MatchEngine.MovePreviewResult.Valid
+
+        val afterPlay = requireNotNull(
+            GrowingBoardEngine.applyPlay(session, 0, placements, lexicon, rng = Random(123))
+        ).first
+        val bonus = requireNotNull(afterPlay.lastPlayBonus)
+        assertEquals(GrowingBoardEngine.EDGE_SAVE_SCORE_BONUS, bonus.edgeSaveScore)
+        assertEquals(GrowingBoardEngine.EDGE_SAVE_DECAY_BONUS_SECONDS, bonus.edgeSaveSeconds)
+        assertEquals(GrowingBoardEngine.BOARD_EXPANSION_DECAY_BONUS_SECONDS, bonus.expansionBonusSeconds)
+        assertEquals("Playing a word clears active decay grace pause", 0, afterPlay.decayGraceSecondsRemaining)
+        assertEquals("Board should have expanded from 5x5 to 7x7", 7, afterPlay.sharedSlot().board.width)
+
+        val expectedScoreDelta = validPreview.totalScore
+        assertEquals((stage1Threshold - 1) + expectedScoreDelta, afterPlay.scores[0])
+        val expectedTimeGain = GrowingBoardEngine.computePlayDecayTimeGain(expectedScoreDelta, stageIndex = 0) +
+            GrowingBoardEngine.EDGE_SAVE_DECAY_BONUS_SECONDS +
+            GrowingBoardEngine.BOARD_EXPANSION_DECAY_BONUS_SECONDS
+        assertEquals(
+            (20 + expectedTimeGain).coerceAtMost(GrowingBoardEngine.MAX_DECAY_SECONDS),
+            afterPlay.decaySecondsRemaining
+        )
+    }
+
+    @Test
+    fun openingRacksGuaranteeVowelAndConsonantBalance() {
+        val lexicon = loadEnglishLexicon()
+        val vowels = setOf("A", "E", "I", "O", "U")
+        val seats = listOf(
+            PlayerSeat(0, "p1", "One", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Two", PlayerKind.HUMAN)
+        )
+        for (seed in 1..20) {
+            val session = GrowingBoardEngine.startSession(
+                sessionId = "gb-rack-$seed",
+                mode = GrowingBoardMode.COOPERATIVE,
+                baseRuleset = Ruleset.classic(),
+                seats = seats,
+                lexicon = lexicon,
+                rng = Random(seed * 997)
+            )
+            for (seat in seats) {
+                val rack = session.racks[seat.seatIndex].orEmpty()
+                assertEquals(7, rack.size)
+                val vowelCount = rack.count { it.isBlank || it.symbol.uppercase() in vowels }
+                val consonantCount = rack.count { it.isBlank || it.symbol.uppercase() !in vowels }
+                assertTrue("Seed $seed seat ${seat.seatIndex} must have >=2 vowels, got $vowelCount ($rack)", vowelCount >= 2)
+                assertTrue("Seed $seed seat ${seat.seatIndex} must have >=2 consonants, got $consonantCount ($rack)", consonantCount >= 2)
+            }
+        }
+    }
+
+    @Test
+    fun cooperativeScalesThresholdsAndRefillsByTeamSize() {
+        val stage1 = GrowingBoardEngine.STAGES[1] // BOARD_SIZE
+        val stage2 = GrowingBoardEngine.STAGES[2] // TILES
+        assertEquals(stage1.scoreThreshold, GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.SOLO, 1))
+        assertEquals(stage1.scoreThreshold, GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.COMPETITIVE, 4))
+
+        val coop2 = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.COOPERATIVE, 2)
+        val coop3 = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.COOPERATIVE, 3)
+        val coop4 = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.COOPERATIVE, 4)
+        assertTrue("2p coop threshold ($coop2) > solo (${stage1.scoreThreshold})", coop2 > stage1.scoreThreshold)
+        assertTrue("3p coop threshold ($coop3) > 2p ($coop2)", coop3 > coop2)
+        assertTrue("4p coop threshold ($coop4) > 3p ($coop3)", coop4 > coop3)
+
+        val baseRefill = stage2.bagTilesAdded
+        assertEquals(baseRefill, GrowingBoardEngine.effectiveTileRefillCount(baseRefill, GrowingBoardMode.SOLO, 1))
+        assertEquals(baseRefill + 4, GrowingBoardEngine.effectiveTileRefillCount(baseRefill, GrowingBoardMode.COOPERATIVE, 2))
+        assertEquals(baseRefill + 12, GrowingBoardEngine.effectiveTileRefillCount(baseRefill, GrowingBoardMode.COOPERATIVE, 4))
+    }
+
+    @Test
+    fun competitiveUnderdogEdgeBonusRewardsTrailingPlayerOnOwnBoundary() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(
+            PlayerSeat(0, "p1", "Leader", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Underdog", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-underdog",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            lexicon = lexicon,
+            rng = Random(7)
+        )
+
+        // Expand shared board to 9x9 (Leader at stage 3 -> 9x9, Underdog still at stage 0 -> 5x5 -> 2 rings behind!)
+        var bigBoard = GrowingBoardEngine.expandBoardRing(session.sharedSlot().board, newStageIndex = 1)
+        bigBoard = GrowingBoardEngine.expandBoardRing(bigBoard, newStageIndex = 3)
+        assertEquals(9, bigBoard.width)
+
+        val cTile = Tile(id = 7001, symbol = "C", points = 3)
+        val aTile = Tile(id = 7002, symbol = "A", points = 1)
+        val tTile = Tile(id = 7003, symbol = "T", points = 1)
+        val extra = listOf(
+            Tile(id = 7004, symbol = "E", points = 1),
+            Tile(id = 7005, symbol = "R", points = 1),
+            Tile(id = 7006, symbol = "S", points = 1),
+            Tile(id = 7007, symbol = "N", points = 1)
+        )
+        session = session.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = bigBoard, stageIndex = 3)),
+            playerStages = mapOf(0 to 3, 1 to 0),
+            activeSeatIndex = 1,
+            racks = mapOf(
+                0 to session.racks[0].orEmpty(),
+                1 to listOf(cTile, aTile, tTile) + extra
+            )
+        )
+
+        assertEquals(9, session.unlockedSizeForSeat(0))
+        assertEquals(5, session.unlockedSizeForSeat(1))
+        assertEquals(2, GrowingBoardEngine.competitiveRingsBehindLeader(session, 1))
+        assertEquals(0, GrowingBoardEngine.competitiveRingsBehindLeader(session, 0))
+
+        // On a 9x9 board, Underdog's 5x5 window spans coords 2..6 (center = 4,4). Coord(2,4) is on their outer ring!
+        assertTrue(GrowingBoardEngine.isCoordOnSeatOuterRing(9, 5, Coord(2, 4)))
+        assertFalse(GrowingBoardEngine.isCoordOnSeatOuterRing(9, 5, Coord(4, 4)))
+
+        val placements = listOf(
+            TilePlacementInput(Coord(2, 4), cTile.id),
+            TilePlacementInput(Coord(3, 4), aTile.id),
+            TilePlacementInput(Coord(4, 4), tTile.id)
+        )
+        val after = requireNotNull(
+            GrowingBoardEngine.applyPlay(session, 1, placements, lexicon, rng = Random(7))
+        ).first
+        val bonus = requireNotNull(after.lastPlayBonus)
+        assertEquals(2 * GrowingBoardEngine.UNDERDOG_BONUS_PER_RING, bonus.underdogScore)
+    }
+
+    @Test
+    fun lateGameSymmetricBlockingPillarsAppearStartingAt17x17() {
+        var board = GrowingBoardEngine.createInitialFiveByFiveBoard()
+        var stage = 1
+        // Expand 5 -> 7 -> 9 -> 11 -> 13 -> 15: no blocking pillars yet
+        while (board.width < 15) {
+            board = GrowingBoardEngine.expandBoardRing(board, newStageIndex = stage)
+            stage += 2
+            val blockedCount = board.bonusSquares.values.count { it == BonusSquareType.BLOCKED }
+            assertEquals("No pillars expected at ${board.width}x${board.width}", 0, blockedCount)
+        }
+        assertEquals(15, board.width)
+
+        // Expand 15 -> 17: exactly 4 rotational-symmetric BLOCKED pillars on the new outer ring
+        board = GrowingBoardEngine.expandBoardRing(board, newStageIndex = stage)
+        assertEquals(17, board.width)
+        val blockedCoords = board.bonusSquares.filterValues { it == BonusSquareType.BLOCKED }.keys
+        assertEquals("Expected 4 symmetric blocking pillars on 17x17", 4, blockedCoords.size)
+        val last = board.width - 1
+        for (c in blockedCoords) {
+            // Every pillar must sit on the outer ring and have its 90-degree rotation also present
+            assertTrue("Pillar $c must be on outer ring", c.x == 0 || c.x == last || c.y == 0 || c.y == last)
+            val rotated = Coord(last - c.y, c.x)
+            assertTrue("Pillar $c must have 90-degree partner $rotated", rotated in blockedCoords)
+        }
+        // Corners and midpoints must remain non-blocked bonus squares
+        assertNotEquals(BonusSquareType.BLOCKED, board.bonusAt(Coord(0, 0)))
+        assertNotEquals(BonusSquareType.BLOCKED, board.bonusAt(Coord(8, 0)))
+    }
+
+    @Test
+    fun swapBreatherAntiFarmAndPerSeatMultiplayerSwapLimitsWork() {
+        val lexicon = loadEnglishLexicon()
+        assertFalse(GrowingBoardEngine.swapQualifiesForDecayBreather(seatConsecutiveSwaps = 0, swappedCount = 1, bagSize = 10))
+        assertFalse(GrowingBoardEngine.swapQualifiesForDecayBreather(seatConsecutiveSwaps = 0, swappedCount = 2, bagSize = 10))
+        assertTrue(GrowingBoardEngine.swapQualifiesForDecayBreather(seatConsecutiveSwaps = 0, swappedCount = 3, bagSize = 10))
+        assertFalse(GrowingBoardEngine.swapQualifiesForDecayBreather(seatConsecutiveSwaps = 1, swappedCount = 4, bagSize = 10))
+        assertTrue(GrowingBoardEngine.swapQualifiesForDecayBreather(seatConsecutiveSwaps = 0, swappedCount = 2, bagSize = 2))
+
+        // In 3-player Co-op, Seat 0 and Seat 1 swapping must NOT lock Seat 2 out of swapping
+        val seats = listOf(
+            PlayerSeat(0, "p1", "A", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "B", PlayerKind.HUMAN),
+            PlayerSeat(2, "p3", "C", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-per-seat-swap",
+            mode = GrowingBoardMode.COOPERATIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            lexicon = lexicon,
+            rng = Random(44)
+        )
+        session = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 0, listOf(session.racks[0]!!.first().id), lexicon, Random(44))
+        ).first
+        assertEquals(1, session.activeSeatIndex)
+        session = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 1, listOf(session.racks[1]!!.first().id), lexicon, Random(44))
+        ).first
+        assertEquals(2, session.activeSeatIndex)
+        assertTrue("Seat 2 should still be able to swap after seats 0 and 1 swapped", GrowingBoardEngine.canSeatSwap(session, 2))
+        val afterSeat2Swap = GrowingBoardEngine.applySwap(session, 2, listOf(session.racks[2]!!.first().id), lexicon, Random(44))
+        assertNotNull("Seat 2 swap must succeed", afterSeat2Swap)
+        assertEquals(1, afterSeat2Swap!!.first.sharedSlot().consecutiveSwapsForSeat(2))
+    }
+
+    @Test
+    fun fullSpan5x5BonusAndHardModeWordLengthTimeBonusApply() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-full-span",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            hardModeDecay = true,
+            lexicon = lexicon,
+            rng = Random(55)
+        )
+        // Play 5-letter "WATER" across row 2 of 5x5 board (0,2..4,2)
+        val letters = listOf("W" to 4, "A" to 1, "T" to 1, "E" to 1, "R" to 1, "S" to 1, "N" to 1)
+        val tiles = letters.mapIndexed { idx, (sym, pts) -> Tile(id = 6001 + idx, symbol = sym, points = pts) }
+        session = session.copy(
+            racks = mapOf(0 to tiles),
+            decaySecondsRemaining = 25
+        )
+        val placements = (0 until 5).map { i -> TilePlacementInput(Coord(i, 2), tiles[i].id) }
+        val preview = GrowingBoardEngine.previewPlay(session, 0, placements, lexicon)
+        assertTrue("Expected WATER full-span play to be valid, got $preview", preview is MatchEngine.MovePreviewResult.Valid)
+
+        val (after, _) = requireNotNull(GrowingBoardEngine.applyPlay(session, 0, placements, lexicon, Random(55)))
+        val bonus = requireNotNull(after.lastPlayBonus)
+        assertEquals(GrowingBoardEngine.FIVE_BY_FIVE_FULL_SPAN_SCORE_BONUS, bonus.fullSpanScore)
+        assertEquals(GrowingBoardEngine.WORD_LENGTH_TIME_BONUS_5, bonus.wordLengthSeconds)
+        assertEquals(GrowingBoardEngine.EDGE_SAVE_SCORE_BONUS, bonus.edgeSaveScore)
+    }
+
+    @Test
+    fun competitiveCatchUpScalingAndFrontierUnlockBonusWork() {
+        val lexicon = loadEnglishLexicon()
+        assertEquals(10, GrowingBoardEngine.effectiveCompetitiveCatchUpTiles(20, seatCount = 2))
+        assertEquals(6, GrowingBoardEngine.effectiveCompetitiveCatchUpTiles(20, seatCount = 3))
+        assertEquals(5, GrowingBoardEngine.effectiveCompetitiveCatchUpTiles(20, seatCount = 4))
+
+        val seats = listOf(
+            PlayerSeat(0, "p1", "Leader", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Trailer", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-frontier",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            lexicon = lexicon,
+            rng = Random(88)
+        )
+        // Expand shared board to 7x7 and have the leader already claim 2 corners of the 7x7 ring + center anchor 'A'
+        val expanded7 = GrowingBoardEngine.expandBoardRing(session.sharedSlot().board, newStageIndex = 1)
+        val claimedBoard = expanded7.copy(
+            placedTiles = mapOf(
+                Coord(0, 0) to PlacedTile(Coord(0, 0), Tile(9501, "S", 1), 1),
+                Coord(6, 0) to PlacedTile(Coord(6, 0), Tile(9502, "A", 1), 1),
+                Coord(3, 3) to PlacedTile(Coord(3, 3), Tile(9503, "A", 1), 1)
+            )
+        )
+        assertEquals(2, GrowingBoardEngine.countClaimedCornersOnRing(claimedBoard, unlockedSize = 7))
+
+        val cTile = Tile(id = 7501, symbol = "C", points = 3)
+        val tTile = Tile(id = 7503, symbol = "T", points = 1)
+        val extra = listOf(
+            Tile(id = 7504, symbol = "E", points = 1),
+            Tile(id = 7505, symbol = "R", points = 1),
+            Tile(id = 7506, symbol = "S", points = 1),
+            Tile(id = 7507, symbol = "N", points = 1),
+            Tile(id = 7508, symbol = "O", points = 1)
+        )
+        val stage1Thresh = GrowingBoardEngine.STAGES[1].scoreThreshold
+        session = session.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = claimedBoard, stageIndex = 1)),
+            playerStages = mapOf(0 to 1, 1 to 0),
+            scores = mapOf(0 to stage1Thresh + 20, 1 to stage1Thresh - 2),
+            activeSeatIndex = 1,
+            racks = mapOf(
+                0 to session.racks[0].orEmpty(),
+                1 to listOf(cTile, tTile) + extra
+            )
+        )
+        // Trailer plays C + T around center anchor 'A' at (3,3) to form CAT inside their 5x5 window (1..5)
+        val placements = listOf(
+            TilePlacementInput(Coord(2, 3), cTile.id),
+            TilePlacementInput(Coord(4, 3), tTile.id)
+        )
+        val (after, rec) = requireNotNull(GrowingBoardEngine.applyPlay(session, 1, placements, lexicon, Random(88)))
+        val bonus = requireNotNull(after.lastPlayBonus)
+        assertEquals(GrowingBoardEngine.FRONTIER_UNLOCK_BONUS, bonus.frontierBonusScore)
+        assertEquals(1, after.stageIndexForSeat(1))
+        assertEquals((stage1Thresh - 2) + rec.scoreDelta, after.scores[1])
+    }
+
+    @Test
+    fun decayRecoveryDiscountAndLargeBoardResetScalingWork() {
+        val stage5 = GrowingBoardEngine.STAGES[5] // BOARD_SIZE 11x11
+        val stage4 = GrowingBoardEngine.STAGES[4] // TILES
+        val normalThreshold = GrowingBoardEngine.effectiveStageThreshold(stage5, GrowingBoardMode.SOLO, 1, decayedRingInset = 0)
+        val recoveryThreshold = GrowingBoardEngine.effectiveStageThreshold(stage5, GrowingBoardMode.SOLO, 1, decayedRingInset = 1)
+        assertTrue("Recovery threshold ($recoveryThreshold) should be < normal ($normalThreshold)", recoveryThreshold < normalThreshold)
+        assertTrue("Recovery threshold ($recoveryThreshold) must remain > previous stage (${stage4.scoreThreshold})", recoveryThreshold > stage4.scoreThreshold)
+        // TILES stage does not get discounted
+        assertEquals(
+            GrowingBoardEngine.effectiveStageThreshold(stage4, GrowingBoardMode.SOLO, 1, decayedRingInset = 0),
+            GrowingBoardEngine.effectiveStageThreshold(stage4, GrowingBoardMode.SOLO, 1, decayedRingInset = 1)
+        )
+
+        // Large-board decay reset timer scaling
+        assertEquals(30, GrowingBoardEngine.decayResetSecondsForSize(15))
+        assertEquals(32, GrowingBoardEngine.decayResetSecondsForSize(17))
+        assertEquals(34, GrowingBoardEngine.decayResetSecondsForSize(19))
+        assertEquals(36, GrowingBoardEngine.decayResetSecondsForSize(21))
+        assertEquals(42, GrowingBoardEngine.decayResetSecondsForSize(35))
+    }
+
+    @Test
+    fun lateGameSoftCapQuadLettersGuaranteedBlanksAndSmartRefillPityWork() {
+        // 1. Late-game stepDelta soft cap <= 360
+        val stages = GrowingBoardEngine.STAGES
+        for (i in 1 until stages.size) {
+            val delta = stages[i].scoreThreshold - stages[i - 1].scoreThreshold
+            assertTrue("Stage $i delta ($delta) should be capped at ${GrowingBoardEngine.LATE_GAME_STEP_DELTA_CAP}", delta <= GrowingBoardEngine.LATE_GAME_STEP_DELTA_CAP)
+        }
+
+        // 2. Quad-Letter (4L) squares appear on 21x21 outer ring midpoints
+        var board = GrowingBoardEngine.createInitialFiveByFiveBoard()
+        var stage = 1
+        while (board.width < 21) {
+            board = GrowingBoardEngine.expandBoardRing(board, newStageIndex = stage)
+            stage += 2
+        }
+        assertEquals(21, board.width)
+        val quadCount = board.bonusSquares.values.count { it == BonusSquareType.QUADRUPLE_LETTER }
+        assertEquals("Expected 4 symmetric 4L squares on 21x21 outer ring", 4, quadCount)
+        assertEquals(BonusSquareType.QUADRUPLE_LETTER, board.bonusAt(Coord(10, 0)))
+
+        // 3. Alternating late-game TILES refills guarantee a blank tile
+        assertFalse(GrowingBoardEngine.shouldGuaranteeBlankOnRefill(10))
+        assertTrue(GrowingBoardEngine.shouldGuaranteeBlankOnRefill(12))
+        assertFalse(GrowingBoardEngine.shouldGuaranteeBlankOnRefill(14))
+        assertTrue(GrowingBoardEngine.shouldGuaranteeBlankOnRefill(16))
+
+        // 4. Smart refill vowel/consonant pity nudges skewed bags back toward ~40% vowels
+        val dist = com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(listOf("en"), false)
+        val consonantHeavyBag = (1..20).map { Tile(id = it, symbol = "T", points = 1) }
+        val (vowelRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
+            distribution = dist,
+            count = 20,
+            startTileId = 100,
+            existingBag = consonantHeavyBag,
+            guaranteeBlank = true,
+            rng = Random(2026)
+        )
+        assertEquals(20, vowelRefill.size)
+        assertTrue("Guaranteed blank must be present", vowelRefill.any { it.isBlank })
+        val vowelsSet = setOf("A", "E", "I", "O", "U")
+        val vowelsInConsonantPity = vowelRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+
+        val vowelHeavyBag = (1..20).map { Tile(id = it, symbol = "A", points = 1) }
+        val (consonantRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
+            distribution = dist,
+            count = 20,
+            startTileId = 200,
+            existingBag = vowelHeavyBag,
+            guaranteeBlank = false,
+            rng = Random(2026)
+        )
+        val vowelsInVowelPity = consonantRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+        assertTrue(
+            "Consonant-heavy bag refill ($vowelsInConsonantPity vowels) should add more vowels than vowel-heavy bag refill ($vowelsInVowelPity vowels)",
+            vowelsInConsonantPity > vowelsInVowelPity
+        )
+    }
+
+    @Test
+    fun cooperativeRejectsAiBotsAndGrantsHandoffGraceOnHumanTurnSwitch() {
+        val lexicon = loadEnglishLexicon()
+        val mixedSeats = listOf(
+            PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Bot 1", PlayerKind.AI, aiTier = 6)
+        )
+        var rejected = false
+        try {
+            GrowingBoardEngine.startSession(
+                sessionId = "gb-coop-bot-reject",
+                mode = GrowingBoardMode.COOPERATIVE,
+                baseRuleset = Ruleset.classic(),
+                seats = mixedSeats,
+                lexicon = lexicon,
+                rng = Random(11)
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("Cooperative Growing Board must reject AI bot seats", rejected)
+
+        // Two human Co-op players in Hard Mode do NOT auto-countdown — timed handoffs pause until manually unpaused
+        val humanSeats = listOf(
+            PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-coop-handoff",
+            mode = GrowingBoardMode.COOPERATIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = humanSeats,
+            hardModeDecay = true,
+            lexicon = lexicon,
+            rng = Random(12)
+        )
+        val firstTileId = session.racks[0]!!.first().id
+        val (afterSwap, _) = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 0, listOf(firstTileId), lexicon, Random(12))
+        )
+        assertEquals(1, afterSwap.activeSeatIndex)
+        assertEquals(
+            "Timed Co-op handoffs rely on manual unpause rather than an automatic grace countdown",
+            0,
+            afterSwap.decayGraceSecondsRemaining
+        )
+    }
+
+    @Test
+    fun competitiveHardModeUsesIndependentDecayTimersPersonalBoundariesAndAiThinkTime() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(
+            PlayerSeat(0, "p1", "Human", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Bot Lv8", PlayerKind.AI, aiTier = 8)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-comp-indep",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            hardModeDecay = true,
+            lexicon = lexicon,
+            rng = Random(31)
+        )
+        assertEquals(GrowingBoardEngine.INITIAL_DECAY_SECONDS, session.decaySecondsForSeat(0))
+        assertEquals(GrowingBoardEngine.INITIAL_DECAY_SECONDS, session.decaySecondsForSeat(1))
+
+        // Ticking 10s on Seat 0's turn ONLY drains Seat 0's timer, leaving Seat 1 untouched
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = 10)
+        assertEquals(GrowingBoardEngine.INITIAL_DECAY_SECONDS - 10, session.decaySecondsForSeat(0))
+        assertEquals(GrowingBoardEngine.INITIAL_DECAY_SECONDS, session.decaySecondsForSeat(1))
+
+        // Forcing Seat 0's timer to 0 decays ONLY Seat 0's personal boundary (5 -> 3), leaving Seat 1 at 5x5!
+        session = session.copy(
+            decaySecondsRemaining = 1,
+            seatDecaySeconds = session.seatDecaySeconds + (0 to 1)
+        )
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = 1)
+        assertEquals(1, session.decayRingsLostForSeat(0))
+        assertEquals(0, session.decayRingsLostForSeat(1))
+        assertEquals(3, session.unlockedSizeForSeat(0))
+        assertEquals(5, session.unlockedSizeForSeat(1))
+        assertEquals(GrowingBoardEngine.DECAY_GRACE_SECONDS, session.decayGraceSecondsForSeat(0))
+        assertEquals(0, session.decayGraceSecondsForSeat(1))
+
+        // Verify AI simulated think time deduction formula decreases smoothly with higher AI tier
+        assertTrue(GrowingBoardEngine.aiSimulatedThinkSeconds(1) > GrowingBoardEngine.aiSimulatedThinkSeconds(12))
+        assertTrue(GrowingBoardEngine.aiSimulatedThinkSeconds(12) >= 7)
+
+        // Give AI (Seat 1) the turn with 15s left; AI think deduction (9s at Lv8) must apply before play/swap
+        val aiTurnSession = session.copy(
+            activeSeatIndex = 1,
+            decaySecondsRemaining = 15,
+            seatDecaySeconds = session.seatDecaySeconds + (1 to 15),
+            racks = session.racks + (1 to listOf(
+                Tile(9901, "Q", 10), Tile(9902, "Q", 10), Tile(9903, "Q", 10),
+                Tile(9904, "Q", 10), Tile(9905, "Q", 10), Tile(9906, "Q", 10), Tile(9907, "Q", 10)
+            ))
+        )
+        val afterAi = GrowingBoardEngine.applyAiTurn(aiTurnSession, 1, lexicon, rng = Random(31), budgetMs = 150L)
+        assertTrue(
+            "AI turn in Competitive Hard Mode must deduct simulated think time from AI's own clock",
+            afterAi.decaySecondsForSeat(1) < 15
+        )
+    }
+
+    @Test
+    fun nonEnglishLanguageThresholdScalingStaysBoundedAndEnglishIsExact() {
+        val enDist = com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(listOf("en"), false)
+        assertEquals(1.0, GrowingBoardEngine.languageThresholdMultiplier(enDist), 0.0001)
+
+        // High-point custom distribution clamps at LANGUAGE_SCALE_MAX (1.15)
+        val highPtDist = TileDistribution(
+            specs = listOf(
+                TileSpec(symbol = "A", count = 50, points = 5),
+                TileSpec(symbol = "B", count = 50, points = 5),
+                TileSpec(symbol = "", count = 2, points = 0, isBlank = true)
+            )
+        )
+        assertEquals(GrowingBoardEngine.LANGUAGE_SCALE_MAX, GrowingBoardEngine.languageThresholdMultiplier(highPtDist), 0.0001)
+
+        // Low-point custom distribution clamps at LANGUAGE_SCALE_MIN (0.88)
+        val lowPtDist = TileDistribution(
+            specs = listOf(
+                TileSpec(symbol = "A", count = 50, points = 1),
+                TileSpec(symbol = "B", count = 50, points = 1),
+                TileSpec(symbol = "", count = 2, points = 0, isBlank = true)
+            )
+        )
+        assertEquals(GrowingBoardEngine.LANGUAGE_SCALE_MIN, GrowingBoardEngine.languageThresholdMultiplier(lowPtDist), 0.0001)
+
+        // Effective stage threshold scales proportionally with languageScale
+        val stage1 = GrowingBoardEngine.STAGES[1]
+        val baseT = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.SOLO, 1, languageScale = 1.0)
+        val hiT = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.SOLO, 1, languageScale = 1.15)
+        val loT = GrowingBoardEngine.effectiveStageThreshold(stage1, GrowingBoardMode.SOLO, 1, languageScale = 0.88)
+        assertTrue("Higher-point language threshold ($hiT) > English ($baseT)", hiT > baseT)
+        assertTrue("Lower-point language threshold ($loT) < English ($baseT)", loT < baseT)
+    }
+
+    @Test
+    fun competitiveEndgameSubtractsCappedUnplayedRackPenalty() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(
+            PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-endgame-pen",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            lexicon = lexicon,
+            rng = Random(66)
+        )
+        // Fill every square except (0,0), empty the bag, and give Alice 12 pts in rack & Bob 40 pts in rack (capped at 20)
+        val fullTiles = LinkedHashMap<Coord, PlacedTile>()
+        val board = session.sharedSlot().board
+        var tid = 5000
+        for (y in 0 until board.height) {
+            for (x in 0 until board.width) {
+                val c = Coord(x, y)
+                if (c != Coord(0, 0)) {
+                    fullTiles[c] = PlacedTile(c, Tile(tid++, "Q", 10), 1)
+                }
+            }
+        }
+        val lockedBoard = board.copy(placedTiles = fullTiles)
+        val aliceRack = listOf(Tile(6101, "Z", 10), Tile(6102, "A", 1), Tile(6103, "E", 1)) // 12 pts
+        val bobRack = listOf(Tile(6201, "Q", 10), Tile(6202, "Z", 10), Tile(6203, "J", 8), Tile(6204, "X", 8), Tile(6205, "K", 5)) // 41 pts -> capped 20
+        val oneTileBag = listOf(Tile(6301, "Q", 10))
+        session = session.copy(
+            scores = mapOf(0 to 50, 1 to 50),
+            racks = mapOf(0 to aliceRack, 1 to bobRack),
+            slots = mapOf(
+                GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(
+                    board = lockedBoard,
+                    tileBag = oneTileBag,
+                    seatConsecutiveSwaps = mapOf(0 to 1, 1 to GrowingBoardEngine.MAX_CONSECUTIVE_SWAPS)
+                )
+            )
+        )
+        // Alice takes her 2nd consecutive swap -> neither player has legal words or remaining swaps -> match finishes!
+        val (finished, _) = requireNotNull(
+            GrowingBoardEngine.applySwap(session, 0, listOf(aliceRack.first().id), lexicon, Random(66))
+        )
+        assertTrue("Match must finish when no legal moves or swaps remain", finished.isFinished)
+        val bobPenalty = finished.endgameRackPenalties[1] ?: 0
+        assertEquals(GrowingBoardEngine.COMPETITIVE_ENDGAME_RACK_PENALTY_CAP, bobPenalty)
+        assertEquals(50 - GrowingBoardEngine.COMPETITIVE_ENDGAME_RACK_PENALTY_CAP, finished.scores[1])
+        val alicePenalty = finished.endgameRackPenalties[0] ?: 0
+        assertTrue("Alice penalty ($alicePenalty) must be positive and <= cap", alicePenalty in 1..GrowingBoardEngine.COMPETITIVE_ENDGAME_RACK_PENALTY_CAP)
+        assertEquals(50 - alicePenalty, finished.scores[0])
+    }
+
+    @Test
+    fun stealTheBlankIsEnabledAndWorksInGrowingBoard() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-steal-blank",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            lexicon = lexicon,
+            rng = Random(91)
+        )
+        assertTrue("Steal the Blank must be enabled in Growing Board", session.ruleset.allowStealBlank)
+
+        // Seed board with "CAT" on row 2 where 'A' at (2,2) is a played blank tile
+        val blankA = Tile(id = 8801, symbol = "", points = 0, isBlank = true, assignedBlankSymbol = "A")
+        val seededBoard = session.sharedSlot().board.copy(
+            placedTiles = mapOf(
+                Coord(1, 2) to PlacedTile(Coord(1, 2), Tile(8800, "C", 3), 1),
+                Coord(2, 2) to PlacedTile(Coord(2, 2), blankA, 1),
+                Coord(3, 2) to PlacedTile(Coord(3, 2), Tile(8802, "T", 1), 1)
+            )
+        )
+        val realA = Tile(id = 8901, symbol = "A", points = 1)
+        val tTile = Tile(id = 8902, symbol = "T", points = 1)
+        val rack = listOf(
+            realA, tTile,
+            Tile(8903, "E", 1), Tile(8904, "R", 1), Tile(8905, "S", 1), Tile(8906, "N", 1), Tile(8907, "O", 1)
+        )
+        session = session.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = seededBoard)),
+            racks = mapOf(0 to rack)
+        )
+
+        // Steal the blank 'A' at (2,2) using realA, then immediately play the stolen blank as 'O' at (2,1) + 'T' at (2,3) -> "OAT" vertically!
+        val exchanges = listOf(BlankExchange(boardCoord = Coord(2, 2), rackTileId = realA.id))
+        val placements = listOf(
+            TilePlacementInput(Coord(2, 1), blankA.id, assignedBlankSymbol = "O"),
+            TilePlacementInput(Coord(2, 3), tTile.id)
+        )
+        val preview = GrowingBoardEngine.previewPlay(session, 0, placements, lexicon, blankExchanges = exchanges)
+        assertTrue("Expected Steal-the-Blank play OAT to be valid, got $preview", preview is MatchEngine.MovePreviewResult.Valid)
+
+        val (after, _) = requireNotNull(
+            GrowingBoardEngine.applyPlay(session, 0, placements, lexicon, rng = Random(91), blankExchanges = exchanges)
+        )
+        // Board at (2,2) must now hold the real non-blank 'A' tile, and (2,1) holds the stolen blank assigned 'O'
+        assertEquals(realA.id, after.sharedSlot().board.tileAt(Coord(2, 2))?.tile?.id)
+        assertFalse(after.sharedSlot().board.tileAt(Coord(2, 2))!!.tile.isBlank)
+        assertEquals(blankA.id, after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.id)
+        assertEquals("O", after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.assignedBlankSymbol)
+    }
 }
+

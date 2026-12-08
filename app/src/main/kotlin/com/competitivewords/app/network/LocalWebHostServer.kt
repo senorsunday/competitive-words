@@ -103,6 +103,7 @@ class LocalWebHostServer(
     private val pinFailuresByIp = ConcurrentHashMap<String, PinFailureState>()
     private val activeClientSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val startGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    private val activeLongPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
 
@@ -515,21 +516,29 @@ class LocalWebHostServer(
                 }
                 var serverVer = bridge.currentStateVersion()
                 if (clientVer != null && clientVer == serverVer && waitMs > 0L) {
-                    val deadline = System.currentTimeMillis() + waitMs
-                    versionLock.withLock {
-                        while (running) {
-                            serverVer = bridge.currentStateVersion()
-                            if (serverVer != clientVer) break
-                            val remaining = deadline - System.currentTimeMillis()
-                            if (remaining <= 0L) break
-                            try {
-                                versionChanged.await(remaining, TimeUnit.MILLISECONDS)
-                            } catch (_: InterruptedException) {
-                                break
+                    if (activeLongPolls.incrementAndGet() <= MAX_CONCURRENT_LONG_POLLS) {
+                        try {
+                            val deadline = System.currentTimeMillis() + waitMs
+                            versionLock.withLock {
+                                while (running) {
+                                    serverVer = bridge.currentStateVersion()
+                                    if (serverVer != clientVer) break
+                                    val remaining = deadline - System.currentTimeMillis()
+                                    if (remaining <= 0L) break
+                                    try {
+                                        versionChanged.await(remaining, TimeUnit.MILLISECONDS)
+                                    } catch (_: InterruptedException) {
+                                        break
+                                    }
+                                }
                             }
+                            serverVer = bridge.currentStateVersion()
+                        } finally {
+                            activeLongPolls.decrementAndGet()
                         }
+                    } else {
+                        activeLongPolls.decrementAndGet()
                     }
-                    serverVer = bridge.currentStateVersion()
                 }
                 if (clientVer != null && clientVer == serverVer) {
                     return jsonResponse(200, JSONObject().put("ok", true).put("unchanged", true).put("version", serverVer))
@@ -985,6 +994,7 @@ class LocalWebHostServer(
         private const val MAX_FAILED_PIN_ATTEMPTS = 5
         private const val PIN_LOCKOUT_MS = 60_000L
         private const val MAX_TRACKED_PIN_IPS = 256
+        private const val MAX_CONCURRENT_LONG_POLLS = 16
         private const val CSP_HEADER =
             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 

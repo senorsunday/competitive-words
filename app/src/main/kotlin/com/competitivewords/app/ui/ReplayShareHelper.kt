@@ -115,9 +115,13 @@ object ReplayShareHelper {
         }.getOrDefault(false)
     }
 
-    fun shareReplayCodeAndLink(context: Context, entry: MatchHistoryEntry): Boolean {
+    fun shareReplayCodeAndLink(
+        context: Context,
+        entry: MatchHistoryEntry,
+        linkFormat: com.competitivewords.core.util.ShareLinkFormat = com.competitivewords.core.util.ShareLinkFormat.DIRECT_URI
+    ): Boolean {
         val code = encodeReplayCode(entry) ?: return false
-        val link = ReplayCodec.buildDeepLink(code)
+        val link = ReplayCodec.buildDeepLink(code, linkFormat)
         val ranked = entry.playerNamesBySeat.entries
             .sortedByDescending { entry.finalScores[it.key] ?: 0 }
             .joinToString(" • ") { "${it.value}: ${entry.finalScores[it.key] ?: 0}" }
@@ -151,6 +155,8 @@ fun ReplayExportDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val useWebRedirect = LocalUseWebRedirectLinks.current
+    val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
     var exportingGif by remember { mutableStateOf(false) }
     val canExportReplay = entry.finalBoard != null
 
@@ -227,10 +233,20 @@ fun ReplayExportDialog(
                         Spacer(Modifier.width(8.dp))
                         Text(tr(R.string.replay_export_html_btn))
                     }
+                    ShareLinkFormatSelector(
+                        useWebRedirect = useWebRedirect,
+                        onToggle = onToggleWebRedirect,
+                        compact = true,
+                        tagPrefix = "replay_dialog_link_format"
+                    )
                     FilledTonalButton(
                         enabled = !exportingGif,
                         onClick = {
-                            ReplayShareHelper.shareReplayCodeAndLink(context, entry)
+                            ReplayShareHelper.shareReplayCodeAndLink(
+                                context = context,
+                                entry = entry,
+                                linkFormat = currentShareLinkFormat(useWebRedirect)
+                            )
                             onDismiss()
                         },
                         modifier = Modifier

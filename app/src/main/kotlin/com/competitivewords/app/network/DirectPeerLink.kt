@@ -60,6 +60,7 @@ internal class DirectPeerLink(
         private const val MAX_TCP_FRAME_BYTES = 2 * 1024 * 1024
         private const val MAX_INVITE_TOKEN_CHARS = 8 * 1024
         private const val MAX_DIRECT_CANDIDATES = 12
+        private const val MAX_PENDING_SESSIONS = 16
         private const val MAX_PENDING_TCP_CANDIDATES = 16
         private const val MAX_INFLIGHT_UDP_MESSAGES = 32
         private const val MAX_UDP_CHUNKS_PER_MSG = 1024
@@ -73,8 +74,12 @@ internal class DirectPeerLink(
         private const val UDP_MAX_RETRIES = 25
         private const val PUNCH_MAX_ATTEMPTS = 60
 
-        private val AAD_TCP = "CW-DIRECT-TCP-V2".toByteArray(Charsets.UTF_8)
-        private val AAD_UDP = "CW-DIRECT-UDP-V2".toByteArray(Charsets.UTF_8)
+        internal fun directTcpAad(fromPeerId: String, toPeerId: String): ByteArray =
+            "CW-DIRECT-TCP-V2:$fromPeerId->$toPeerId".toByteArray(Charsets.UTF_8)
+
+        internal fun directUdpAad(fromPeerId: String, toPeerId: String): ByteArray =
+            "CW-DIRECT-UDP-V2:$fromPeerId->$toPeerId".toByteArray(Charsets.UTF_8)
+
         private val IPV4_REGEX = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
 
         internal fun parseStunUrl(url: String): Pair<String, Int>? {
@@ -156,8 +161,13 @@ internal class DirectPeerLink(
     ) {
         ioExecutor.execute {
             if (closed.get()) return@execute
+            if (sessionsByPlaceholder.size >= MAX_PENDING_SESSIONS && !sessionsByPlaceholder.containsKey(remotePeerPlaceholderId)) {
+                return@execute
+            }
             val session = openLocalSession(remotePeerPlaceholderId)
-            sessionsByPlaceholder[remotePeerPlaceholderId] = session
+            sessionsByPlaceholder.put(remotePeerPlaceholderId, session)?.let { previous ->
+                closeSession(previous, notify = false)
+            }
             val token = buildToken("offer", session)
             startAcceptLoop(session)
             onTokenReady(token)
@@ -173,6 +183,9 @@ internal class DirectPeerLink(
 
         ioExecutor.execute {
             if (closed.get()) return@execute
+            if (sessionsByPlaceholder.size >= MAX_PENDING_SESSIONS && !sessionsByPlaceholder.containsKey(offer.peerId)) {
+                return@execute
+            }
             val session = openLocalSession(offer.peerId)
             val sharedKey = PeerChannelCrypto.deriveSharedAesKey(
                 localPrivateKey = localKeyPair.private,
@@ -183,7 +196,9 @@ internal class DirectPeerLink(
             session.remotePeerId = offer.peerId
             session.remoteNonce = offer.nonce
             session.sharedKey = sharedKey
-            sessionsByPlaceholder[offer.peerId] = session
+            sessionsByPlaceholder.put(offer.peerId, session)?.let { previous ->
+                closeSession(previous, notify = false)
+            }
             activeSessionsByPeer[offer.peerId] = session
 
             val answerToken = buildToken("answer", session)
@@ -225,8 +240,13 @@ internal class DirectPeerLink(
 
         val tcpOut = session.activeTcpOut
         if (tcpOut != null) {
+            val remotePeerId = session.remotePeerId ?: return false
             ioExecutor.execute {
-                val encrypted = PeerChannelCrypto.encrypt(key, payload, AAD_TCP)
+                val encrypted = PeerChannelCrypto.encrypt(
+                    key,
+                    payload,
+                    directTcpAad(fromPeerId = localPeerId, toPeerId = remotePeerId)
+                )
                 synchronized(tcpOut) {
                     runCatching {
                         tcpOut.writeInt(encrypted.size)
@@ -342,7 +362,12 @@ internal class DirectPeerLink(
 
         ioExecutor.execute {
             val key = session.sharedKey ?: return@execute
-            val helloPacket = buildEncryptedUdpPacket(key, UDP_TYPE_HELLO, "$localPeerId|${session.localNonce}".toByteArray(Charsets.UTF_8))
+            val helloPacket = buildEncryptedUdpPacket(
+                key,
+                remote.peerId,
+                UDP_TYPE_HELLO,
+                "$localPeerId|${session.localNonce}".toByteArray(Charsets.UTF_8)
+            )
             repeat(PUNCH_MAX_ATTEMPTS) {
                 if (closed.get() || session.closed.get() || session.connected.get()) return@execute
                 for (target in udpTargets) {
@@ -383,8 +408,10 @@ internal class DirectPeerLink(
             val dos = DataOutputStream(socket.getOutputStream())
 
             // Mutual authenticated HELLO exchange
+            val outboundTcpAad = directTcpAad(fromPeerId = localPeerId, toPeerId = expectedPeerId)
+            val inboundTcpAad = directTcpAad(fromPeerId = expectedPeerId, toPeerId = localPeerId)
             val helloPlain = "HELLO:$localPeerId:${session.localNonce}".toByteArray(Charsets.UTF_8)
-            val helloEnc = PeerChannelCrypto.encrypt(key, helloPlain, AAD_TCP)
+            val helloEnc = PeerChannelCrypto.encrypt(key, helloPlain, outboundTcpAad)
             synchronized(dos) {
                 dos.writeInt(helloEnc.size)
                 dos.write(helloEnc)
@@ -398,7 +425,7 @@ internal class DirectPeerLink(
             }
             val respBuf = ByteArray(respLen)
             dis.readFully(respBuf)
-            val respPlain = PeerChannelCrypto.decrypt(key, respBuf, AAD_TCP).toString(Charsets.UTF_8)
+            val respPlain = PeerChannelCrypto.decrypt(key, respBuf, inboundTcpAad).toString(Charsets.UTF_8)
             val parts = respPlain.split(":")
             if (parts.size != 3 || parts[0] != "HELLO" || parts[1] != expectedPeerId || parts[2] != expectedRemoteNonce) {
                 runCatching { socket.close() }
@@ -431,7 +458,7 @@ internal class DirectPeerLink(
                 if (len <= 0 || len > MAX_TCP_FRAME_BYTES) break
                 val enc = ByteArray(len)
                 dis.readFully(enc)
-                val plain = PeerChannelCrypto.decrypt(key, enc, AAD_TCP)
+                val plain = PeerChannelCrypto.decrypt(key, enc, inboundTcpAad)
                 val msg = runCatching { WireCodec.decode(plain) }.getOrNull() ?: continue
                 onMessage(expectedPeerId, msg)
             }
@@ -464,7 +491,8 @@ internal class DirectPeerLink(
                 if (packet.length < 2 || buf[0] != UDP_PROTOCOL_VERSION) continue
 
                 val encrypted = buf.copyOfRange(1, packet.length)
-                val inner = runCatching { PeerChannelCrypto.decrypt(key, encrypted, AAD_UDP) }.getOrNull() ?: continue
+                val inboundUdpAad = directUdpAad(fromPeerId = expectedPeerId, toPeerId = localPeerId)
+                val inner = runCatching { PeerChannelCrypto.decrypt(key, encrypted, inboundUdpAad) }.getOrNull() ?: continue
                 if (inner.isEmpty()) continue
 
                 val senderAddr = InetSocketAddress(packet.address, packet.port)
@@ -486,6 +514,7 @@ internal class DirectPeerLink(
                             // Immediately reflect HELLO back so the other side also latches our NAT mapping
                             val reply = buildEncryptedUdpPacket(
                                 key,
+                                expectedPeerId,
                                 UDP_TYPE_HELLO,
                                 "$localPeerId|${session.localNonce}".toByteArray(Charsets.UTF_8)
                             )
@@ -524,6 +553,7 @@ internal class DirectPeerLink(
         remote: InetSocketAddress,
         payload: ByteArray
     ) {
+        val remotePeerId = session.remotePeerId ?: return
         val msgId = session.nextMsgId.getAndIncrement()
         val totalChunks = ((payload.size + UDP_CHUNK_BYTES - 1) / UDP_CHUNK_BYTES).coerceAtLeast(1)
         val now = System.currentTimeMillis()
@@ -542,7 +572,7 @@ internal class DirectPeerLink(
                 dos.writeShort(totalChunks)
                 dos.write(slice)
             }
-            val datagram = buildEncryptedUdpPacket(key, UDP_TYPE_DATA, bodyOut.toByteArray())
+            val datagram = buildEncryptedUdpPacket(key, remotePeerId, UDP_TYPE_DATA, bodyOut.toByteArray())
             val pending = PendingUdpFrame(seq = seq, rawDatagram = datagram, lastSentMs = now)
             session.pendingAcks[seq] = pending
             ioExecutor.execute {
@@ -570,7 +600,7 @@ internal class DirectPeerLink(
         // Always ACK immediately
         val ackOut = ByteArrayOutputStream(4)
         DataOutputStream(ackOut).use { it.writeInt(seq) }
-        val ackPacket = buildEncryptedUdpPacket(key, UDP_TYPE_ACK, ackOut.toByteArray())
+        val ackPacket = buildEncryptedUdpPacket(key, remotePeerId, UDP_TYPE_ACK, ackOut.toByteArray())
         runCatching { session.udpSocket.send(DatagramPacket(ackPacket, ackPacket.size, senderAddr)) }
 
         if (totalChunks <= 0 || totalChunks > MAX_UDP_CHUNKS_PER_MSG || chunkIdx >= totalChunks) return
@@ -655,11 +685,20 @@ internal class DirectPeerLink(
         }
     }
 
-    private fun buildEncryptedUdpPacket(key: SecretKey, type: Byte, body: ByteArray): ByteArray {
+    private fun buildEncryptedUdpPacket(
+        key: SecretKey,
+        toPeerId: String,
+        type: Byte,
+        body: ByteArray
+    ): ByteArray {
         val inner = ByteArray(1 + body.size)
         inner[0] = type
         System.arraycopy(body, 0, inner, 1, body.size)
-        val encrypted = PeerChannelCrypto.encrypt(key, inner, AAD_UDP)
+        val encrypted = PeerChannelCrypto.encrypt(
+            key,
+            inner,
+            directUdpAad(fromPeerId = localPeerId, toPeerId = toPeerId)
+        )
         return ByteArray(1 + encrypted.size).apply {
             this[0] = UDP_PROTOCOL_VERSION
             System.arraycopy(encrypted, 0, this, 1, encrypted.size)

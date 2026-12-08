@@ -49,6 +49,7 @@ body{margin:0;padding:14px;background:var(--bg);color:var(--text);font-family:sy
 .cell{position:relative;display:flex;align-items:center;justify-content:center;background:var(--surface2);border-radius:3px;user-select:none;font-weight:700;font-size:clamp(8px,2.2vw,16px);overflow:hidden}
 .cell.b-2L{background:var(--b2l);color:#0b2d42;font-size:clamp(7px,1.5vw,11px)}
 .cell.b-3L{background:var(--b3l);color:#fff;font-size:clamp(7px,1.5vw,11px)}
+.cell.b-4L{background:#2D1E8F;color:#fff;font-size:clamp(7px,1.5vw,11px)}
 .cell.b-2W{background:var(--b2w);color:#4a1016;font-size:clamp(7px,1.5vw,11px)}
 .cell.b-3W{background:var(--b3w);color:#fff;font-size:clamp(7px,1.5vw,11px)}
 .cell.b-X{background:var(--bblk)}
@@ -286,6 +287,7 @@ render();
                     val code = when (b) {
                         BonusSquareType.DOUBLE_LETTER -> "2L"
                         BonusSquareType.TRIPLE_LETTER -> "3L"
+                        BonusSquareType.QUADRUPLE_LETTER -> "4L"
                         BonusSquareType.DOUBLE_WORD -> "2W"
                         BonusSquareType.TRIPLE_WORD -> "3W"
                         BonusSquareType.BLOCKED -> "X"

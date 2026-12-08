@@ -85,7 +85,14 @@ internal class GrowingBoardCoordinator(
             GrowingBoardMode.SOLO -> listOf(
                 PlayerSeat(0, "gb-human-0", cleanName, PlayerKind.HUMAN)
             )
-            GrowingBoardMode.COOPERATIVE, GrowingBoardMode.COMPETITIVE -> {
+            GrowingBoardMode.COOPERATIVE -> {
+                val total = playerCount.coerceIn(2, 4)
+                (0 until total).map { idx ->
+                    val name = if (idx == 0) cleanName else "Player ${idx + 1}"
+                    PlayerSeat(idx, "gb-human-$idx", name, PlayerKind.HUMAN)
+                }
+            }
+            GrowingBoardMode.COMPETITIVE -> {
                 val total = playerCount.coerceIn(2, 4)
                 val humans = humanCount.coerceIn(1, total)
                 (0 until total).map { idx ->
@@ -118,77 +125,109 @@ internal class GrowingBoardCoordinator(
         return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
     }
 
+    data class DraftUpdate(
+        val drafts: List<DraftPlacement>,
+        val blankExchanges: List<BlankExchange>,
+        val preview: MatchEngine.MovePreviewResult?
+    )
+
     fun placeDraft(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
+        currentBlankExchanges: List<BlankExchange> = emptyList(),
         coord: Coord,
         tile: Tile,
         blankSymbol: String?
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord || it.tile.id == tile.id } +
             DraftPlacement(coord, tile, blankSymbol)
-        val preview = evaluatePreview(session, next)
+        val preview = evaluatePreview(session, next, currentBlankExchanges)
         return next to preview
     }
 
     fun removeDraftAt(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
+        currentBlankExchanges: List<BlankExchange> = emptyList(),
         coord: Coord
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord }
-        val preview = evaluatePreview(session, next)
+        val preview = evaluatePreview(session, next, currentBlankExchanges)
         return next to preview
     }
 
     /** Undoes only the most recently placed draft tile and returns the removed placement's Coord. */
     fun undoLastDraft(
         session: GrowingBoardSession,
-        currentDrafts: List<DraftPlacement>
+        currentDrafts: List<DraftPlacement>,
+        currentBlankExchanges: List<BlankExchange> = emptyList()
     ): Triple<List<DraftPlacement>, MatchEngine.MovePreviewResult?, Coord?> {
         if (currentDrafts.isEmpty()) return Triple(emptyList(), null, null)
         val removed = currentDrafts.last()
         val next = currentDrafts.dropLast(1)
-        val preview = evaluatePreview(session, next)
+        val preview = evaluatePreview(session, next, currentBlankExchanges)
         return Triple(next, preview, removed.coord)
     }
 
-    /** Ticks Hard Mode decay by 1 second; shifts or recalls any affected draft placements if a ring decays. */
+    /** Ticks Hard Mode decay by 1 second; drops any draft placements sitting on a newly decayed blocking square. */
     fun tickDecaySecond(
         session: GrowingBoardSession,
-        currentDrafts: List<DraftPlacement>
-    ): Pair<StepOutcome, Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?>> {
+        currentDrafts: List<DraftPlacement>,
+        currentBlankExchanges: List<BlankExchange> = emptyList()
+    ): Pair<StepOutcome, DraftUpdate> {
         if (!session.hardModeDecay || session.isFinished) {
-            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to (currentDrafts to null)
+            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
+                DraftUpdate(currentDrafts, currentBlankExchanges, null)
         }
-        val prevWidth = session.sharedSlot().board.width
+        val prevRingsLost = session.decayRingsLost
         val lex = ensureLexicon(session.ruleset)
         val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = 1)
-        val newBoard = next.sharedSlot().board
-        val adjustedDrafts = if (newBoard.width < prevWidth && !next.isFinished) {
-            // Shift surviving drafts (-1, -1) and drop any that were sitting on the decayed outer ring
-            currentDrafts.mapNotNull { d ->
-                val nx = d.coord.x - 1
-                val ny = d.coord.y - 1
-                if (nx in 0 until newBoard.width && ny in 0 until newBoard.height) {
-                    d.copy(coord = Coord(nx, ny))
-                } else {
-                    null
+        val maskedBoard = GrowingBoardEngine.boardMaskedForSeat(next, next.activeSeatIndex)
+        val didDecay = next.decayRingsLost > prevRingsLost
+        val adjustedExchanges = when {
+            next.isFinished -> emptyList()
+            didDecay -> {
+                val validEx = currentBlankExchanges.filter { ex ->
+                    ex.boardCoord.x in 0 until maskedBoard.width &&
+                        ex.boardCoord.y in 0 until maskedBoard.height &&
+                        !maskedBoard.isBlocked(ex.boardCoord) &&
+                        maskedBoard.tileAt(ex.boardCoord)?.tile?.isBlank == true
                 }
+                if (validEx.size == currentBlankExchanges.size) validEx else emptyList()
             }
-        } else if (next.isFinished) {
-            emptyList()
-        } else {
-            currentDrafts
+            else -> currentBlankExchanges
         }
-        val preview = if (adjustedDrafts.isNotEmpty() && !next.isFinished) evaluatePreview(next, adjustedDrafts) else null
-        val outcome = finalizeIfNeeded(next, persistEveryTick = (newBoard.width < prevWidth || next.decaySecondsRemaining % 5 == 0))
-        return outcome to (adjustedDrafts to preview)
+        val effectiveRackIds = if (adjustedExchanges.isEmpty()) {
+            next.activeRack().map { it.id }.toSet()
+        } else {
+            MatchEngine.applyBlankExchanges(maskedBoard, next.activeRack(), adjustedExchanges)
+                ?.second?.map { it.id }?.toSet()
+                ?: next.activeRack().map { it.id }.toSet()
+        }
+        val adjustedDrafts = when {
+            next.isFinished -> emptyList()
+            didDecay -> currentDrafts.filterNot { d ->
+                d.tile.id !in effectiveRackIds ||
+                    d.coord.x !in 0 until maskedBoard.width ||
+                    d.coord.y !in 0 until maskedBoard.height ||
+                    maskedBoard.isBlocked(d.coord)
+            }
+            else -> currentDrafts
+        }
+        val preview = if (adjustedDrafts.isNotEmpty() && !next.isFinished) {
+            evaluatePreview(next, adjustedDrafts, adjustedExchanges)
+        } else {
+            null
+        }
+        val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
+        val outcome = finalizeIfNeeded(next, persistEveryTick = (didDecay || activeSec % 5 == 0))
+        return outcome to DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
     }
 
     fun submitHumanPlay(
         session: GrowingBoardSession,
-        drafts: List<DraftPlacement>
+        drafts: List<DraftPlacement>,
+        blankExchanges: List<BlankExchange> = emptyList()
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
@@ -197,7 +236,8 @@ internal class GrowingBoardCoordinator(
             session = session,
             seatIndex = session.activeSeatIndex,
             placements = placements,
-            lexicon = lex
+            lexicon = lex,
+            blankExchanges = blankExchanges
         ) ?: return null
         return finalizeIfNeeded(result.first)
     }
@@ -319,13 +359,14 @@ internal class GrowingBoardCoordinator(
         )
     }
 
-    private fun evaluatePreview(
+    fun evaluatePreview(
         session: GrowingBoardSession,
-        drafts: List<DraftPlacement>
+        drafts: List<DraftPlacement>,
+        blankExchanges: List<BlankExchange> = emptyList()
     ): MatchEngine.MovePreviewResult? {
         if (drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        return GrowingBoardEngine.previewPlay(session, session.activeSeatIndex, placements, lex)
+        return GrowingBoardEngine.previewPlay(session, session.activeSeatIndex, placements, lex, blankExchanges)
     }
 }

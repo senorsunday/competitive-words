@@ -544,6 +544,7 @@ object ReplayGifExporter {
                             c == centerCoord && bonus != BonusSquareType.BLOCKED -> "✦"
                             bonus == BonusSquareType.TRIPLE_WORD -> "3W"
                             bonus == BonusSquareType.DOUBLE_WORD -> "2W"
+                            bonus == BonusSquareType.QUADRUPLE_LETTER -> "4L"
                             bonus == BonusSquareType.TRIPLE_LETTER -> "3L"
                             bonus == BonusSquareType.DOUBLE_LETTER -> "2L"
                             else -> ""

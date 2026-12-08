@@ -1,6 +1,9 @@
 app = "competitive-words-signaling"
 primary_region = "iad"
 
+# IMPORTANT: Room state and host tokens live strictly in memory (RAM).
+# Keep Fly scale at 1 machine (`fly scale count 1`) unless backed by shared state,
+# otherwise peers connecting to different machines will not see each other's room codes.
 [build]
   dockerfile = "Dockerfile"
 

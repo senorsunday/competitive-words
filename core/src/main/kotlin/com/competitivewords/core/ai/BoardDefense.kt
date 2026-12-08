@@ -60,6 +60,7 @@ internal object BoardDefense {
             for (n in BoardGeometry.orthogonalNeighbors(after, p.coord)) {
                 if (after.tileAt(n) != null) continue
                 value -= when (after.bonusAt(n)) {
+                    BonusSquareType.QUADRUPLE_LETTER -> 3.2
                     BonusSquareType.TRIPLE_LETTER -> 2.2
                     BonusSquareType.DOUBLE_LETTER -> 0.8
                     else -> 0.0
@@ -99,6 +100,7 @@ internal object BoardDefense {
     private fun premiumWeight(type: BonusSquareType): Double = when (type) {
         BonusSquareType.TRIPLE_WORD -> 8.5
         BonusSquareType.DOUBLE_WORD -> 3.5
+        BonusSquareType.QUADRUPLE_LETTER -> 3.0
         BonusSquareType.TRIPLE_LETTER -> 2.0
         BonusSquareType.DOUBLE_LETTER -> 0.6
         BonusSquareType.NONE, BonusSquareType.BLOCKED -> 0.0
@@ -107,7 +109,7 @@ internal object BoardDefense {
     private fun reachWeight(type: BonusSquareType, reach: Int?): Double {
         if (reach == null) return 0.0
         if (type == BonusSquareType.DOUBLE_LETTER) return if (reach <= 1) 1.0 else 0.0
-        if (type == BonusSquareType.TRIPLE_LETTER) return when (reach) { 0, 1 -> 1.0; 2 -> 0.5; else -> 0.0 }
+        if (type == BonusSquareType.TRIPLE_LETTER || type == BonusSquareType.QUADRUPLE_LETTER) return when (reach) { 0, 1 -> 1.0; 2 -> 0.5; else -> 0.0 }
         return when (reach) {
             0, 1 -> 1.0
             2 -> 0.7

@@ -170,6 +170,7 @@ class LocalStorageRepository(
     private val onboardingFile = File(rootDir, "onboarding.json")
     private val pinnedRulesetsFile = File(rootDir, "pinned_rulesets.json")
     private val growingBoardStatsFile = File(rootDir, "growing_board_stats.json")
+    private val itemModeProgressFile = File(rootDir, "item_mode_progress.json")
 
     private fun restrictToOwner(file: File, isDir: Boolean) {
         runCatching {
@@ -481,6 +482,48 @@ class LocalStorageRepository(
         bestHardDecayBoardSize = o.optInt("bestHardDecayBoardSize", 0).coerceAtLeast(0)
     )
 
+    fun loadItemUnlockProgress(): com.competitivewords.core.engine.ItemUnlockProgress {
+        if (!itemModeProgressFile.exists()) return com.competitivewords.core.engine.ItemUnlockProgress()
+        return runCatching {
+            decodeItemUnlockProgress(JSONObject(itemModeProgressFile.readText()))
+        }.getOrDefault(com.competitivewords.core.engine.ItemUnlockProgress())
+    }
+
+    fun saveItemUnlockProgress(progress: com.competitivewords.core.engine.ItemUnlockProgress) {
+        writeAtomic(itemModeProgressFile, encodeItemUnlockProgress(progress).toString(2))
+    }
+
+    private fun encodeItemUnlockProgress(p: com.competitivewords.core.engine.ItemUnlockProgress): JSONObject = JSONObject().apply {
+        put("matchesPlayed", p.matchesPlayed)
+        put("matchesWon", p.matchesWon)
+        put("totalPointsScored", p.totalPointsScored)
+        put("totalWordsPlayed", p.totalWordsPlayed)
+        put("totalItemsUsed", p.totalItemsUsed)
+        put("sandboxAllUnlocked", p.sandboxAllUnlocked)
+        put("unlockedItemIds", JSONArray(p.unlockedItemIds.sorted()))
+    }
+
+    private fun decodeItemUnlockProgress(o: JSONObject): com.competitivewords.core.engine.ItemUnlockProgress {
+        val ids = LinkedHashSet<String>()
+        ids.addAll(com.competitivewords.core.engine.ItemUnlockProgress.starterItemIds())
+        val arr = o.optJSONArray("unlockedItemIds")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i, "").trim()
+                if (id.isNotEmpty()) ids.add(id)
+            }
+        }
+        return com.competitivewords.core.engine.ItemUnlockProgress(
+            matchesPlayed = o.optInt("matchesPlayed", 0).coerceAtLeast(0),
+            matchesWon = o.optInt("matchesWon", 0).coerceAtLeast(0),
+            totalPointsScored = o.optInt("totalPointsScored", 0).coerceAtLeast(0),
+            totalWordsPlayed = o.optInt("totalWordsPlayed", 0).coerceAtLeast(0),
+            totalItemsUsed = o.optInt("totalItemsUsed", 0).coerceAtLeast(0),
+            unlockedItemIds = ids,
+            sandboxAllUnlocked = o.optBoolean("sandboxAllUnlocked", false)
+        )
+    }
+
     fun clearLocalStatsAndHistory() {
         historyFile.delete()
         legacyActiveMatchFile.delete()
@@ -490,6 +533,7 @@ class LocalStorageRepository(
         wordBankFile.delete()
         duplicateStatsFile.delete()
         growingBoardStatsFile.delete()
+        itemModeProgressFile.delete()
     }
 
     fun clearAllLocalData(includeCustomRulesets: Boolean) {
@@ -1017,7 +1061,8 @@ class LocalStorageRepository(
                 turnUrl = o.optString("turnUrl", ""),
                 turnUsername = o.optString("turnUser", ""),
                 turnCredential = resolvedCred,
-                autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false)
+                autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false),
+                useWebRedirectLinks = o.optBoolean("useWebRedirectLinks", false)
             )
             // One-way migration: scrub legacy plaintext turnCred only when encrypted secrets store is healthy
             if (legacyCred.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
@@ -1046,6 +1091,7 @@ class LocalStorageRepository(
             put("turnUrl", settings.turnUrl)
             put("turnUser", settings.turnUsername)
             put("autoImportMessageTurns", settings.autoImportMessageTurns)
+            put("useWebRedirectLinks", settings.useWebRedirectLinks)
         }
         writeAtomic(networkFile, o.toString(2), ownerOnly = true)
     }
@@ -1837,6 +1883,7 @@ class LocalStorageRepository(
                         put("turnCred", net.turnCredential)
                     }
                     put("autoImportMessageTurns", net.autoImportMessageTurns)
+                    put("useWebRedirectLinks", net.useWebRedirectLinks)
                 })
             }
             if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
@@ -1845,6 +1892,7 @@ class LocalStorageRepository(
             if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
             if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
             if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
+            if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
         }
         return bundle.toString(2)
     }
@@ -1919,7 +1967,8 @@ class LocalStorageRepository(
                     turnUrl = net.optString("turnUrl", ""),
                     turnUsername = net.optString("turnUser", ""),
                     turnCredential = existingCred,
-                    autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false)
+                    autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
+                    useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
                 )
             )
             sections++
@@ -1948,6 +1997,10 @@ class LocalStorageRepository(
             writeAtomic(growingBoardStatsFile, gb.toString(2))
             sections++
         }
+        o.optJSONObject("itemModeProgress")?.let { imp ->
+            writeAtomic(itemModeProgressFile, imp.toString(2))
+            sections++
+        }
         require(sections > 0) { "Backup file contained no restorable sections" }
         sections
     }
@@ -1974,6 +2027,7 @@ class LocalStorageRepository(
             if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
             if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
             if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
+            if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
             if (historyFile.exists()) {
                 runCatching {
                     val raw = JSONArray(historyFile.readText())
@@ -2177,6 +2231,23 @@ class LocalStorageRepository(
                 bestHardDecayBoardSize = maxOf(localGb.bestHardDecayBoardSize, cloudGb.bestHardDecayBoardSize)
             )
             saveGrowingBoardStats(mergedGb)
+            mergedSections++
+        }
+
+        // 5d. Item Mode Unlock Progress (merge max stats & union unlocked IDs)
+        o.optJSONObject("itemModeProgress")?.let { imp ->
+            val localImp = loadItemUnlockProgress()
+            val cloudImp = decodeItemUnlockProgress(imp)
+            val mergedImp = com.competitivewords.core.engine.ItemUnlockProgress(
+                matchesPlayed = maxOf(localImp.matchesPlayed, cloudImp.matchesPlayed),
+                matchesWon = maxOf(localImp.matchesWon, cloudImp.matchesWon),
+                totalPointsScored = maxOf(localImp.totalPointsScored, cloudImp.totalPointsScored),
+                totalWordsPlayed = maxOf(localImp.totalWordsPlayed, cloudImp.totalWordsPlayed),
+                totalItemsUsed = maxOf(localImp.totalItemsUsed, cloudImp.totalItemsUsed),
+                unlockedItemIds = localImp.unlockedItemIds + cloudImp.unlockedItemIds,
+                sandboxAllUnlocked = localImp.sandboxAllUnlocked || cloudImp.sandboxAllUnlocked
+            )
+            saveItemUnlockProgress(mergedImp)
             mergedSections++
         }
 

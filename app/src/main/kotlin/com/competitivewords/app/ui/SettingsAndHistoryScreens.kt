@@ -1135,6 +1135,15 @@ fun ProfileAndSettingsScreen(
                         }
                     }
 
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        ShareLinkFormatSelector(
+                            useWebRedirect = uiState.networkSettings.useWebRedirectLinks,
+                            onToggle = { viewModel.setUseWebRedirectLinks(it) },
+                            tagPrefix = "settings_share_link_format",
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+
                     HorizontalDivider()
                     // Progressive disclosure: hide technical public key & WebRTC/TURN server settings by default
                     OutlinedCard(

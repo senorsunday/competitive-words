@@ -587,6 +587,7 @@ object BoardPatternCodec {
         BonusSquareType.NONE -> '.'
         BonusSquareType.DOUBLE_LETTER -> 'd'
         BonusSquareType.TRIPLE_LETTER -> 't'
+        BonusSquareType.QUADRUPLE_LETTER -> 'q'
         BonusSquareType.DOUBLE_WORD -> 'D'
         BonusSquareType.TRIPLE_WORD -> 'T'
         BonusSquareType.BLOCKED -> '#'
@@ -596,6 +597,7 @@ object BoardPatternCodec {
         '.', '-', '_', '0', ' ' -> BonusSquareType.NONE
         'd', '2', 'l' -> BonusSquareType.DOUBLE_LETTER
         't', '3', 'L' -> BonusSquareType.TRIPLE_LETTER
+        'q', '4' -> BonusSquareType.QUADRUPLE_LETTER
         'D', 'w', '*' -> BonusSquareType.DOUBLE_WORD
         'T', 'W' -> BonusSquareType.TRIPLE_WORD
         '#', 'X', 'x', '■' -> BonusSquareType.BLOCKED
@@ -611,6 +613,7 @@ object BoardPatternCodec {
             ".", "-", "NONE", "N", "0" -> BonusSquareType.NONE
             "2L", "DL" -> BonusSquareType.DOUBLE_LETTER
             "3L", "TL" -> BonusSquareType.TRIPLE_LETTER
+            "4L", "QL" -> BonusSquareType.QUADRUPLE_LETTER
             "2W", "DW", "START", "✦", "★" -> BonusSquareType.DOUBLE_WORD
             "3W", "TW" -> BonusSquareType.TRIPLE_WORD
             "BLOCK", "BLOCKED", "WALL", "##", "■" -> BonusSquareType.BLOCKED

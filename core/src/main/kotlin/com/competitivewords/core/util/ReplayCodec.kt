@@ -22,6 +22,7 @@ object ReplayCodec {
     const val PREFIX_V1: String = "CWR1:"
     const val PREFIX: String = PREFIX_V2
     const val DEEP_LINK_PREFIX: String = "competitivewords://replay?data="
+    const val WEB_REDIRECT_PREFIX: String = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/replay/?data="
 
     private const val MAX_RAW_INPUT_BYTES = 128 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
@@ -53,7 +54,10 @@ object ReplayCodec {
         )
     }
 
-    fun buildDeepLink(code: String): String = DEEP_LINK_PREFIX + code.trim()
+    fun buildDeepLink(
+        code: String,
+        format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
+    ): String = ShareLinkFormat.buildLink("replay", code, format)
 
     fun extractCode(raw: String): String? = TOKEN_REGEX.find(raw)?.value
 
@@ -692,6 +696,7 @@ object ReplayCodec {
     private fun bonusToCode(b: BonusSquareType): String = when (b) {
         BonusSquareType.DOUBLE_LETTER -> "2L"
         BonusSquareType.TRIPLE_LETTER -> "3L"
+        BonusSquareType.QUADRUPLE_LETTER -> "4L"
         BonusSquareType.DOUBLE_WORD -> "2W"
         BonusSquareType.TRIPLE_WORD -> "3W"
         BonusSquareType.BLOCKED -> "X"
@@ -701,6 +706,7 @@ object ReplayCodec {
     private fun codeToBonus(c: String): BonusSquareType = when (c) {
         "2L" -> BonusSquareType.DOUBLE_LETTER
         "3L" -> BonusSquareType.TRIPLE_LETTER
+        "4L" -> BonusSquareType.QUADRUPLE_LETTER
         "2W" -> BonusSquareType.DOUBLE_WORD
         "3W" -> BonusSquareType.TRIPLE_WORD
         "X" -> BonusSquareType.BLOCKED

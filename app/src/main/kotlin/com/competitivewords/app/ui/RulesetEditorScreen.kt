@@ -1075,9 +1075,16 @@ fun RulesetEditorScreen(
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
+                    ShareLinkFormatSelector(
+                        useWebRedirect = LocalUseWebRedirectLinks.current,
+                        onToggle = LocalOnSetUseWebRedirectLinks.current,
+                        compact = true,
+                        tagPrefix = "ruleset_dialog_link_format"
+                    )
                 }
             },
             confirmButton = {
+                val useWebRedirect = LocalUseWebRedirectLinks.current
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1091,7 +1098,10 @@ fun RulesetEditorScreen(
                         Text(tr(R.string.ruleset_share_copy_btn))
                     }
                     OutlinedButton(onClick = {
-                        val deepLink = "competitivewords://ruleset?data=${android.net.Uri.encode(shareCode)}"
+                        val deepLink = com.competitivewords.core.util.RulesetCodec.buildDeepLink(
+                            code = shareCode,
+                            format = currentShareLinkFormat(useWebRedirect)
+                        )
                         runCatching {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"

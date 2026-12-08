@@ -34,12 +34,13 @@ class TurnTransferCoordinator {
 
     fun encodeMessageTurn(
         match: MatchState,
-        remainingBag: List<Tile>
+        remainingBag: List<Tile>,
+        linkFormat: com.competitivewords.core.util.ShareLinkFormat = com.competitivewords.core.util.ShareLinkFormat.DIRECT_URI
     ): EncodedMessageTurn? {
         val code = runCatching {
             MessageTurnCodec.encode(match, remainingBag)
         }.getOrNull() ?: return null
-        val body = MessageTurnCodec.formatShareMessage(match, code)
+        val body = MessageTurnCodec.formatShareMessage(match, code, linkFormat)
         return EncodedMessageTurn(code = code, shareBody = body)
     }
 
@@ -149,6 +150,60 @@ class TurnTransferCoordinator {
             uhfBandOrdinal = uhfBand.ordinal,
             sessionId = activeMatchId.orEmpty()
         )
+    }
+
+    sealed interface TurnImportValidationResult {
+        data object Accepted : TurnImportValidationResult
+        data class Rejected(val reason: String) : TurnImportValidationResult
+    }
+
+    /**
+     * Validates an incoming asynchronous/offline turn packet (SMS/QR/NFC/UHF/TurnStateSync)
+     * against the currently active match and previously imported turn sequence:
+     *  - Rejects stale or replayed packets that would roll back newer local progress for the same match.
+     *  - Enforces seated cryptographic identity continuity when the active match has Ed25519-keyed
+     *    human seats so forged packets cannot hijack seats mid-match.
+     */
+    fun validateIncomingTurnPacket(
+        incoming: MatchState,
+        activeMatch: MatchState?,
+        highestImportedTurnNumber: Int?
+    ): TurnImportValidationResult {
+        val matchId = incoming.matchId
+        if (matchId.isBlank() || incoming.seats.isEmpty()) {
+            return TurnImportValidationResult.Rejected("Invalid turn packet")
+        }
+        val prevImported = highestImportedTurnNumber ?: -1
+        if (prevImported >= 0 && incoming.turnNumber < prevImported) {
+            return TurnImportValidationResult.Rejected("Rejected stale turn packet")
+        }
+        if (activeMatch != null && activeMatch.matchId == matchId) {
+            // Prevent rolling back newer local progress (allow finishing transition on same turn number)
+            val isFinishingTransition =
+                incoming.status == com.competitivewords.core.model.MatchStatus.FINISHED &&
+                    activeMatch.status != com.competitivewords.core.model.MatchStatus.FINISHED
+            val isStale = if (isFinishingTransition) {
+                incoming.turnNumber < activeMatch.turnNumber
+            } else {
+                incoming.turnNumber <= activeMatch.turnNumber
+            }
+            if (isStale) {
+                return TurnImportValidationResult.Rejected("Rejected stale or replayed turn packet")
+            }
+            // Enforce seat count and Ed25519 seat identity continuity for ongoing matches
+            if (incoming.seats.size != activeMatch.seats.size) {
+                return TurnImportValidationResult.Rejected("Rejected turn packet with mismatched seats")
+            }
+            for (activeSeat in activeMatch.seats) {
+                if (activeSeat.kind != PlayerKind.HUMAN) continue
+                if (!com.competitivewords.app.network.PeerChannelCrypto.isValidEd25519Hex(activeSeat.playerId)) continue
+                val incomingSeat = incoming.seats.firstOrNull { it.seatIndex == activeSeat.seatIndex }
+                if (incomingSeat == null || incomingSeat.playerId != activeSeat.playerId) {
+                    return TurnImportValidationResult.Rejected("Rejected turn packet with unauthorized seat change")
+                }
+            }
+        }
+        return TurnImportValidationResult.Accepted
     }
 
     /**

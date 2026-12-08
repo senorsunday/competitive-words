@@ -626,6 +626,7 @@ private fun BreakdownLetterChip(
     highContrast: Boolean
 ) {
     val bonusTag: Pair<String, Color>? = when {
+        part.letterMultiplier == 4 -> "4L" to Color(if (highContrast) BoardPalette.HC_QUADRUPLE_LETTER_HEX else BoardPalette.QUADRUPLE_LETTER_HEX)
         part.letterMultiplier == 3 -> "3L" to Color(if (highContrast) BoardPalette.HC_TRIPLE_LETTER_HEX else BoardPalette.TRIPLE_LETTER_HEX)
         part.letterMultiplier == 2 -> "2L" to Color(if (highContrast) BoardPalette.HC_DOUBLE_LETTER_HEX else BoardPalette.DOUBLE_LETTER_HEX)
         part.wordMultiplierOnSquare == 3 -> "3W" to Color(if (highContrast) BoardPalette.HC_TRIPLE_WORD_HEX else BoardPalette.TRIPLE_WORD_HEX)

@@ -83,7 +83,7 @@ class GrowingBoardStorage(rootDir: File) {
                     sessionId = session.sessionId,
                     mode = session.mode,
                     hardModeDecay = session.hardModeDecay,
-                    boardSize = session.sharedSlot().board.width,
+                    boardSize = session.sharedSlot().activePlayableSize.coerceAtLeast(1),
                     turnNumber = session.turnNumber,
                     scoreSummary = score,
                     decaySecondsRemaining = session.decaySecondsRemaining,
@@ -106,9 +106,15 @@ class GrowingBoardStorage(rootDir: File) {
         put("isFinished", s.isFinished)
         put("hardModeDecay", s.hardModeDecay)
         put("decaySec", s.decaySecondsRemaining)
+        put("decayGraceSec", s.decayGraceSecondsRemaining)
+        put("seatDecaySec", JSONObject().apply { s.seatDecaySeconds.forEach { (k, v) -> put(k.toString(), v) } })
+        put("seatDecayGraceSec", JSONObject().apply { s.seatDecayGraceSeconds.forEach { (k, v) -> put(k.toString(), v) } })
+        put("seatDecayLost", JSONObject().apply { s.seatDecayRingsLost.forEach { (k, v) -> put(k.toString(), v) } })
         put("decayLost", s.decayRingsLost)
         put("voidedTiles", s.voidedTilesCount)
         put("peakSize", s.peakBoardSize)
+        put("langScale", s.languageThresholdScale)
+        put("endgamePenalties", JSONObject().apply { s.endgameRackPenalties.forEach { (k, v) -> put(k.toString(), v) } })
 
         // Ruleset essentials
         put("ruleset", JSONObject().apply {
@@ -152,7 +158,14 @@ class GrowingBoardStorage(rootDir: File) {
             put("stageIndex", slot.stageIndex)
             put("nextTileId", slot.nextTileId)
             put("consecSwaps", slot.consecutiveSwaps)
+            put("seatConsecSwaps", JSONObject().apply {
+                slot.seatConsecutiveSwaps.forEach { (k, v) -> put(k.toString(), v) }
+            })
             put("isFinished", slot.isFinished)
+            put("decayedInset", slot.decayedRingInset)
+            put("decayedTiles", JSONArray().apply {
+                slot.decayedTileCoords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
+            })
             put("bag", JSONArray().apply { slot.tileBag.forEach { put(encodeTile(it)) } })
             put("board", encodeBoard(slot.board))
             put("history", JSONArray().apply { slot.turnHistory.forEach { put(encodeTurnRecord(it)) } })
@@ -193,7 +206,7 @@ class GrowingBoardStorage(rootDir: File) {
             splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true),
             autoScaleTileBag = false,
             minBagSizeForSwap = 1,
-            allowStealBlank = false,
+            allowStealBlank = true,
             matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
         )
 
@@ -238,6 +251,22 @@ class GrowingBoardStorage(rootDir: File) {
         val histArr = slObj.optJSONArray("history") ?: JSONArray()
         val history = (0 until histArr.length()).mapNotNull { decodeTurnRecord(histArr.getJSONObject(it)) }
 
+        val decayedTilesArr = slObj.optJSONArray("decayedTiles") ?: JSONArray()
+        val decayedTiles = LinkedHashSet<Coord>(decayedTilesArr.length())
+        for (i in 0 until decayedTilesArr.length()) {
+            val pair = decayedTilesArr.optJSONArray(i) ?: continue
+            if (pair.length() >= 2) {
+                decayedTiles += Coord(pair.getInt(0), pair.getInt(1))
+            }
+        }
+
+        val seatSwapsMap = LinkedHashMap<Int, Int>()
+        slObj.optJSONObject("seatConsecSwaps")?.let { sso ->
+            sso.keys().forEach { k ->
+                k.toIntOrNull()?.let { seatIdx -> seatSwapsMap[seatIdx] = sso.optInt(k, 0).coerceAtLeast(0) }
+            }
+        }
+
         val slot = BoardSlotState(
             board = board,
             stageIndex = slObj.getInt("stageIndex"),
@@ -245,8 +274,44 @@ class GrowingBoardStorage(rootDir: File) {
             nextTileId = slObj.getInt("nextTileId"),
             turnHistory = history,
             consecutiveSwaps = slObj.optInt("consecSwaps", 0),
-            isFinished = slObj.optBoolean("isFinished", false)
+            seatConsecutiveSwaps = seatSwapsMap,
+            isFinished = slObj.optBoolean("isFinished", false),
+            decayedRingInset = slObj.optInt("decayedInset", 0).coerceAtLeast(0),
+            decayedTileCoords = decayedTiles
         )
+
+        val seatDecaySecMap = LinkedHashMap<Int, Int>()
+        o.optJSONObject("seatDecaySec")?.let { obj ->
+            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecaySecMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+        }
+        val seatDecayGraceMap = LinkedHashMap<Int, Int>()
+        o.optJSONObject("seatDecayGraceSec")?.let { obj ->
+            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayGraceMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+        }
+        val seatDecayLostMap = LinkedHashMap<Int, Int>()
+        o.optJSONObject("seatDecayLost")?.let { obj ->
+            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayLostMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+        }
+        val endgamePenaltiesMap = LinkedHashMap<Int, Int>()
+        o.optJSONObject("endgamePenalties")?.let { obj ->
+            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> endgamePenaltiesMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+        }
+        val hardMode = o.optBoolean("hardModeDecay", false)
+        val sharedDecaySec = o.optInt("decaySec", 0)
+        val resolvedSeatDecay = if (hardMode && seatDecaySecMap.isEmpty()) {
+            seats.associate { it.seatIndex to sharedDecaySec }
+        } else {
+            seatDecaySecMap
+        }
+        val resolvedSeatGrace = if (hardMode && seatDecayGraceMap.isEmpty()) {
+            seats.associate { it.seatIndex to o.optInt("decayGraceSec", 0).coerceAtLeast(0) }
+        } else {
+            seatDecayGraceMap
+        }
+        val langScale = o.optDouble("langScale", 1.0)
+            .takeIf { it.isFinite() && it > 0.0 }
+            ?.coerceIn(GrowingBoardEngine.LANGUAGE_SCALE_MIN, GrowingBoardEngine.LANGUAGE_SCALE_MAX)
+            ?: 1.0
 
         return GrowingBoardSession(
             sessionId = o.getString("sessionId"),
@@ -263,12 +328,18 @@ class GrowingBoardStorage(rootDir: File) {
             lastExpansionEvent = null,
             activePlayerHasWordPlay = o.optBoolean("activeHasPlay", true),
             isFinished = o.optBoolean("isFinished", false),
-            hardModeDecay = o.optBoolean("hardModeDecay", false),
-            decaySecondsRemaining = o.optInt("decaySec", 0),
+            hardModeDecay = hardMode,
+            decaySecondsRemaining = sharedDecaySec,
+            decayGraceSecondsRemaining = o.optInt("decayGraceSec", 0).coerceAtLeast(0),
+            seatDecaySeconds = resolvedSeatDecay,
+            seatDecayGraceSeconds = resolvedSeatGrace,
+            seatDecayRingsLost = seatDecayLostMap,
             decayRingsLost = o.optInt("decayLost", 0),
             voidedTilesCount = o.optInt("voidedTiles", 0),
             lastDecayEvent = null,
-            peakBoardSize = o.optInt("peakSize", board.width)
+            peakBoardSize = o.optInt("peakSize", board.width),
+            languageThresholdScale = langScale,
+            endgameRackPenalties = endgamePenaltiesMap
         )
     }
 

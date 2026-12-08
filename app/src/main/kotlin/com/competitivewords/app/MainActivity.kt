@@ -91,8 +91,19 @@ class MainActivity : ComponentActivity() {
                 AppLocalization.resolveLanguageCode("", AppLocalization.systemLocalesOf(configuration))
             }
 
+            val hasIncomingDeepLink = pendingRulesetDeepLink.value != null ||
+                pendingReplayDeepLink.value != null ||
+                pendingTurnDeepLink.value != null ||
+                pendingJoinDeepLink.value != null
+            LaunchedEffect(hasIncomingDeepLink) {
+                if (hasIncomingDeepLink && currentUser == null && !skippedSignIn) {
+                    skippedSignIn = true
+                    wasGuestBeforeSignIn = true
+                }
+            }
+
             val user = currentUser
-            if (user == null && !skippedSignIn) {
+            if (user == null && !skippedSignIn && !hasIncomingDeepLink) {
                 CompositionLocalProvider(
                     LocalAppResources provides defaultLocalizedResources,
                     LocalAppLanguageCode provides defaultLangCode
@@ -154,6 +165,13 @@ class MainActivity : ComponentActivity() {
             pendingJoinDeepLink.value = it
             consumed = true
         }
+        if (!consumed && intent.data?.scheme.equals("competitivewords", ignoreCase = true)) {
+            val rawUri = intent.dataString?.trim()
+            if (!rawUri.isNullOrBlank()) {
+                pendingJoinDeepLink.value = rawUri
+                consumed = true
+            }
+        }
         com.competitivewords.app.network.NfcJoinManager.extractPayloadFromIntent(intent)?.let { payload ->
             pendingJoinDeepLink.value = payload
             consumed = true
@@ -162,6 +180,13 @@ class MainActivity : ComponentActivity() {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrBlank()) {
                 pendingJoinDeepLink.value = sharedText
+                consumed = true
+            }
+        }
+        if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+            val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()
+            if (!selectedText.isNullOrBlank()) {
+                pendingJoinDeepLink.value = selectedText
                 consumed = true
             }
         }
@@ -190,45 +215,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun extractRulesetDeepLink(intent: Intent?): String? {
+    private fun extractRulesetDeepLink(intent: Intent?): String? =
+        extractDeepLinkData(intent, "ruleset")
+
+    private fun extractReplayDeepLink(intent: Intent?): String? =
+        extractDeepLinkData(intent, "replay")
+
+    private fun extractTurnDeepLink(intent: Intent?): String? =
+        extractDeepLinkData(intent, "turn")
+
+    private fun extractJoinDeepLink(intent: Intent?): String? =
+        extractDeepLinkData(intent, "join")
+
+    private fun extractDeepLinkData(intent: Intent?, routeType: String): String? {
         val uri = intent?.data ?: return null
-        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
-            uri.host.equals("ruleset", ignoreCase = true)
-        ) {
-            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
+        val isCustomScheme = uri.scheme.equals("competitivewords", ignoreCase = true) &&
+            uri.host.equals(routeType, ignoreCase = true)
+        val isGitHubPages = (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
+            uri.host.equals(com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_HOST, ignoreCase = true) &&
+            (uri.path?.lowercase()?.startsWith("${com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_BASE_PATH}/${routeType.lowercase()}") == true)
+
+        if (!isCustomScheme && !isGitHubPages) {
+            return null
+        }
+        uri.getQueryParameter("data")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        // Support fragment fallback (#data=...)
+        uri.fragment?.let { frag ->
+            val cleanFrag = frag.removePrefix("data=").trim()
+            if (cleanFrag.isNotEmpty()) return cleanFrag
+        }
+        if (isCustomScheme) {
+            // Also support compact path-style links like competitivewords://turn/CWT3:...
+            uri.path?.trim('/')?.takeIf { it.isNotEmpty() }?.let { return it }
+        } else {
+            // Support path-style GitHub Pages links like /competitive-words/turn/CWT3:...
+            val prefix = "${com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_BASE_PATH}/$routeType"
+            val suffix = uri.path?.substringAfter(prefix, "")?.trim('/')
+            if (!suffix.isNullOrEmpty() && !suffix.equals("index.html", ignoreCase = true)) {
+                return suffix
+            }
         }
         return null
     }
 
-    private fun extractReplayDeepLink(intent: Intent?): String? {
-        val uri = intent?.data ?: return null
-        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
-            uri.host.equals("replay", ignoreCase = true)
-        ) {
-            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
-        }
-        return null
-    }
-
-    private fun extractTurnDeepLink(intent: Intent?): String? {
-        val uri = intent?.data ?: return null
-        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
-            uri.host.equals("turn", ignoreCase = true)
-        ) {
-            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
-        }
-        return null
-    }
-
-    private fun extractJoinDeepLink(intent: Intent?): String? {
-        val uri = intent?.data ?: return null
-        if (uri.scheme.equals("competitivewords", ignoreCase = true) &&
-            uri.host.equals("join", ignoreCase = true)
-        ) {
-            return uri.getQueryParameter("data")?.takeIf { it.isNotBlank() }
-        }
-        return null
-    }
     companion object {
         private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
@@ -285,7 +314,9 @@ private fun AppContent(
 
     CompositionLocalProvider(
         LocalAppResources provides localizedResources,
-        LocalAppLanguageCode provides resolvedLangCode
+        LocalAppLanguageCode provides resolvedLangCode,
+        LocalUseWebRedirectLinks provides uiState.networkSettings.useWebRedirectLinks,
+        LocalOnSetUseWebRedirectLinks provides { enabled -> vm.setUseWebRedirectLinks(enabled) }
     ) {
         CompetitiveWordsTheme(accessibility = uiState.accessibilitySettings) {
             val nav = rememberNavController()
@@ -398,6 +429,8 @@ private fun AppContent(
                         onOpenGuide = { nav.navigate("guide") },
                         onOpenDuplicate = { nav.navigate("duplicate") },
                         onOpenGrowingBoard = { nav.navigate("growing_board") },
+                        onOpenFreeForAll = { nav.navigate("free_for_all") },
+                        onOpenItemMode = { nav.navigate("item_mode") },
                         onOpenDailyPuzzle = {
                             vm.loadDailyPuzzle()
                             nav.navigate("daily_puzzle")
@@ -460,6 +493,33 @@ private fun AppContent(
                 }
                 composable("growing_board") {
                     GrowingBoardScreen(
+                        viewModel = vm,
+                        uiState = uiState,
+                        onBack = { nav.popBackStack() },
+                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") },
+                        onOpenFreeForAllGrowing = { nav.navigate("free_for_all_growing") }
+                    )
+                }
+                composable("free_for_all") {
+                    FreeForAllScreen(
+                        viewModel = vm,
+                        uiState = uiState,
+                        initialGrowingBoard = false,
+                        onBack = { nav.popBackStack() },
+                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
+                    )
+                }
+                composable("free_for_all_growing") {
+                    FreeForAllScreen(
+                        viewModel = vm,
+                        uiState = uiState,
+                        initialGrowingBoard = true,
+                        onBack = { nav.popBackStack() },
+                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
+                    )
+                }
+                composable("item_mode") {
+                    ItemModeScreen(
                         viewModel = vm,
                         uiState = uiState,
                         onBack = { nav.popBackStack() },

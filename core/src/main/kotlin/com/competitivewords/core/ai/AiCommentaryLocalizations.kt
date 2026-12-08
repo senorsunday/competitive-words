@@ -91,6 +91,22 @@ internal object AiCommentaryLocalizations {
             "yue" -> "雙倍字分"
             else -> "Double Word"
         }
+        BonusSquareType.QUADRUPLE_LETTER -> when (lang) {
+            "es" -> "Letra Cuádruple"
+            "fr" -> "Lettre Compte Quadruple"
+            "de" -> "Vierfacher Buchstabenwert"
+            "it" -> "Quadrupla Lettera"
+            "pt" -> "Letra Quádrupla"
+            "nl" -> "Vierdubbele Letterwaarde"
+            "pl" -> "Poczwórna Premia Literowa"
+            "sv" -> "Fyrdubbel Bokstavspoäng"
+            "ru" -> "Четверная буква"
+            "el" -> "Τετραπλό Γράμμα"
+            "uk" -> "Четверна літера"
+            "zh" -> "四倍字母"
+            "yue" -> "四倍字母"
+            else -> "Quadruple Letter"
+        }
         BonusSquareType.TRIPLE_LETTER -> when (lang) {
             "es" -> "Letra Triple"
             "fr" -> "Lettre Compte Triple"

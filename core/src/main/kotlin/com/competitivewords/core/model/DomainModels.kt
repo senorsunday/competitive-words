@@ -67,6 +67,7 @@ enum class BonusSquareType(
     NONE("", 1, 1),
     DOUBLE_LETTER("2L", 2, 1),
     TRIPLE_LETTER("3L", 3, 1),
+    QUADRUPLE_LETTER("4L", 4, 1),
     DOUBLE_WORD("2W", 1, 2),
     TRIPLE_WORD("3W", 1, 3),
     BLOCKED("■", 1, 1);

@@ -820,6 +820,12 @@ fun LobbyScreen(
                                             modifier = Modifier.testTag("lobby_sms_auto_import_switch")
                                         )
                                     }
+                                    ShareLinkFormatSelector(
+                                        useWebRedirect = uiState.networkSettings.useWebRedirectLinks,
+                                        onToggle = { viewModel.setUseWebRedirectLinks(it) },
+                                        compact = true,
+                                        tagPrefix = "lobby_share_link_format"
+                                    )
                                     OutlinedButton(
                                         onClick = { showImportTurnDialog = true },
                                         modifier = Modifier

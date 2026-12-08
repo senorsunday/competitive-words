@@ -23,7 +23,14 @@ object RulesetCodec {
     const val PREFIX_V2 = "CW2:"
     const val PREFIX_V1 = "CW1:"
     const val PREFIX = PREFIX_V2
+    const val DEEP_LINK_PREFIX = "competitivewords://ruleset?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/ruleset/?data="
     private const val MAX_DECOMPRESSED_BYTES = 128 * 1024
+
+    fun buildDeepLink(
+        code: String,
+        format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
+    ): String = ShareLinkFormat.buildLink("ruleset", code, format)
 
     private const val FLAG_FREE_PLAY = 1 shl 0
     private const val FLAG_OVERRIDE_LOCK = 1 shl 1

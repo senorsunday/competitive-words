@@ -1,8 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/competitive_words_icon_1796578034799"
+        android:drawable="@drawable/cw_memphis_icon_1796738623121"
         android:gravity="center" />
 </layer-list>

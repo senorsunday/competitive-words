@@ -124,7 +124,7 @@ object NfcJoinManager {
             }
             // Fallback raw UTF-8 record
             val rawText = String(record.payload, StandardCharsets.UTF_8).trim()
-            if (rawText.contains("CWJ2:") || rawText.contains("CWT2:") || rawText.contains("CWT1:") ||
+            if (rawText.contains("CWJ2:") || rawText.contains("CWT3:") || rawText.contains("CWT2:") || rawText.contains("CWT1:") ||
                 rawText.contains("CW2:") || rawText.contains("CWR2:") || rawText.startsWith("competitivewords://")
             ) {
                 return rawText

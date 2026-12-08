@@ -154,10 +154,25 @@ data class AppUiState(
     val duplicateStats: DuplicateMatchEngine.DuplicateStatsSummary = DuplicateMatchEngine.DuplicateStatsSummary(),
     val growingBoardSession: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession? = null,
     val growingBoardDrafts: List<DraftPlacement> = emptyList(),
+    val growingBoardBlankExchanges: List<BlankExchange> = emptyList(),
     val growingBoardPreview: MatchEngine.MovePreviewResult? = null,
     val growingBoardBusy: Boolean = false,
     val savedGrowingBoardSlots: List<com.competitivewords.app.data.SavedGrowingBoardSummary> = emptyList(),
     val growingBoardStats: GrowingBoardStatsSummary = GrowingBoardStatsSummary(),
+    val freeForAllSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null,
+    val freeForAllDrafts: List<DraftPlacement> = emptyList(),
+    val freeForAllBlankExchanges: List<BlankExchange> = emptyList(),
+    val freeForAllPreview: MatchEngine.MovePreviewResult? = null,
+    val freeForAllBusy: Boolean = false,
+    val freeForAllPaused: Boolean = false,
+    val freeForAllCollisionSeq: Int = 0,
+    val itemModeSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession? = null,
+    val itemModeDrafts: List<DraftPlacement> = emptyList(),
+    val itemModeBlankExchanges: List<BlankExchange> = emptyList(),
+    val itemModePreview: MatchEngine.MovePreviewResult? = null,
+    val itemModeBusy: Boolean = false,
+    val itemModeProgress: com.competitivewords.core.engine.ItemUnlockProgress = com.competitivewords.core.engine.ItemUnlockProgress(),
+    val itemModeNewlyUnlocked: List<com.competitivewords.core.engine.ItemType> = emptyList(),
     val pinnedRulesetIds: Set<String> = emptySet(),
     val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
     val dailyPuzzleLoading: Boolean = false,
@@ -215,6 +230,13 @@ class AppViewModel(
     private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
     private val duplicateCoordinator = DuplicateModeCoordinator(storage, lexiconRepo)
     private val growingBoardCoordinator = GrowingBoardCoordinator(storage, lexiconRepo)
+    private val freeForAllCoordinator = FreeForAllCoordinator(storage, lexiconRepo)
+    private val ffaStateLock = Any()
+    private val ffaTickRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val itemModeCoordinator = ItemModeCoordinator(storage, lexiconRepo)
+    private val itemStateLock = Any()
+    private val itemFrenzyTickRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var itemAiJob: Job? = null
     private val turnTransferCoordinator = TurnTransferCoordinator()
     private val playGamesCoordinator: PlayGamesCoordinator = PlayGamesCoordinator(
         appContext = application,
@@ -247,6 +269,7 @@ class AppViewModel(
             matchHistory = storage.loadHistory(),
             savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
             growingBoardStats = storage.loadGrowingBoardStats(),
+            itemModeProgress = storage.loadItemUnlockProgress(),
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             stats = storage.computeStats(initialProfile.publicKeyHex),
             networkSettings = storage.loadNetworkSettings(),
@@ -387,6 +410,7 @@ class AppViewModel(
             achievements = storage.loadAchievements(prof.publicKeyHex).items,
             duplicateStats = storage.loadDuplicateStats(),
             growingBoardStats = storage.loadGrowingBoardStats(),
+            itemModeProgress = storage.loadItemUnlockProgress(),
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
             wordBank = storage.loadWordBank(),
@@ -3817,6 +3841,7 @@ class AppViewModel(
                     achievements = storage.loadAchievements(prof.publicKeyHex).items,
                     duplicateStats = storage.loadDuplicateStats(),
                     growingBoardStats = storage.loadGrowingBoardStats(),
+                    itemModeProgress = storage.loadItemUnlockProgress(),
                     pinnedRulesetIds = storage.loadPinnedRulesetIds(),
                     wordBank = storage.loadWordBank(),
                     networkSettings = storage.loadNetworkSettings(),
@@ -3876,6 +3901,13 @@ class AppViewModel(
                 growingBoardBusy = false,
                 savedGrowingBoardSlots = emptyList(),
                 growingBoardStats = GrowingBoardStatsSummary(),
+                itemModeSession = null,
+                itemModeDrafts = emptyList(),
+                itemModeBlankExchanges = emptyList(),
+                itemModePreview = null,
+                itemModeBusy = false,
+                itemModeProgress = com.competitivewords.core.engine.ItemUnlockProgress(),
+                itemModeNewlyUnlocked = emptyList(),
                 wordBank = emptyList(),
                 savedMatches = emptyList(),
                 activeMatch = null,
@@ -4047,6 +4079,7 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(
             growingBoardBusy = true,
             growingBoardDrafts = emptyList(),
+            growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null
         )
         viewModelScope.launch(Dispatchers.Default) {
@@ -4063,6 +4096,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 savedGrowingBoardSlots = outcome.savedSlots
@@ -4081,6 +4115,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = loaded,
                 growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 savedGrowingBoardSlots = slots
@@ -4105,6 +4140,7 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(
             growingBoardSession = null,
             growingBoardDrafts = emptyList(),
+            growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null,
             growingBoardBusy = false,
             savedGrowingBoardSlots = updatedSlots
@@ -4118,12 +4154,43 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(growingBoardSession = toggled)
     }
 
+    /** Executes a draft "Steal the Blank" exchange in Growing Board mode when the active player holds the matching letter. */
+    fun stealGrowingBoardBlankAt(coord: Coord): Boolean {
+        val session = _uiState.value.growingBoardSession ?: return false
+        if (session.isFinished || _uiState.value.growingBoardBusy || !session.ruleset.allowStealBlank) return false
+        val seat = session.activeSeatIndex
+        val activeSeat = session.seats.getOrNull(seat) ?: return false
+        if (activeSeat.kind != PlayerKind.HUMAN) return false
+        val currentExchanges = _uiState.value.growingBoardBlankExchanges
+        if (currentExchanges.any { it.boardCoord == coord }) return false
+        val maskedBoard = com.competitivewords.core.engine.GrowingBoardEngine.boardMaskedForSeat(session, seat)
+        val baseRack = session.activeRack()
+        val (effectiveBoard, effectiveRack) = MatchEngine.applyBlankExchanges(maskedBoard, baseRack, currentExchanges)
+            ?: return false
+        val placed = effectiveBoard.tileAt(coord) ?: return false
+        val needed = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return false
+        val draftedTileIds = _uiState.value.growingBoardDrafts.map { it.tile.id }.toSet()
+        val matchingTile = effectiveRack.firstOrNull {
+            !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
+        } ?: return false
+        val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
+        val drafts = _uiState.value.growingBoardDrafts
+        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, nextExchanges)
+        _uiState.value = _uiState.value.copy(
+            growingBoardBlankExchanges = nextExchanges,
+            growingBoardPreview = preview
+        )
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        return true
+    }
+
     fun placeGrowingBoardDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
         val session = _uiState.value.growingBoardSession ?: return
         if (session.isFinished || _uiState.value.growingBoardBusy) return
         val (nextDrafts, preview) = growingBoardCoordinator.placeDraft(
             session = session,
             currentDrafts = _uiState.value.growingBoardDrafts,
+            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges,
             coord = coord,
             tile = tile,
             blankSymbol = assignedBlankSymbol
@@ -4140,6 +4207,7 @@ class AppViewModel(
         val (nextDrafts, preview) = growingBoardCoordinator.removeDraftAt(
             session = session,
             currentDrafts = _uiState.value.growingBoardDrafts,
+            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges,
             coord = coord
         )
         _uiState.value = _uiState.value.copy(
@@ -4154,7 +4222,8 @@ class AppViewModel(
         if (session.isFinished || _uiState.value.growingBoardBusy) return null
         val (nextDrafts, preview, removedCoord) = growingBoardCoordinator.undoLastDraft(
             session = session,
-            currentDrafts = _uiState.value.growingBoardDrafts
+            currentDrafts = _uiState.value.growingBoardDrafts,
+            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges
         )
         _uiState.value = _uiState.value.copy(
             growingBoardDrafts = nextDrafts,
@@ -4166,6 +4235,7 @@ class AppViewModel(
     fun recallGrowingBoardDrafts() {
         _uiState.value = _uiState.value.copy(
             growingBoardDrafts = emptyList(),
+            growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null
         )
     }
@@ -4175,12 +4245,14 @@ class AppViewModel(
         val session = _uiState.value.growingBoardSession ?: return
         if (!session.hardModeDecay || session.isFinished || _uiState.value.growingBoardBusy) return
         val drafts = _uiState.value.growingBoardDrafts
+        val exchanges = _uiState.value.growingBoardBlankExchanges
         viewModelScope.launch(Dispatchers.Default) {
-            val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(session, drafts)
+            val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(session, drafts, exchanges)
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
-                growingBoardDrafts = draftUpdate.first,
-                growingBoardPreview = draftUpdate.second,
+                growingBoardDrafts = draftUpdate.drafts,
+                growingBoardBlankExchanges = draftUpdate.blankExchanges,
+                growingBoardPreview = draftUpdate.preview,
                 matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
                 savedGrowingBoardSlots = outcome.savedSlots,
                 growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
@@ -4191,10 +4263,11 @@ class AppViewModel(
     fun submitGrowingBoardPlay() {
         val session = _uiState.value.growingBoardSession ?: return
         val drafts = _uiState.value.growingBoardDrafts
+        val exchanges = _uiState.value.growingBoardBlankExchanges
         if (session.isFinished || drafts.isEmpty() || _uiState.value.growingBoardBusy) return
         _uiState.value = _uiState.value.copy(growingBoardBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val outcome = growingBoardCoordinator.submitHumanPlay(session, drafts)
+            val outcome = growingBoardCoordinator.submitHumanPlay(session, drafts, exchanges)
             if (outcome == null) {
                 _uiState.value = _uiState.value.copy(growingBoardBusy = false)
                 return@launch
@@ -4205,6 +4278,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
@@ -4227,6 +4301,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
@@ -4247,6 +4322,7 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
@@ -4262,6 +4338,621 @@ class AppViewModel(
             growingBoardCoordinator.buildHistoryEntryForSlot(session, slotKey)
         } else {
             growingBoardCoordinator.buildHistoryEntryForSlot(session)
+        }
+    }
+
+    // ---- Free-for-All Mode (Real-Time, No Turns) ----
+
+    fun startFreeForAllSession(
+        botCount: Int = 1,
+        aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
+        growingBoard: Boolean = false,
+        boardSizeOverride: Int? = null
+    ) {
+        if (_uiState.value.freeForAllBusy) return
+        val ruleset = _uiState.value.activeRuleset
+        val localName = _uiState.value.profile.displayName
+        _uiState.value = _uiState.value.copy(
+            freeForAllBusy = true,
+            freeForAllDrafts = emptyList(),
+            freeForAllBlankExchanges = emptyList(),
+            freeForAllPreview = null,
+            freeForAllPaused = false
+        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(ffaStateLock) {
+                freeForAllCoordinator.startSession(
+                    baseRuleset = ruleset,
+                    humanName = localName,
+                    botCount = botCount,
+                    aiTier = aiTier,
+                    growingBoard = growingBoard,
+                    boardSizeOverride = boardSizeOverride
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                freeForAllSession = outcome.session,
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null,
+                freeForAllBusy = false,
+                freeForAllPaused = false
+            )
+        }
+    }
+
+    fun clearFreeForAllSession() {
+        synchronized(ffaStateLock) {
+            _uiState.value = _uiState.value.copy(
+                freeForAllSession = null,
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null,
+                freeForAllBusy = false,
+                freeForAllPaused = false
+            )
+        }
+    }
+
+    fun setFreeForAllPaused(paused: Boolean) {
+        _uiState.value = _uiState.value.copy(freeForAllPaused = paused)
+    }
+
+    fun placeFreeForAllDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
+        synchronized(ffaStateLock) {
+            val session = _uiState.value.freeForAllSession ?: return
+            if (session.isFinished || _uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+            if (session.board.tileAt(coord) != null || session.board.isBlocked(coord)) return
+            val (nextDrafts, preview) = freeForAllCoordinator.placeDraft(
+                session = session,
+                currentDrafts = _uiState.value.freeForAllDrafts,
+                currentBlankExchanges = _uiState.value.freeForAllBlankExchanges,
+                coord = coord,
+                tile = tile,
+                blankSymbol = assignedBlankSymbol
+            )
+            _uiState.value = _uiState.value.copy(
+                freeForAllDrafts = nextDrafts,
+                freeForAllPreview = preview
+            )
+        }
+    }
+
+    fun removeFreeForAllDraftAt(coord: Coord) {
+        synchronized(ffaStateLock) {
+            val session = _uiState.value.freeForAllSession ?: return
+            if (session.isFinished || _uiState.value.freeForAllBusy) return
+            val (nextDrafts, preview) = freeForAllCoordinator.removeDraftAt(
+                session = session,
+                currentDrafts = _uiState.value.freeForAllDrafts,
+                currentBlankExchanges = _uiState.value.freeForAllBlankExchanges,
+                coord = coord
+            )
+            _uiState.value = _uiState.value.copy(
+                freeForAllDrafts = nextDrafts,
+                freeForAllPreview = preview
+            )
+        }
+    }
+
+    fun undoLastFreeForAllDraft(): Coord? {
+        synchronized(ffaStateLock) {
+            val session = _uiState.value.freeForAllSession ?: return null
+            if (session.isFinished || _uiState.value.freeForAllBusy) return null
+            val (nextDrafts, preview, removedCoord) = freeForAllCoordinator.undoLastDraft(
+                session = session,
+                currentDrafts = _uiState.value.freeForAllDrafts,
+                currentBlankExchanges = _uiState.value.freeForAllBlankExchanges
+            )
+            _uiState.value = _uiState.value.copy(
+                freeForAllDrafts = nextDrafts,
+                freeForAllPreview = preview
+            )
+            return removedCoord
+        }
+    }
+
+    fun recallFreeForAllDrafts() {
+        synchronized(ffaStateLock) {
+            _uiState.value = _uiState.value.copy(
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null
+            )
+        }
+    }
+
+    fun stealFreeForAllBlankAt(coord: Coord): Boolean {
+        synchronized(ffaStateLock) {
+            val session = _uiState.value.freeForAllSession ?: return false
+            if (session.isFinished || _uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return false
+            if (!session.ruleset.allowStealBlank) return false
+            val currentExchanges = _uiState.value.freeForAllBlankExchanges
+            if (currentExchanges.any { it.boardCoord == coord }) return false
+            val baseRack = session.humanRack()
+            val (effectiveBoard, effectiveRack) = MatchEngine.applyBlankExchanges(session.board, baseRack, currentExchanges)
+                ?: return false
+            val placed = effectiveBoard.tileAt(coord) ?: return false
+            val needed = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return false
+            val draftedTileIds = _uiState.value.freeForAllDrafts.map { it.tile.id }.toSet()
+            val matchingTile = effectiveRack.firstOrNull {
+                !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
+            } ?: return false
+            val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
+            val preview = freeForAllCoordinator.evaluatePreview(session, _uiState.value.freeForAllDrafts, nextExchanges)
+            _uiState.value = _uiState.value.copy(
+                freeForAllBlankExchanges = nextExchanges,
+                freeForAllPreview = preview
+            )
+            if (sfxEnabled()) GameSoundEffects.playTileTap()
+            return true
+        }
+    }
+
+    fun submitFreeForAllPlay() {
+        if (_uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(ffaStateLock) {
+                val session = _uiState.value.freeForAllSession ?: return@synchronized null
+                val drafts = _uiState.value.freeForAllDrafts
+                val exchanges = _uiState.value.freeForAllBlankExchanges
+                if (session.isFinished || drafts.isEmpty()) return@synchronized null
+                freeForAllCoordinator.submitHumanPlay(session, drafts, exchanges)
+            } ?: return@launch
+            if (sfxEnabled()) {
+                GameSoundEffects.playWordScored(false)
+            }
+            synchronized(ffaStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = outcome.session,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
+                )
+            }
+        }
+    }
+
+    fun submitFreeForAllSwap(tileIds: List<Int>) {
+        if (tileIds.isEmpty() || _uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(ffaStateLock) {
+                val session = _uiState.value.freeForAllSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                freeForAllCoordinator.submitHumanSwap(session, tileIds)
+            } ?: return@launch
+            synchronized(ffaStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = outcome.session,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null
+                )
+            }
+        }
+    }
+
+    fun tickFreeForAll(deltaMs: Long) {
+        if (_uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        if (!ffaTickRunning.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                synchronized(ffaStateLock) {
+                    val state = _uiState.value
+                    val session = state.freeForAllSession ?: return@synchronized
+                    if (session.isFinished || state.freeForAllPaused) return@synchronized
+                    val (outcome, update) = freeForAllCoordinator.tickRealTime(
+                        session = session,
+                        deltaMs = deltaMs,
+                        currentDrafts = state.freeForAllDrafts,
+                        currentBlankExchanges = state.freeForAllBlankExchanges
+                    )
+                    val nextCollisionSeq = if (update.collidedDraftCount > 0) {
+                        state.freeForAllCollisionSeq + 1
+                    } else {
+                        state.freeForAllCollisionSeq
+                    }
+                    _uiState.value = state.copy(
+                        freeForAllSession = outcome.session,
+                        freeForAllDrafts = update.drafts,
+                        freeForAllBlankExchanges = update.blankExchanges,
+                        freeForAllPreview = update.preview,
+                        freeForAllCollisionSeq = nextCollisionSeq,
+                        matchHistory = outcome.savedHistory ?: state.matchHistory
+                    )
+                }
+            } finally {
+                ffaTickRunning.set(false)
+            }
+        }
+    }
+
+    fun finishFreeForAllSession() {
+        viewModelScope.launch(Dispatchers.Default) {
+            synchronized(ffaStateLock) {
+                val session = _uiState.value.freeForAllSession ?: return@synchronized
+                if (session.isFinished) return@synchronized
+                val outcome = freeForAllCoordinator.finishSession(session)
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = outcome.session,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    freeForAllPaused = false,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
+                )
+            }
+        }
+    }
+
+    fun buildFreeForAllReplayEntry(): MatchHistoryEntry? {
+        val session = _uiState.value.freeForAllSession ?: return null
+        return freeForAllCoordinator.buildHistoryEntry(session)
+    }
+
+    // ---- Item Mode (14 Unlockable Single-Use Tactical Items + Hyper Blitz Frenzy) ----
+
+    fun startItemModeSession(
+        botCount: Int = 1,
+        aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
+        boardSize: Int = 11
+    ) {
+        itemAiJob?.cancel()
+        itemAiJob = null
+        _uiState.value = _uiState.value.copy(
+            itemModeBusy = true,
+            itemModeDrafts = emptyList(),
+            itemModeBlankExchanges = emptyList(),
+            itemModePreview = null
+        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val state = _uiState.value
+            val outcome = itemModeCoordinator.startSession(
+                baseRuleset = state.activeRuleset,
+                humanName = state.profile.displayName,
+                botCount = botCount,
+                aiTier = aiTier,
+                boardSize = boardSize,
+                progress = state.itemModeProgress
+            )
+            synchronized(itemStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    itemModeSession = outcome.session,
+                    itemModeDrafts = emptyList(),
+                    itemModeBlankExchanges = emptyList(),
+                    itemModePreview = null,
+                    itemModeBusy = false
+                )
+            }
+        }
+    }
+
+    fun exitItemModeSession() {
+        itemAiJob?.cancel()
+        itemAiJob = null
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(
+                itemModeSession = null,
+                itemModeDrafts = emptyList(),
+                itemModeBlankExchanges = emptyList(),
+                itemModePreview = null,
+                itemModeBusy = false
+            )
+        }
+    }
+
+    fun placeItemModeDraftTile(coord: Coord, tileId: Int, assignedBlankSymbol: String? = null) {
+        synchronized(itemStateLock) {
+            val state = _uiState.value
+            val session = state.itemModeSession ?: return
+            if (session.isFinished || state.itemModeBusy) return
+            val humanSeat = session.humanSeatIndex()
+            if (!session.isFrenzyActive && session.activeSeatIndex != humanSeat) return
+            if (coord.x !in 0 until session.board.width || coord.y !in 0 until session.board.height) return
+            if (session.board.isBlocked(coord)) return
+            val isOccupied = session.board.tileAt(coord) != null
+            if (isOccupied) {
+                val stackArmed = session.overwriteArmedSeat == humanSeat
+                val alreadyHasStackedDraft = state.itemModeDrafts.any {
+                    it.coord != coord && session.board.tileAt(it.coord) != null
+                }
+                if (!stackArmed || alreadyHasStackedDraft) return
+            }
+            val baseRack = session.racks[humanSeat].orEmpty()
+            val effectiveRack = if (state.itemModeBlankExchanges.isNotEmpty()) {
+                MatchEngine.applyBlankExchanges(session.board, baseRack, state.itemModeBlankExchanges)?.second ?: baseRack
+            } else {
+                baseRack
+            }
+            val tile = effectiveRack.firstOrNull { it.id == tileId } ?: return
+            val (nextDrafts, preview) = itemModeCoordinator.placeDraft(
+                session = session,
+                currentDrafts = state.itemModeDrafts,
+                currentBlankExchanges = state.itemModeBlankExchanges,
+                coord = coord,
+                tile = tile,
+                blankSymbol = assignedBlankSymbol
+            )
+            _uiState.value = state.copy(
+                itemModeDrafts = nextDrafts,
+                itemModePreview = preview
+            )
+            if (sfxEnabled()) GameSoundEffects.playTileTap()
+        }
+    }
+
+    fun removeItemModeDraftTile(coord: Coord) {
+        synchronized(itemStateLock) {
+            val state = _uiState.value
+            val session = state.itemModeSession ?: return
+            if (session.isFinished || state.itemModeBusy) return
+            val (nextDrafts, preview) = itemModeCoordinator.removeDraftAt(
+                session = session,
+                currentDrafts = state.itemModeDrafts,
+                currentBlankExchanges = state.itemModeBlankExchanges,
+                coord = coord
+            )
+            _uiState.value = state.copy(
+                itemModeDrafts = nextDrafts,
+                itemModePreview = preview
+            )
+        }
+    }
+
+    fun clearItemModeDrafts() {
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(
+                itemModeDrafts = emptyList(),
+                itemModeBlankExchanges = emptyList(),
+                itemModePreview = null
+            )
+        }
+    }
+
+    fun stealItemModeBlankAt(coord: Coord): Boolean {
+        synchronized(itemStateLock) {
+            val state = _uiState.value
+            val session = state.itemModeSession ?: return false
+            if (session.isFinished || state.itemModeBusy) return false
+            val humanSeat = session.humanSeatIndex()
+            if (!session.isFrenzyActive && session.activeSeatIndex != humanSeat) return false
+            if (!session.ruleset.allowStealBlank) return false
+            val currentExchanges = state.itemModeBlankExchanges
+            if (currentExchanges.any { it.boardCoord == coord }) return false
+            val baseRack = session.racks[humanSeat].orEmpty()
+            val (effectiveBoard, effectiveRack) = MatchEngine.applyBlankExchanges(session.board, baseRack, currentExchanges)
+                ?: return false
+            val placed = effectiveBoard.tileAt(coord) ?: return false
+            val needed = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return false
+            val draftedTileIds = state.itemModeDrafts.map { it.tile.id }.toSet()
+            val matchingTile = effectiveRack.firstOrNull {
+                !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
+            } ?: return false
+            val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
+            val preview = itemModeCoordinator.evaluatePreview(session, state.itemModeDrafts, nextExchanges)
+            _uiState.value = state.copy(
+                itemModeBlankExchanges = nextExchanges,
+                itemModePreview = preview
+            )
+            if (sfxEnabled()) GameSoundEffects.playTileTap()
+            return true
+        }
+    }
+
+    fun submitItemModePlay() {
+        if (_uiState.value.itemModeBusy) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished || state.itemModeDrafts.isEmpty()) return@synchronized null
+                itemModeCoordinator.submitHumanPlay(
+                    session = session,
+                    drafts = state.itemModeDrafts,
+                    blankExchanges = state.itemModeBlankExchanges,
+                    currentProgress = state.itemModeProgress
+                )
+            } ?: return@launch
+            applyItemModeOutcome(outcome, clearDrafts = true, playChime = true)
+            schedulePendingItemModeAiTurnsIfNeeded()
+        }
+    }
+
+    fun submitItemModeSwap(tileIds: List<Int>) {
+        if (_uiState.value.itemModeBusy || tileIds.isEmpty()) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val session = _uiState.value.itemModeSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                itemModeCoordinator.submitHumanSwap(session, tileIds)
+            } ?: return@launch
+            applyItemModeOutcome(outcome, clearDrafts = true)
+            schedulePendingItemModeAiTurnsIfNeeded()
+        }
+    }
+
+    fun freeExchangeBannedTilesItemMode() {
+        if (_uiState.value.itemModeBusy) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val session = _uiState.value.itemModeSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                itemModeCoordinator.freeExchangeBannedTiles(session)
+            } ?: return@launch
+            applyItemModeOutcome(outcome, clearDrafts = true)
+        }
+    }
+
+    fun passItemModeTurn() {
+        if (_uiState.value.itemModeBusy) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                itemModeCoordinator.applyPass(session, state.itemModeProgress)
+            } ?: return@launch
+            applyItemModeOutcome(outcome, clearDrafts = true)
+            schedulePendingItemModeAiTurnsIfNeeded()
+        }
+    }
+
+    fun useItemModeItem(
+        instanceId: Int,
+        target: com.competitivewords.core.engine.ItemModeEngine.ItemTarget =
+            com.competitivewords.core.engine.ItemModeEngine.ItemTarget.None
+    ) {
+        if (_uiState.value.itemModeBusy) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                itemModeCoordinator.useItem(
+                    session = session,
+                    instanceId = instanceId,
+                    target = target,
+                    currentProgress = state.itemModeProgress
+                )
+            } ?: return@launch
+            // Clear drafts safely on item activation (board geometry or rack may have changed)
+            applyItemModeOutcome(outcome, clearDrafts = true, playChime = true)
+        }
+    }
+
+    fun tickItemModeFrenzy(deltaMs: Long) {
+        if (_uiState.value.itemModeBusy) return
+        if (!itemFrenzyTickRunning.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.Default) {
+            var shouldTriggerAi = false
+            try {
+                synchronized(itemStateLock) {
+                    val state = _uiState.value
+                    val session = state.itemModeSession ?: return@synchronized
+                    if (!session.isFrenzyActive) return@synchronized
+                    val (outcome, update) = itemModeCoordinator.tickFrenzy(
+                        session = session,
+                        deltaMs = deltaMs,
+                        currentDrafts = state.itemModeDrafts,
+                        currentBlankExchanges = state.itemModeBlankExchanges,
+                        currentProgress = state.itemModeProgress
+                    )
+                    val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
+                        (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()
+                    } else {
+                        state.itemModeNewlyUnlocked
+                    }
+                    _uiState.value = state.copy(
+                        itemModeSession = outcome.session,
+                        itemModeDrafts = update.drafts,
+                        itemModeBlankExchanges = update.blankExchanges,
+                        itemModePreview = update.preview,
+                        itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
+                        itemModeNewlyUnlocked = mergedUnlocked,
+                        matchHistory = outcome.savedHistory ?: state.matchHistory
+                    )
+                    if (update.frenzyJustEnded && !outcome.session.isFinished &&
+                        outcome.session.activeSeat().kind == PlayerKind.AI
+                    ) {
+                        shouldTriggerAi = true
+                    }
+                }
+            } finally {
+                itemFrenzyTickRunning.set(false)
+            }
+            if (shouldTriggerAi) {
+                schedulePendingItemModeAiTurnsIfNeeded()
+            }
+        }
+    }
+
+    fun finishItemModeSession() {
+        itemAiJob?.cancel()
+        itemAiJob = null
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = synchronized(itemStateLock) {
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished) return@synchronized null
+                itemModeCoordinator.finishSession(session, state.itemModeProgress)
+            } ?: return@launch
+            applyItemModeOutcome(outcome, clearDrafts = true)
+        }
+    }
+
+    fun buildItemModeReplayEntry(): MatchHistoryEntry? {
+        val session = _uiState.value.itemModeSession ?: return null
+        return itemModeCoordinator.buildHistoryEntry(session)
+    }
+
+    fun setItemModeSandboxAllUnlocked(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = _uiState.value.itemModeProgress.copy(sandboxAllUnlocked = enabled)
+            storage.saveItemUnlockProgress(updated)
+            synchronized(itemStateLock) {
+                val curSession = _uiState.value.itemModeSession
+                _uiState.value = _uiState.value.copy(
+                    itemModeProgress = updated,
+                    itemModeSession = curSession?.copy(availablePool = updated.unlockedItems())
+                )
+            }
+        }
+    }
+
+    fun dismissItemModeNewlyUnlocked() {
+        _uiState.value = _uiState.value.copy(itemModeNewlyUnlocked = emptyList())
+    }
+
+    private fun applyItemModeOutcome(
+        outcome: ItemModeCoordinator.StepOutcome,
+        clearDrafts: Boolean,
+        playChime: Boolean = false
+    ) {
+        synchronized(itemStateLock) {
+            val state = _uiState.value
+            val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
+                (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()
+            } else {
+                state.itemModeNewlyUnlocked
+            }
+            _uiState.value = state.copy(
+                itemModeSession = outcome.session,
+                itemModeDrafts = if (clearDrafts) emptyList() else state.itemModeDrafts,
+                itemModeBlankExchanges = if (clearDrafts) emptyList() else state.itemModeBlankExchanges,
+                itemModePreview = if (clearDrafts) null else state.itemModePreview,
+                itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
+                itemModeNewlyUnlocked = mergedUnlocked,
+                matchHistory = outcome.savedHistory ?: state.matchHistory
+            )
+        }
+        if (playChime && sfxEnabled()) GameSoundEffects.playWordScored(isBigScore = false)
+    }
+
+    private fun schedulePendingItemModeAiTurnsIfNeeded() {
+        val cur = _uiState.value.itemModeSession ?: return
+        if (cur.isFinished || cur.isFrenzyActive || cur.activeSeat().kind != PlayerKind.AI) return
+        if (itemAiJob?.isActive == true) return
+        itemAiJob = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                while (true) {
+                    val snap = _uiState.value.itemModeSession ?: break
+                    if (snap.isFinished || snap.isFrenzyActive || snap.activeSeat().kind != PlayerKind.AI) break
+                    delay(550L)
+                    val outcome = synchronized(itemStateLock) {
+                        val latest = _uiState.value
+                        val s = latest.itemModeSession ?: return@synchronized null
+                        if (s.isFinished || s.isFrenzyActive || s.activeSeat().kind != PlayerKind.AI) {
+                            return@synchronized null
+                        }
+                        itemModeCoordinator.runAiTurn(s, latest.itemModeProgress)
+                    } ?: break
+                    applyItemModeOutcome(outcome, clearDrafts = true)
+                    if (outcome.session.isFinished || outcome.session.isFrenzyActive) break
+                }
+            } finally {
+                itemAiJob = null
+            }
         }
     }
 
@@ -4414,6 +5105,7 @@ class AppViewModel(
                             achievements = storage.loadAchievements(prof.publicKeyHex).items,
                             duplicateStats = storage.loadDuplicateStats(),
                             growingBoardStats = storage.loadGrowingBoardStats(),
+                            itemModeProgress = storage.loadItemUnlockProgress(),
                             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
                             wordBank = storage.loadWordBank(),
                             networkSettings = storage.loadNetworkSettings(),
@@ -4751,13 +5443,19 @@ class AppViewModel(
         updateNetworkSettings(_uiState.value.networkSettings.copy(autoImportMessageTurns = enabled))
     }
 
-    fun exportActiveMatchMessageTurn(): Pair<String, String>? {
+    fun setUseWebRedirectLinks(enabled: Boolean) {
+        updateNetworkSettings(_uiState.value.networkSettings.copy(useWebRedirectLinks = enabled))
+    }
+
+    fun exportActiveMatchMessageTurn(
+        linkFormat: com.competitivewords.core.util.ShareLinkFormat = _uiState.value.networkSettings.shareLinkFormat()
+    ): Pair<String, String>? {
         return synchronized(hostStateLock) {
             val match = _uiState.value.activeMatch ?: return@synchronized null
             val bag = localBagTiles.toList().ifEmpty {
                 FirebaseSessionCoordinator.reconstructUnseenBagTiles(match)
             }
-            val encoded = turnTransferCoordinator.encodeMessageTurn(match, bag) ?: return@synchronized null
+            val encoded = turnTransferCoordinator.encodeMessageTurn(match, bag, linkFormat) ?: return@synchronized null
             lastHandledTurnCode = encoded.code
             encoded.code to encoded.shareBody
         }
@@ -5054,12 +5752,26 @@ class AppViewModel(
         }
     }
 
+    private val highestImportedTurnNumberByMatch = ConcurrentHashMap<String, Int>()
+
     private fun applyDecodedTurnPacket(
         decoded: com.competitivewords.core.util.MessageTurnCodec.DecodedTurn,
         targetMode: ConnectionMode,
         autoImported: Boolean = false
     ): Boolean {
         synchronized(hostStateLock) {
+            val validation = turnTransferCoordinator.validateIncomingTurnPacket(
+                incoming = decoded.state,
+                activeMatch = _uiState.value.activeMatch,
+                highestImportedTurnNumber = highestImportedTurnNumberByMatch[decoded.state.matchId]
+            )
+            if (validation is TurnTransferCoordinator.TurnImportValidationResult.Rejected) {
+                if (!autoImported) {
+                    postStatus(validation.reason)
+                }
+                return false
+            }
+
             val installed = _uiState.value.installedLexicons
             val langCodes = decoded.state.ruleset.languageCodes
             val matchingRefs = langCodes.flatMap { code ->
@@ -5085,6 +5797,10 @@ class AppViewModel(
             latestWebCommentary = null
             localBagTiles = ArrayDeque(decoded.remainingBagTiles)
             currentMatchInitialBag = emptyList()
+            highestImportedTurnNumberByMatch[hydratedState.matchId] = maxOf(
+                highestImportedTurnNumberByMatch[hydratedState.matchId] ?: 0,
+                hydratedState.turnNumber
+            )
 
             turnTransferCoordinator.resolveLocalRemoteSeatIndex(
                 state = hydratedState,

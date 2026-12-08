@@ -337,5 +337,92 @@ func TestSignalingServerProxyTrustAndFragmentedFrames(t *testing.T) {
 	}
 }
 
+func TestSignalingHostTokenReclaimAndBoundedHealthBody(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	// 1. Host creates a room and receives a 64-hex-char hostToken
+	hostConn, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial hostConn: %v", err)
+	}
+	mustSend(t, hostConn, SignalEnvelope{Type: "create_room", PeerID: "host-peer"})
+	created := mustRead(t, hostConn)
+	if created.Type != "room_created" || len(created.HostToken) != 64 {
+		t.Fatalf("expected room_created with 64-char hostToken, got %+v", created)
+	}
+
+	// 2. Guest joins the room; room_joined must NOT expose hostToken
+	guestConn, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial guestConn: %v", err)
+	}
+	defer guestConn.Close()
+	mustSend(t, guestConn, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "guest-peer"})
+	joined := mustRead(t, guestConn)
+	if joined.Type != "room_joined" || joined.HostToken != "" {
+		t.Fatalf("expected room_joined without hostToken, got %+v", joined)
+	}
+	_ = mustRead(t, hostConn) // peer_joined
+
+	// 3. Host temporarily disconnects while guest keeps room alive
+	_ = hostConn.Close()
+	left := mustRead(t, guestConn)
+	if left.Type != "peer_left" || left.PeerID != "host-peer" {
+		t.Fatalf("expected peer_left for host-peer, got %+v", left)
+	}
+
+	// 4. Attacker trying to reclaim vacated host-peer without or with wrong hostToken is rejected
+	attackerConn, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial attackerConn: %v", err)
+	}
+	defer attackerConn.Close()
+	mustSend(t, attackerConn, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "host-peer"})
+	noTokenErr := mustRead(t, attackerConn)
+	if noTokenErr.Type != "error" || !strings.Contains(noTokenErr.Error, "hostToken") {
+		t.Fatalf("expected hostToken rejection without token, got %+v", noTokenErr)
+	}
+	mustSend(t, attackerConn, SignalEnvelope{
+		Type:      "join_room",
+		Room:      created.Room,
+		PeerID:    "host-peer",
+		HostToken: strings.Repeat("0", 64),
+	})
+	wrongTokenErr := mustRead(t, attackerConn)
+	if wrongTokenErr.Type != "error" || !strings.Contains(wrongTokenErr.Error, "hostToken") {
+		t.Fatalf("expected hostToken rejection with wrong token, got %+v", wrongTokenErr)
+	}
+
+	// 5. Genuine host reclaims host-peer using the original hostToken
+	rejoinConn, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial rejoinConn: %v", err)
+	}
+	defer rejoinConn.Close()
+	mustSend(t, rejoinConn, SignalEnvelope{
+		Type:      "join_room",
+		Room:      created.Room,
+		PeerID:    "host-peer",
+		HostToken: created.HostToken,
+	})
+	rejoined := mustRead(t, rejoinConn)
+	if rejoined.Type != "room_joined" || rejoined.PeerID != "host-peer" {
+		t.Fatalf("expected genuine host reclaim to succeed, got %+v", rejoined)
+	}
+
+	// 6. /healthz rejects non-GET/HEAD methods even with bounded body wrapper
+	postResp, err := http.Post(ts.URL+"/healthz", "text/plain", strings.NewReader(strings.Repeat("x", maxHTTPBodyBytes+512)))
+	if err != nil {
+		t.Fatalf("healthz POST failed: %v", err)
+	}
+	if postResp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on POST /healthz, got %d", postResp.StatusCode)
+	}
+	_ = postResp.Body.Close()
+}
+
 
 

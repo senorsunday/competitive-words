@@ -226,6 +226,19 @@ fun MessageTurnSendDialog(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val useWebRedirect = LocalUseWebRedirectLinks.current
+    val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
+    val activeSmsBody = remember(match, turnCode, useWebRedirect, smsBody) {
+        if (turnCode.isNotBlank()) {
+            com.competitivewords.core.util.MessageTurnCodec.formatShareMessage(
+                state = match,
+                code = turnCode,
+                linkFormat = currentShareLinkFormat(useWebRedirect)
+            )
+        } else {
+            smsBody
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -237,9 +250,15 @@ fun MessageTurnSendDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                ShareLinkFormatSelector(
+                    useWebRedirect = useWebRedirect,
+                    onToggle = onToggleWebRedirect,
+                    compact = true,
+                    tagPrefix = "sms_dialog_link_format"
+                )
                 Button(
                     onClick = {
-                        MessageTurnShareHelper.sendViaSmsRcs(context, smsBody)
+                        MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)
                         onDismiss()
                     },
                     modifier = Modifier
@@ -256,7 +275,7 @@ fun MessageTurnSendDialog(
                         MessageTurnShareHelper.sendViaMmsRcsWithBoard(
                             context = context,
                             match = match,
-                            messageBody = smsBody,
+                            messageBody = activeSmsBody,
                             boardTheme = boardTheme,
                             tileTheme = tileTheme
                         )
@@ -273,7 +292,7 @@ fun MessageTurnSendDialog(
                 }
                 FilledTonalButton(
                     onClick = {
-                        MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, smsBody)
+                        MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)
                         onDismiss()
                     },
                     modifier = Modifier
@@ -287,7 +306,7 @@ fun MessageTurnSendDialog(
                 }
                 OutlinedButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(smsBody))
+                        clipboard.setText(AnnotatedString(activeSmsBody))
                         Toast.makeText(
                             context,
                             context.getString(R.string.sms_turn_copied_toast),

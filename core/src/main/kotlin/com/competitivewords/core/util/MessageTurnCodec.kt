@@ -24,6 +24,7 @@ object MessageTurnCodec {
     const val PREFIX_V1 = "CWT1:"
     const val PREFIX = PREFIX_V3
     const val DEEP_LINK_PREFIX = "competitivewords://turn?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/?data="
 
     private val TOKEN_REGEX = Regex("""CWT[123]:[A-Za-z0-9_-]{8,}""")
 
@@ -32,11 +33,18 @@ object MessageTurnCodec {
         val remainingBagTiles: List<Tile>
     )
 
-    fun buildDeepLink(code: String): String = "$DEEP_LINK_PREFIX${code.trim()}"
+    fun buildDeepLink(
+        code: String,
+        format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
+    ): String = ShareLinkFormat.buildLink("turn", code, format)
 
     fun extractCode(raw: String): String? = TOKEN_REGEX.find(raw.trim())?.value
 
-    fun formatShareMessage(state: MatchState, code: String): String {
+    fun formatShareMessage(
+        state: MatchState,
+        code: String,
+        linkFormat: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
+    ): String {
         val lastRec = state.turnHistory.lastOrNull()
         val lastSummary = if (lastRec != null) {
             val actor = state.seats.getOrNull(lastRec.seatIndex)?.displayName ?: "P${lastRec.seatIndex + 1}"
@@ -64,7 +72,7 @@ object MessageTurnCodec {
         // Pure GSM-7 ASCII formatting (no emojis or Unicode bullets) so carriers use 160-char SMS segments instead of 70-char UCS-2.
         return buildString {
             appendLine("$lastSummary | $scoreLine | $nextName")
-            append(buildDeepLink(code))
+            append(buildDeepLink(code, linkFormat))
         }
     }
 

@@ -42,6 +42,10 @@ class LocalWebHostService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+        }.onFailure { err ->
+            android.util.Log.w("LocalWebHostService", "Failed to start foreground web host service", err)
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_NOT_STICKY
     }

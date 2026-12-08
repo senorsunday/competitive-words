@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Turn — Competitive Words</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+    .card { max-width: 440px; width: 100%; background: #1e293b; border-radius: 16px; padding: 24px; box-shadow: 0 12px 32px rgba(0,0,0,0.35); text-align: center; }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; }
+    p { color: #cbd5e1; font-size: 0.95rem; line-height: 1.5; margin: 0 0 20px; }
+    .btn { display: block; width: 100%; box-sizing: border-box; padding: 14px 18px; border-radius: 12px; font-weight: 700; font-size: 1rem; text-decoration: none; border: none; cursor: pointer; margin-bottom: 10px; }
+    .btn-primary { background: #3b82f6; color: #ffffff; }
+    .btn-secondary { background: #334155; color: #e2e8f0; }
+    .code { font-family: monospace; font-size: 0.78rem; background: #0f172a; color: #93c5fd; padding: 10px; border-radius: 8px; word-break: break-all; margin: 14px 0 0; max-height: 96px; overflow: auto; text-align: left; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Competitive Words — Turn Link</h1>
+    <p id="status">Opening your turn in Competitive Words…</p>
+    <a id="openBtn" class="btn btn-primary" href="competitivewords://turn">Open in Competitive Words</a>
+    <button id="copyBtn" class="btn btn-secondary" type="button">Copy Turn Code</button>
+    <div id="codeBox" class="code" hidden></div>
+  </main>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var data = params.get("data");
+      if (!data && window.location.hash) {
+        data = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("data");
+      }
+      var statusEl = document.getElementById("status");
+      var openBtn = document.getElementById("openBtn");
+      var copyBtn = document.getElementById("copyBtn");
+      var codeBox = document.getElementById("codeBox");
+      if (data && data.trim()) {
+        var clean = data.trim();
+        var deepLink = "competitivewords://turn?data=" + encodeURIComponent(clean);
+        openBtn.setAttribute("href", deepLink);
+        codeBox.textContent = clean;
+        codeBox.hidden = false;
+        copyBtn.addEventListener("click", function () {
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(clean).then(function () {
+              copyBtn.textContent = "Copied!";
+            });
+          }
+        });
+        window.location.replace(deepLink);
+      } else {
+        statusEl.textContent = "No turn data found in this link.";
+        copyBtn.hidden = true;
+      }
+    })();
+  </script>
+</body>
+</html>

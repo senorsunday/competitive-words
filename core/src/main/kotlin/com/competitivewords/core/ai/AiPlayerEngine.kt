@@ -1306,6 +1306,7 @@ object AiPlayerEngine {
         private fun bonusPotential(type: BonusSquareType, tw: Int, dw: Int, tl: Int, dl: Int, none: Int): Int = when (type) {
             BonusSquareType.TRIPLE_WORD -> tw
             BonusSquareType.DOUBLE_WORD -> dw
+            BonusSquareType.QUADRUPLE_LETTER -> (tl * 3) / 2
             BonusSquareType.TRIPLE_LETTER -> tl
             BonusSquareType.DOUBLE_LETTER -> dl
             BonusSquareType.NONE, BonusSquareType.BLOCKED -> none

@@ -264,9 +264,13 @@ object UhfAcousticModem {
         private val coeffs = DoubleArray(4) { i ->
             2.0 * cos(2.0 * PI * band.freqsHz[i] / SAMPLE_RATE.toDouble())
         }
+        private val maxBufferSamples = SAMPLE_RATE * 16
+        private val pendingPacketTimeoutSamples = SAMPLE_RATE.toLong() * 30L
         private var buffer = ShortArray(0)
+        private var totalSamplesProcessed: Long = 0L
         private var pendingPacketKey: Long = -1L
         private var pendingTotalChunks: Int = 0
+        private var pendingUpdatedAtSample: Long = 0L
         private val receivedChunks = LinkedHashMap<Int, ByteArray>()
 
         @Volatile
@@ -282,8 +286,10 @@ object UhfAcousticModem {
 
         fun reset() {
             buffer = ShortArray(0)
+            totalSamplesProcessed = 0L
             pendingPacketKey = -1L
             pendingTotalChunks = 0
+            pendingUpdatedAtSample = 0L
             receivedChunks.clear()
             lastSignalLevel = 0f
             crcErrorsDetected = 0
@@ -295,13 +301,40 @@ object UhfAcousticModem {
             onFrame: (DecodedFrame) -> Unit = {},
             onPacket: (DecodedPacket) -> Unit = {}
         ) {
-            if (length <= 0) return
-            val merged = ShortArray(buffer.size + length)
-            buffer.copyInto(merged, 0, 0, buffer.size)
-            chunk.copyInto(merged, buffer.size, 0, length)
-            buffer = merged
+            val safeLen = length.coerceIn(0, chunk.size)
+            if (safeLen == 0) return
 
-            updateSignalLevel(chunk, length)
+            totalSamplesProcessed += safeLen.toLong()
+            if (pendingPacketKey != -1L && totalSamplesProcessed - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
+                receivedChunks.clear()
+            }
+
+            buffer = when {
+                safeLen >= maxBufferSamples -> {
+                    chunk.copyOfRange(safeLen - maxBufferSamples, safeLen)
+                }
+                buffer.size + safeLen > maxBufferSamples -> {
+                    val keepExisting = (maxBufferSamples - safeLen).coerceAtLeast(0)
+                    val existingStart = buffer.size - keepExisting
+                    val merged = ShortArray(keepExisting + safeLen)
+                    if (keepExisting > 0) {
+                        buffer.copyInto(merged, 0, existingStart, buffer.size)
+                    }
+                    chunk.copyInto(merged, keepExisting, 0, safeLen)
+                    merged
+                }
+                else -> {
+                    val merged = ShortArray(buffer.size + safeLen)
+                    buffer.copyInto(merged, 0, 0, buffer.size)
+                    chunk.copyInto(merged, buffer.size, 0, safeLen)
+                    merged
+                }
+            }
+
+            updateSignalLevel(chunk, safeLen)
 
             val minFrameSymbols = SYNC_SYMBOLS.size + (HEADER_BYTES + CRC_BYTES) * 4
             val minFrameSamples = minFrameSymbols * symSamples
@@ -365,7 +398,6 @@ object UhfAcousticModem {
                 }
             }
             // Cap buffer memory (~16 seconds max for narrowband) if continuous noise never yields a frame
-            val maxBufferSamples = SAMPLE_RATE * 16
             if (buffer.size > maxBufferSamples) {
                 buffer = buffer.copyOfRange(buffer.size - maxBufferSamples / 2, buffer.size)
             }
@@ -381,9 +413,18 @@ object UhfAcousticModem {
                 pendingTotalChunks = frame.totalChunks
                 receivedChunks.clear()
             }
+            pendingUpdatedAtSample = totalSamplesProcessed
             receivedChunks[frame.chunkIndex] = frame.payload
             if (receivedChunks.size == frame.totalChunks) {
+                val maxAssembledBytes = MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES
                 val totalLen = (0 until frame.totalChunks).sumOf { receivedChunks[it]?.size ?: 0 }
+                if (totalLen !in 0..maxAssembledBytes) {
+                    pendingPacketKey = -1L
+                    pendingTotalChunks = 0
+                    pendingUpdatedAtSample = 0L
+                    receivedChunks.clear()
+                    return null
+                }
                 val combined = ByteArray(totalLen)
                 var offset = 0
                 for (i in 0 until frame.totalChunks) {
@@ -393,6 +434,7 @@ object UhfAcousticModem {
                 }
                 pendingPacketKey = -1L
                 pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
                 receivedChunks.clear()
                 return DecodedPacket(frame.type, frame.packetId, combined)
             }

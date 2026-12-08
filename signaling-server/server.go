@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -21,6 +23,7 @@ const (
 	MaxConnsPerIP        = 64
 	MaxPeerIDLength      = 128
 	MaxMessageBytes      = 256 * 1024
+	maxHTTPBodyBytes     = 4096
 	DefaultRoomTTL       = 60 * time.Minute
 	DefaultPreJoinTTL    = 30 * time.Second
 	maxPreJoinErrors     = 8
@@ -34,6 +37,7 @@ type SignalEnvelope struct {
 	Room         string          `json:"room,omitempty"`         // 6-char Room Code
 	PeerID       string          `json:"peerId,omitempty"`       // Sender's peer ID
 	Target       string          `json:"target,omitempty"`       // Destination peer ID (empty broadcasts to room)
+	HostToken    string          `json:"hostToken,omitempty"`    // Creator-only secret token required to reclaim vacated host peerId
 	Payload      json.RawMessage `json:"payload,omitempty"`      // Opaque E2E-encrypted relay payload or legacy SDP/ICE JSON
 	Peers        []string        `json:"peers,omitempty"`        // Peer IDs currently in room
 	Capabilities []string        `json:"capabilities,omitempty"` // Server-supported features (e.g. ["relay"])
@@ -105,6 +109,8 @@ func (l *ipRateLimiter) pruneLocked(now time.Time) {
 
 type room struct {
 	code       string
+	hostID     string
+	hostToken  string
 	peers      map[string]*wsConn
 	lastActive time.Time
 }
@@ -146,9 +152,18 @@ func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
 
 func (s *SignalingServer) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/healthz", boundedHTTPHandler(s.handleHealth))
 	mux.HandleFunc("/ws", s.handleWS)
 	return mux
+}
+
+func boundedHTTPHandler(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxHTTPBodyBytes)
+		}
+		next(w, r)
+	}
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {
@@ -328,7 +343,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			// Hold writeMu across room creation and response write so room_created always precedes any peer events.
 			conn.writeMu.Lock()
-			code, createErr := s.createRoom(peerID, conn)
+			code, hostToken, createErr := s.createRoom(peerID, conn)
 			if createErr != "" {
 				_ = s.sendEnvelopeLocked(conn, SignalEnvelope{Type: "error", Error: createErr})
 				conn.writeMu.Unlock()
@@ -340,6 +355,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				Type:         "room_created",
 				Room:         code,
 				PeerID:       peerID,
+				HostToken:    hostToken,
 				Peers:        []string{peerID},
 				Capabilities: []string{"relay"},
 			})
@@ -368,7 +384,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			// Hold writeMu across join + room_joined write so room_joined always precedes relayed messages.
 			conn.writeMu.Lock()
-			existingPeers, others, joinErr := s.joinRoom(code, peerID, conn)
+			existingPeers, others, joinErr := s.joinRoom(code, peerID, env.HostToken, conn)
 			if joinErr != "" {
 				_ = s.sendEnvelopeLocked(conn, SignalEnvelope{Type: "error", Room: code, Error: joinErr})
 				conn.writeMu.Unlock()
@@ -408,6 +424,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			env.Room = currentRoom
 			env.PeerID = currentPeerID
+			env.HostToken = ""
 			s.relaySignal(currentRoom, env)
 
 		default:
@@ -438,7 +455,7 @@ func containsControlRune(s string) bool {
 	return false
 }
 
-func (s *SignalingServer) createRoom(peerID string, conn *wsConn) (string, string) {
+func (s *SignalingServer) createRoom(peerID string, conn *wsConn) (string, string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.nowFunc()
@@ -452,24 +469,30 @@ func (s *SignalingServer) createRoom(peerID string, conn *wsConn) (string, strin
 			}
 		}
 		if len(s.rooms) >= s.maxRooms {
-			return "", "server at capacity (try again shortly)"
+			return "", "", "server at capacity (try again shortly)"
 		}
+	}
+	hostToken, err := generateHostToken()
+	if err != nil {
+		return "", "", "entropy source unavailable"
 	}
 	for attempt := 0; attempt < 32; attempt++ {
 		code, err := generateRoomCode()
 		if err != nil {
-			return "", "entropy source unavailable"
+			return "", "", "entropy source unavailable"
 		}
 		if _, exists := s.rooms[code]; !exists {
 			s.rooms[code] = &room{
 				code:       code,
+				hostID:     peerID,
+				hostToken:  hostToken,
 				peers:      map[string]*wsConn{peerID: conn},
 				lastActive: now,
 			}
-			return code, ""
+			return code, hostToken, ""
 		}
 	}
-	return "", "could not allocate room code"
+	return "", "", "could not allocate room code"
 }
 
 func isValidRoomCode(code string) bool {
@@ -485,7 +508,7 @@ func isValidRoomCode(code string) bool {
 	return true
 }
 
-func (s *SignalingServer) joinRoom(code, peerID string, conn *wsConn) ([]string, []*wsConn, string) {
+func (s *SignalingServer) joinRoom(code, peerID, hostToken string, conn *wsConn) ([]string, []*wsConn, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rm, exists := s.rooms[code]
@@ -504,8 +527,17 @@ func (s *SignalingServer) joinRoom(code, peerID string, conn *wsConn) ([]string,
 		if existing != conn {
 			return nil, nil, "peerId already active in room"
 		}
-	} else if len(rm.peers) >= MaxPeersPerRoom {
-		return nil, nil, "room full (max 4 peers)"
+	} else {
+		// Reclaiming a vacated host slot requires the original creator's secret hostToken
+		if rm.hostID != "" && peerID == rm.hostID {
+			provided := strings.TrimSpace(hostToken)
+			if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(rm.hostToken)) != 1 {
+				return nil, nil, "host reclaim requires valid hostToken"
+			}
+		}
+		if len(rm.peers) >= MaxPeersPerRoom {
+			return nil, nil, "room full (max 4 peers)"
+		}
 	}
 
 	others := make([]*wsConn, 0, len(rm.peers))
@@ -610,4 +642,12 @@ func generateRoomCode() (string, error) {
 		b[i] = roomCodeChars[n.Int64()]
 	}
 	return string(b), nil
+}
+
+func generateHostToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", errors.New("failed to generate host token")
+	}
+	return hex.EncodeToString(b), nil
 }
