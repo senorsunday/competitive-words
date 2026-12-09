@@ -738,6 +738,98 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
+    sealed class FfaTxOutcome {
+        data class Committed(
+            val snapshotJson: String,
+            val turnNumber: Int,
+            val scoresSummary: String,
+            val finished: Boolean
+        ) : FfaTxOutcome()
+
+        data class Conflict(val latestSnapshotJson: String) : FfaTxOutcome()
+        data class Rejected(val reason: String) : FfaTxOutcome()
+    }
+
+    /**
+     * Atomically applies a simultaneous real-time Free-for-All play, swap, or finish inside a
+     * Firestore transaction on `/rooms/{roomId}/snapshots/latest` + `/rooms/{roomId}`.
+     * If another human claimed a square moments earlier, the transaction retries automatically
+     * on the latest state and cleanly returns [FfaTxOutcome.Conflict] so the client recalls collided drafts.
+     */
+    suspend fun applyFfaSnapshotTransaction(
+        roomId: String,
+        expectedMatchId: String,
+        transform: (currentSnapshotJson: String) -> FfaTxOutcome
+    ): Result<FfaTxOutcome> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val roomRef = db.collection("rooms").document(roomId)
+        val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+        val path = "rooms/$roomId/snapshots/$LATEST_SNAPSHOT_DOC_ID"
+        return try {
+            val outcome = db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                val matchSnap = tx.get(snapRef)
+                if (!roomSnap.exists() || !matchSnap.exists()) {
+                    return@runTransaction FfaTxOutcome.Rejected("Match room is no longer active.")
+                }
+                val room = roomSnap.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: return@runTransaction FfaTxOutcome.Rejected("Invalid room data.")
+                val snapDoc = matchSnap.toObject(RoomMatchSnapshotDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: return@runTransaction FfaTxOutcome.Rejected("Invalid match snapshot.")
+                if (uid !in room.memberUids) {
+                    return@runTransaction FfaTxOutcome.Rejected("You are not a member of this room.")
+                }
+                if (snapDoc.matchId != expectedMatchId || snapDoc.status == RoomStatus.FINISHED) {
+                    return@runTransaction FfaTxOutcome.Conflict(snapDoc.snapshotJson)
+                }
+
+                when (val result = transform(snapDoc.snapshotJson)) {
+                    is FfaTxOutcome.Committed -> {
+                        if (result.snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+                            return@runTransaction FfaTxOutcome.Rejected("Snapshot exceeds size limit.")
+                        }
+                        val nextTurn = maxOf(result.turnNumber, snapDoc.turnNumber)
+                        val nextStatus = if (result.finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS
+                        tx.set(
+                            snapRef,
+                            FirestorePayloadBuilders.buildRoomSnapshotMap(
+                                matchId = snapDoc.matchId,
+                                turnNumber = nextTurn,
+                                activeTurnUid = "",
+                                activeTurnName = "Free-for-All",
+                                status = nextStatus,
+                                scoresSummary = result.scoresSummary,
+                                snapshotJson = result.snapshotJson,
+                                memberUids = room.memberUids,
+                                updatedByUid = uid
+                            )
+                        )
+                        tx.update(
+                            roomRef,
+                            mapOf(
+                                "status" to nextStatus,
+                                "activeTurnUid" to "",
+                                "activeTurnName" to if (result.finished) "" else "Free-for-All",
+                                "turnNumber" to nextTurn.coerceIn(0, 5000),
+                                "scoresSummary" to result.scoresSummary.trim().take(200),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        result.copy(turnNumber = nextTurn)
+                    }
+                    is FfaTxOutcome.Conflict -> result
+                    is FfaTxOutcome.Rejected -> result
+                }
+            }.await()
+            Result.success(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     fun observeRoomSnapshot(roomId: String): Flow<RoomMatchSnapshotDoc?> {
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)

@@ -259,6 +259,31 @@ fun MatchScreen(
     val visibleSeatIndex = viewModel.visibleLocalSeatIndex(match)
     val isLocalTurn = viewModel.isLocalHumansTurn(match)
     val isPrivacyHandoffPending = uiState.handoffSeatName != null
+    val lastTurnRecap = remember(match.turnHistory, match.seats) {
+        match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats) }
+    }
+    val speakTurn = rememberTurnAnnouncementSpeaker(accessibility.announceTurnsAloud)
+    var pendingTurnRecap by remember(match.matchId) { mutableStateOf<TurnRecapInfo?>(null) }
+    var lastClarityTurnCount by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
+    LaunchedEffect(match.matchId, match.turnHistory.size, accessibility.announceTurnsAloud, accessibility.pauseForTurnRecap) {
+        if (match.turnHistory.size > lastClarityTurnCount) {
+            lastClarityTurnCount = match.turnHistory.size
+            val latest = match.turnHistory.lastOrNull()
+            if (latest != null) {
+                val recap = buildTurnRecapInfo(latest, match.seats)
+                if (accessibility.announceTurnsAloud) {
+                    speakTurn("${recap.headline}. ${recap.detail}")
+                }
+                if (accessibility.pauseForTurnRecap &&
+                    !isPrivacyHandoffPending &&
+                    match.status == MatchStatus.IN_PROGRESS &&
+                    latest.seatIndex != visibleSeatIndex
+                ) {
+                    pendingTurnRecap = recap
+                }
+            }
+        }
+    }
     val rawSeatRack = if (isPrivacyHandoffPending) emptyList() else match.racks[visibleSeatIndex].orEmpty()
     val appliedBlankState = remember(match.board, rawSeatRack, uiState.draftBlankExchanges, isLocalTurn) {
         if (isLocalTurn && uiState.draftBlankExchanges.isNotEmpty()) {
@@ -1402,6 +1427,14 @@ fun MatchScreen(
                         }
                     }
 
+                    // Persistent Between-Turn Clarity Banner (Accessibility)
+                    if (accessibility.showTurnSummaryBanner && lastTurnRecap != null && !isPrivacyHandoffPending) {
+                        LastTurnClarityBanner(
+                            recap = lastTurnRecap,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+
                     // Tournament Challenge Banner (Issue #17)
                     val pendingChallenge = match.pendingChallenge
                     if (pendingChallenge != null &&
@@ -2002,6 +2035,16 @@ fun MatchScreen(
                     }
                 }
             }
+        }
+    }
+
+    // Manually dismissed Between-Turn Recap Dialog (Accessibility)
+    pendingTurnRecap?.let { recap ->
+        if (!isPrivacyHandoffPending) {
+            BetweenTurnRecapDialog(
+                recap = recap,
+                onDismiss = { pendingTurnRecap = null }
+            )
         }
     }
 

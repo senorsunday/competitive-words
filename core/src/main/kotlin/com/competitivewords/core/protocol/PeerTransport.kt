@@ -155,12 +155,72 @@ sealed class PeerMessage {
         val turnNumber: Int,
         val encodedTurnCode: String
     ) : PeerMessage()
+
+    /**
+     * Real-time Same-Room Free-for-All waiting room sync (LAN Wi-Fi, Nearby Offline, USB Direct).
+     */
+    data class FfaLobbySync(
+        val roomId: String,
+        val hostPeerId: String,
+        val hostName: String,
+        val growingBoard: Boolean,
+        val boardSizeOverride: Int?,
+        val maxPlayers: Int,
+        val players: List<Pair<String, String>>, // ordered (peerId, displayName); index 0 is host
+        val started: Boolean = false
+    ) : PeerMessage()
+
+    /**
+     * Authoritative real-time Free-for-All snapshot broadcast from host to all connected peers.
+     */
+    data class FfaSnapshotSync(
+        val sessionId: String,
+        val boardVersion: Int,
+        val snapshotJson: String
+    ) : PeerMessage()
+
+    /**
+     * Guest real-time Free-for-All action request sent to the authoritative host.
+     */
+    data class FfaActionRequest(
+        val sessionId: String,
+        val requestId: String,
+        val expectedBoardWidth: Int,
+        val actionKind: String, // "PLAY", "SWAP", "FINISH"
+        val placements: List<TilePlacementInput> = emptyList(),
+        val blankExchanges: List<BlankExchange> = emptyList(),
+        val swapTileIds: List<Int> = emptyList()
+    ) : PeerMessage()
+
+    /**
+     * Authoritative host reply to a guest's [FfaActionRequest].
+     */
+    data class FfaActionResponse(
+        val sessionId: String,
+        val requestId: String,
+        val accepted: Boolean,
+        val collision: Boolean = false,
+        val errorMessage: String? = null,
+        val boardVersion: Int = 0
+    ) : PeerMessage()
 }
 
 /**
  * Compact framing utilities for wire transports (TCP / Nearby / WebRTC DataChannels).
  */
 object HexCodec {
+    private const val MAX_BIGINT_HEX_CHARS = 512
+
     fun bigIntToHex(value: BigInteger): String = value.toString(16)
-    fun hexToBigInt(hex: String): BigInteger = BigInteger(hex, 16)
+
+    fun hexToBigInt(hex: String): BigInteger {
+        val clean = hex.trim()
+        require(clean.isNotEmpty() && clean.length <= MAX_BIGINT_HEX_CHARS) {
+            "Hex BigInteger length out of bounds"
+        }
+        require(clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "Hex BigInteger must contain only unsigned hex digits"
+        }
+        return BigInteger(clean, 16)
+    }
 }

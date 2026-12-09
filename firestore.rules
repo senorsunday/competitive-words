@@ -209,99 +209,125 @@ service cloud.firestore {
         && request.resource.data.members[0].uid == request.auth.uid
         && isValidTimestamp(request.resource.data.createdAt);
 
+      function remainingMembersMatchUids(members, uids) {
+        return (members.size() < 1 || members[0].uid in uids)
+          && (members.size() < 2 || members[1].uid in uids)
+          && (members.size() < 3 || members[2].uid in uids);
+      }
+
       function canUpdateRoom(old, next) {
         let changed = next.diff(old).affectedKeys();
         let isHost = request.auth.uid == old.hostUid;
         let isMember = request.auth.uid in old.memberUids;
-        return (
-          // Action 1: Join a WAITING room
-          (
-            old.status == 'WAITING'
-            && !isMember
-            && old.memberUids.size() < old.maxPlayers
-            && changed.hasOnly(['memberUids', 'members', 'updatedAt'])
-            && next.memberUids.size() == old.memberUids.size() + 1
-            && next.memberUids.hasAll(old.memberUids)
-            && request.auth.uid in next.memberUids
-            && next.members.size() == old.members.size() + 1
-            && next.members.hasAll(old.members)
-            && isValidMemberEntry(next.members[old.members.size()])
-            && next.members[old.members.size()].uid == request.auth.uid
-          )
-          ||
-          // Action 2: Non-host member leaves a WAITING room
-          (
-            old.status == 'WAITING'
-            && isMember
-            && !isHost
-            && changed.hasOnly(['memberUids', 'members', 'updatedAt'])
-            && next.memberUids.size() == old.memberUids.size() - 1
-            && old.memberUids.hasAll(next.memberUids)
-            && !(request.auth.uid in next.memberUids)
-            && next.members.size() == old.members.size() - 1
-            && old.members.hasAll(next.members)
-          )
-          ||
-          // Action 3: Host updates WAITING room ruleset or starts/closes the match
-          (
-            old.status == 'WAITING'
-            && isHost
-            && changed.hasOnly([
-              'status', 'matchId', 'rulesetName', 'boardWidth', 'boardHeight',
-              'languageCode', 'maxPlayers', 'activeTurnUid', 'activeTurnName',
-              'turnNumber', 'scoresSummary', 'updatedAt'
-            ])
-            && (
-              next.status == 'WAITING'
-              || (
-                next.status == 'IN_PROGRESS'
-                && old.memberUids.size() >= 2
-                && next.matchId.size() >= 1
+        return old.status == 'WAITING'
+          ? (
+            // Action 1: Join a WAITING room
+            (
+              !isMember
+              && old.memberUids.size() < old.maxPlayers
+              && changed.hasOnly(['memberUids', 'members', 'updatedAt'])
+              && next.memberUids.size() == old.memberUids.size() + 1
+              && next.memberUids.hasAll(old.memberUids)
+              && request.auth.uid in next.memberUids
+              && next.members.size() == old.members.size() + 1
+              && next.members.hasAll(old.members)
+              && isValidMemberEntry(next.members[old.members.size()])
+              && next.members[old.members.size()].uid == request.auth.uid
+            )
+            ||
+            // Action 2: Non-host member leaves a WAITING room
+            (
+              isMember
+              && !isHost
+              && changed.hasOnly(['memberUids', 'members', 'updatedAt'])
+              && next.memberUids.size() == old.memberUids.size() - 1
+              && old.memberUids.hasAll(next.memberUids)
+              && !(request.auth.uid in next.memberUids)
+              && next.members.size() == old.members.size() - 1
+              && old.members.hasAll(next.members)
+              && remainingMembersMatchUids(next.members, next.memberUids)
+            )
+            ||
+            // Action 3: Host updates WAITING room ruleset or starts/closes the match
+            (
+              isHost
+              && changed.hasOnly([
+                'status', 'matchId', 'rulesetName', 'boardWidth', 'boardHeight',
+                'languageCode', 'maxPlayers', 'activeTurnUid', 'activeTurnName',
+                'turnNumber', 'scoresSummary', 'updatedAt'
+              ])
+              && (
+                next.status == 'WAITING'
+                || (
+                  next.status == 'IN_PROGRESS'
+                  && old.memberUids.size() >= 2
+                  && next.matchId.size() >= 1
+                )
+                || next.status == 'FINISHED'
               )
-              || next.status == 'FINISHED'
             )
           )
-          ||
-          // Action 4: Any joined member updates async turn progress or marks an IN_PROGRESS match FINISHED
-          (
+          : (
             old.status == 'IN_PROGRESS'
-            && isMember
-            && changed.hasOnly([
-              'status', 'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'updatedAt'
-            ])
-            && next.status in ['IN_PROGRESS', 'FINISHED']
-          )
-          ||
-          // Action 5: One-tap cloud rematch (FINISHED -> IN_PROGRESS with a brand-new matchId)
-          (
-            old.status == 'FINISHED'
-            && isMember
-            && old.memberUids.size() >= 2
-            && next.status == 'IN_PROGRESS'
-            && next.matchId.size() >= 1
-            && next.matchId != old.matchId
-            && changed.hasOnly([
-              'status', 'matchId', 'activeTurnUid', 'activeTurnName',
-              'turnNumber', 'scoresSummary', 'rematchCount', 'updatedAt'
-            ])
-          )
-          ||
-          // Action 6: Non-host member removes themselves from an IN_PROGRESS or FINISHED room (account deletion)
-          (
-            old.status in ['IN_PROGRESS', 'FINISHED']
-            && isMember
-            && !isHost
-            && changed.hasOnly([
-              'memberUids', 'members', 'status', 'activeTurnUid', 'activeTurnName', 'updatedAt'
-            ])
-            && next.status == 'FINISHED'
-            && next.memberUids.size() == old.memberUids.size() - 1
-            && old.memberUids.hasAll(next.memberUids)
-            && !(request.auth.uid in next.memberUids)
-            && next.members.size() == old.members.size() - 1
-            && old.members.hasAll(next.members)
-          )
-        );
+              ? (
+                // Action 4: Any joined member updates async turn progress or marks an IN_PROGRESS match FINISHED
+                (
+                  isMember
+                  && changed.hasOnly([
+                    'status', 'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'updatedAt'
+                  ])
+                  && next.status in ['IN_PROGRESS', 'FINISHED']
+                  && (!('turnNumber' in old) || !('turnNumber' in next) || next.turnNumber >= old.turnNumber)
+                )
+                ||
+                // Action 6a: Non-host member removes themselves from an IN_PROGRESS room (account deletion)
+                (
+                  isMember
+                  && !isHost
+                  && changed.hasOnly([
+                    'memberUids', 'members', 'status', 'activeTurnUid', 'activeTurnName', 'updatedAt'
+                  ])
+                  && next.status == 'FINISHED'
+                  && next.memberUids.size() == old.memberUids.size() - 1
+                  && old.memberUids.hasAll(next.memberUids)
+                  && !(request.auth.uid in next.memberUids)
+                  && next.members.size() == old.members.size() - 1
+                  && old.members.hasAll(next.members)
+                  && remainingMembersMatchUids(next.members, next.memberUids)
+                )
+              )
+              : (
+                // old.status == 'FINISHED'
+                // Action 5: One-tap cloud rematch (FINISHED -> IN_PROGRESS with a brand-new matchId)
+                (
+                  isMember
+                  && old.memberUids.size() >= 2
+                  && next.status == 'IN_PROGRESS'
+                  && next.matchId.size() >= 1
+                  && next.matchId != old.matchId
+                  && changed.hasOnly([
+                    'status', 'matchId', 'activeTurnUid', 'activeTurnName',
+                    'turnNumber', 'scoresSummary', 'rematchCount', 'updatedAt'
+                  ])
+                )
+                ||
+                // Action 6b: Non-host member removes themselves from a FINISHED room (account deletion)
+                (
+                  isMember
+                  && !isHost
+                  && changed.hasOnly([
+                    'memberUids', 'members', 'status', 'activeTurnUid', 'activeTurnName', 'updatedAt'
+                  ])
+                  && next.status == 'FINISHED'
+                  && next.memberUids.size() == old.memberUids.size() - 1
+                  && old.memberUids.hasAll(next.memberUids)
+                  && !(request.auth.uid in next.memberUids)
+                  && next.members.size() == old.members.size() - 1
+                  && old.members.hasAll(next.members)
+                  && remainingMembersMatchUids(next.members, next.memberUids)
+                )
+              )
+          );
       }
 
       allow update: if isSignedIn()

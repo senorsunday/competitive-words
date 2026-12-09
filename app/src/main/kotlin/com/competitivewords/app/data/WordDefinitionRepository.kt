@@ -31,6 +31,9 @@ object WordDefinitionRepository {
     const val WIKIMEDIA_USER_AGENT =
         "CompetitiveWordsAndroid/1.0 (https://github.com/senorsunday/competitive-words; CC BY-SA 4.0 Wiktionary Client)"
 
+    private const val MAX_CACHE_ENTRIES = 256
+    private const val MAX_RESPONSE_BYTES = 256 * 1024
+
     private val cache = ConcurrentHashMap<String, WordDefinition?>()
 
     private val htmlTagRegex = Regex("<[^>]+>")
@@ -59,7 +62,7 @@ object WordDefinitionRepository {
      */
     suspend fun lookup(word: String, languageCode: String = "en"): WordDefinition? {
         val clean = word.trim()
-        if (clean.isEmpty()) return null
+        if (clean.isEmpty() || clean.length > 64) return null
         val wikiLang = mapToWiktionarySubdomain(languageCode)
         val cacheKey = "$wikiLang:${clean.lowercase()}"
         if (cache.containsKey(cacheKey)) {
@@ -70,15 +73,22 @@ object WordDefinitionRepository {
             fetchWiktionaryDefinition(clean, wikiLang)
         }
         if (remote != null) {
-            cache[cacheKey] = remote
+            putCacheEntry(cacheKey, remote)
             return remote
         }
         val offline = lookupOffline(clean)
         if (offline != null) {
-            cache[cacheKey] = offline
+            putCacheEntry(cacheKey, offline)
             return offline
         }
         return null
+    }
+
+    private fun putCacheEntry(key: String, value: WordDefinition) {
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            cache.keys.firstOrNull()?.let { cache.remove(it) }
+        }
+        cache[key] = value
     }
 
     private fun mapToWiktionarySubdomain(languageCode: String): String {
@@ -97,13 +107,26 @@ object WordDefinitionRepository {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 3500
+                instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", WIKIMEDIA_USER_AGENT)
             }
             try {
                 if (conn.responseCode !in 200..299) return null
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val body = conn.inputStream.use { inp ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    var total = 0
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_RESPONSE_BYTES) return null
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
                 parseWiktionaryJson(word, wikiLang, body, "https://$wikiLang.wiktionary.org/wiki/$encoded")
             } finally {
                 conn.disconnect()

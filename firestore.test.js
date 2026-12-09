@@ -949,5 +949,82 @@ test("Room board dimension bounds: 4x4 and 100x100 succeed; <4 and >100 rejected
   );
 });
 
+test("Room leave rejects memberUids/members desync evicting host and IN_PROGRESS rejects turnNumber rollback", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const aliceMember = { uid: ALICE_UID, peerId: "peer_alice_hex", displayName: "Alice", ready: true };
+  const bobMember = { uid: BOB_UID, peerId: "peer_bob_hex", displayName: "Bob", ready: true };
+  const roomAlice = aliceDb.collection("rooms").doc("room_desync_guard");
+  const roomBob = bobDb.collection("rooms").doc("room_desync_guard");
+
+  await assertSucceeds(roomAlice.set(buildRoomCreate(ALICE_UID, "D3S7NC")));
+  await assertSucceeds(
+    roomBob.update({
+      memberUids: [ALICE_UID, BOB_UID],
+      members: [aliceMember, bobMember],
+      updatedAt: pastTimestamp(3000),
+    })
+  );
+
+  // Action 2 attack: Bob removes himself from memberUids, but tries to evict Alice from members
+  await assertFails(
+    roomBob.update({
+      memberUids: [ALICE_UID],
+      members: [bobMember],
+      updatedAt: pastTimestamp(2500),
+    })
+  );
+
+  // Start the match at turn 3
+  await assertSucceeds(
+    roomAlice.update({
+      status: "IN_PROGRESS",
+      matchId: "match_mono_1",
+      activeTurnUid: BOB_UID,
+      activeTurnName: "Bob",
+      turnNumber: 3,
+      scoresSummary: "Alice: 22 • Bob: 14",
+      updatedAt: pastTimestamp(2000),
+    })
+  );
+
+  // Action 4 attack: Bob attempts to roll back room turnNumber from 3 to 1
+  await assertFails(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 1,
+      scoresSummary: "Alice: 0 • Bob: 0",
+      updatedAt: pastTimestamp(1800),
+    })
+  );
+
+  // Monotonic turn advancement (3 -> 4) succeeds
+  await assertSucceeds(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 4,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1600),
+    })
+  );
+
+  // Action 6 attack: Bob removes himself from memberUids, but tries to evict Alice from members
+  await assertFails(
+    roomBob.update({
+      memberUids: [ALICE_UID],
+      members: [bobMember],
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1400),
+    })
+  );
+});
+
 
 

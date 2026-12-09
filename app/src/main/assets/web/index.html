@@ -2940,6 +2940,7 @@ async function pollState(waitMs = 0) {
     serverVersion = data.version;
     const prevMatchId = state && state.match ? state.match.matchId : null;
     const prevTurn = state && state.match ? state.match.turnNumber : null;
+    const prevWidth = state && state.match ? state.match.boardWidth : null;
     state = data;
     if (data.hostBoardTheme) {
       document.body.dataset.boardTheme = data.hostBoardTheme;
@@ -2958,14 +2959,44 @@ async function pollState(waitMs = 0) {
         wasMyTurn = isMyTurnNow;
         closeModal();
       } else {
-        if (!wasMyTurn && isMyTurnNow) playWebTurnChime();
+        if (!state.match.isTurnless && !wasMyTurn && isMyTurnNow) playWebTurnChime();
         wasMyTurn = isMyTurnNow;
       }
-      if (state.match.matchId !== prevMatchId || state.match.turnNumber !== prevTurn) {
+      if (state.match.matchId !== prevMatchId) {
         drafts = [];
         livePreview = null;
         swapMode = false;
         swapSelected.clear();
+      } else if (state.match.turnNumber !== prevTurn) {
+        if (state.match.isTurnless) {
+          const ringShift = prevWidth != null ? Math.max(0, Math.floor((state.match.boardWidth - prevWidth) / 2)) : 0;
+          const rackIds = new Set((state.match.yourRack || []).map(t => t.id));
+          const occupied = new Set((state.match.placedTiles || []).map(p => `${p.x},${p.y}`));
+          const kept = [];
+          let collided = false;
+          for (const d of drafts) {
+            const nx = d.x + ringShift;
+            const ny = d.y + ringShift;
+            if (!rackIds.has(d.tile.id) || occupied.has(`${nx},${ny}`)) {
+              collided = true;
+            } else {
+              kept.push({ ...d, x: nx, y: ny });
+            }
+          }
+          drafts = kept;
+          livePreview = null;
+          if (collided) {
+            renderStatusPill("Spot taken! Colliding draft tiles returned to your rack.", "invalid");
+          }
+          if (drafts.length > 0) {
+            refreshPreview();
+          }
+        } else {
+          drafts = [];
+          livePreview = null;
+          swapMode = false;
+          swapSelected.clear();
+        }
       }
       if (!selectedCursor && state.match.startZone && state.match.startZone.length > 0) {
         selectedCursor = { x: state.match.startZone[0].x, y: state.match.startZone[0].y };
@@ -3303,13 +3334,13 @@ function renderBoard() {
         const tileEl = document.createElement("div");
         const isLastMove = m.lastPlayTurn && placed.turn === m.lastPlayTurn;
         tileEl.className = "board-tile" + (isLastMove ? " last-move" : "");
-        tileEl.innerHTML = `${escapeHtml(placed.symbol)}<span class="pts">${placed.points}</span>`;
+        tileEl.innerHTML = `${escapeHtml(placed.symbol)}<span class="pts">${Number(placed.points) || 0}</span>`;
         cell.appendChild(tileEl);
       } else if (draft) {
         const tileEl = document.createElement("div");
         tileEl.className = "board-tile draft";
         const sym = draft.tile.isBlank ? (draft.assignedBlankSymbol || "?") : draft.tile.symbol;
-        tileEl.innerHTML = `${escapeHtml(sym)}<span class="pts">${draft.tile.points}</span>`;
+        tileEl.innerHTML = `${escapeHtml(sym)}<span class="pts">${Number(draft.tile.points) || 0}</span>`;
         cell.appendChild(tileEl);
       }
 
@@ -3484,7 +3515,7 @@ function attachTouchDrag(el, tile, isMyTurn) {
       touchDragSuppressClick = true;
       try { el.setPointerCapture(pointerId); } catch (_) {}
       el.classList.add("dragging");
-      ghost.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${tile.points}</span>`;
+      ghost.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${Number(tile.points) || 0}</span>`;
       ghost.classList.remove("hidden");
       updateTarget(cx, cy);
     }
@@ -3578,7 +3609,7 @@ function renderTray() {
     el.className = "rack-tile" + (swapSelected.has(tile.id) ? " swap-sel" : "");
     el.dataset.tileId = String(tile.id);
     el.draggable = !swapMode;
-    el.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${tile.points}</span>`;
+    el.innerHTML = `${escapeHtml(tile.isBlank ? "?" : tile.symbol)}<span class="pts">${Number(tile.points) || 0}</span>`;
     el.addEventListener("click", () => {
       if (touchDragSuppressClick) {
         touchDragSuppressClick = false;
@@ -3608,9 +3639,12 @@ function renderTray() {
     rackRow.appendChild(el);
   }
 
+  const isTurnless = !!m.isTurnless;
   document.getElementById("undoBtn").disabled = !isMyTurn || drafts.length === 0;
   document.getElementById("swapBtn").disabled = !isMyTurn || m.remainingBagCount < m.minBagSizeForSwap;
-  document.getElementById("passBtn").disabled = !isMyTurn;
+  const passBtn = document.getElementById("passBtn");
+  passBtn.classList.toggle("hidden", isTurnless);
+  passBtn.disabled = !isMyTurn || isTurnless;
   const resignBtn = document.getElementById("resignBtn");
   if (resignBtn) resignBtn.disabled = isFinished;
   const playBtn = document.getElementById("playBtn");
@@ -3798,14 +3832,28 @@ function renderBlankPickerList(query) {
     return s.toLowerCase().includes(q) || (pts !== undefined && String(pts) === q);
   });
   const isLargeSet = ctx.symbols.length > 36;
-  const renderBtn = s => {
+  const createBtn = s => {
+    const btn = document.createElement("button");
+    btn.className = "tonal";
+    btn.textContent = s;
     const pts = ctx.symbolPoints[s];
-    const sub = (isLargeSet && pts !== undefined) ? ` <span style="font-size:0.75em;opacity:0.75">${pts}</span>` : "";
-    const safeArg = escapeHtml(JSON.stringify(s));
-    return `<button class="tonal" onclick='assignBlank(${ctx.tileId},${ctx.x},${ctx.y},${safeArg})'>${escapeHtml(s)}${sub}</button>`;
+    if (isLargeSet && pts !== undefined) {
+      btn.appendChild(document.createTextNode(" "));
+      const sub = document.createElement("span");
+      sub.style.fontSize = "0.75em";
+      sub.style.opacity = "0.75";
+      sub.textContent = String(pts);
+      btn.appendChild(sub);
+    }
+    btn.addEventListener("click", () => assignBlank(ctx.tileId, ctx.x, ctx.y, s));
+    return btn;
   };
+  body.textContent = "";
   if (!isLargeSet || Object.keys(ctx.symbolPoints).length === 0) {
-    body.innerHTML = `<div class="blank-grid">${filtered.map(renderBtn).join("")}</div>`;
+    const grid = document.createElement("div");
+    grid.className = "blank-grid";
+    for (const s of filtered) grid.appendChild(createBtn(s));
+    body.appendChild(grid);
     return;
   }
   const groups = new Map();
@@ -3815,10 +3863,16 @@ function renderBlankPickerList(query) {
     groups.get(pts).push(s);
   }
   const sortedPts = Array.from(groups.keys()).sort((a, b) => a - b);
-  body.innerHTML = sortedPts.map(pts => `
-    <div class="blank-group-title">${escapeHtml(t("blankGroupPts", pts))}</div>
-    <div class="blank-grid">${groups.get(pts).map(renderBtn).join("")}</div>
-  `).join("");
+  for (const pts of sortedPts) {
+    const title = document.createElement("div");
+    title.className = "blank-group-title";
+    title.textContent = t("blankGroupPts", pts);
+    body.appendChild(title);
+    const grid = document.createElement("div");
+    grid.className = "blank-grid";
+    for (const s of groups.get(pts)) grid.appendChild(createBtn(s));
+    body.appendChild(grid);
+  }
 }
 
 async function assignBlank(tileId, x, y, sym) {
@@ -3867,13 +3921,22 @@ async function submitPlay(loopChoices = {}) {
   if (drafts.length === 0) return;
   const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
   if (livePreview && livePreview.kind === "AMBIGUOUS_LOOP" && Object.keys(loopChoices).length === 0) {
-    const html = `
-      <div class="modal-title">${escapeHtml(t("loopTitle"))}</div>
-      <div>${livePreview.validRotations.map(c =>
-        `<button class="primary play-btn" style="margin-bottom:8px" onclick='closeModal();submitPlay(${JSON.stringify({ [livePreview.spanKey]: c.rotationStart })})'>${escapeHtml(c.word)}</button>`
-      ).join("")}</div>
-    `;
-    showModal(html);
+    showModal(`<div class="modal-title">${escapeHtml(t("loopTitle"))}</div><div id="loopChoiceButtons"></div>`);
+    const container = document.getElementById("loopChoiceButtons");
+    if (container) {
+      const spanKey = livePreview.spanKey;
+      for (const c of (livePreview.validRotations || [])) {
+        const btn = document.createElement("button");
+        btn.className = "primary play-btn";
+        btn.style.marginBottom = "8px";
+        btn.textContent = String(c.word || "");
+        btn.addEventListener("click", () => {
+          closeModal();
+          submitPlay({ [spanKey]: c.rotationStart });
+        });
+        container.appendChild(btn);
+      }
+    }
     return;
   }
   const res = await api("/api/play", { method: "POST", body: JSON.stringify({ token, placements, chosenLoopStarts: loopChoices }) });
@@ -3966,7 +4029,7 @@ async function inspectTile(x, y) {
           else if (l.wordMultiplier === 3) tag = `<span class="tag" style="background:var(--tw)">3W</span>`;
           else if (l.wordMultiplier === 2) tag = `<span class="tag" style="background:var(--dw)">2W</span>`;
           else if (l.isBlank) tag = `<span style="font-size:10px;color:var(--muted)">${escapeHtml(t("blankLower"))}</span>`;
-          return `<div class="letter-chip${isTapped ? " tapped" : ""}"><div class="box">${escapeHtml(l.symbol)}<sub>${l.effectivePoints}</sub></div>${tag}</div>`;
+          return `<div class="letter-chip${isTapped ? " tapped" : ""}"><div class="box">${escapeHtml(l.symbol)}<sub>${Number(l.effectivePoints) || 0}</sub></div>${tag}</div>`;
         }).join("")}
       </div>
       <div class="formula-box">${escapeHtml(w.formula)}</div>
@@ -3977,7 +4040,7 @@ async function inspectTile(x, y) {
   const titleText = data.isBlank ? t("blankTileTitle", data.symbol) : t("tileTitle", data.symbol, data.points);
   showModal(`
     <div style="display:flex;align-items:center;gap:12px">
-      <div class="mini-tile" style="width:46px;height:46px;font-size:20px">${escapeHtml(data.symbol)}<sub>${data.points}</sub></div>
+      <div class="mini-tile" style="width:46px;height:46px;font-size:20px">${escapeHtml(data.symbol)}<sub>${Number(data.points) || 0}</sub></div>
       <div>
         <div class="modal-title">${escapeHtml(titleText)}</div>
         <div style="font-size:0.86em;color:var(--muted)">${escapeHtml(t("placedByTurn", data.placedByName, data.placedOnTurn))}</div>
@@ -4000,7 +4063,7 @@ function openBagHistoryModal(tab = 0) {
       : t("unseenSummary", unseen.totalUnseen, unseen.bagCount, unseen.opponentRackCount);
     const chips = (unseen.entries || []).map(e => {
       const cls = e.remaining === 0 ? "bag-chip empty" : "bag-chip";
-      return `<span class="${cls}">${escapeHtml(e.symbol)}<span class="cnt">×${e.remaining}</span></span>`;
+      return `<span class="${cls}">${escapeHtml(e.symbol)}<span class="cnt">×${Number(e.remaining) || 0}</span></span>`;
     }).join("");
     bodyHtml = `
       <div style="font-size:0.88em;color:var(--muted)">${escapeHtml(summaryText)}</div>
@@ -4098,7 +4161,7 @@ async function submitOverride(isBan) {
 function openSettingsModal() {
   const langOptions = `<option value=""${!prefs.lang ? " selected" : ""}>${escapeHtml(t("langAuto"))}</option>` +
     Object.keys(LANG_NAMES).map(code =>
-      `<option value="${code}"${prefs.lang === code ? " selected" : ""}>${escapeHtml(LANG_NAMES[code])}</option>`
+      `<option value="${escapeHtml(code)}"${prefs.lang === code ? " selected" : ""}>${escapeHtml(LANG_NAMES[code])}</option>`
     ).join("");
   showModal(`
     <div class="modal-title">${escapeHtml(t("prefsTitle"))}</div>

@@ -54,6 +54,10 @@ data class AccessibilitySettings(
     val enableHaptics: Boolean = true,
     val enableSoundEffects: Boolean = false,
     val enableTurnNotifications: Boolean = true,
+    val showTurnSummaryBanner: Boolean = true,
+    val pauseForTurnRecap: Boolean = false,
+    val emphasizeLastMoveTiles: Boolean = false,
+    val announceTurnsAloud: Boolean = false,
     val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
@@ -65,7 +69,9 @@ data class AccessibilitySettings(
             highContrast = true,
             fontScaleMultiplier = maxOf(fontScaleMultiplier, 1.25f),
             showZoomControls = true,
-            showStepHints = true
+            showStepHints = true,
+            showTurnSummaryBanner = true,
+            emphasizeLastMoveTiles = true
         )
     } else {
         copy(

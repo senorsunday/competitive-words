@@ -8,37 +8,50 @@ import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.random.Random
 
 /**
- * Pure-Kotlin **Item Mode** engine supporting 14 single-use tactical items:
- * - [ItemType.ROTATE_90]: rotates entire board (tiles, bonuses, start zone) 90° clockwise
- * - [ItemType.OVERWRITE_TILE]: arms placing 1 tile directly on top of an existing board tile
- * - [ItemType.PEEK_RACK]: reveals an opponent's rack for 2 turns
- * - [ItemType.OVERFLOW_RACK]: immediately draws +3 tiles and raises rack cap by +3 for 2 turns
- * - [ItemType.REVEAL_BAG]: reveals the exact remaining tile bag to everyone for 4 turns
- * - [ItemType.BAN_LETTER] / [ItemType.UNBAN_LETTER]: bans/unbans a letter; banned tiles on any rack can be exchanged for FREE without spending a turn
- * - [ItemType.EXTRA_TURN]: grants +1 extra consecutive turn
- * - [ItemType.SCRAMBLE_RACK]: replaces ANY seat's rack with the exact same number of fresh tiles from the bag
- * - [ItemType.EXPAND_BOARD] / [ItemType.SHRINK_BOARD]: grows (+2) or shrinks (-2) the board ring
- * - [ItemType.BLITZ_FRENZY]: 30-second real-time frenzy with UNLIMITED TURNS for everyone (bots use fair word-length-scaled delays + spot-taken reconsideration!)
- * - [ItemType.DOUBLE_WORD_BLESSING]: doubles the score of the seat's next word play
- * - [ItemType.WILDCARD_FORGE]: turns a chosen rack tile into a wildcard Blank tile
+ * Pure-Kotlin **Item Mode** engine supporting 15 single-use tactical items:
+ * - No classic letter/word multiplier squares — sparse Item Drop squares (<= 10% of board) are the bonuses!
+ * - Capacity is capped at 2 held items per player, and only 1 item may be used per turn.
+ * - Includes [ItemType.CAGED_WORDS], locking the next tiles a player places so nobody can play off of them.
  */
 object ItemModeEngine {
 
-    const val STARTING_ITEMS_PER_SEAT: Int = 2
-    const val MAX_HELD_ITEMS: Int = 4
+    const val STARTING_ITEMS_PER_SEAT: Int = 1
+    const val MAX_HELD_ITEMS: Int = 2
+    const val MAX_ITEMS_PER_TURN: Int = 1
+    const val ITEM_DROP_TARGET_RATIO: Double = 0.085
+    const val ITEM_DROP_MAX_RATIO: Double = 0.10
     const val OVERFLOW_EXTRA_SLOTS: Int = 3
     const val OVERFLOW_DURATION_TURNS: Int = 2
     const val PEEK_DURATION_TURNS: Int = 2
     const val REVEAL_BAG_DURATION_TURNS: Int = 4
-    const val BLITZ_FRENZY_DURATION_MS: Long = 30_000L
+    const val BAN_DURATION_TURNS: Int = 6
+    const val MAX_BANNED_LETTERS: Int = 2
+    const val UNBAN_AMNESTY_BONUS: Int = 5
+    const val MAX_DOUBLE_WORD_BONUS: Int = 40
+    const val BLITZ_FRENZY_DURATION_MS: Long = 25_000L
+    const val FRENZY_COOLDOWN_TURNS: Int = 4
+    const val FRENZY_HUMAN_GRACE_MS: Long = 2_000L
+    const val MIN_BAG_FOR_SCRAMBLE: Int = 3
+    const val SCRAMBLE_IMMUNITY_TURNS: Int = 2
+    const val MAX_SHRINK_DROPPED_TILES: Int = 6
+    const val COMEBACK_DEFICIT_PTS: Int = 25
+    const val LEADER_CAP_MARGIN_PTS: Int = 40
+    const val COMEBACK_DROP_MULTIPLIER: Double = 1.75
+    const val USAGE_DECAY_PIVOT: Double = 4.0
+    const val MIN_USAGE_WEIGHT_MULTIPLIER: Double = 0.20
     const val MIN_BOARD_SIZE: Int = 7
     const val MAX_BOARD_SIZE: Int = 21
     const val ENDGAME_RACK_PENALTY_CAP: Int = 20
-    const val MAX_RECENT_EVENTS: Int = 10
+    const val MAX_RECENT_EVENTS: Int = 12
 
     data class PeekEffect(
         val targetSeatIndex: Int,
         val turnsRemaining: Int
+    )
+
+    data class ShrinkBoardResult(
+        val board: Board,
+        val recycledTiles: List<Tile>
     )
 
     data class ItemEvent(
@@ -46,7 +59,8 @@ object ItemModeEngine {
         val seatIndex: Int,
         val actorName: String,
         val message: String,
-        val itemType: ItemType? = null
+        val itemType: ItemType? = null,
+        val isItemActivation: Boolean = false
     )
 
     sealed class ItemTarget {
@@ -77,22 +91,31 @@ object ItemModeEngine {
         val availablePool: List<ItemType>,
         val inventories: Map<Int, List<ItemInstance>>,
         val nextItemInstanceId: Int = 1,
+        val itemsUsedThisTurn: Int = 0,
+        val isOnBonusTurn: Boolean = false,
         val overwriteArmedSeat: Int? = null,
         val doubleWordArmedSeat: Int? = null,
+        val cagedWordsArmedSeat: Int? = null,
         val stackedCoords: Set<Coord> = emptySet(),
-        val bannedLetters: Set<String> = emptySet(),
+        val cagedCoords: Set<Coord> = emptySet(),
+        val itemDropCoords: Set<Coord> = emptySet(),
+        val bannedLetterTurnsLeft: Map<String, Int> = emptyMap(),
         val peekEffectsBySeat: Map<Int, PeekEffect> = emptyMap(),
         val extraRackSlotsBySeat: Map<Int, Int> = emptyMap(),
         val extraRackTurnsLeftBySeat: Map<Int, Int> = emptyMap(),
         val extraTurnsQueuedBySeat: Map<Int, Int> = emptyMap(),
+        val scrambleImmunityTurnsBySeat: Map<Int, Int> = emptyMap(),
         val bagRevealedTurnsLeft: Int = 0,
+        val frenzyCooldownTurns: Int = 0,
         val frenzyRemainingMs: Long = 0L,
         val frenzyBotStates: Map<Int, FreeForAllEngine.BotThinkState> = emptyMap(),
         val recentEvents: List<ItemEvent> = emptyList(),
         val totalItemsUsedByHuman: Int = 0,
         val totalWordsPlayedByHuman: Int = 0,
+        val playerItemUsageCounts: Map<String, Int> = emptyMap(),
         val lastAwardedItem: ItemType? = null
     ) {
+        val bannedLetters: Set<String> get() = bannedLetterTurnsLeft.keys
         val isFrenzyActive: Boolean get() = frenzyRemainingMs > 0L && !isFinished
         fun humanSeatIndex(): Int = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
         fun activeSeat(): PlayerSeat = seats.firstOrNull { it.seatIndex == activeSeatIndex } ?: seats.first()
@@ -100,6 +123,9 @@ object ItemModeEngine {
             ruleset.rackSize + (extraRackSlotsBySeat[seatIndex] ?: 0)
         fun isBagRevealed(): Boolean = bagRevealedTurnsLeft > 0
         fun heldItems(seatIndex: Int): List<ItemInstance> = inventories[seatIndex].orEmpty()
+        fun hasScrambleImmunity(seatIndex: Int): Boolean = (scrambleImmunityTurnsBySeat[seatIndex] ?: 0) > 0
+        fun hasUncagedBoardTiles(): Boolean = board.placedTiles.keys.any { it !in cagedCoords }
+        fun canUseMoreItemsThisTurn(): Boolean = !isFrenzyActive && itemsUsedThisTurn < MAX_ITEMS_PER_TURN
         fun hasBannedTilesOnRack(seatIndex: Int): Boolean {
             if (bannedLetters.isEmpty()) return false
             return racks[seatIndex].orEmpty().any { !it.isBlank && it.symbol.uppercase() in bannedLetters }
@@ -120,6 +146,7 @@ object ItemModeEngine {
         aiTier: Int = 6,
         boardSize: Int = 11,
         unlockedPool: List<ItemType> = ItemType.entries.filter { it.rarity == ItemRarity.STARTER },
+        playerItemUsageCounts: Map<String, Int> = emptyMap(),
         rng: Random = Random.Default
     ): ItemModeSession {
         val clampedBots = botCount.coerceIn(1, 3)
@@ -154,7 +181,13 @@ object ItemModeEngine {
             matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
         )
 
-        val board = MatchEngine.createBoard(cleanRuleset)
+        val rawBoard = MatchEngine.createBoard(cleanRuleset)
+        // Item Mode replaces all letter/word multiplier squares with sparse Item Drop bonus squares!
+        val board = rawBoard.copy(
+            bonusSquares = rawBoard.bonusSquares.filterValues { it == BonusSquareType.BLOCKED }
+        )
+        val itemDrops = generateSparseItemDropCoords(board, rng)
+
         val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)
         val expanded = dist.expandToBagTiles().mapIndexed { idx, t -> t.copy(id = idx + 1) }
         val bag = expanded.shuffled(rng).toMutableList()
@@ -165,10 +198,8 @@ object ItemModeEngine {
         var itemId = 1
         for (seat in seats) {
             racks[seat.seatIndex] = drawFromBag(bag, cleanRuleset.rackSize)
-            val starting = List(STARTING_ITEMS_PER_SEAT) {
-                ItemInstance(itemId++, pool[rng.nextInt(pool.size)])
-            }
-            inventories[seat.seatIndex] = starting
+            val startingTypes = pickStartingItems(pool, STARTING_ITEMS_PER_SEAT, playerItemUsageCounts, rng)
+            inventories[seat.seatIndex] = startingTypes.map { ItemInstance(itemId++, it) }
         }
 
         return ItemModeSession(
@@ -184,8 +215,67 @@ object ItemModeEngine {
             turnNumber = 1,
             availablePool = pool,
             inventories = inventories,
-            nextItemInstanceId = itemId
+            nextItemInstanceId = itemId,
+            itemDropCoords = itemDrops,
+            playerItemUsageCounts = playerItemUsageCounts
         )
+    }
+
+    /**
+     * Generates sparse, evenly distributed Item Drop bonus squares across [board].
+     * Strictly guarantees count <= 10% of total board squares (~8.5% target), never overlapping
+     * the start zone, blocked squares, or existing placed tiles.
+     */
+    fun generateSparseItemDropCoords(board: Board, rng: Random = Random.Default): Set<Coord> {
+        val totalCells = board.width * board.height
+        val maxAllowed = kotlin.math.floor(totalCells * ITEM_DROP_MAX_RATIO).toInt().coerceAtLeast(1)
+        val targetCount = kotlin.math.floor(totalCells * ITEM_DROP_TARGET_RATIO).toInt().coerceIn(1, maxAllowed)
+
+        val candidates = ArrayList<Coord>(totalCells)
+        for (y in 0 until board.height) {
+            for (x in 0 until board.width) {
+                val c = Coord(x, y)
+                if (board.startZone.contains(c)) continue
+                if (board.isBlocked(c)) continue
+                if (board.tileAt(c) != null) continue
+                candidates.add(c)
+            }
+        }
+        if (candidates.isEmpty()) return emptySet()
+
+        val chosen = LinkedHashSet<Coord>()
+        val midX = board.width / 2
+        val midY = board.height / 2
+        val quadrants = listOf(
+            candidates.filter { it.x < midX && it.y < midY }.shuffled(rng),
+            candidates.filter { it.x >= midX && it.y < midY }.shuffled(rng),
+            candidates.filter { it.x < midX && it.y >= midY }.shuffled(rng),
+            candidates.filter { it.x >= midX && it.y >= midY }.shuffled(rng)
+        )
+
+        fun isWellSpaced(c: Coord, minDist: Int): Boolean {
+            return chosen.all { other ->
+                kotlin.math.abs(other.x - c.x) + kotlin.math.abs(other.y - c.y) >= minDist
+            }
+        }
+
+        // Round-robin through quadrants for balanced, sparse coverage
+        for (minDist in listOf(3, 2, 1)) {
+            if (chosen.size >= targetCount) break
+            var madeProgress = true
+            while (chosen.size < targetCount && madeProgress) {
+                madeProgress = false
+                for (q in quadrants) {
+                    if (chosen.size >= targetCount) break
+                    val pick = q.firstOrNull { it !in chosen && isWellSpaced(it, minDist) }
+                    if (pick != null) {
+                        chosen.add(pick)
+                        madeProgress = true
+                    }
+                }
+            }
+        }
+        return chosen.toSet()
     }
 
     fun asSyntheticMatchState(session: ItemModeSession, seatIndex: Int, boardOverride: Board = session.board): MatchState {
@@ -207,6 +297,29 @@ object ItemModeEngine {
             consecutiveScorelessTurns = session.consecutiveScorelessTurns,
             status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
         )
+    }
+
+    /**
+     * AI-facing synthetic board view that marks empty orthogonal neighbors of [ItemModeSession.cagedCoords]
+     * as temporarily BLOCKED so the bot cleanly searches only valid uncaged anchors.
+     */
+    private fun asSyntheticMatchStateForAi(session: ItemModeSession, seatIndex: Int): MatchState {
+        if (session.cagedCoords.isEmpty()) return asSyntheticMatchState(session, seatIndex)
+        val blockedBonuses = session.board.bonusSquares.toMutableMap()
+        val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        for (c in session.cagedCoords) {
+            for ((dx, dy) in dirs) {
+                val n = Coord(c.x + dx, c.y + dy)
+                if (n.x in 0 until session.board.width &&
+                    n.y in 0 until session.board.height &&
+                    session.board.tileAt(n) == null
+                ) {
+                    blockedBonuses[n] = BonusSquareType.BLOCKED
+                }
+            }
+        }
+        val aiBoard = session.board.copy(bonusSquares = blockedBonuses.toMap())
+        return asSyntheticMatchState(session, seatIndex, boardOverride = aiBoard)
     }
 
     // ---- Move Validation & Execution (supports Overwrite Tile, Banned Letters, 2x Word, Extra Turn, Frenzy!) ----
@@ -250,6 +363,34 @@ object ItemModeEngine {
             }
         }
 
+        // Enforce Caged Words: cannot steal blanks from, overwrite, or play adjacent to / off of caged tiles
+        if (session.cagedCoords.isNotEmpty()) {
+            if (blankExchanges.any { it.boardCoord in session.cagedCoords }) {
+                return MatchEngine.MovePreviewResult.Invalid(
+                    reason = "Cannot exchange a blank inside a caged word",
+                    code = MatchEngine.InvalidMoveCode.SQUARE_BLOCKED
+                )
+            }
+            val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+            for (p in placements) {
+                if (p.coord in session.cagedCoords) {
+                    return MatchEngine.MovePreviewResult.Invalid(
+                        reason = "Caged tiles cannot be overwritten or played off of",
+                        code = MatchEngine.InvalidMoveCode.SQUARE_BLOCKED
+                    )
+                }
+                val touchesCaged = dirs.any { (dx, dy) ->
+                    Coord(p.coord.x + dx, p.coord.y + dy) in session.cagedCoords
+                }
+                if (touchesCaged) {
+                    return MatchEngine.MovePreviewResult.Invalid(
+                        reason = "Cannot play off caged words!",
+                        code = MatchEngine.InvalidMoveCode.SQUARE_BLOCKED
+                    )
+                }
+            }
+        }
+
         // Handle Tile Stacker (OVERWRITE_TILE): allow at most 1 placement on an already-occupied square
         val occupiedTargets = placements.filter { session.board.tileAt(it.coord) != null }
         val syntheticBoard = if (occupiedTargets.isNotEmpty()) {
@@ -260,6 +401,18 @@ object ItemModeEngine {
                 )
             }
             val stackCoord = occupiedTargets.first().coord
+            if (stackCoord in session.stackedCoords) {
+                return MatchEngine.MovePreviewResult.Invalid(
+                    reason = "Tile is already stacked and locked",
+                    code = MatchEngine.InvalidMoveCode.SQUARE_OCCUPIED
+                )
+            }
+            if (stackCoord in session.cagedCoords) {
+                return MatchEngine.MovePreviewResult.Invalid(
+                    reason = "Caged tile cannot be overwritten",
+                    code = MatchEngine.InvalidMoveCode.SQUARE_BLOCKED
+                )
+            }
             if (session.board.bonusAt(stackCoord) == BonusSquareType.BLOCKED) {
                 return MatchEngine.MovePreviewResult.Invalid(
                     reason = "Square is blocked",
@@ -279,8 +432,20 @@ object ItemModeEngine {
             TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             lexicon
         )
-        if (basePreview is MatchEngine.MovePreviewResult.Valid && session.doubleWordArmedSeat == seatIndex) {
-            return basePreview.copy(totalScore = basePreview.totalScore * 2)
+        if (basePreview is MatchEngine.MovePreviewResult.Valid) {
+            // Double-check no formed word passes through any caged coordinate
+            if (session.cagedCoords.isNotEmpty() &&
+                basePreview.formedWords.any { w -> w.coords.any { it in session.cagedCoords } }
+            ) {
+                return MatchEngine.MovePreviewResult.Invalid(
+                    reason = "Cannot play off caged words!",
+                    code = MatchEngine.InvalidMoveCode.SQUARE_BLOCKED
+                )
+            }
+            if (session.doubleWordArmedSeat == seatIndex) {
+                val cappedBonus = minOf(basePreview.totalScore, MAX_DOUBLE_WORD_BONUS)
+                return basePreview.copy(totalScore = basePreview.totalScore + cappedBonus)
+            }
         }
         return basePreview
     }
@@ -306,19 +471,27 @@ object ItemModeEngine {
         val updatedTiles = boardAfterSteals.placedTiles.toMutableMap()
         val usedIds = HashSet<Int>()
         val newStacked = session.stackedCoords.toMutableSet()
-        var landedOnBigBonus = false
+        val newCaged = session.cagedCoords.toMutableSet()
+        val remainingItemDrops = session.itemDropCoords.toMutableSet()
+        var coveredDropSquares = 0
 
         for (p in placements) {
             val tile = rackById[p.tileId] ?: return null
             val effTile = if (tile.isBlank) tile.copy(assignedBlankSymbol = p.assignedBlankSymbol) else tile
             val wasOccupied = updatedTiles.containsKey(p.coord)
             if (wasOccupied) newStacked.add(p.coord)
-            val bonus = boardAfterSteals.bonusAt(p.coord)
-            if (!wasOccupied && (bonus == BonusSquareType.TRIPLE_WORD || bonus == BonusSquareType.TRIPLE_LETTER || bonus == BonusSquareType.DOUBLE_WORD)) {
-                landedOnBigBonus = true
+            if (!wasOccupied && remainingItemDrops.remove(p.coord)) {
+                coveredDropSquares++
             }
             updatedTiles[p.coord] = PlacedTile(p.coord, effTile, session.turnNumber)
             usedIds.add(tile.id)
+        }
+
+        val didCageThisPlay = session.cagedWordsArmedSeat == seatIndex
+        if (didCageThisPlay) {
+            for (p in placements) {
+                newCaged.add(p.coord)
+            }
         }
 
         val bagMutable = session.tileBag.toMutableList()
@@ -346,34 +519,54 @@ object ItemModeEngine {
 
         val events = session.recentEvents.toMutableList()
         val wordStr = preview.formedWords.joinToString(" + ") { it.word }
+        val cageSuffix = if (didCageThisPlay) " (CAGED!)" else ""
         events.add(
             ItemEvent(
                 sequenceNumber = (events.lastOrNull()?.sequenceNumber ?: 0) + 1,
                 seatIndex = seatIndex,
                 actorName = actorName,
-                message = "$actorName played $wordStr (+${preview.totalScore})"
+                message = "$actorName played $wordStr (+${preview.totalScore})$cageSuffix"
             )
         )
 
-        // Award a fresh single-use item for strong plays (20+ pts, 5+ letter word, or major bonus square)
-        val maxWordLen = preview.formedWords.maxOfOrNull { it.coords.size } ?: placements.size
-        val qualifiesForItemDrop = preview.totalScore >= 20 || maxWordLen >= 5 || landedOnBigBonus
+        // Sparse Item Drop bonus squares award items when covered (strictly capped at MAX_HELD_ITEMS = 2)
+        val myScoreBefore = session.scores[seatIndex] ?: 0
+        val bestOtherScore = session.scores.filterKeys { it != seatIndex }.values.maxOrNull() ?: 0
+        val isTrailing = (bestOtherScore - myScoreBefore) >= COMEBACK_DEFICIT_PTS
+        val isBigLeader = (myScoreBefore - bestOtherScore) >= LEADER_CAP_MARGIN_PTS
+
         var updatedInventories = session.inventories
         var nextItemId = session.nextItemInstanceId
         var awardedType: ItemType? = null
-        if (qualifiesForItemDrop && session.availablePool.isNotEmpty()) {
-            val currentItems = updatedInventories[seatIndex].orEmpty()
-            if (currentItems.size < MAX_HELD_ITEMS) {
-                val dropped = pickRandomPoolItem(session.availablePool, session.bannedLetters, rng)
-                awardedType = dropped
-                updatedInventories = updatedInventories + (seatIndex to (currentItems + ItemInstance(nextItemId++, dropped)))
+        if (!session.isFrenzyActive && session.availablePool.isNotEmpty() && coveredDropSquares > 0) {
+            val currentItems = updatedInventories[seatIndex].orEmpty().toMutableList()
+            var gained = 0
+            repeat(coveredDropSquares) {
+                if (currentItems.size < MAX_HELD_ITEMS) {
+                    val dropped = pickBalancedPoolItem(
+                        pool = session.availablePool,
+                        bannedLetters = session.bannedLetters,
+                        isTrailing = isTrailing,
+                        isBigLeader = isBigLeader,
+                        isOnBonusTurn = session.isOnBonusTurn,
+                        playerItemUsageCounts = session.playerItemUsageCounts,
+                        rng = rng
+                    )
+                    awardedType = dropped
+                    currentItems.add(ItemInstance(nextItemId++, dropped))
+                    gained++
+                }
+            }
+            if (gained > 0) {
+                updatedInventories = updatedInventories + (seatIndex to currentItems.toList())
                 events.add(
                     ItemEvent(
                         sequenceNumber = (events.lastOrNull()?.sequenceNumber ?: 0) + 1,
                         seatIndex = seatIndex,
                         actorName = actorName,
-                        message = "$actorName earned an item!",
-                        itemType = dropped
+                        message = if (gained == 1) "$actorName claimed an Item Drop!" else "$actorName claimed $gained Item Drops!",
+                        itemType = awardedType,
+                        isItemActivation = false
                     )
                 )
             }
@@ -381,6 +574,7 @@ object ItemModeEngine {
 
         val nextOverwriteArmed = if (session.overwriteArmedSeat == seatIndex) null else session.overwriteArmedSeat
         val nextDoubleWordArmed = if (session.doubleWordArmedSeat == seatIndex) null else session.doubleWordArmedSeat
+        val nextCagedArmed = if (didCageThisPlay) null else session.cagedWordsArmedSeat
         val humanWordsDelta = if (seatIndex == session.humanSeatIndex()) 1 else 0
 
         var next = session.copy(
@@ -395,7 +589,10 @@ object ItemModeEngine {
             nextItemInstanceId = nextItemId,
             overwriteArmedSeat = nextOverwriteArmed,
             doubleWordArmedSeat = nextDoubleWordArmed,
+            cagedWordsArmedSeat = nextCagedArmed,
             stackedCoords = newStacked,
+            cagedCoords = newCaged,
+            itemDropCoords = remainingItemDrops.toSet(),
             recentEvents = events.takeLast(MAX_RECENT_EVENTS),
             totalWordsPlayedByHuman = session.totalWordsPlayedByHuman + humanWordsDelta,
             lastAwardedItem = if (seatIndex == session.humanSeatIndex()) awardedType else session.lastAwardedItem
@@ -540,6 +737,52 @@ object ItemModeEngine {
 
     // ---- Single-Use Item Activation Engine ----
 
+    /** Counts placed tiles currently sitting on the outer 1-tile ring of [board]. */
+    fun outerRingTileCount(board: Board): Int {
+        return board.placedTiles.keys.count { c ->
+            c.x == 0 || c.x == board.width - 1 || c.y == 0 || c.y == board.height - 1
+        }
+    }
+
+    /**
+     * Authoritative usability check shared by the engine, AI, and UI item belt.
+     * Enforces 1 item per turn, no item chaining during Hyper Blitz, cooldowns, immunities,
+     * and anti-exploit safeguards.
+     */
+    fun canUseItem(session: ItemModeSession, seatIndex: Int, type: ItemType): Boolean {
+        if (session.isFinished || session.isFrenzyActive) return false
+        if (session.activeSeatIndex != seatIndex) return false
+        if (session.itemsUsedThisTurn >= MAX_ITEMS_PER_TURN) return false
+        return when (type) {
+            ItemType.ROTATE_90 -> session.board.placedTiles.isNotEmpty()
+            ItemType.OVERWRITE_TILE ->
+                session.overwriteArmedSeat != seatIndex &&
+                    session.board.placedTiles.keys.any { it !in session.stackedCoords && it !in session.cagedCoords }
+            ItemType.PEEK_RACK -> session.seats.any { it.seatIndex != seatIndex }
+            ItemType.OVERFLOW_RACK ->
+                (session.extraRackSlotsBySeat[seatIndex] ?: 0) == 0 && session.tileBag.isNotEmpty()
+            ItemType.REVEAL_BAG -> session.tileBag.isNotEmpty()
+            ItemType.CAGED_WORDS ->
+                session.cagedWordsArmedSeat != seatIndex && session.hasUncagedBoardTiles()
+            ItemType.BAN_LETTER -> true
+            ItemType.UNBAN_LETTER -> session.bannedLetters.isNotEmpty()
+            ItemType.EXTRA_TURN ->
+                !session.isOnBonusTurn && (session.extraTurnsQueuedBySeat[seatIndex] ?: 0) == 0
+            ItemType.SCRAMBLE_RACK ->
+                session.tileBag.size >= MIN_BAG_FOR_SCRAMBLE &&
+                    session.seats.any { !session.hasScrambleImmunity(it.seatIndex) && session.racks[it.seatIndex].orEmpty().isNotEmpty() }
+            ItemType.EXPAND_BOARD ->
+                session.board.width < MAX_BOARD_SIZE && session.board.height < MAX_BOARD_SIZE
+            ItemType.SHRINK_BOARD ->
+                session.board.width > MIN_BOARD_SIZE &&
+                    session.board.height > MIN_BOARD_SIZE &&
+                    outerRingTileCount(session.board) <= MAX_SHRINK_DROPPED_TILES
+            ItemType.BLITZ_FRENZY -> session.frenzyCooldownTurns == 0
+            ItemType.DOUBLE_WORD_BLESSING -> session.doubleWordArmedSeat != seatIndex
+            ItemType.WILDCARD_FORGE -> session.racks[seatIndex].orEmpty().any { !it.isBlank }
+        }
+    }
+
     /**
      * Activates and permanently consumes the single-use [itemInstanceId] held by [seatIndex].
      * Returns null if the item is not owned, cannot currently be applied, or has an invalid target.
@@ -551,10 +794,13 @@ object ItemModeEngine {
         target: ItemTarget = ItemTarget.None,
         rng: Random = Random.Default
     ): ItemModeSession? {
-        if (session.isFinished) return null
-        if (!session.isFrenzyActive && session.activeSeatIndex != seatIndex) return null
+        if (session.isFinished || session.isFrenzyActive) return null
+        if (session.activeSeatIndex != seatIndex) return null
+        if (session.itemsUsedThisTurn >= MAX_ITEMS_PER_TURN) return null
         val held = session.inventories[seatIndex].orEmpty()
         val instance = held.firstOrNull { it.instanceId == itemInstanceId } ?: return null
+        if (!canUseItem(session, seatIndex, instance.type)) return null
+
         val remainingHeld = held.filterNot { it.instanceId == itemInstanceId }
         val actorName = session.seats.firstOrNull { it.seatIndex == seatIndex }?.displayName ?: "Player ${seatIndex + 1}"
         val humanItemDelta = if (seatIndex == session.humanSeatIndex()) 1 else 0
@@ -568,34 +814,51 @@ object ItemModeEngine {
                 seatIndex = seatIndex,
                 actorName = actorName,
                 message = eventMsg,
-                itemType = instance.type
+                itemType = instance.type,
+                isItemActivation = true
             )).takeLast(MAX_RECENT_EVENTS)
+            val nextUsageCounts = if (humanItemDelta > 0) {
+                val prev = (updated.playerItemUsageCounts[instance.type.id] ?: 0).coerceAtLeast(0)
+                updated.playerItemUsageCounts + (instance.type.id to (prev + 1))
+            } else {
+                updated.playerItemUsageCounts
+            }
             return updated.copy(
                 inventories = updated.inventories + (seatIndex to remainingHeld),
+                itemsUsedThisTurn = updated.itemsUsedThisTurn + 1,
                 recentEvents = evs,
-                totalItemsUsedByHuman = updated.totalItemsUsedByHuman + humanItemDelta
+                totalItemsUsedByHuman = updated.totalItemsUsedByHuman + humanItemDelta,
+                playerItemUsageCounts = nextUsageCounts
             )
         }
 
         return when (instance.type) {
             ItemType.ROTATE_90 -> {
+                if (session.board.placedTiles.isEmpty()) return null
                 val rotated = rotateBoard90Clockwise(session.board)
-                val rotatedStacked = session.stackedCoords.map { c ->
-                    Coord(session.board.height - 1 - c.y, c.x)
-                }.toSet()
+                fun rot(c: Coord): Coord = Coord(session.board.height - 1 - c.y, c.x)
+                val rotatedStacked = session.stackedCoords.map(::rot).toSet()
+                val rotatedCaged = session.cagedCoords.map(::rot).toSet()
+                val rotatedDrops = session.itemDropCoords.map(::rot).toSet()
                 val base = session.copy(
                     board = rotated,
                     ruleset = session.ruleset.copy(boardWidth = rotated.width, boardHeight = rotated.height),
-                    stackedCoords = rotatedStacked
+                    stackedCoords = rotatedStacked,
+                    cagedCoords = rotatedCaged,
+                    itemDropCoords = rotatedDrops
                 )
                 withConsumed(base, "$actorName rotated the board 90°!")
             }
 
             ItemType.OVERWRITE_TILE -> {
-                if (session.board.placedTiles.isEmpty() || session.overwriteArmedSeat == seatIndex) return null
+                if (session.overwriteArmedSeat == seatIndex ||
+                    session.board.placedTiles.keys.none { it !in session.stackedCoords && it !in session.cagedCoords }
+                ) {
+                    return null
+                }
                 withConsumed(
                     session.copy(overwriteArmedSeat = seatIndex),
-                    "$actorName armed Tile Stacker (place on top of any tile)!"
+                    "$actorName armed Tile Stacker (place on an unstacked, uncaged tile)!"
                 )
             }
 
@@ -614,23 +877,32 @@ object ItemModeEngine {
             }
 
             ItemType.OVERFLOW_RACK -> {
+                if ((session.extraRackSlotsBySeat[seatIndex] ?: 0) > 0 || session.tileBag.isEmpty()) return null
                 val bagMutable = session.tileBag.toMutableList()
                 val drawn = drawFromBag(bagMutable, OVERFLOW_EXTRA_SLOTS)
                 val currentRack = session.racks[seatIndex].orEmpty()
-                val updatedExtra = (session.extraRackSlotsBySeat[seatIndex] ?: 0) + OVERFLOW_EXTRA_SLOTS
                 val base = session.copy(
                     racks = session.racks + (seatIndex to (currentRack + drawn)),
                     tileBag = bagMutable.toList(),
-                    extraRackSlotsBySeat = session.extraRackSlotsBySeat + (seatIndex to updatedExtra),
+                    extraRackSlotsBySeat = session.extraRackSlotsBySeat + (seatIndex to OVERFLOW_EXTRA_SLOTS),
                     extraRackTurnsLeftBySeat = session.extraRackTurnsLeftBySeat + (seatIndex to OVERFLOW_DURATION_TURNS)
                 )
                 withConsumed(base, "$actorName expanded rack (+${drawn.size} tiles, max ${base.effectiveRackLimit(seatIndex)})!")
             }
 
             ItemType.REVEAL_BAG -> {
+                if (session.tileBag.isEmpty()) return null
                 withConsumed(
                     session.copy(bagRevealedTurnsLeft = maxOf(session.bagRevealedTurnsLeft, REVEAL_BAG_DURATION_TURNS)),
                     "$actorName revealed the tile bag to everyone!"
+                )
+            }
+
+            ItemType.CAGED_WORDS -> {
+                if (session.cagedWordsArmedSeat == seatIndex || !session.hasUncagedBoardTiles()) return null
+                withConsumed(
+                    session.copy(cagedWordsArmedSeat = seatIndex),
+                    "$actorName armed Caged Words — their next played tiles cannot be played off of!"
                 )
             }
 
@@ -638,9 +910,20 @@ object ItemModeEngine {
                 val letter = (target as? ItemTarget.Letter)?.symbol?.trim()?.uppercase()
                     ?.takeIf { it.isNotEmpty() } ?: return null
                 if (letter in session.bannedLetters) return null
+                val nextBans = session.bannedLetterTurnsLeft.toMutableMap()
+                var replaced: String? = null
+                if (nextBans.size >= MAX_BANNED_LETTERS) {
+                    val oldest = nextBans.minByOrNull { it.value }?.key
+                    if (oldest != null) {
+                        nextBans.remove(oldest)
+                        replaced = oldest
+                    }
+                }
+                nextBans[letter] = BAN_DURATION_TURNS
+                val replaceNote = if (replaced != null) " (lifted '$replaced')" else ""
                 withConsumed(
-                    session.copy(bannedLetters = session.bannedLetters + letter),
-                    "$actorName banned the letter '$letter'! (Free swap enabled)"
+                    session.copy(bannedLetterTurnsLeft = nextBans.toMap()),
+                    "$actorName banned '$letter' for ${BAN_DURATION_TURNS}t$replaceNote! (Free swap enabled)"
                 )
             }
 
@@ -648,16 +931,20 @@ object ItemModeEngine {
                 if (session.bannedLetters.isEmpty()) return null
                 val chosen = (target as? ItemTarget.Letter)?.symbol?.trim()?.uppercase()
                 val toRemove = if (chosen != null && chosen in session.bannedLetters) chosen else session.bannedLetters.first()
+                val updatedScores = session.scores + (seatIndex to ((session.scores[seatIndex] ?: 0) + UNBAN_AMNESTY_BONUS))
                 withConsumed(
-                    session.copy(bannedLetters = session.bannedLetters - toRemove),
-                    "$actorName unbanned the letter '$toRemove'!"
+                    session.copy(
+                        bannedLetterTurnsLeft = session.bannedLetterTurnsLeft - toRemove,
+                        scores = updatedScores
+                    ),
+                    "$actorName unbanned '$toRemove' (+$UNBAN_AMNESTY_BONUS amnesty pts)!"
                 )
             }
 
             ItemType.EXTRA_TURN -> {
-                val queued = (session.extraTurnsQueuedBySeat[seatIndex] ?: 0) + 1
+                if (session.isOnBonusTurn || (session.extraTurnsQueuedBySeat[seatIndex] ?: 0) > 0) return null
                 withConsumed(
-                    session.copy(extraTurnsQueuedBySeat = session.extraTurnsQueuedBySeat + (seatIndex to queued)),
+                    session.copy(extraTurnsQueuedBySeat = session.extraTurnsQueuedBySeat + (seatIndex to 1)),
                     "$actorName gained +1 extra turn!"
                 )
             }
@@ -665,8 +952,9 @@ object ItemModeEngine {
             ItemType.SCRAMBLE_RACK -> {
                 val targetSeat = (target as? ItemTarget.Seat)?.seatIndex ?: seatIndex
                 if (session.seats.none { it.seatIndex == targetSeat }) return null
+                if (session.hasScrambleImmunity(targetSeat)) return null
                 val oldRack = session.racks[targetSeat].orEmpty()
-                if (oldRack.isEmpty() || session.tileBag.isEmpty()) return null
+                if (oldRack.isEmpty() || session.tileBag.size < MIN_BAG_FOR_SCRAMBLE) return null
                 val targetCount = oldRack.size
                 val bagMutable = session.tileBag.toMutableList()
                 // Return target's tiles to bag, shuffle, and draw back the EXACT same number of tiles!
@@ -677,9 +965,10 @@ object ItemModeEngine {
                 withConsumed(
                     session.copy(
                         racks = session.racks + (targetSeat to replacement),
-                        tileBag = bagMutable.toList()
+                        tileBag = bagMutable.toList(),
+                        scrambleImmunityTurnsBySeat = session.scrambleImmunityTurnsBySeat + (targetSeat to SCRAMBLE_IMMUNITY_TURNS)
                     ),
-                    "$actorName replaced $targetName's rack (${replacement.size} fresh tiles)!"
+                    "$actorName replaced $targetName's rack (${replacement.size} fresh tiles; ${SCRAMBLE_IMMUNITY_TURNS}t shield)!"
                 )
             }
 
@@ -687,11 +976,36 @@ object ItemModeEngine {
                 if (session.board.width >= MAX_BOARD_SIZE || session.board.height >= MAX_BOARD_SIZE) return null
                 val expanded = expandBoardByOneRing(session.board)
                 val shiftedStacked = session.stackedCoords.map { Coord(it.x + 1, it.y + 1) }.toSet()
+                val shiftedCaged = session.cagedCoords.map { Coord(it.x + 1, it.y + 1) }.toSet()
+                val shiftedDrops = session.itemDropCoords.map { Coord(it.x + 1, it.y + 1) }.toMutableSet()
+                val maxAllowed = kotlin.math.floor(expanded.width * expanded.height * ITEM_DROP_MAX_RATIO).toInt().coerceAtLeast(1)
+                if (shiftedDrops.size < maxAllowed) {
+                    val outerRing = buildList {
+                        for (x in 0 until expanded.width) {
+                            add(Coord(x, 0))
+                            add(Coord(x, expanded.height - 1))
+                        }
+                        for (y in 1 until (expanded.height - 1)) {
+                            add(Coord(0, y))
+                            add(Coord(expanded.width - 1, y))
+                        }
+                    }.filter { !expanded.isBlocked(it) && expanded.tileAt(it) == null }.shuffled(rng)
+                    var added = 0
+                    for (c in outerRing) {
+                        if (added >= 2 || shiftedDrops.size >= maxAllowed) break
+                        if (shiftedDrops.all { kotlin.math.abs(it.x - c.x) + kotlin.math.abs(it.y - c.y) >= 3 }) {
+                            shiftedDrops.add(c)
+                            added++
+                        }
+                    }
+                }
                 withConsumed(
                     session.copy(
                         board = expanded,
                         ruleset = session.ruleset.copy(boardWidth = expanded.width, boardHeight = expanded.height),
-                        stackedCoords = shiftedStacked
+                        stackedCoords = shiftedStacked,
+                        cagedCoords = shiftedCaged,
+                        itemDropCoords = shiftedDrops.toSet()
                     ),
                     "$actorName expanded the board to ${expanded.width}×${expanded.height}!"
                 )
@@ -699,27 +1013,43 @@ object ItemModeEngine {
 
             ItemType.SHRINK_BOARD -> {
                 if (session.board.width <= MIN_BOARD_SIZE || session.board.height <= MIN_BOARD_SIZE) return null
-                val (shrunk, droppedCount) = shrinkBoardByOneRing(session.board)
-                val shiftedStacked = session.stackedCoords
+                if (outerRingTileCount(session.board) > MAX_SHRINK_DROPPED_TILES) return null
+                val shrinkResult = shrinkBoardByOneRingWithRecycled(session.board)
+                val shrunk = shrinkResult.board
+                val bagMutable = session.tileBag.toMutableList()
+                if (shrinkResult.recycledTiles.isNotEmpty()) {
+                    bagMutable.addAll(shrinkResult.recycledTiles)
+                    bagMutable.shuffle(rng)
+                }
+                fun shiftIn(coords: Set<Coord>): Set<Coord> = coords
                     .filter { it.x in 1 until (session.board.width - 1) && it.y in 1 until (session.board.height - 1) }
                     .map { Coord(it.x - 1, it.y - 1) }
                     .toSet()
-                val dropNote = if (droppedCount > 0) " ($droppedCount edge tile(s) lost)" else ""
+                val shiftedStacked = shiftIn(session.stackedCoords)
+                val shiftedCaged = shiftIn(session.cagedCoords)
+                val shiftedDrops = shiftIn(session.itemDropCoords)
+                val recycledNote = if (shrinkResult.recycledTiles.isNotEmpty()) {
+                    " (${shrinkResult.recycledTiles.size} edge tile(s) recycled to bag)"
+                } else ""
                 withConsumed(
                     session.copy(
                         board = shrunk,
                         ruleset = session.ruleset.copy(boardWidth = shrunk.width, boardHeight = shrunk.height),
-                        stackedCoords = shiftedStacked
+                        tileBag = bagMutable.toList(),
+                        stackedCoords = shiftedStacked,
+                        cagedCoords = shiftedCaged,
+                        itemDropCoords = shiftedDrops
                     ),
-                    "$actorName shrank the board to ${shrunk.width}×${shrunk.height}$dropNote!"
+                    "$actorName shrank the board to ${shrunk.width}×${shrunk.height}$recycledNote!"
                 )
             }
 
             ItemType.BLITZ_FRENZY -> {
+                if (session.frenzyCooldownTurns > 0) return null
                 val bots = LinkedHashMap<Int, FreeForAllEngine.BotThinkState>()
                 for (s in session.seats) {
                     if (s.kind == PlayerKind.AI) {
-                        val stagger = 900L + (s.seatIndex - 1) * 600L + rng.nextLong(0L, 600L)
+                        val stagger = FRENZY_HUMAN_GRACE_MS + (s.seatIndex - 1) * 700L + rng.nextLong(0L, 600L)
                         bots[s.seatIndex] = FreeForAllEngine.BotThinkState(
                             seatIndex = s.seatIndex,
                             phase = FreeForAllEngine.BotPhase.SCANNING,
@@ -730,10 +1060,10 @@ object ItemModeEngine {
                 }
                 withConsumed(
                     session.copy(
-                        frenzyRemainingMs = session.frenzyRemainingMs + BLITZ_FRENZY_DURATION_MS,
+                        frenzyRemainingMs = BLITZ_FRENZY_DURATION_MS,
                         frenzyBotStates = bots
                     ),
-                    "$actorName triggered 30s HYPER BLITZ — Unlimited Turns for Everyone!"
+                    "$actorName triggered 25s HYPER BLITZ — Unlimited Turns for Everyone!"
                 )
             }
 
@@ -741,7 +1071,7 @@ object ItemModeEngine {
                 if (session.doubleWordArmedSeat == seatIndex) return null
                 withConsumed(
                     session.copy(doubleWordArmedSeat = seatIndex),
-                    "$actorName activated 2× Golden Word!"
+                    "$actorName activated 2× Golden Word (+$MAX_DOUBLE_WORD_BONUS cap)!"
                 )
             }
 
@@ -782,12 +1112,14 @@ object ItemModeEngine {
                 sequenceNumber = (session.recentEvents.lastOrNull()?.sequenceNumber ?: 0) + 1,
                 seatIndex = session.activeSeatIndex,
                 actorName = "Blitz",
-                message = "Hyper Blitz ended — back to turns!"
+                message = "Hyper Blitz ended — back to turns (${FRENZY_COOLDOWN_TURNS}t cooldown)!"
             )).takeLast(MAX_RECENT_EVENTS)
             return FrenzyTickResult(
                 session = session.copy(
                     frenzyRemainingMs = 0L,
                     frenzyBotStates = emptyMap(),
+                    frenzyCooldownTurns = FRENZY_COOLDOWN_TURNS,
+                    itemsUsedThisTurn = 0,
                     recentEvents = evs
                 ),
                 frenzyJustEnded = true
@@ -820,7 +1152,7 @@ object ItemModeEngine {
                     if (current.hasBannedTilesOnRack(seatIdx) && current.tileBag.isNotEmpty()) {
                         current = freeExchangeBannedTiles(current, seatIdx, rng) ?: current
                     }
-                    val syn = asSyntheticMatchState(current, seatIdx)
+                    val syn = asSyntheticMatchStateForAi(current, seatIdx)
                     val symbols = LanguageRegistry.resolveTileDistribution(current.ruleset).nonBlankSymbols
                         .filterNot { it.uppercase() in current.bannedLetters }
                     val tier = seat.aiTier ?: 6
@@ -931,10 +1263,16 @@ object ItemModeEngine {
             working = freeExchangeBannedTiles(working, seatIndex, rng) ?: working
         }
 
-        // 2. Smartly consider using 1 held single-use item (~45% chance per turn when holding items)
-        val held = working.heldItems(seatIndex)
-        if (held.isNotEmpty() && rng.nextDouble() < 0.45) {
-            val chosenItem = held[rng.nextInt(held.size)]
+        // 2. Smartly consider using 1 held single-use item (probability scaled by AI difficulty tier)
+        val tier = seat.aiTier ?: 6
+        val aiItemChance = when {
+            tier <= 3 -> 0.20
+            tier <= 7 -> 0.35
+            else -> 0.50
+        }
+        val usableHeld = working.heldItems(seatIndex).filter { canUseItem(working, seatIndex, it.type) }
+        if (usableHeld.isNotEmpty() && rng.nextDouble() < aiItemChance) {
+            val chosenItem = usableHeld[rng.nextInt(usableHeld.size)]
             val target = chooseAiItemTarget(working, seatIndex, chosenItem.type, rng)
             if (target != null) {
                 val afterItem = useItem(working, seatIndex, chosenItem.instanceId, target, rng)
@@ -946,8 +1284,8 @@ object ItemModeEngine {
             }
         }
 
-        // 3. Play best legal word (respecting banned letters)
-        val syn = asSyntheticMatchState(working, seatIndex)
+        // 3. Play best legal word (respecting banned letters & caged words)
+        val syn = asSyntheticMatchStateForAi(working, seatIndex)
         val symbols = LanguageRegistry.resolveTileDistribution(working.ruleset).nonBlankSymbols
             .filterNot { it.uppercase() in working.bannedLetters }
         val decision = AiPlayerEngine.decide(
@@ -1005,20 +1343,16 @@ object ItemModeEngine {
         )
     }
 
-    /** Expands the board by 1 ring on all 4 sides (`W×H -> (W+2)×(H+2)`), shifting tiles by `(+1, +1)`. */
+    /** Expands the board by 1 ring on all 4 sides (`W×H -> (W+2)×(H+2)`), shifting tiles & blocked squares by `(+1, +1)` with no letter/word multipliers. */
     fun expandBoardByOneRing(board: Board): Board {
         val newW = board.width + 2
         val newH = board.height + 2
         val newStart = StartZone.forDimensions(newW, newH)
-        val freshBonuses = BonusLayoutGenerator.generate(
-            width = newW,
-            height = newH,
-            spec = BonusLayoutSpec(kind = BonusLayoutKind.SCALED_CLASSIC),
-            startZone = newStart
-        ).toMutableMap()
-        // Preserve existing interior bonuses shifted by (+1, +1)
+        val shiftedBlocked = LinkedHashMap<Coord, BonusSquareType>()
         for ((c, b) in board.bonusSquares) {
-            freshBonuses[Coord(c.x + 1, c.y + 1)] = b
+            if (b == BonusSquareType.BLOCKED) {
+                shiftedBlocked[Coord(c.x + 1, c.y + 1)] = b
+            }
         }
         val shiftedTiles = board.placedTiles.entries.associate { (c, pt) ->
             val nc = Coord(c.x + 1, c.y + 1)
@@ -1028,18 +1362,24 @@ object ItemModeEngine {
             width = newW,
             height = newH,
             startZone = newStart,
-            bonusSquares = freshBonuses.toMap(),
+            bonusSquares = shiftedBlocked.toMap(),
             placedTiles = shiftedTiles
         )
     }
 
-    /** Shrinks the board by 1 outer ring (`W×H -> (W-2)×(H-2)`), returning new board and count of fallen edge tiles. */
+    /** Shrinks the board by 1 outer ring (`W×H -> (W-2)×(H-2)`), returning new board and count of recycled edge tiles. */
     fun shrinkBoardByOneRing(board: Board): Pair<Board, Int> {
+        val result = shrinkBoardByOneRingWithRecycled(board)
+        return result.board to result.recycledTiles.size
+    }
+
+    /** Shrinks the board by 1 outer ring (`W×H -> (W-2)×(H-2)`), returning trimmed edge tiles ready to recycle into the bag. */
+    fun shrinkBoardByOneRingWithRecycled(board: Board): ShrinkBoardResult {
         val newW = (board.width - 2).coerceAtLeast(MIN_BOARD_SIZE)
         val newH = (board.height - 2).coerceAtLeast(MIN_BOARD_SIZE)
         val newStart = StartZone.forDimensions(newW, newH)
         val newTiles = LinkedHashMap<Coord, PlacedTile>()
-        var dropped = 0
+        val recycled = mutableListOf<Tile>()
         for ((c, pt) in board.placedTiles) {
             val nx = c.x - 1
             val ny = c.y - 1
@@ -1047,7 +1387,8 @@ object ItemModeEngine {
                 val nc = Coord(nx, ny)
                 newTiles[nc] = pt.copy(coord = nc)
             } else {
-                dropped++
+                val cleanTile = if (pt.tile.isBlank) pt.tile.copy(assignedBlankSymbol = null) else pt.tile
+                recycled.add(cleanTile)
             }
         }
         val newBonuses = LinkedHashMap<Coord, BonusSquareType>()
@@ -1058,13 +1399,14 @@ object ItemModeEngine {
                 newBonuses[Coord(nx, ny)] = b
             }
         }
-        return board.copy(
+        val shrunk = board.copy(
             width = newW,
             height = newH,
             startZone = newStart,
             bonusSquares = newBonuses.toMap(),
             placedTiles = newTiles.toMap()
-        ) to dropped
+        )
+        return ShrinkBoardResult(board = shrunk, recycledTiles = recycled.toList())
     }
 
     // ---- Internal Helpers ----
@@ -1091,14 +1433,24 @@ object ItemModeEngine {
             }
         }
 
+        // Decay global timed effects (Bag X-Ray, Letter Bans, Blitz Cooldown, Scramble Immunity)
         val nextBagRevealed = (session.bagRevealedTurnsLeft - 1).coerceAtLeast(0)
+        val nextFrenzyCooldown = (session.frenzyCooldownTurns - 1).coerceAtLeast(0)
+        val nextBans = session.bannedLetterTurnsLeft
+            .mapValues { (_, turns) -> turns - 1 }
+            .filterValues { it > 0 }
+        val nextImmunity = session.scrambleImmunityTurnsBySeat
+            .mapValues { (_, turns) -> turns - 1 }
+            .filterValues { it > 0 }
 
         // Check queued Extra Turn (+1 Turn item!)
         val queuedExtra = session.extraTurnsQueuedBySeat[finishingSeat] ?: 0
         val nextSeat: Int
         val nextQueuedMap: Map<Int, Int>
+        val enteringBonusTurn: Boolean
         if (queuedExtra > 0) {
             nextSeat = finishingSeat
+            enteringBonusTurn = true
             nextQueuedMap = if (queuedExtra == 1) {
                 session.extraTurnsQueuedBySeat - finishingSeat
             } else {
@@ -1108,15 +1460,21 @@ object ItemModeEngine {
             val curIdx = session.seats.indexOfFirst { it.seatIndex == finishingSeat }.coerceAtLeast(0)
             nextSeat = session.seats[(curIdx + 1) % session.seats.size].seatIndex
             nextQueuedMap = session.extraTurnsQueuedBySeat
+            enteringBonusTurn = false
         }
 
         return session.copy(
             activeSeatIndex = nextSeat,
+            itemsUsedThisTurn = 0,
+            isOnBonusTurn = enteringBonusTurn,
+            bannedLetterTurnsLeft = nextBans,
             extraRackSlotsBySeat = nextExtraSlots.toMap(),
             extraRackTurnsLeftBySeat = nextExtraTurns.toMap(),
             peekEffectsBySeat = nextPeeks.toMap(),
             extraTurnsQueuedBySeat = nextQueuedMap,
-            bagRevealedTurnsLeft = nextBagRevealed
+            scrambleImmunityTurnsBySeat = nextImmunity,
+            bagRevealedTurnsLeft = nextBagRevealed,
+            frenzyCooldownTurns = nextFrenzyCooldown
         )
     }
 
@@ -1176,13 +1534,18 @@ object ItemModeEngine {
     ): ItemTarget? {
         return when (type) {
             ItemType.ROTATE_90 -> if (session.board.placedTiles.size >= 4) ItemTarget.None else null
-            ItemType.OVERWRITE_TILE -> null // Keep Tile Stacker primarily interactive for humans; bots skip unless needed
+            ItemType.OVERWRITE_TILE -> null // Keep Tile Stacker primarily interactive for humans
             ItemType.PEEK_RACK -> {
                 val opp = session.seats.firstOrNull { it.seatIndex != seatIndex }?.seatIndex ?: return null
                 ItemTarget.Seat(opp)
             }
-            ItemType.OVERFLOW_RACK -> if (session.tileBag.size >= 3) ItemTarget.None else null
+            ItemType.OVERFLOW_RACK ->
+                if ((session.extraRackSlotsBySeat[seatIndex] ?: 0) == 0 && session.tileBag.size >= 3) ItemTarget.None else null
             ItemType.REVEAL_BAG -> if (session.tileBag.isNotEmpty() && !session.isBagRevealed()) ItemTarget.None else null
+            ItemType.CAGED_WORDS ->
+                if (session.cagedWordsArmedSeat != seatIndex && session.hasUncagedBoardTiles() && session.board.placedTiles.size >= 4) {
+                    ItemTarget.None
+                } else null
             ItemType.BAN_LETTER -> {
                 val common = listOf("S", "E", "A", "R", "T", "N").filterNot { it in session.bannedLetters }
                 if (common.isEmpty()) null else ItemTarget.Letter(common[rng.nextInt(common.size)])
@@ -1191,15 +1554,23 @@ object ItemModeEngine {
                 val banned = session.bannedLetters.firstOrNull() ?: return null
                 ItemTarget.Letter(banned)
             }
-            ItemType.EXTRA_TURN -> ItemTarget.None
+            ItemType.EXTRA_TURN ->
+                if (!session.isOnBonusTurn && (session.extraTurnsQueuedBySeat[seatIndex] ?: 0) == 0) ItemTarget.None else null
             ItemType.SCRAMBLE_RACK -> {
-                if (session.tileBag.isEmpty()) return null
-                val target = session.seats[rng.nextInt(session.seats.size)].seatIndex
-                ItemTarget.Seat(target)
+                if (session.tileBag.size < MIN_BAG_FOR_SCRAMBLE) return null
+                val eligible = session.seats.filter {
+                    !session.hasScrambleImmunity(it.seatIndex) && session.racks[it.seatIndex].orEmpty().isNotEmpty()
+                }
+                if (eligible.isEmpty()) return null
+                ItemTarget.Seat(eligible[rng.nextInt(eligible.size)].seatIndex)
             }
             ItemType.EXPAND_BOARD -> if (session.board.width < MAX_BOARD_SIZE) ItemTarget.None else null
-            ItemType.SHRINK_BOARD -> if (session.board.width > MIN_BOARD_SIZE) ItemTarget.None else null
-            ItemType.BLITZ_FRENZY -> if (session.board.placedTiles.size >= 3) ItemTarget.None else null
+            ItemType.SHRINK_BOARD ->
+                if (session.board.width > MIN_BOARD_SIZE && outerRingTileCount(session.board) <= MAX_SHRINK_DROPPED_TILES) {
+                    ItemTarget.None
+                } else null
+            ItemType.BLITZ_FRENZY ->
+                if (session.frenzyCooldownTurns == 0 && session.board.placedTiles.size >= 3) ItemTarget.None else null
             ItemType.DOUBLE_WORD_BLESSING -> ItemTarget.None
             ItemType.WILDCARD_FORGE -> {
                 val worst = session.racks[seatIndex].orEmpty()
@@ -1210,18 +1581,142 @@ object ItemModeEngine {
         }
     }
 
-    private fun pickRandomPoolItem(
+    private val comebackBoostItems: Set<ItemType> = setOf(
+        ItemType.EXTRA_TURN,
+        ItemType.DOUBLE_WORD_BLESSING,
+        ItemType.WILDCARD_FORGE,
+        ItemType.OVERFLOW_RACK,
+        ItemType.SCRAMBLE_RACK,
+        ItemType.BLITZ_FRENZY
+    )
+
+    private val leaderSnowballItems: Set<ItemType> = setOf(
+        ItemType.EXTRA_TURN,
+        ItemType.BLITZ_FRENZY,
+        ItemType.DOUBLE_WORD_BLESSING
+    )
+
+    /**
+     * Computes an item's effective drop weight from:
+     * 1. **Benefit-calibrated base weight** ([ItemType.baseDropWeight]): weaker intel/utility items
+     *    drop significantly more often than game-defining spikes like Extra Turn or Hyper Blitz.
+     * 2. **Inverse player-usage factor**: items the player activates repeatedly are smoothly damped
+     *    relative to the least-used eligible item (`USAGE_DECAY_PIVOT / (USAGE_DECAY_PIVOT + excessUses)`),
+     *    floored at [MIN_USAGE_WEIGHT_MULTIPLIER] so no item is ever permanently banished and freshly
+     *    unlocked or underused items naturally surface more often.
+     * 3. **Comeback modifier**: trailing players get a boost on comeback items.
+     */
+    fun computeItemDropWeight(
+        item: ItemType,
+        playerItemUsageCounts: Map<String, Int> = emptyMap(),
+        minUsageAmongCandidates: Int = 0,
+        isTrailing: Boolean = false
+    ): Double {
+        val uses = (playerItemUsageCounts[item.id] ?: 0).coerceAtLeast(0)
+        val excessUses = (uses - minUsageAmongCandidates).coerceAtLeast(0)
+        val usageFactor = (USAGE_DECAY_PIVOT / (USAGE_DECAY_PIVOT + excessUses.toDouble()))
+            .coerceAtLeast(MIN_USAGE_WEIGHT_MULTIPLIER)
+        val comebackFactor = if (isTrailing && item in comebackBoostItems) COMEBACK_DROP_MULTIPLIER else 1.0
+        return (item.baseDropWeight * usageFactor * comebackFactor).coerceAtLeast(0.01)
+    }
+
+    /**
+     * Computes normalized drop probabilities (`0.0..1.0`, summing to `1.0`) for each eligible item
+     * in [pool] given [playerItemUsageCounts] and optional match context.
+     */
+    fun computeNormalizedDropProbabilities(
+        pool: List<ItemType>,
+        playerItemUsageCounts: Map<String, Int> = emptyMap(),
+        bannedLetters: Set<String> = emptySet(),
+        isTrailing: Boolean = false,
+        isBigLeader: Boolean = false,
+        isOnBonusTurn: Boolean = false
+    ): Map<ItemType, Double> {
+        if (pool.isEmpty()) return emptyMap()
+        val candidates = filterEligibleCandidates(pool, bannedLetters, isBigLeader, isOnBonusTurn)
+        val minUsage = candidates.minOf { (playerItemUsageCounts[it.id] ?: 0).coerceAtLeast(0) }
+        val rawWeights = candidates.associateWith { item ->
+            computeItemDropWeight(
+                item = item,
+                playerItemUsageCounts = playerItemUsageCounts,
+                minUsageAmongCandidates = minUsage,
+                isTrailing = isTrailing
+            )
+        }
+        val total = rawWeights.values.sum().coerceAtLeast(1e-9)
+        return rawWeights.mapValues { (_, w) -> w / total }
+    }
+
+    private fun filterEligibleCandidates(
         pool: List<ItemType>,
         bannedLetters: Set<String>,
+        isBigLeader: Boolean,
+        isOnBonusTurn: Boolean
+    ): List<ItemType> {
+        var candidates = pool
+        if (bannedLetters.isEmpty()) {
+            candidates = candidates.filterNot { it == ItemType.UNBAN_LETTER }.ifEmpty { candidates }
+        }
+        if (isOnBonusTurn) {
+            candidates = candidates.filterNot { it == ItemType.EXTRA_TURN }.ifEmpty { candidates }
+        }
+        if (isBigLeader) {
+            candidates = candidates.filterNot { it in leaderSnowballItems }.ifEmpty { candidates }
+        }
+        return candidates
+    }
+
+    private fun pickStartingItems(
+        pool: List<ItemType>,
+        count: Int,
+        playerItemUsageCounts: Map<String, Int>,
+        rng: Random
+    ): List<ItemType> {
+        val eligible = pool.filterNot { it == ItemType.UNBAN_LETTER }.ifEmpty { pool }
+        val result = mutableListOf<ItemType>()
+        repeat(count) {
+            val candidates = eligible.filterNot { it in result }.ifEmpty { eligible }
+            result.add(
+                pickBalancedPoolItem(
+                    pool = candidates,
+                    bannedLetters = emptySet(),
+                    isTrailing = false,
+                    isBigLeader = false,
+                    isOnBonusTurn = false,
+                    playerItemUsageCounts = playerItemUsageCounts,
+                    rng = rng
+                )
+            )
+        }
+        return result
+    }
+
+    internal fun pickBalancedPoolItem(
+        pool: List<ItemType>,
+        bannedLetters: Set<String>,
+        isTrailing: Boolean,
+        isBigLeader: Boolean,
+        isOnBonusTurn: Boolean,
+        playerItemUsageCounts: Map<String, Int> = emptyMap(),
         rng: Random
     ): ItemType {
-        // Avoid dropping UNBAN_LETTER when nothing is banned if other items exist
-        val filtered = if (bannedLetters.isEmpty() && pool.size > 1) {
-            pool.filterNot { it == ItemType.UNBAN_LETTER }.ifEmpty { pool }
-        } else {
-            pool
+        val candidates = filterEligibleCandidates(pool, bannedLetters, isBigLeader, isOnBonusTurn)
+        val minUsage = candidates.minOf { (playerItemUsageCounts[it.id] ?: 0).coerceAtLeast(0) }
+        val weights = candidates.map { item ->
+            computeItemDropWeight(
+                item = item,
+                playerItemUsageCounts = playerItemUsageCounts,
+                minUsageAmongCandidates = minUsage,
+                isTrailing = isTrailing
+            )
         }
-        return filtered[rng.nextInt(filtered.size)]
+        val totalWeight = weights.sum().coerceAtLeast(1e-9)
+        var roll = rng.nextDouble() * totalWeight
+        for (i in candidates.indices) {
+            roll -= weights[i]
+            if (roll <= 0.0) return candidates[i]
+        }
+        return candidates.last()
     }
 
     private fun finalizeSession(session: ItemModeSession, reason: String): ItemModeSession {

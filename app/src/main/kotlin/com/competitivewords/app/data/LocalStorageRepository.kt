@@ -499,6 +499,15 @@ class LocalStorageRepository(
         put("totalPointsScored", p.totalPointsScored)
         put("totalWordsPlayed", p.totalWordsPlayed)
         put("totalItemsUsed", p.totalItemsUsed)
+        put("bestSingleWordScore", p.bestSingleWordScore)
+        put("longestWordLength", p.longestWordLength)
+        put("itemDropsClaimed", p.itemDropsClaimed)
+        put("stackedTilesPlayed", p.stackedTilesPlayed)
+        put("itemUsageCounts", JSONObject().apply {
+            p.itemUsageCounts.forEach { (id, cnt) ->
+                if (cnt > 0) put(id, cnt)
+            }
+        })
         put("sandboxAllUnlocked", p.sandboxAllUnlocked)
         put("unlockedItemIds", JSONArray(p.unlockedItemIds.sorted()))
     }
@@ -513,12 +522,27 @@ class LocalStorageRepository(
                 if (id.isNotEmpty()) ids.add(id)
             }
         }
+        val usageMap = LinkedHashMap<String, Int>()
+        val usageObj = o.optJSONObject("itemUsageCounts")
+        if (usageObj != null) {
+            val keys = usageObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = usageObj.optInt(k, 0).coerceAtLeast(0)
+                if (k.isNotBlank() && v > 0) usageMap[k] = v
+            }
+        }
         return com.competitivewords.core.engine.ItemUnlockProgress(
             matchesPlayed = o.optInt("matchesPlayed", 0).coerceAtLeast(0),
             matchesWon = o.optInt("matchesWon", 0).coerceAtLeast(0),
             totalPointsScored = o.optInt("totalPointsScored", 0).coerceAtLeast(0),
             totalWordsPlayed = o.optInt("totalWordsPlayed", 0).coerceAtLeast(0),
             totalItemsUsed = o.optInt("totalItemsUsed", 0).coerceAtLeast(0),
+            bestSingleWordScore = o.optInt("bestSingleWordScore", 0).coerceAtLeast(0),
+            longestWordLength = o.optInt("longestWordLength", 0).coerceAtLeast(0),
+            itemDropsClaimed = o.optInt("itemDropsClaimed", 0).coerceAtLeast(0),
+            stackedTilesPlayed = o.optInt("stackedTilesPlayed", 0).coerceAtLeast(0),
+            itemUsageCounts = usageMap.toMap(),
             unlockedItemIds = ids,
             sandboxAllUnlocked = o.optBoolean("sandboxAllUnlocked", false)
         )
@@ -1216,6 +1240,10 @@ class LocalStorageRepository(
                 enableHaptics = o.optBoolean("enableHaptics", true),
                 enableSoundEffects = o.optBoolean("enableSoundEffects", false),
                 enableTurnNotifications = o.optBoolean("enableTurnNotifications", true),
+                showTurnSummaryBanner = o.optBoolean("showTurnSummaryBanner", true),
+                pauseForTurnRecap = o.optBoolean("pauseForTurnRecap", false),
+                emphasizeLastMoveTiles = o.optBoolean("emphasizeLastMoveTiles", false),
+                announceTurnsAloud = o.optBoolean("announceTurnsAloud", false),
                 appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
@@ -1236,6 +1264,10 @@ class LocalStorageRepository(
             put("enableHaptics", settings.enableHaptics)
             put("enableSoundEffects", settings.enableSoundEffects)
             put("enableTurnNotifications", settings.enableTurnNotifications)
+            put("showTurnSummaryBanner", settings.showTurnSummaryBanner)
+            put("pauseForTurnRecap", settings.pauseForTurnRecap)
+            put("emphasizeLastMoveTiles", settings.emphasizeLastMoveTiles)
+            put("announceTurnsAloud", settings.announceTurnsAloud)
             put("appLanguage", settings.appLanguageCode)
         }
         writeAtomic(file, o.toString(2))
@@ -1912,15 +1944,29 @@ class LocalStorageRepository(
         var sections = 0
         o.optJSONObject("profile")?.let { prof ->
             require(prof.has("displayName")) { "Invalid profile section" }
+            val safeName = Ruleset.sanitizeName(prof.getString("displayName")).take(32).ifBlank { "Player" }
             val importedPriv = prof.optString("privateKeyHex", "").trim()
             val importedPub = prof.optString("publicKeyHex", "").trim()
-            if (importedPriv.isNotEmpty() && importedPub.isNotEmpty()) {
+            if (importedPriv.isNotEmpty() || importedPub.isNotEmpty()) {
+                val seed = hexToBytesOrNull(importedPriv)
+                val pubBytes = hexToBytesOrNull(importedPub)
+                require(seed != null && seed.size == 32 && pubBytes != null && pubBytes.size == 32) {
+                    "Invalid Ed25519 keypair in backup profile"
+                }
+                val derivedPub = try {
+                    Ed25519.derivePublicKey(seed).toHex()
+                } finally {
+                    seed.fill(0)
+                }
+                require(derivedPub.equals(importedPub, ignoreCase = true)) {
+                    "Mismatched Ed25519 public/private keypair in backup profile"
+                }
                 saveProfile(
                     PlayerProfile(
-                        displayName = prof.getString("displayName"),
+                        displayName = safeName,
                         avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
-                        publicKeyHex = importedPub,
-                        privateKeyHex = importedPriv
+                        publicKeyHex = derivedPub,
+                        privateKeyHex = importedPriv.lowercase()
                     )
                 )
             } else {
@@ -1929,7 +1975,7 @@ class LocalStorageRepository(
                 val existing = loadOrCreateProfile()
                 saveProfile(
                     existing.copy(
-                        displayName = prof.getString("displayName"),
+                        displayName = safeName,
                         avatarColorHex = prof.optLong("avatarColorHex", existing.avatarColorHex)
                     )
                 )
@@ -1937,14 +1983,17 @@ class LocalStorageRepository(
             sections++
         }
         o.optJSONArray("rulesets")?.let { arr ->
+            require(arr.length() <= 200) { "Backup contains too many rulesets" }
             writeAtomic(rulesetsFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("overrides")?.let { arr ->
+            require(arr.length() <= 200) { "Backup contains too many override lists" }
             writeAtomic(overridesFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("history")?.let { arr ->
+            require(arr.length() <= 1000) { "Backup contains too many history entries" }
             writeAtomic(historyFile, arr.toString(2))
             sections++
         }
@@ -1957,16 +2006,23 @@ class LocalStorageRepository(
             sections++
         }
         o.optJSONObject("network")?.let { net ->
-            val stuns = net.optJSONArray("stuns")?.let { a -> (0 until a.length()).map { a.getString(it) } }
-                ?: NetworkSettings().stunUrls
+            val rawSignalingUrl = net.optString("signalingUrl", NetworkSettings().signalingServerUrl).trim()
+            require(!NetworkSettings.isInsecureRemoteRelayUrl(rawSignalingUrl)) {
+                "Backup network settings contain an insecure plaintext signaling URL"
+            }
+            val stuns = net.optJSONArray("stuns")?.let { a ->
+                (0 until minOf(a.length(), 16))
+                    .map { a.getString(it).trim() }
+                    .filter { it.lowercase().startsWith("stun:") && !it.contains('@') && !it.contains('/') && it.length <= 256 }
+            }?.ifEmpty { NetworkSettings().stunUrls } ?: NetworkSettings().stunUrls
             val existingCred = if (net.has("turnCred")) net.optString("turnCred", "") else loadNetworkSettings().turnCredential
             saveNetworkSettings(
                 NetworkSettings(
-                    signalingServerUrl = net.optString("signalingUrl", NetworkSettings().signalingServerUrl),
+                    signalingServerUrl = rawSignalingUrl,
                     stunUrls = stuns,
-                    turnUrl = net.optString("turnUrl", ""),
-                    turnUsername = net.optString("turnUser", ""),
-                    turnCredential = existingCred,
+                    turnUrl = net.optString("turnUrl", "").trim().take(256),
+                    turnUsername = net.optString("turnUser", "").trim().take(128),
+                    turnCredential = existingCred.take(256),
                     autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
                     useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
                 )
@@ -2073,6 +2129,9 @@ class LocalStorageRepository(
         localPlayerId: String,
         overwriteSettings: Boolean = false
     ): Result<Int> = runCatching {
+        require(rawJson.length <= MAX_IMPORT_BACKUP_CHARS) {
+            "Cloud backup exceeds maximum allowed size"
+        }
         val o = JSONObject(rawJson)
         require(o.optString("format") == "competitive-words-backup") {
             "Not a Competitive Words cloud backup"
@@ -2089,7 +2148,8 @@ class LocalStorageRepository(
                     byId[obj.optString("id", "local_$i")] = obj
                 }
             }
-            for (i in 0 until cloudArr.length()) {
+            val cap = minOf(cloudArr.length(), 200)
+            for (i in 0 until cap) {
                 val obj = cloudArr.getJSONObject(i)
                 val id = obj.optString("id", "cloud_$i")
                 if (id !in byId) {
@@ -2111,7 +2171,8 @@ class LocalStorageRepository(
                     byId[obj.optString("matchId", "local_$i")] = obj
                 }
             }
-            for (i in 0 until cloudArr.length()) {
+            val cap = minOf(cloudArr.length(), 1000)
+            for (i in 0 until cap) {
                 val obj = cloudArr.getJSONObject(i)
                 val id = obj.optString("matchId", "")
                 if (id.isNotBlank() && id !in byId) {
@@ -2234,16 +2295,25 @@ class LocalStorageRepository(
             mergedSections++
         }
 
-        // 5d. Item Mode Unlock Progress (merge max stats & union unlocked IDs)
+        // 5d. Item Mode Unlock Progress (merge max stats, usage counts & union unlocked IDs)
         o.optJSONObject("itemModeProgress")?.let { imp ->
             val localImp = loadItemUnlockProgress()
             val cloudImp = decodeItemUnlockProgress(imp)
+            val allUsageKeys = localImp.itemUsageCounts.keys + cloudImp.itemUsageCounts.keys
+            val mergedUsage = allUsageKeys.associateWith { k ->
+                maxOf(localImp.itemUsageCounts[k] ?: 0, cloudImp.itemUsageCounts[k] ?: 0)
+            }.filterValues { it > 0 }
             val mergedImp = com.competitivewords.core.engine.ItemUnlockProgress(
                 matchesPlayed = maxOf(localImp.matchesPlayed, cloudImp.matchesPlayed),
                 matchesWon = maxOf(localImp.matchesWon, cloudImp.matchesWon),
                 totalPointsScored = maxOf(localImp.totalPointsScored, cloudImp.totalPointsScored),
                 totalWordsPlayed = maxOf(localImp.totalWordsPlayed, cloudImp.totalWordsPlayed),
                 totalItemsUsed = maxOf(localImp.totalItemsUsed, cloudImp.totalItemsUsed),
+                bestSingleWordScore = maxOf(localImp.bestSingleWordScore, cloudImp.bestSingleWordScore),
+                longestWordLength = maxOf(localImp.longestWordLength, cloudImp.longestWordLength),
+                itemDropsClaimed = maxOf(localImp.itemDropsClaimed, cloudImp.itemDropsClaimed),
+                stackedTilesPlayed = maxOf(localImp.stackedTilesPlayed, cloudImp.stackedTilesPlayed),
+                itemUsageCounts = mergedUsage,
                 unlockedItemIds = localImp.unlockedItemIds + cloudImp.unlockedItemIds,
                 sandboxAllUnlocked = localImp.sandboxAllUnlocked || cloudImp.sandboxAllUnlocked
             )

@@ -34,25 +34,50 @@ data class SavedGrowingBoardSummary(
  */
 class GrowingBoardStorage(rootDir: File) {
 
+    companion object {
+        private const val MAX_SLOT_FILE_BYTES = 4 * 1024 * 1024L
+        private val SLOT_KEY_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+    }
+
     private val slotsDir = File(rootDir, "growing_board_slots").apply { mkdirs() }
+
+    private fun safeSlotFile(slotKey: String, suffix: String = ".json"): File? {
+        if (!SLOT_KEY_REGEX.matches(slotKey)) return null
+        val canonicalRoot = slotsDir.canonicalFile
+        val candidate = File(canonicalRoot, "$slotKey$suffix").canonicalFile
+        return if (candidate.path.startsWith(canonicalRoot.path + File.separator)) candidate else null
+    }
+
+    private fun restrictToOwner(file: File) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(false, false)
+            file.setWritable(true, true)
+        }
+    }
 
     fun saveSession(session: GrowingBoardSession) {
         if (session.isFinished) {
             deleteSlot(session.slotKey)
             return
         }
-        val file = File(slotsDir, "${session.slotKey}.json")
+        val file = safeSlotFile(session.slotKey) ?: return
+        val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return
         val json = encodeSession(session, System.currentTimeMillis())
-        val tmp = File(slotsDir, "${session.slotKey}.json.tmp")
         tmp.writeText(json.toString())
+        restrictToOwner(tmp)
         if (!tmp.renameTo(file)) {
             file.writeText(json.toString())
+            restrictToOwner(file)
             tmp.delete()
+        } else {
+            restrictToOwner(file)
         }
     }
 
     fun deleteSlot(slotKey: String) {
-        File(slotsDir, "$slotKey.json").delete()
+        safeSlotFile(slotKey)?.delete()
     }
 
     fun clearAllSlots() {
@@ -60,15 +85,17 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     fun loadSession(slotKey: String): GrowingBoardSession? {
-        val file = File(slotsDir, "$slotKey.json")
-        if (!file.exists()) return null
+        val file = safeSlotFile(slotKey) ?: return null
+        if (!file.exists() || !file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return null
         return runCatching {
             decodeSession(JSONObject(file.readText()))
         }.getOrNull()
     }
 
     fun listSavedSummaries(): List<SavedGrowingBoardSummary> {
-        val files = slotsDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
+        val files = slotsDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".json") && f.length() <= MAX_SLOT_FILE_BYTES
+        } ?: return emptyList()
         return files.mapNotNull { file ->
             runCatching {
                 val o = JSONObject(file.readText())

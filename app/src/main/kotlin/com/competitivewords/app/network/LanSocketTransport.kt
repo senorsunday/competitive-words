@@ -206,7 +206,12 @@ class LanSocketTransport(
                 val remotePeerId = kxJson.optString("peerId", "").trim()
                 val remotePub = kxJson.optString("pub", "").trim()
                 val remoteSig = kxJson.optString("sig", "").trim()
-                if (remotePeerId.isEmpty() || remotePeerId == localPeerId || remotePub.isEmpty()) return@execute
+                if (remotePeerId.isEmpty() ||
+                    remotePeerId.length > 128 ||
+                    remotePeerId.any { it.isISOControl() } ||
+                    remotePeerId == localPeerId ||
+                    remotePub.isEmpty()
+                ) return@execute
 
                 val localHasEd25519 = !localPrivateKeyHex.isNullOrBlank() &&
                     PeerChannelCrypto.isValidEd25519Hex(localPeerId)

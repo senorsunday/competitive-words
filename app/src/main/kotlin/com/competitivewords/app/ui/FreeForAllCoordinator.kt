@@ -73,15 +73,32 @@ internal class FreeForAllCoordinator(
         return StepOutcome(session = session)
     }
 
+    fun startMultiplayerSession(
+        baseRuleset: Ruleset,
+        humanPlayers: List<Pair<String, String>>,
+        growingBoard: Boolean,
+        boardSizeOverride: Int? = null
+    ): FreeForAllSession {
+        ensureLexicon(baseRuleset)
+        return FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa-mp-${UUID.randomUUID().toString().take(8)}",
+            baseRuleset = baseRuleset,
+            humanPlayers = humanPlayers,
+            growingBoard = growingBoard,
+            boardSizeOverride = boardSizeOverride
+        )
+    }
+
     fun evaluatePreview(
         session: FreeForAllSession,
         drafts: List<DraftPlacement>,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.humanSeatIndex()
     ): MatchEngine.MovePreviewResult? {
         if (drafts.isEmpty() || session.isFinished) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        return FreeForAllEngine.previewHumanPlay(session, placements, lex, blankExchanges)
+        return FreeForAllEngine.previewPlayForSeat(session, seatIndex, placements, lex, blankExchanges)
     }
 
     fun placeDraft(
@@ -90,44 +107,49 @@ internal class FreeForAllCoordinator(
         currentBlankExchanges: List<BlankExchange>,
         coord: Coord,
         tile: Tile,
-        blankSymbol: String?
+        blankSymbol: String?,
+        seatIndex: Int = session.humanSeatIndex()
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord || it.tile.id == tile.id } +
             DraftPlacement(coord, tile, blankSymbol)
-        return next to evaluatePreview(session, next, currentBlankExchanges)
+        return next to evaluatePreview(session, next, currentBlankExchanges, seatIndex)
     }
 
     fun removeDraftAt(
         session: FreeForAllSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange>,
-        coord: Coord
+        coord: Coord,
+        seatIndex: Int = session.humanSeatIndex()
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord }
-        return next to evaluatePreview(session, next, currentBlankExchanges)
+        return next to evaluatePreview(session, next, currentBlankExchanges, seatIndex)
     }
 
     fun undoLastDraft(
         session: FreeForAllSession,
         currentDrafts: List<DraftPlacement>,
-        currentBlankExchanges: List<BlankExchange>
+        currentBlankExchanges: List<BlankExchange>,
+        seatIndex: Int = session.humanSeatIndex()
     ): Triple<List<DraftPlacement>, MatchEngine.MovePreviewResult?, Coord?> {
         if (currentDrafts.isEmpty()) return Triple(emptyList(), null, null)
         val removed = currentDrafts.last()
         val next = currentDrafts.dropLast(1)
-        return Triple(next, evaluatePreview(session, next, currentBlankExchanges), removed.coord)
+        return Triple(next, evaluatePreview(session, next, currentBlankExchanges, seatIndex), removed.coord)
     }
 
     fun submitHumanPlay(
         session: FreeForAllSession,
         drafts: List<DraftPlacement>,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.humanSeatIndex()
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        val result = FreeForAllEngine.applyHumanPlay(
+        val result = FreeForAllEngine.applyPlayForSeat(
             session = session,
+            seatIndex = seatIndex,
             placements = placements,
             lexicon = lex,
             blankExchanges = blankExchanges
@@ -135,13 +157,127 @@ internal class FreeForAllCoordinator(
         return finalizeIfNeeded(result.session)
     }
 
+    fun applyPlayForTransaction(
+        session: FreeForAllSession,
+        seatIndex: Int,
+        drafts: List<DraftPlacement>,
+        blankExchanges: List<BlankExchange>
+    ): FreeForAllSession? {
+        if (session.isFinished || drafts.isEmpty()) return null
+        val lex = ensureLexicon(session.ruleset)
+        val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
+        return FreeForAllEngine.applyPlayForSeat(
+            session = session,
+            seatIndex = seatIndex,
+            placements = placements,
+            lexicon = lex,
+            blankExchanges = blankExchanges
+        )?.session
+    }
+
     fun submitHumanSwap(
         session: FreeForAllSession,
-        tileIds: List<Int>
+        tileIds: List<Int>,
+        seatIndex: Int = session.humanSeatIndex()
     ): StepOutcome? {
         if (session.isFinished || tileIds.isEmpty()) return null
-        val next = FreeForAllEngine.applyHumanSwap(session, tileIds) ?: return null
+        val next = FreeForAllEngine.applySwapForSeat(session, seatIndex, tileIds) ?: return null
         return StepOutcome(session = next)
+    }
+
+    fun applySwapForTransaction(
+        session: FreeForAllSession,
+        seatIndex: Int,
+        tileIds: List<Int>
+    ): FreeForAllSession? {
+        if (session.isFinished || tileIds.isEmpty()) return null
+        return FreeForAllEngine.applySwapForSeat(session, seatIndex, tileIds)
+    }
+
+    /**
+     * Reconciles a local player's in-progress drafts when a remote human player commits a play
+     * in real-time online Free-for-All. Shifts coordinates if Growing Board expanded and drops
+     * any drafts whose squares were just claimed by an opponent.
+     */
+    fun reconcileDraftsAfterRemoteUpdate(
+        prevSession: FreeForAllSession?,
+        nextSession: FreeForAllSession,
+        seatIndex: Int,
+        currentDrafts: List<DraftPlacement>,
+        currentBlankExchanges: List<BlankExchange>
+    ): TickDraftUpdate {
+        if (nextSession.isFinished) {
+            return TickDraftUpdate(
+                drafts = emptyList(),
+                blankExchanges = emptyList(),
+                preview = null
+            )
+        }
+        if (currentDrafts.isEmpty() && currentBlankExchanges.isEmpty()) {
+            return TickDraftUpdate(
+                drafts = emptyList(),
+                blankExchanges = emptyList(),
+                preview = null
+            )
+        }
+        val ringShift = if (prevSession != null && nextSession.board.width > prevSession.board.width) {
+            ((nextSession.board.width - prevSession.board.width) / 2).coerceAtLeast(0)
+        } else {
+            0
+        }
+        var shiftedExchanges = if (ringShift > 0) {
+            currentBlankExchanges.map {
+                it.copy(boardCoord = Coord(it.boardCoord.x + ringShift, it.boardCoord.y + ringShift))
+            }
+        } else {
+            currentBlankExchanges
+        }
+        var shiftedDrafts = if (ringShift > 0) {
+            currentDrafts.map {
+                it.copy(coord = Coord(it.coord.x + ringShift, it.coord.y + ringShift))
+            }
+        } else {
+            currentDrafts
+        }
+
+        val validEx = shiftedExchanges.filter { ex ->
+            ex.boardCoord.x in 0 until nextSession.board.width &&
+                ex.boardCoord.y in 0 until nextSession.board.height &&
+                nextSession.board.tileAt(ex.boardCoord)?.tile?.isBlank == true
+        }
+        if (validEx.size != shiftedExchanges.size) {
+            shiftedExchanges = emptyList()
+        }
+
+        val seatRack = nextSession.rackForSeat(seatIndex)
+        val effectiveRackIds = if (shiftedExchanges.isEmpty()) {
+            seatRack.map { it.id }.toSet()
+        } else {
+            MatchEngine.applyBlankExchanges(nextSession.board, seatRack, shiftedExchanges)
+                ?.second?.map { it.id }?.toSet()
+                ?: seatRack.map { it.id }.toSet()
+        }
+
+        val keptDrafts = shiftedDrafts.filter { d ->
+            d.tile.id in effectiveRackIds &&
+                d.coord.x in 0 until nextSession.board.width &&
+                d.coord.y in 0 until nextSession.board.height &&
+                nextSession.board.tileAt(d.coord) == null &&
+                !nextSession.board.isBlocked(d.coord)
+        }
+        val collided = (shiftedDrafts.size - keptDrafts.size).coerceAtLeast(0)
+        val preview = if (keptDrafts.isNotEmpty()) {
+            evaluatePreview(nextSession, keptDrafts, shiftedExchanges, seatIndex)
+        } else {
+            null
+        }
+        return TickDraftUpdate(
+            drafts = keptDrafts,
+            blankExchanges = shiftedExchanges,
+            preview = preview,
+            collidedDraftCount = collided,
+            boardExpandedByOneRing = ringShift > 0
+        )
     }
 
     fun tickRealTime(
@@ -208,9 +344,7 @@ internal class FreeForAllCoordinator(
             shiftedDrafts = keptDrafts
         }
 
-        val preview = if (shiftedDrafts.isNotEmpty() && boardChanged) {
-            evaluatePreview(next, shiftedDrafts, shiftedExchanges)
-        } else if (shiftedDrafts.isNotEmpty()) {
+        val preview = if (shiftedDrafts.isNotEmpty()) {
             evaluatePreview(next, shiftedDrafts, shiftedExchanges)
         } else {
             null
@@ -232,6 +366,11 @@ internal class FreeForAllCoordinator(
         return finalizeIfNeeded(finished)
     }
 
+    fun saveFinishedSession(session: FreeForAllSession): List<MatchHistoryEntry> {
+        val entry = buildHistoryEntry(session)
+        return storage.saveMatchHistoryEntry(entry)
+    }
+
     fun buildHistoryEntry(session: FreeForAllSession): MatchHistoryEntry {
         val namesBySeat = session.seats.associate { it.seatIndex to it.displayName }
         val playRecords = session.turnHistory.filter { it.action is TurnAction.PlayWords }
@@ -248,7 +387,12 @@ internal class FreeForAllCoordinator(
                 is TurnAction.Resign -> "#${rec.turnNumber} $actor: Resigned"
             }
         }
-        val variantTag = if (session.growingBoard) "Free-for-All · Growing" else "Free-for-All"
+        val variantTag = when {
+            session.isMultiHuman() && session.growingBoard -> "Free-for-All Online · Growing"
+            session.isMultiHuman() -> "Free-for-All Online"
+            session.growingBoard -> "Free-for-All · Growing"
+            else -> "Free-for-All"
+        }
         return MatchHistoryEntry(
             matchId = session.sessionId,
             rulesetName = variantTag,

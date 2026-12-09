@@ -63,6 +63,7 @@ fun ItemModeScreen(
     val busy = uiState.itemModeBusy
     val progress = uiState.itemModeProgress
     val newlyUnlocked = uiState.itemModeNewlyUnlocked
+    val pendingItemSplash = uiState.itemModePendingItemSplash
     val a11y = uiState.accessibilitySettings
     val isDark = resolveDarkTheme(a11y)
 
@@ -81,6 +82,7 @@ fun ItemModeScreen(
     var pendingBlank by remember { mutableStateOf<Pair<Coord, Tile>?>(null) }
     var swapMode by remember(session?.sessionId) { mutableStateOf(false) }
     var selectedSwapIds by remember(session?.sessionId) { mutableStateOf(setOf<Int>()) }
+    var showItemMenu by remember(session?.sessionId) { mutableStateOf(false) }
     var pendingItemForTarget by remember { mutableStateOf<ItemInstance?>(null) }
     var showBagDialog by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
@@ -88,6 +90,42 @@ fun ItemModeScreen(
     var exportEntry by remember { mutableStateOf<MatchHistoryEntry?>(null) }
     var rackOrderIds by remember(session?.sessionId) { mutableStateOf<List<Int>>(emptyList()) }
     var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
+    val speakTurn = rememberTurnAnnouncementSpeaker(a11y.announceTurnsAloud)
+    var pendingTurnRecap by remember(session?.sessionId) { mutableStateOf<TurnRecapInfo?>(null) }
+    var lastClarityTurnCount by remember(session?.sessionId) { mutableIntStateOf(session?.turnHistory?.size ?: 0) }
+    var lastSpokenSplashSeq by remember(session?.sessionId) { mutableIntStateOf(0) }
+
+    // Speak item activations aloud when Spoken Turn Announcements is enabled
+    LaunchedEffect(pendingItemSplash?.sequenceNumber, a11y.announceTurnsAloud) {
+        val splash = pendingItemSplash
+        if (splash != null && splash.sequenceNumber > lastSpokenSplashSeq && a11y.announceTurnsAloud) {
+            lastSpokenSplashSeq = splash.sequenceNumber
+            speakTurn(splash.message)
+        }
+    }
+
+    // Announce & optionally pause for opponent turn recap between turns
+    LaunchedEffect(session?.sessionId, session?.turnHistory?.size, a11y.announceTurnsAloud, a11y.pauseForTurnRecap) {
+        val cur = session ?: return@LaunchedEffect
+        if (cur.turnHistory.size > lastClarityTurnCount) {
+            lastClarityTurnCount = cur.turnHistory.size
+            val latest = cur.turnHistory.lastOrNull()
+            if (latest != null) {
+                val recap = buildTurnRecapInfo(latest, cur.seats)
+                if (a11y.announceTurnsAloud && pendingItemSplash == null) {
+                    speakTurn("${recap.headline}. ${recap.detail}")
+                }
+                if (a11y.pauseForTurnRecap &&
+                    pendingItemSplash == null &&
+                    !cur.isFinished &&
+                    !cur.isFrenzyActive &&
+                    latest.seatIndex != cur.humanSeatIndex()
+                ) {
+                    pendingTurnRecap = recap
+                }
+            }
+        }
+    }
 
     // Keep cursor inside board when board starts, rotates, expands, or shrinks
     LaunchedEffect(session?.sessionId, session?.board?.width, session?.board?.height) {
@@ -101,9 +139,9 @@ fun ItemModeScreen(
         }
     }
 
-    // Real-time 250ms ticker whenever Hyper Blitz (BLITZ_FRENZY) is active!
-    LaunchedEffect(session?.sessionId, session?.isFrenzyActive, session?.isFinished, busy) {
-        if (session != null && session.isFrenzyActive && !session.isFinished && !busy) {
+    // Real-time 250ms ticker whenever Hyper Blitz (BLITZ_FRENZY) is active (pauses while Item Splash is shown!)
+    LaunchedEffect(session?.sessionId, session?.isFrenzyActive, session?.isFinished, busy, pendingItemSplash) {
+        if (session != null && session.isFrenzyActive && !session.isFinished && !busy && pendingItemSplash == null) {
             while (true) {
                 delay(250L)
                 viewModel.tickItemModeFrenzy(250L)
@@ -211,14 +249,15 @@ fun ItemModeScreen(
         val remainingRack = remember(orderedRack, draftIds) {
             orderedRack.filterNot { it.id in draftIds }
         }
-        val stealableBlankCoords = remember(effectiveBoard, remainingRack, session.ruleset.allowStealBlank, isHumanTurn) {
+        val stealableBlankCoords = remember(effectiveBoard, remainingRack, session.ruleset.allowStealBlank, isHumanTurn, session.cagedCoords) {
             if (!isHumanTurn || !session.ruleset.allowStealBlank) {
                 emptySet()
             } else {
                 val rackSyms = remainingRack.filterNot { it.isBlank }.map { it.symbol.uppercase() }.toSet()
                 effectiveBoard.placedTiles.values
                     .filter { pt ->
-                        pt.tile.isBlank &&
+                        pt.coord !in session.cagedCoords &&
+                            pt.tile.isBlank &&
                             !pt.tile.assignedBlankSymbol.isNullOrEmpty() &&
                             pt.tile.assignedBlankSymbol!!.uppercase() in rackSyms
                     }
@@ -234,7 +273,7 @@ fun ItemModeScreen(
             if (effectiveBoard.isBlocked(c) || draftMap.containsKey(c)) return false
             val occupied = effectiveBoard.tileAt(c) != null
             if (!occupied) return true
-            return stackArmed && !alreadyStackedDraft
+            return stackArmed && !alreadyStackedDraft && c !in session.stackedCoords && c !in session.cagedCoords
         }
 
         fun findNextPlaceableCoord(start: Coord): Coord? {
@@ -260,6 +299,9 @@ fun ItemModeScreen(
 
         @Composable
         fun ItemHudSection(modifier: Modifier = Modifier) {
+            val lastTurnRecap = remember(session.turnHistory, session.seats) {
+                session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats) }
+            }
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ItemModeHudCard(
                     session = session,
@@ -268,6 +310,10 @@ fun ItemModeScreen(
                         if (session.isBagRevealed()) showBagDialog = true
                     }
                 )
+
+                if (a11y.showTurnSummaryBanner && lastTurnRecap != null) {
+                    LastTurnClarityBanner(recap = lastTurnRecap)
+                }
 
                 // Newly unlocked item celebration banner
                 if (newlyUnlocked.isNotEmpty()) {
@@ -368,6 +414,9 @@ fun ItemModeScreen(
                         pan = pan,
                         lastPlayTurn = session.turnHistory.lastOrNull()?.turnNumber,
                         stealableBlankCoords = stealableBlankCoords,
+                        itemDropCoords = session.itemDropCoords,
+                        cagedCoords = session.cagedCoords,
+                        emphasizeLastMove = a11y.emphasizeLastMoveTiles,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale
@@ -386,8 +435,10 @@ fun ItemModeScreen(
                             }
                             val occupied = effectiveBoard.tileAt(coord) != null
                             if (occupied) {
-                                // Tile Stacker (OVERWRITE_TILE): allow selecting an occupied square!
-                                if (isHumanTurn && stackArmed && !alreadyStackedDraft) {
+                                // Tile Stacker (OVERWRITE_TILE): allow selecting an unstacked, uncaged occupied square!
+                                if (isHumanTurn && stackArmed && !alreadyStackedDraft &&
+                                    coord !in session.stackedCoords && coord !in session.cagedCoords
+                                ) {
                                     cursor = coord
                                     return@InteractiveBoardCanvas
                                 }
@@ -473,18 +524,11 @@ fun ItemModeScreen(
                     return@Column
                 }
 
-                // Single-Use Item Belt
-                ItemBeltRow(
+                // Item Menu Launcher (opens full menu showing each item's count & effect before activating)
+                ItemMenuLauncherBar(
                     items = heldItems,
                     session = session,
-                    enabled = isHumanTurn && !busy && !swapMode,
-                    onTapItem = { inst ->
-                        if (inst.type.targetKind == ItemTargetKind.NONE) {
-                            viewModel.useItemModeItem(inst.instanceId, ItemTarget.None)
-                        } else {
-                            pendingItemForTarget = inst
-                        }
-                    }
+                    onOpenMenu = { showItemMenu = true }
                 )
 
                 // Free Exchange Banned Tiles button (does NOT consume turn!)
@@ -733,6 +777,25 @@ fun ItemModeScreen(
         )
     }
 
+    if (showItemMenu && session != null) {
+        val humanSeat = session.humanSeatIndex()
+        val isHumanTurnNow = !session.isFinished && (session.isFrenzyActive || session.activeSeatIndex == humanSeat)
+        ItemMenuDialog(
+            items = session.heldItems(humanSeat),
+            session = session,
+            canInteract = isHumanTurnNow && !busy && !swapMode && pendingItemSplash == null,
+            onSelectItem = { inst ->
+                showItemMenu = false
+                if (inst.type.targetKind == ItemTargetKind.NONE) {
+                    viewModel.useItemModeItem(inst.instanceId, ItemTarget.None)
+                } else {
+                    pendingItemForTarget = inst
+                }
+            },
+            onDismiss = { showItemMenu = false }
+        )
+    }
+
     pendingItemForTarget?.let { inst ->
         if (session != null) {
             ItemTargetPickerDialog(
@@ -743,6 +806,22 @@ fun ItemModeScreen(
                     pendingItemForTarget = null
                 },
                 onDismiss = { pendingItemForTarget = null }
+            )
+        }
+    }
+
+    pendingItemSplash?.let { splashEvent ->
+        ItemUsedSplashDialog(
+            event = splashEvent,
+            onDismiss = { viewModel.dismissItemModeSplash() }
+        )
+    }
+
+    pendingTurnRecap?.let { recap ->
+        if (pendingItemSplash == null) {
+            BetweenTurnRecapDialog(
+                recap = recap,
+                onDismiss = { pendingTurnRecap = null }
             )
         }
     }
@@ -915,19 +994,27 @@ private fun ItemModeHudCard(
             }
 
             // Active status pills
+            val shieldTurns = session.scrambleImmunityTurnsBySeat[humanSeat] ?: 0
             val hasStatus = session.bannedLetters.isNotEmpty() ||
                 session.overwriteArmedSeat == humanSeat ||
                 session.doubleWordArmedSeat == humanSeat ||
+                session.cagedWordsArmedSeat == humanSeat ||
                 (session.extraTurnsQueuedBySeat[humanSeat] ?: 0) > 0 ||
-                (session.extraRackSlotsBySeat[humanSeat] ?: 0) > 0
+                (session.extraRackSlotsBySeat[humanSeat] ?: 0) > 0 ||
+                session.isOnBonusTurn ||
+                session.frenzyCooldownTurns > 0 ||
+                shieldTurns > 0
             if (hasStatus) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (session.bannedLetters.isNotEmpty()) {
+                        val bannedSummary = session.bannedLetterTurnsLeft.entries
+                            .sortedBy { it.key }
+                            .joinToString(", ") { "${it.key} (${it.value}t)" }
                         StatusPill(
-                            text = tr(R.string.item_pill_banned, session.bannedLetters.sorted().joinToString(", ")),
+                            text = tr(R.string.item_pill_banned, bannedSummary),
                             isError = true
                         )
                     }
@@ -937,6 +1024,12 @@ private fun ItemModeHudCard(
                     if (session.doubleWordArmedSeat == humanSeat) {
                         StatusPill(text = tr(R.string.item_pill_double_word_armed))
                     }
+                    if (session.cagedWordsArmedSeat == humanSeat) {
+                        StatusPill(text = tr(R.string.item_pill_caged_armed))
+                    }
+                    if (session.isOnBonusTurn) {
+                        StatusPill(text = tr(R.string.item_pill_bonus_turn))
+                    }
                     val extraTurns = session.extraTurnsQueuedBySeat[humanSeat] ?: 0
                     if (extraTurns > 0) {
                         StatusPill(text = tr(R.string.item_pill_extra_turn, extraTurns))
@@ -944,6 +1037,12 @@ private fun ItemModeHudCard(
                     val extraRack = session.extraRackSlotsBySeat[humanSeat] ?: 0
                     if (extraRack > 0) {
                         StatusPill(text = tr(R.string.item_pill_overflow_rack, extraRack))
+                    }
+                    if (shieldTurns > 0) {
+                        StatusPill(text = tr(R.string.item_pill_scramble_shield, shieldTurns))
+                    }
+                    if (session.frenzyCooldownTurns > 0) {
+                        StatusPill(text = tr(R.string.item_pill_blitz_cooldown, session.frenzyCooldownTurns))
                     }
                 }
             }
@@ -979,106 +1078,102 @@ private fun StatusPill(text: String, isError: Boolean = false) {
 }
 
 @Composable
-private fun ItemBeltRow(
+private fun ItemMenuLauncherBar(
     items: List<ItemInstance>,
     session: ItemModeSession,
-    enabled: Boolean,
-    onTapItem: (ItemInstance) -> Unit
+    onOpenMenu: () -> Unit
 ) {
-    val humanSeat = session.humanSeatIndex()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = tr(R.string.item_belt_header, items.size, ItemModeEngine.MAX_HELD_ITEMS),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = tr(R.string.item_belt_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (items.isEmpty()) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = tr(R.string.item_belt_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                )
+    val grouped = items.groupBy { it.type }
+    val statusText = when {
+        session.isFrenzyActive -> tr(R.string.item_belt_locked_blitz)
+        !session.canUseMoreItemsThisTurn() -> tr(R.string.item_belt_limit_reached)
+        items.isEmpty() -> tr(R.string.item_belt_empty)
+        else -> tr(R.string.item_menu_bar_hint)
+    }
+
+    OutlinedCard(
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (items.isNotEmpty() && session.canUseMoreItemsThisTurn()) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (items.isNotEmpty() && session.canUseMoreItemsThisTurn()) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .testTag("item_menu_open_btn")
+            .clickable(onClick = onOpenMenu)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                items.forEach { inst ->
-                    val canActivate = enabled && isItemCurrentlyUsable(inst.type, session, humanSeat)
-                    OutlinedCard(
-                        border = BorderStroke(
-                            width = 1.5.dp,
-                            color = if (canActivate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        colors = CardDefaults.outlinedCardColors(
-                            containerColor = if (canActivate) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.item_menu_btn_label, items.size, ItemModeEngine.MAX_HELD_ITEMS),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (grouped.isNotEmpty()) {
+                        grouped.forEach { (type, list) ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (list.size > 1) "${type.badgeGlyph}×${list.size}" else type.badgeGlyph,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
                             }
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("item_belt_${inst.type.id}")
-                            .clickable(enabled = canActivate) { onTapItem(inst) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = inst.type.badgeGlyph,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (canActivate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = itemTypeDisplayName(inst.type),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (canActivate) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
                         }
                     }
                 }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (!session.canUseMoreItemsThisTurn() || session.isFrenzyActive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenMenu,
+                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+            ) {
+                Text(
+                    text = tr(R.string.item_menu_open_short),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
         }
-    }
-}
-
-private fun isItemCurrentlyUsable(type: ItemType, session: ItemModeSession, humanSeat: Int): Boolean {
-    return when (type) {
-        ItemType.OVERWRITE_TILE -> session.board.placedTiles.isNotEmpty() && session.overwriteArmedSeat != humanSeat
-        ItemType.UNBAN_LETTER -> session.bannedLetters.isNotEmpty()
-        ItemType.SCRAMBLE_RACK -> session.tileBag.isNotEmpty()
-        ItemType.EXPAND_BOARD -> session.board.width < ItemModeEngine.MAX_BOARD_SIZE
-        ItemType.SHRINK_BOARD -> session.board.width > ItemModeEngine.MIN_BOARD_SIZE
-        ItemType.DOUBLE_WORD_BLESSING -> session.doubleWordArmedSeat != humanSeat
-        ItemType.WILDCARD_FORGE -> session.racks[humanSeat].orEmpty().any { !it.isBlank }
-        else -> true
     }
 }
 

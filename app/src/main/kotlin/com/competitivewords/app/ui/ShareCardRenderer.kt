@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.competitivewords.app.R
@@ -136,7 +138,17 @@ object ShareCardRenderer {
         boardTheme: BoardTheme,
         tileTheme: TileTheme
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
+        val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Bitmap.createBitmap(
+                CARD_WIDTH,
+                CARD_HEIGHT,
+                Bitmap.Config.ARGB_8888,
+                true,
+                ColorSpace.get(ColorSpace.Named.SRGB)
+            )
+        } else {
+            Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
+        }
         val canvas = Canvas(bmp)
 
         // Background gradient
@@ -313,10 +325,23 @@ object ShareCardRenderer {
         }
     }
 
+    internal fun safeShareCardFile(cacheDir: File, rawFileName: String): File {
+        val dir = File(cacheDir, "share_cards").apply { mkdirs() }
+        val sanitized = rawFileName
+            .replace("..", "_")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trimStart('.')
+            .take(80)
+            .ifBlank { "share_card.png" }
+        val finalName = if (sanitized.endsWith(".png", ignoreCase = true)) sanitized else "$sanitized.png"
+        val outFile = File(dir, finalName)
+        require(outFile.canonicalFile.parentFile == dir.canonicalFile) { "Invalid share card filename" }
+        return outFile
+    }
+
     private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String) {
         runCatching {
-            val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
-            val outFile = File(dir, fileName)
+            val outFile = safeShareCardFile(context.cacheDir, fileName)
             FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }

@@ -980,31 +980,49 @@ object MessageTurnCodec {
         return sb.toString()
     }
 
+    private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
+
     private fun deflate(input: ByteArray): ByteArray {
         val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
-        deflater.setInput(input)
-        deflater.finish()
-        val out = ByteArrayOutputStream(input.size)
-        val buf = ByteArray(1024)
-        while (!deflater.finished()) {
-            val n = deflater.deflate(buf)
-            if (n > 0) out.write(buf, 0, n) else break
+        return try {
+            deflater.setInput(input)
+            deflater.finish()
+            val out = ByteArrayOutputStream(minOf(maxOf(input.size, 64), MAX_DECOMPRESSED_BYTES))
+            val buf = ByteArray(1024)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) out.write(buf, 0, n) else break
+            }
+            out.toByteArray()
+        } finally {
+            deflater.end()
         }
-        deflater.end()
-        return out.toByteArray()
     }
 
     private fun inflate(input: ByteArray): ByteArray {
         val inflater = Inflater(true)
-        inflater.setInput(input)
-        val out = ByteArrayOutputStream(input.size * 3)
-        val buf = ByteArray(1024)
-        while (!inflater.finished()) {
-            val n = inflater.inflate(buf)
-            if (n > 0) out.write(buf, 0, n)
-            else if (inflater.needsInput() || inflater.needsDictionary()) break
+        return try {
+            inflater.setInput(input)
+            val initialCapacity = minOf(maxOf(input.size * 3, 256), MAX_DECOMPRESSED_BYTES)
+            val out = ByteArrayOutputStream(initialCapacity)
+            val buf = ByteArray(1024)
+            var total = 0
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n > 0) {
+                    total += n
+                    require(total <= MAX_DECOMPRESSED_BYTES) { "Turn payload exceeds safe decompressed limit" }
+                    out.write(buf, 0, n)
+                } else if (inflater.needsInput() || inflater.needsDictionary()) {
+                    break
+                } else {
+                    break
+                }
+            }
+            require(inflater.finished()) { "Incomplete or malformed turn payload" }
+            out.toByteArray()
+        } finally {
+            inflater.end()
         }
-        inflater.end()
-        return out.toByteArray()
     }
 }

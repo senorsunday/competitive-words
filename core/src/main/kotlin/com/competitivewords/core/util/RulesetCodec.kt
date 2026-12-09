@@ -570,13 +570,17 @@ object RulesetCodec {
             var total = 0
             while (!inflater.finished()) {
                 val count = inflater.inflate(buf)
-                if (count == 0 && inflater.needsInput()) break
                 if (count > 0) {
                     total += count
                     require(total <= MAX_DECOMPRESSED_BYTES) { "Ruleset share code exceeds size limit" }
                     out.write(buf, 0, count)
+                } else if (inflater.needsInput() || inflater.needsDictionary()) {
+                    break
+                } else {
+                    break
                 }
             }
+            require(inflater.finished()) { "Incomplete or malformed ruleset payload" }
             return out.toByteArray()
         } finally {
             inflater.end()

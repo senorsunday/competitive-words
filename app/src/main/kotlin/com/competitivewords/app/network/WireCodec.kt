@@ -11,6 +11,16 @@ import org.json.JSONObject
  */
 object WireCodec {
 
+    internal const val MAX_WIRE_BYTES = 2 * 1024 * 1024
+    internal const val MAX_SEATS = 8
+    internal const val MAX_DECK_SLOTS = 10_000
+    internal const val MAX_PLACEMENTS_PER_TURN = 64
+    internal const val MAX_WORD_OVERRIDES = 2_000
+    internal const val MAX_CUSTOM_BONUSES = 10_000
+    internal const val MAX_CUSTOM_TILES = 512
+    internal const val MAX_LEX_REFS = 32
+    internal const val MAX_MAP_ENTRIES = 10_000
+
     fun encode(msg: PeerMessage): ByteArray {
         val root = JSONObject()
         when (msg) {
@@ -139,17 +149,77 @@ object WireCodec {
                 root.put("turn", msg.turnNumber)
                 root.put("code", msg.encodedTurnCode)
             }
+            is PeerMessage.FfaLobbySync -> {
+                root.put("t", "ffa_lobby")
+                root.put("roomId", msg.roomId)
+                root.put("hostId", msg.hostPeerId)
+                root.put("hostName", msg.hostName)
+                root.put("growing", msg.growingBoard)
+                if (msg.boardSizeOverride != null) root.put("bSize", msg.boardSizeOverride)
+                root.put("maxP", msg.maxPlayers)
+                root.put("started", msg.started)
+                root.put("players", JSONArray().apply {
+                    msg.players.forEach { (pid, name) ->
+                        put(JSONObject().put("id", pid).put("n", name))
+                    }
+                })
+            }
+            is PeerMessage.FfaSnapshotSync -> {
+                root.put("t", "ffa_snap")
+                root.put("sid", msg.sessionId)
+                root.put("ver", msg.boardVersion)
+                root.put("json", msg.snapshotJson)
+            }
+            is PeerMessage.FfaActionRequest -> {
+                root.put("t", "ffa_req")
+                root.put("sid", msg.sessionId)
+                root.put("rid", msg.requestId)
+                root.put("bw", msg.expectedBoardWidth)
+                root.put("kind", msg.actionKind)
+                if (msg.placements.isNotEmpty()) {
+                    root.put("pl", JSONArray().apply {
+                        msg.placements.forEach { p ->
+                            put(JSONObject().apply {
+                                put("x", p.coord.x); put("y", p.coord.y); put("tid", p.tileId)
+                                if (p.assignedBlankSymbol != null) put("blk", p.assignedBlankSymbol)
+                            })
+                        }
+                    })
+                }
+                if (msg.blankExchanges.isNotEmpty()) {
+                    root.put("bx", JSONArray().apply {
+                        msg.blankExchanges.forEach { bx ->
+                            put(JSONObject().apply {
+                                put("x", bx.boardCoord.x); put("y", bx.boardCoord.y); put("tid", bx.rackTileId)
+                            })
+                        }
+                    })
+                }
+                if (msg.swapTileIds.isNotEmpty()) {
+                    root.put("sw", JSONArray(msg.swapTileIds))
+                }
+            }
+            is PeerMessage.FfaActionResponse -> {
+                root.put("t", "ffa_res")
+                root.put("sid", msg.sessionId)
+                root.put("rid", msg.requestId)
+                root.put("ok", msg.accepted)
+                if (msg.collision) root.put("col", true)
+                msg.errorMessage?.let { root.put("err", it) }
+                root.put("ver", msg.boardVersion)
+            }
         }
         return root.toString().toByteArray(Charsets.UTF_8)
     }
 
     fun decode(bytes: ByteArray): PeerMessage {
+        require(bytes.size <= MAX_WIRE_BYTES) { "Wire message exceeds safe size limit" }
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
         return when (val type = root.getString("t")) {
             "hello" -> PeerMessage.LobbyHello(
-                peerId = root.getString("peerId"),
-                displayName = root.getString("name"),
-                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"))
+                peerId = root.getString("peerId").take(128),
+                displayName = Ruleset.sanitizeName(root.getString("name")).take(64).ifBlank { "Player" },
+                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS)
             )
             "ruleset" -> PeerMessage.RulesetSync(
                 matchId = root.getString("matchId"),
@@ -254,6 +324,70 @@ object WireCodec {
                 turnNumber = root.getInt("turn"),
                 encodedTurnCode = root.getString("code")
             )
+            "ffa_lobby" -> {
+                val pArr = root.optJSONArray("players") ?: JSONArray()
+                require(pArr.length() <= MAX_SEATS) { "Too many lobby players" }
+                val players = (0 until pArr.length()).map { i ->
+                    val po = pArr.getJSONObject(i)
+                    po.getString("id").take(128) to Ruleset.sanitizeName(po.optString("n", "Player")).take(40).ifBlank { "Player" }
+                }
+                PeerMessage.FfaLobbySync(
+                    roomId = root.getString("roomId").take(64),
+                    hostPeerId = root.getString("hostId").take(128),
+                    hostName = Ruleset.sanitizeName(root.optString("hostName", "Host")).take(40).ifBlank { "Host" },
+                    growingBoard = root.optBoolean("growing", false),
+                    boardSizeOverride = if (root.has("bSize")) root.getInt("bSize").coerceIn(5, 51) else null,
+                    maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),
+                    players = players,
+                    started = root.optBoolean("started", false)
+                )
+            }
+            "ffa_snap" -> PeerMessage.FfaSnapshotSync(
+                sessionId = root.getString("sid").take(64),
+                boardVersion = root.getInt("ver"),
+                snapshotJson = root.getString("json")
+            )
+            "ffa_req" -> {
+                val pArr = root.optJSONArray("pl")
+                val placements = if (pArr != null) {
+                    require(pArr.length() <= MAX_PLACEMENTS_PER_TURN) { "Too many tile placements" }
+                    (0 until pArr.length()).map { i ->
+                        val po = pArr.getJSONObject(i)
+                        TilePlacementInput(
+                            coord = Coord(po.getInt("x"), po.getInt("y")),
+                            tileId = po.getInt("tid"),
+                            assignedBlankSymbol = po.optString("blk").take(8).takeIf { it.isNotEmpty() }
+                        )
+                    }
+                } else emptyList()
+                val bxArr = root.optJSONArray("bx")
+                val exchanges = if (bxArr != null) {
+                    require(bxArr.length() <= MAX_PLACEMENTS_PER_TURN) { "Too many blank exchanges" }
+                    (0 until bxArr.length()).map { i ->
+                        val bo = bxArr.getJSONObject(i)
+                        BlankExchange(Coord(bo.getInt("x"), bo.getInt("y")), bo.getInt("tid"))
+                    }
+                } else emptyList()
+                val swArr = root.optJSONArray("sw")
+                val swapIds = if (swArr != null) decodeIntList(swArr, maxItems = MAX_PLACEMENTS_PER_TURN) else emptyList()
+                PeerMessage.FfaActionRequest(
+                    sessionId = root.getString("sid").take(64),
+                    requestId = root.getString("rid").take(64),
+                    expectedBoardWidth = root.optInt("bw", 11).coerceIn(4, 100),
+                    actionKind = root.getString("kind").take(32),
+                    placements = placements,
+                    blankExchanges = exchanges,
+                    swapTileIds = swapIds
+                )
+            }
+            "ffa_res" -> PeerMessage.FfaActionResponse(
+                sessionId = root.getString("sid"),
+                requestId = root.getString("rid"),
+                accepted = root.optBoolean("ok", false),
+                collision = root.optBoolean("col", false),
+                errorMessage = root.optString("err", "").takeIf { it.isNotEmpty() },
+                boardVersion = root.optInt("ver", 0)
+            )
             else -> error("Unknown PeerMessage wire type: $type")
         }
     }
@@ -329,17 +463,23 @@ object WireCodec {
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
+        val boardWidth = o.getInt("w")
+        val boardHeight = o.getInt("h")
+        require(boardWidth in 4..100 && boardHeight in 4..100) {
+            "Board dimensions out of allowed range (4..100)"
+        }
         val refs = mutableListOf<LexiconRef>()
         val refArr = o.optJSONArray("lexRefs")
         if (refArr != null) {
+            require(refArr.length() <= MAX_LEX_REFS) { "Too many lexicon references" }
             for (i in 0 until refArr.length()) {
                 val ro = refArr.getJSONObject(i)
                 refs.add(
                     LexiconRef(
-                        id = ro.getString("id"),
-                        languageCode = ro.getString("lang"),
-                        displayName = ro.getString("name"),
-                        sha256 = ro.getString("sha"),
+                        id = ro.getString("id").take(64),
+                        languageCode = ro.getString("lang").take(16),
+                        displayName = Ruleset.sanitizeName(ro.getString("name")).take(80),
+                        sha256 = ro.getString("sha").take(128),
                         isUserImported = ro.optBoolean("imp", false)
                     )
                 )
@@ -348,15 +488,22 @@ object WireCodec {
         val customBonuses = LinkedHashMap<Coord, BonusSquareType>()
         val cbArr = o.optJSONArray("customBonuses")
         if (cbArr != null) {
+            require(cbArr.length() <= minOf(MAX_CUSTOM_BONUSES, boardWidth * boardHeight)) {
+                "Too many custom bonus overrides"
+            }
             for (i in 0 until cbArr.length()) {
                 val co = cbArr.getJSONObject(i)
+                val x = co.getInt("x")
+                val y = co.getInt("y")
+                if (x !in 0 until boardWidth || y !in 0 until boardHeight) continue
                 val b = runCatching { BonusSquareType.valueOf(co.getString("b")) }.getOrNull() ?: continue
-                customBonuses[Coord(co.getInt("x"), co.getInt("y"))] = b
+                customBonuses[Coord(x, y)] = b
             }
         }
         val customTileSpecs = mutableListOf<TileSpec>()
         val ctArr = o.optJSONArray("customTiles")
         if (ctArr != null) {
+            require(ctArr.length() <= MAX_CUSTOM_TILES) { "Too many custom tile specs" }
             for (i in 0 until ctArr.length()) {
                 val to = ctArr.optJSONObject(i) ?: continue
                 val count = to.optInt("c", 0).coerceIn(0, 10_000)
@@ -376,11 +523,12 @@ object WireCodec {
         val customTileDist = customTileSpecs
             .takeIf { specs -> specs.any { !it.isBlank && it.count > 0 } }
             ?.let { TileDistribution(it) }
+        val sanitizedName = Ruleset.sanitizeName(o.getString("name")).take(80).ifBlank { "Custom Ruleset" }
         return Ruleset(
-            id = o.getString("id"),
-            name = o.getString("name"),
-            boardWidth = o.getInt("w"),
-            boardHeight = o.getInt("h"),
+            id = o.getString("id").take(64),
+            name = sanitizedName,
+            boardWidth = boardWidth,
+            boardHeight = boardHeight,
             topology = BoardTopology(o.getBoolean("wrapH"), o.getBoolean("wrapV")),
             bonusLayout = BonusLayoutSpec(
                 kind = BonusLayoutKind.valueOf(o.getString("bonusKind")),
@@ -394,7 +542,7 @@ object WireCodec {
                 seed = o.getLong("seed"),
                 customOverrides = customBonuses
             ),
-            languageCodes = decodeStringList(o.getJSONArray("langs")),
+            languageCodes = decodeStringList(o.getJSONArray("langs"), maxItems = MAX_LEX_REFS),
             lexiconRefs = refs,
             splitDigraphsInMixedLanguage = o.optBoolean("splitDigraphs", true),
             autoScaleTileBag = o.optBoolean("autoScale", true),
@@ -412,10 +560,10 @@ object WireCodec {
                 overtimePenaltyPerMinute = o.getInt("otPen")
             ),
             wordOverrides = WordOverrideList(
-                id = o.optString("ovId", "default"),
-                name = o.optString("ovName", "Default"),
-                addedWords = decodeStringList(o.optJSONArray("added") ?: JSONArray()).toSet(),
-                bannedWords = decodeStringList(o.optJSONArray("banned") ?: JSONArray()).toSet()
+                id = o.optString("ovId", "default").take(64),
+                name = Ruleset.sanitizeName(o.optString("ovName", "Default")).take(64).ifBlank { "Default" },
+                addedWords = decodeStringList(o.optJSONArray("added") ?: JSONArray(), maxItems = MAX_WORD_OVERRIDES).toSet(),
+                bannedWords = decodeStringList(o.optJSONArray("banned") ?: JSONArray(), maxItems = MAX_WORD_OVERRIDES).toSet()
             ),
             overrideLock = o.optBoolean("ovLock", false),
             freePlayHonorRules = o.optBoolean("freePlay", false),
@@ -443,24 +591,27 @@ object WireCodec {
         if (s.controlScope != SeatControlScope.THIS_DEVICE) put("scope", s.controlScope.name)
     }
 
-    private fun decodeSeatList(arr: JSONArray): List<PlayerSeat> = (0 until arr.length()).map { i ->
-        val o = arr.getJSONObject(i)
-        val kind = PlayerKind.valueOf(o.getString("kind"))
-        PlayerSeat(
-            seatIndex = o.getInt("idx"),
-            playerId = o.getString("id"),
-            displayName = o.getString("name"),
-            kind = kind,
-            aiTier = if (o.has("tier")) {
-                val raw = o.getInt("tier")
-                if (kind == PlayerKind.AI) raw.coerceIn(1, PlayerSeat.MAX_AI_LEVEL) else raw
-            } else null,
-            aiRunnerPeerId = o.optString("runner").takeIf { it.isNotEmpty() },
-            aiStyle = o.optString("style").let { name -> AiStyle.entries.firstOrNull { it.name == name } } ?: AiStyle.BALANCED,
-            controlScope = o.optString("scope").let { name ->
-                SeatControlScope.entries.firstOrNull { it.name == name }
-            } ?: SeatControlScope.THIS_DEVICE
-        )
+    private fun decodeSeatList(arr: JSONArray): List<PlayerSeat> {
+        require(arr.length() <= MAX_SEATS) { "Too many seats in wire payload" }
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val kind = PlayerKind.valueOf(o.getString("kind"))
+            PlayerSeat(
+                seatIndex = o.getInt("idx"),
+                playerId = o.getString("id").take(128),
+                displayName = Ruleset.sanitizeName(o.getString("name")).take(64).ifBlank { "Player" },
+                kind = kind,
+                aiTier = if (o.has("tier")) {
+                    val raw = o.getInt("tier")
+                    if (kind == PlayerKind.AI) raw.coerceIn(1, PlayerSeat.MAX_AI_LEVEL) else raw
+                } else null,
+                aiRunnerPeerId = o.optString("runner").take(128).takeIf { it.isNotEmpty() },
+                aiStyle = o.optString("style").let { name -> AiStyle.entries.firstOrNull { it.name == name } } ?: AiStyle.BALANCED,
+                controlScope = o.optString("scope").let { name ->
+                    SeatControlScope.entries.firstOrNull { it.name == name }
+                } ?: SeatControlScope.THIS_DEVICE
+            )
+        }
     }
 
     private fun encodeTurnRecord(r: TurnRecord): JSONObject = JSONObject().apply {
@@ -511,20 +662,25 @@ object WireCodec {
         val action: TurnAction = when (o.getString("act")) {
             "PLAY" -> {
                 val arr = o.getJSONArray("pl")
+                require(arr.length() <= MAX_PLACEMENTS_PER_TURN) { "Too many placements in turn record" }
                 val placements = (0 until arr.length()).map { i ->
                     val po = arr.getJSONObject(i)
                     TilePlacementInput(
                         coord = Coord(po.getInt("x"), po.getInt("y")),
                         tileId = po.getInt("tid"),
-                        assignedBlankSymbol = po.optString("blk").takeIf { it.isNotEmpty() }
+                        assignedBlankSymbol = po.optString("blk").take(8).takeIf { it.isNotEmpty() }
                     )
                 }
                 val loops = HashMap<String, Int>()
                 val lo = o.optJSONObject("loops")
-                if (lo != null) lo.keys().forEach { k -> loops[k] = lo.getInt(k) }
+                if (lo != null) {
+                    require(lo.length() <= MAX_PLACEMENTS_PER_TURN) { "Too many loop choices in turn record" }
+                    lo.keys().forEach { k -> loops[k] = lo.getInt(k) }
+                }
                 val exchanges = mutableListOf<BlankExchange>()
                 val bxArr = o.optJSONArray("bx")
                 if (bxArr != null) {
+                    require(bxArr.length() <= MAX_PLACEMENTS_PER_TURN) { "Too many blank exchanges in turn record" }
                     for (i in 0 until bxArr.length()) {
                         val bo = bxArr.getJSONObject(i)
                         exchanges += BlankExchange(Coord(bo.getInt("x"), bo.getInt("y")), bo.getInt("tid"))
@@ -532,7 +688,7 @@ object WireCodec {
                 }
                 TurnAction.PlayWords(placements, loops, exchanges)
             }
-            "SWAP" -> TurnAction.TileSwap(decodeIntList(o.getJSONArray("ids")))
+            "SWAP" -> TurnAction.TileSwap(decodeIntList(o.getJSONArray("ids"), maxItems = MAX_PLACEMENTS_PER_TURN))
             "PASS" -> TurnAction.Pass
             "RESIGN" -> TurnAction.Resign
             else -> TurnAction.Pass
@@ -540,11 +696,12 @@ object WireCodec {
         val words = mutableListOf<FormedWord>()
         val wa = o.optJSONArray("words")
         if (wa != null) {
+            require(wa.length() <= MAX_PLACEMENTS_PER_TURN * 2) { "Too many formed words in turn record" }
             for (i in 0 until wa.length()) {
                 val wo = wa.getJSONObject(i)
                 words.add(
                     FormedWord(
-                        word = wo.getString("w"),
+                        word = wo.getString("w").take(128),
                         axis = Axis.valueOf(wo.getString("ax")),
                         coords = emptyList(),
                         score = wo.getInt("s"),
@@ -553,7 +710,7 @@ object WireCodec {
                         bidirectionalBonus = runCatching {
                             BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
                         }.getOrDefault(BidirectionalWordBonus.NONE),
-                        reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
+                        reverseWord = wo.optString("rw").take(128).takeIf { it.isNotEmpty() }
                     )
                 )
             }
@@ -561,18 +718,37 @@ object WireCodec {
         return TurnRecord(
             turnNumber = o.getInt("turn"),
             seatIndex = o.getInt("seat"),
-            playerId = o.getString("pid"),
+            playerId = o.getString("pid").take(128),
             action = action,
             formedWords = words,
             scoreDelta = o.getInt("delta"),
             timestampEpochMs = o.getLong("ts"),
-            signatureHex = o.optString("sig", "")
+            signatureHex = o.optString("sig", "").take(256)
         )
     }
 
-    private fun decodeStringList(a: JSONArray): List<String> = (0 until a.length()).map { a.getString(it) }
-    private fun decodeIntList(a: JSONArray): List<Int> = (0 until a.length()).map { a.getInt(it) }
-    private fun decodeStringMap(o: JSONObject): Map<String, String> = buildMap { o.keys().forEach { k -> put(k, o.getString(k)) } }
-    private fun decodeIntStringMap(o: JSONObject): Map<Int, String> = buildMap { o.keys().forEach { k -> put(k.toInt(), o.getString(k)) } }
-    private fun decodeIntIntMap(o: JSONObject): Map<Int, Int> = buildMap { o.keys().forEach { k -> put(k.toInt(), o.getInt(k)) } }
+    private fun decodeStringList(a: JSONArray, maxItems: Int = MAX_DECK_SLOTS): List<String> {
+        require(a.length() <= maxItems) { "Wire list exceeds safe size limit ($maxItems)" }
+        return (0 until a.length()).map { a.getString(it) }
+    }
+
+    private fun decodeIntList(a: JSONArray, maxItems: Int = MAX_DECK_SLOTS): List<Int> {
+        require(a.length() <= maxItems) { "Wire integer list exceeds safe size limit ($maxItems)" }
+        return (0 until a.length()).map { a.getInt(it) }
+    }
+
+    private fun decodeStringMap(o: JSONObject, maxEntries: Int = MAX_MAP_ENTRIES): Map<String, String> {
+        require(o.length() <= maxEntries) { "Wire map exceeds safe size limit ($maxEntries)" }
+        return buildMap { o.keys().forEach { k -> put(k, o.getString(k)) } }
+    }
+
+    private fun decodeIntStringMap(o: JSONObject, maxEntries: Int = MAX_MAP_ENTRIES): Map<Int, String> {
+        require(o.length() <= maxEntries) { "Wire int-string map exceeds safe size limit ($maxEntries)" }
+        return buildMap { o.keys().forEach { k -> put(k.toInt(), o.getString(k)) } }
+    }
+
+    private fun decodeIntIntMap(o: JSONObject, maxEntries: Int = MAX_MAP_ENTRIES): Map<Int, Int> {
+        require(o.length() <= maxEntries) { "Wire int-int map exceeds safe size limit ($maxEntries)" }
+        return buildMap { o.keys().forEach { k -> put(k.toInt(), o.getInt(k)) } }
+    }
 }

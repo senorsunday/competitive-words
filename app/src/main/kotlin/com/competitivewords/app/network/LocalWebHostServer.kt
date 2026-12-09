@@ -43,6 +43,7 @@ interface WebHostBridge {
     fun submitBrowserChallenge(token: String): WebActionResult = WebActionResult(false, error = "Challenge not supported")
     fun submitBrowserOverride(token: String, word: String, isBan: Boolean): WebActionResult
     fun inspectPlayedTile(coord: Coord): PlayedTileInspection?
+    fun isSimultaneousTurnlessMode(): Boolean = false
     fun requiredJoinPin(): String? = null
     fun invalidPinErrorMessage(): String = "Invalid 4-digit PIN"
 }
@@ -223,9 +224,13 @@ class LocalWebHostServer(
                     val req = parsed.request
                     val hostHeader = req.headers["host"]
                     val originHeader = req.headers["origin"]
+                    val fetchSiteHeader = req.headers["sec-fetch-site"]
                     when {
                         !hostHeader.isNullOrBlank() && !isAllowedLocalHostHeader(hostHeader) -> {
                             jsonResponse(403, JSONObject().put("ok", false).put("error", "Disallowed Host header"))
+                        }
+                        req.path.startsWith("/api/") && fetchSiteHeader.equals("cross-site", ignoreCase = true) -> {
+                            jsonResponse(403, JSONObject().put("ok", false).put("error", "Cross-site API request rejected"))
                         }
                         req.path.startsWith("/api/") && !originHeader.isNullOrBlank() &&
                             !isSameOriginAsHost(originHeader, hostHeader.orEmpty()) -> {
@@ -233,8 +238,8 @@ class LocalWebHostServer(
                         }
                         else -> try {
                             routeRequest(req)
-                        } catch (e: Exception) {
-                            jsonResponse(500, JSONObject().put("ok", false).put("error", e.message ?: "Server error"))
+                        } catch (_: Exception) {
+                            jsonResponse(500, JSONObject().put("ok", false).put("error", "Internal server error"))
                         }
                     }
                 }
@@ -322,6 +327,7 @@ class LocalWebHostServer(
         val path = if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget
         val queryStr = if (qIdx >= 0) rawTarget.substring(qIdx + 1) else ""
         val query = parseQuery(queryStr)
+            ?: return ParsedHttpRequest.Error(400, "Malformed query string")
 
         val headers = LinkedHashMap<String, String>()
         var headerCount = 0
@@ -365,14 +371,25 @@ class LocalWebHostServer(
         return ParsedHttpRequest.Ok(HttpRequest(method, path, query, headers, body, remoteIp))
     }
 
-    private fun parseQuery(queryStr: String): Map<String, String> {
+    private fun parseQuery(queryStr: String): Map<String, String>? {
         if (queryStr.isBlank()) return emptyMap()
         val out = LinkedHashMap<String, String>()
+        var count = 0
         for (pair in queryStr.split('&')) {
             if (pair.isEmpty()) continue
+            count++
+            if (count > 64) return null
             val eq = pair.indexOf('=')
-            val k = URLDecoder.decode(if (eq >= 0) pair.substring(0, eq) else pair, "UTF-8")
-            val v = if (eq >= 0) URLDecoder.decode(pair.substring(eq + 1), "UTF-8") else ""
+            val k = try {
+                URLDecoder.decode(if (eq >= 0) pair.substring(0, eq) else pair, "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            val v = try {
+                if (eq >= 0) URLDecoder.decode(pair.substring(eq + 1), "UTF-8") else ""
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
             out[k] = v
         }
         return out
@@ -666,7 +683,7 @@ class LocalWebHostServer(
                     ?: return jsonResponse(404, JSONObject().put("ok", false).put("error", "No played tile at ($x,$y)"))
                 jsonResponse(200, encodeInspection(inspection))
             }
-            else -> jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found: ${req.path}"))
+            else -> jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found"))
         }
     }
 
@@ -695,7 +712,8 @@ class LocalWebHostServer(
             put("you", JSONObject().apply {
                 put("seatIndex", seatInfo.first)
                 put("displayName", seatInfo.second)
-                put("isYourTurn", match != null && match.status == MatchStatus.IN_PROGRESS && match.activeSeatIndex == seatInfo.first)
+                val turnless = bridge.isSimultaneousTurnlessMode()
+                put("isYourTurn", match != null && match.status == MatchStatus.IN_PROGRESS && (turnless || match.activeSeatIndex == seatInfo.first))
             })
         } else {
             put("you", JSONObject.NULL)
@@ -745,6 +763,7 @@ class LocalWebHostServer(
                 }
                 put("remainingBagCount", match.remainingBagCount)
                 put("activeSeatIndex", match.activeSeatIndex)
+                put("isTurnless", bridge.isSimultaneousTurnlessMode())
                 put("turnNumber", match.turnNumber)
                 put("status", match.status.name)
                 put("clockMode", match.ruleset.matchClock.mode.name)
@@ -1004,10 +1023,10 @@ class LocalWebHostServer(
          */
         fun isStrictLocalIpOrLoopback(rawHost: String): Boolean {
             val host = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]")
-            if (host.isEmpty()) return false
+            if (host.isEmpty() || host.length > 45) return false
             if (host == "localhost" || host == "::1") return true
-            if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) {
-                return host.contains(':') && host.all { it.isDigit() || it in 'a'..'f' || it == ':' }
+            if (host.contains(':')) {
+                return isStrictLocalIpv6Literal(host)
             }
             val parts = host.split('.')
             if (parts.size != 4) return false
@@ -1015,6 +1034,29 @@ class LocalWebHostServer(
             if (octets.any { it !in 0..255 }) return false
             val (a, b) = octets[0] to octets[1]
             return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 169 && b == 254)
+        }
+
+        private fun isStrictLocalIpv6Literal(host: String): Boolean {
+            if (host.startsWith(":") && !host.startsWith("::")) return false
+            if (host.endsWith(":") && !host.endsWith("::")) return false
+            if (host.contains(":::")) return false
+            val doubleColonParts = host.split("::")
+            if (doubleColonParts.size > 2) return false
+            val leftGroups = if (doubleColonParts[0].isEmpty()) emptyList() else doubleColonParts[0].split(':')
+            val rightGroups = if (doubleColonParts.size == 2 && doubleColonParts[1].isNotEmpty()) doubleColonParts[1].split(':') else emptyList()
+            val allGroups = leftGroups + rightGroups
+            val hasCompression = doubleColonParts.size == 2
+            if (hasCompression) {
+                if (allGroups.size >= 8) return false
+            } else {
+                if (allGroups.size != 8) return false
+            }
+            if (allGroups.any { g -> g.isEmpty() || g.length > 4 || !g.all { it.isDigit() || it in 'a'..'f' } }) {
+                return false
+            }
+            val firstGroup = leftGroups.firstOrNull()?.toInt(16) ?: return false
+            // ULA fc00::/7 (fc00..fdff) or Link-Local fe80::/10 (fe80..febf)
+            return (firstGroup in 0xFC00..0xFDFF) || (firstGroup in 0xFE80..0xFEBF)
         }
 
         /**

@@ -3,7 +3,10 @@ package com.competitivewords.app
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.competitivewords.app.network.LanSocketTransport
+import com.competitivewords.app.network.PeerChannelCrypto
+import com.competitivewords.app.network.UsbDirectTransport
 import com.competitivewords.app.network.WireCodec
+import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.app.ui.ConnectionMode
 import com.competitivewords.app.ui.SharedBoardControls
 import com.competitivewords.app.ui.TurnTransferCoordinator
@@ -77,6 +80,54 @@ class TransportAndWireCodecLoopbackTest {
             proposerSeatIndex = 0
         )
         assertEquals(seatVote, WireCodec.decode(WireCodec.encode(seatVote)))
+    }
+
+    @Test
+    fun wireCodec_roundTripsFreeForAllSameRoomMessages() {
+        val lobby = PeerMessage.FfaLobbySync(
+            roomId = "ffa-room-7",
+            hostPeerId = "host-pk",
+            hostName = "Alice",
+            growingBoard = true,
+            boardSizeOverride = null,
+            maxPlayers = 4,
+            players = listOf("host-pk" to "Alice", "guest-pk" to "Bob"),
+            started = false
+        )
+        assertEquals(lobby, WireCodec.decode(WireCodec.encode(lobby)))
+
+        val snap = PeerMessage.FfaSnapshotSync(
+            sessionId = "ffa-sess-9",
+            boardVersion = 14,
+            snapshotJson = "{\"sessionId\":\"ffa-sess-9\",\"rev\":14}"
+        )
+        assertEquals(snap, WireCodec.decode(WireCodec.encode(snap)))
+
+        val req = PeerMessage.FfaActionRequest(
+            sessionId = "ffa-sess-9",
+            requestId = "req-42",
+            expectedBoardWidth = 11,
+            actionKind = "PLAY",
+            placements = listOf(
+                com.competitivewords.core.model.TilePlacementInput(Coord(5, 5), 101, "A"),
+                com.competitivewords.core.model.TilePlacementInput(Coord(6, 5), 102, null)
+            ),
+            blankExchanges = listOf(
+                com.competitivewords.core.model.BlankExchange(Coord(4, 5), 103)
+            ),
+            swapTileIds = listOf(201, 202)
+        )
+        assertEquals(req, WireCodec.decode(WireCodec.encode(req)))
+
+        val res = PeerMessage.FfaActionResponse(
+            sessionId = "ffa-sess-9",
+            requestId = "req-42",
+            accepted = false,
+            collision = true,
+            errorMessage = "Square already occupied",
+            boardVersion = 15
+        )
+        assertEquals(res, WireCodec.decode(WireCodec.encode(res)))
     }
 
     @Test
@@ -182,6 +233,93 @@ class TransportAndWireCodecLoopbackTest {
             guestReliable.shutdown()
             hostLan.stopAll()
             guestLan.stopAll()
+        }
+    }
+
+    @Test
+    fun usbDirectTransport_encryptedEd25519Loopback_authenticatesAndRejectsDowngrade() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val hostProfile = Ed25519.createProfile("UsbHost")
+        val guestProfile = Ed25519.createProfile("UsbGuest")
+        val hostPubHex = hostProfile.publicKeyHex
+        val hostPrivHex = hostProfile.privateKeyHex
+        val guestPubHex = guestProfile.publicKeyHex
+        val guestPrivHex = guestProfile.privateKeyHex
+
+        val hostUsb = UsbDirectTransport(
+            context = context,
+            localPeerId = hostPubHex,
+            displayName = "UsbHost",
+            localPrivateKeyHex = hostPrivHex
+        )
+        val guestUsb = UsbDirectTransport(
+            context = context,
+            localPeerId = guestPubHex,
+            displayName = "UsbGuest",
+            localPrivateKeyHex = guestPrivHex
+        )
+
+        val receivedLatch = CountDownLatch(1)
+        val receivedMsg = AtomicReference<PeerMessage?>()
+        guestUsb.setMessageListener { _, msg ->
+            if (msg is PeerMessage.FfaSnapshotSync) {
+                receivedMsg.set(msg)
+                receivedLatch.countDown()
+            }
+        }
+
+        try {
+            val port = hostUsb.startHost(port = 0, bindAddress = java.net.InetAddress.getLoopbackAddress())
+            assertTrue("USB host should bind ephemeral localhost port", port > 0)
+
+            // 1. Rogue peer attempting unsigned downgrade using a valid Ed25519 peerId must be rejected
+            val roguePubHex = Ed25519.createProfile("Rogue").publicKeyHex
+            java.net.Socket("127.0.0.1", port).use { rogueSock ->
+                rogueSock.soTimeout = 2_000
+                val dis = java.io.DataInputStream(rogueSock.getInputStream())
+                val dos = java.io.DataOutputStream(rogueSock.getOutputStream())
+                val hostKxLen = dis.readInt()
+                val hostKx = ByteArray(hostKxLen)
+                dis.readFully(hostKx)
+                val fakeKp = PeerChannelCrypto.generateEphemeralKeyPair()
+                val fakeKx = org.json.JSONObject().apply {
+                    put("v", 2)
+                    put("peerId", roguePubHex)
+                    put("pub", PeerChannelCrypto.encodePublicKey(fakeKp))
+                }.toString().toByteArray(Charsets.UTF_8)
+                dos.writeInt(fakeKx.size)
+                dos.write(fakeKx)
+                dos.flush()
+                Thread.sleep(150L)
+            }
+            assertTrue(
+                "Unsigned Ed25519 downgrade peer must not be registered",
+                !hostUsb.connectedPeerIds().contains(roguePubHex)
+            )
+
+            // 2. Legitimate Ed25519 guest connects, completes authenticated ECDH + AES-GCM channel, and receives encrypted payload
+            guestUsb.connectToHost("127.0.0.1", port)
+            val deadline = System.currentTimeMillis() + 3_000L
+            while ((!hostUsb.connectedPeerIds().contains(guestPubHex) || !guestUsb.connectedPeerIds().contains(hostPubHex)) &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(25L)
+            }
+            assertTrue("Host should authenticate Ed25519 USB guest", hostUsb.isPeerAuthenticated(guestPubHex))
+            assertTrue("Guest should authenticate Ed25519 USB host", guestUsb.isPeerAuthenticated(hostPubHex))
+            assertEquals(
+                "Both peers should derive identical 6-digit SAS safety code",
+                hostUsb.peerSafetyCode(guestPubHex),
+                guestUsb.peerSafetyCode(hostPubHex)
+            )
+
+            val expected = PeerMessage.FfaSnapshotSync("ffa-usb-1", 4, "{\"fmt\":\"cw_ffa_v1\"}")
+            hostUsb.sendToPeer(guestPubHex, expected)
+            assertTrue("Guest should decrypt encrypted USB message", receivedLatch.await(5, TimeUnit.SECONDS))
+            assertEquals(expected, receivedMsg.get())
+        } finally {
+            hostUsb.stop()
+            guestUsb.stop()
         }
     }
 

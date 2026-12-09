@@ -6,41 +6,63 @@ import android.hardware.usb.UsbManager
 import android.os.ParcelFileDescriptor
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
+import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
+import javax.crypto.SecretKey
 
 /**
  * Direct USB cable multiplayer transport supporting BOTH:
  * 1. Android USB Accessory (`UsbManager.openAccessory`) framed streams with CRC-32 checksums, AND
  * 2. Direct USB-Tethered TCP sockets (`usb0` / `rndis0` / `ncm0` local link on port [DEFAULT_USB_TCP_PORT])
- *    for two Android devices joined over a USB-C cable with zero Wi-Fi/internet needed.
+ *    secured with ephemeral ECDH P-256, optional Ed25519 identity-bound signatures (with downgrade
+ *    protection), and AES-256-GCM authenticated frames with directional monotonic sequence numbers.
  */
 class UsbDirectTransport(
     private val context: Context,
     override val localPeerId: String,
     private val displayName: String,
+    private val localPrivateKeyHex: String? = null,
     private val onStatusUpdate: (String) -> Unit = {}
 ) : PeerTransport {
 
     companion object {
         const val DEFAULT_USB_TCP_PORT = 41928
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
+        private const val MAX_HANDSHAKE_BYTES = 8 * 1024
         private const val MAX_PEERS = 8
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        private const val USB_KX_SCOPE = "usb-tcp-v2"
+
+        private fun usbFrameAad(fromPeerId: String, toPeerId: String, seq: Long): ByteArray =
+            "CW-USB-TCP-V2|$fromPeerId|$toPeerId|$seq".toByteArray(StandardCharsets.UTF_8)
     }
+
+    private data class TcpPeerSession(
+        val peerId: String,
+        val socket: Socket,
+        val output: DataOutputStream,
+        val aesKey: SecretKey,
+        val safetyCode: String,
+        val authenticated: Boolean,
+        val txSeq: AtomicLong = AtomicLong(0L)
+    )
 
     private val usbManager: UsbManager? = context.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val ioExecutor = ThreadPoolExecutor(
@@ -51,8 +73,11 @@ class UsbDirectTransport(
         LinkedBlockingQueue(64),
         ThreadPoolExecutor.DiscardPolicy()
     ).apply { allowCoreThreadTimeOut(true) }
-    private val peerOutputs = ConcurrentHashMap<String, DataOutputStream>()
-    private val peerSockets = ConcurrentHashMap<String, Socket>()
+
+    // Authenticated encrypted TCP peer sessions
+    private val tcpSessions = ConcurrentHashMap<String, TcpPeerSession>()
+    // Point-to-point Android USB Accessory streams
+    private val accessoryOutputs = ConcurrentHashMap<String, DataOutputStream>()
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var accessoryFd: ParcelFileDescriptor? = null
@@ -60,10 +85,14 @@ class UsbDirectTransport(
     @Volatile private var messageListener: ((String, PeerMessage) -> Unit)? = null
     @Volatile private var connectionListener: ((String, Boolean) -> Unit)? = null
 
+    fun peerSafetyCode(peerId: String): String? = tcpSessions[peerId]?.safetyCode
+
+    fun isPeerAuthenticated(peerId: String): Boolean = tcpSessions[peerId]?.authenticated == true
+
     /**
      * Detects the local USB tethering interface IPv4 address (`usb0`, `rndis0`, `ncm0`, `eth0`) if active.
      */
-    fun detectUsbInterfaceIp(): String? = runCatching {
+    fun detectUsbInterfaceAddress(): Inet4Address? = runCatching {
         val ifaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
         val usbFirst = ifaces.filter { iface ->
             val n = iface.name.lowercase()
@@ -75,18 +104,20 @@ class UsbDirectTransport(
         for (iface in candidates) {
             for (addr in iface.inetAddresses.toList()) {
                 if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                    return@runCatching addr.hostAddress
+                    return@runCatching addr
                 }
             }
         }
         null
     }.getOrNull()
 
+    fun detectUsbInterfaceIp(): String? = detectUsbInterfaceAddress()?.hostAddress
+
     fun connectedUsbAccessory(): UsbAccessory? = runCatching {
         usbManager?.accessoryList?.firstOrNull()
     }.getOrNull()
 
-    fun startHost(port: Int = DEFAULT_USB_TCP_PORT): Int {
+    fun startHost(port: Int = DEFAULT_USB_TCP_PORT, bindAddress: InetAddress? = null): Int {
         stop()
         running = true
 
@@ -97,11 +128,15 @@ class UsbDirectTransport(
             }
         }
 
-        // 2. Start USB-tethered direct TCP listener
-        val srv = ServerSocket(port)
+        // 2. Start USB-tethered direct TCP listener bound specifically to the USB/local interface (never wildcard 0.0.0.0)
+        val resolvedBind = bindAddress
+            ?: detectUsbInterfaceAddress()
+            ?: LocalWebHostServer.resolvePreferredLanBindAddress()
+            ?: InetAddress.getLoopbackAddress()
+        val srv = ServerSocket(port, 16, resolvedBind)
         serverSocket = srv
         val boundPort = srv.localPort
-        val usbIp = detectUsbInterfaceIp() ?: "127.0.0.1"
+        val usbIp = resolvedBind.hostAddress ?: "127.0.0.1"
         onStatusUpdate("USB Direct hosting on $usbIp:$boundPort")
 
         ioExecutor.execute {
@@ -109,7 +144,7 @@ class UsbDirectTransport(
                 try {
                     val sock = srv.accept()
                     val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
-                    if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || peerSockets.size >= MAX_PEERS) {
+                    if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || tcpSessions.size >= MAX_PEERS) {
                         runCatching { sock.close() }
                         continue
                     }
@@ -168,7 +203,7 @@ class UsbDirectTransport(
         val input = DataInputStream(FileInputStream(fd.fileDescriptor))
         val output = DataOutputStream(FileOutputStream(fd.fileDescriptor))
         val remoteKey = "usb-accessory"
-        peerOutputs[remoteKey] = output
+        accessoryOutputs[remoteKey] = output
         onStatusUpdate("USB Accessory connected")
 
         // Send initial LobbyHello
@@ -185,8 +220,8 @@ class UsbDirectTransport(
                     if (msg is PeerMessage.LobbyHello) {
                         val claimed = msg.peerId.trim()
                         if (isValidPeerId(claimed) && claimed != localPeerId && knownPeerId == remoteKey) {
-                            if (peerOutputs.putIfAbsent(claimed, output) == null) {
-                                peerOutputs.remove(remoteKey, output)
+                            if (accessoryOutputs.putIfAbsent(claimed, output) == null) {
+                                accessoryOutputs.remove(remoteKey, output)
                                 knownPeerId = claimed
                                 connectionListener?.invoke(knownPeerId, true)
                             }
@@ -196,8 +231,8 @@ class UsbDirectTransport(
                 }
             } catch (_: Exception) {
             } finally {
-                peerOutputs.remove(knownPeerId, output)
-                peerOutputs.remove(remoteKey, output)
+                accessoryOutputs.remove(knownPeerId, output)
+                accessoryOutputs.remove(remoteKey, output)
                 connectionListener?.invoke(knownPeerId, false)
             }
         }
@@ -205,42 +240,140 @@ class UsbDirectTransport(
 
     private fun handleTcpPeerSocket(socket: Socket) {
         ioExecutor.execute {
-            var remotePeerId: String? = null
-            var outputRef: DataOutputStream? = null
+            var registeredSession: TcpPeerSession? = null
             try {
                 socket.tcpNoDelay = true
                 socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-                val input = DataInputStream(socket.getInputStream())
-                val output = DataOutputStream(socket.getOutputStream())
-                outputRef = output
-                writeCrcFrame(output, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
+                val dis = DataInputStream(socket.getInputStream())
+                val dos = DataOutputStream(socket.getOutputStream())
 
-                while (running && !socket.isClosed) {
-                    val raw = readCrcFrame(input) ?: continue
-                    val msg = runCatching { WireCodec.decode(raw) }.getOrNull() ?: continue
-                    if (msg is PeerMessage.LobbyHello && remotePeerId == null) {
-                        val claimed = msg.peerId.trim()
-                        if (!isValidPeerId(claimed) || claimed == localPeerId) break
-                        if (peerSockets.size >= MAX_PEERS) break
-                        // Atomic registration prevents a second socket from hijacking an active peerId
-                        if (peerSockets.putIfAbsent(claimed, socket) != null) break
-                        peerOutputs[claimed] = output
-                        remotePeerId = claimed
-                        socket.soTimeout = 0
-                        connectionListener?.invoke(claimed, true)
+                // 1. Ephemeral ECDH P-256 + optional Ed25519 identity-bound handshake
+                val localKp = PeerChannelCrypto.generateEphemeralKeyPair()
+                val localPub = PeerChannelCrypto.encodePublicKey(localKp)
+                val kxOut = JSONObject().apply {
+                    put("v", 2)
+                    put("peerId", localPeerId)
+                    put("pub", localPub)
+                    val privHex = localPrivateKeyHex
+                    if (!privHex.isNullOrBlank() && PeerChannelCrypto.isValidEd25519Hex(localPeerId)) {
+                        runCatching {
+                            PeerChannelCrypto.signKeyExchange(privHex, localPeerId, USB_KX_SCOPE, localPub)
+                        }.getOrNull()?.let { put("sig", it) }
                     }
-                    val sender = remotePeerId ?: continue
-                    messageListener?.invoke(sender, msg)
+                }.toString().toByteArray(StandardCharsets.UTF_8)
+                synchronized(dos) {
+                    dos.writeInt(kxOut.size)
+                    dos.write(kxOut)
+                    dos.flush()
+                }
+
+                val kxLen = dis.readInt()
+                if (kxLen <= 0 || kxLen > MAX_HANDSHAKE_BYTES) return@execute
+                val kxBuf = ByteArray(kxLen)
+                dis.readFully(kxBuf)
+                val kxJson = JSONObject(kxBuf.toString(StandardCharsets.UTF_8))
+                val remotePeerId = kxJson.optString("peerId", "").trim()
+                val remotePub = kxJson.optString("pub", "").trim()
+                val remoteSig = kxJson.optString("sig", "").trim()
+                if (!isValidPeerId(remotePeerId) || remotePeerId == localPeerId || remotePub.isEmpty()) {
+                    return@execute
+                }
+
+                val localHasEd25519 = !localPrivateKeyHex.isNullOrBlank() &&
+                    PeerChannelCrypto.isValidEd25519Hex(localPeerId)
+                val remoteHasEd25519 = PeerChannelCrypto.isValidEd25519Hex(remotePeerId)
+                var authenticated = false
+                if (remoteSig.isNotEmpty()) {
+                    val ok = PeerChannelCrypto.verifyKeyExchange(
+                        remotePeerIdPublicKeyHex = remotePeerId,
+                        remotePeerId = remotePeerId,
+                        localPeerId = USB_KX_SCOPE,
+                        remoteEphemeralPubKeyEncoded = remotePub,
+                        signatureHex = remoteSig
+                    )
+                    if (!ok) return@execute
+                    authenticated = true
+                } else if (localHasEd25519 && remoteHasEd25519) {
+                    // Downgrade protection: both peers have Ed25519 identity keys
+                    return@execute
+                }
+
+                val aesKey = PeerChannelCrypto.deriveSharedAesKey(
+                    localPrivateKey = localKp.private,
+                    remotePublicKeyEncoded = remotePub,
+                    peerIdA = localPeerId,
+                    peerIdB = remotePeerId
+                )
+                val safetyCode = PeerChannelCrypto.computeSafetyCode(
+                    localPubKeyEncoded = localPub,
+                    remotePubKeyEncoded = remotePub,
+                    peerIdA = localPeerId,
+                    peerIdB = remotePeerId
+                )
+
+                val session = TcpPeerSession(
+                    peerId = remotePeerId,
+                    socket = socket,
+                    output = dos,
+                    aesKey = aesKey,
+                    safetyCode = safetyCode,
+                    authenticated = authenticated
+                )
+                if (tcpSessions.size >= MAX_PEERS) return@execute
+                // Atomic registration prevents a rogue socket from hijacking an active peerId
+                if (tcpSessions.putIfAbsent(remotePeerId, session) != null) return@execute
+                registeredSession = session
+                socket.soTimeout = 0
+                connectionListener?.invoke(remotePeerId, true)
+
+                // Send initial LobbyHello encrypted over the authenticated channel
+                sendEncryptedFrame(session, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
+
+                // 2. AES-256-GCM encrypted frame loop with directional monotonic sequence binding
+                var lastRxSeq = 0L
+                while (running && !socket.isClosed) {
+                    val seq = dis.readLong()
+                    if (seq <= lastRxSeq) break
+                    val len = dis.readInt()
+                    if (len <= 0 || len > MAX_FRAME_BYTES) break
+                    val encrypted = ByteArray(len)
+                    dis.readFully(encrypted)
+                    val plain = PeerChannelCrypto.decrypt(
+                        aesKey,
+                        encrypted,
+                        usbFrameAad(fromPeerId = remotePeerId, toPeerId = localPeerId, seq = seq)
+                    )
+                    lastRxSeq = seq
+                    val msg = WireCodec.decode(plain)
+                    messageListener?.invoke(remotePeerId, msg)
                 }
             } catch (_: Exception) {
+                // Socket closed, timeout, handshake failure, or AEAD verification failure
             } finally {
-                remotePeerId?.let { id ->
-                    if (peerSockets.remove(id, socket)) {
-                        outputRef?.let { peerOutputs.remove(id, it) }
-                        connectionListener?.invoke(id, false)
-                    }
+                val session = registeredSession
+                if (session != null && tcpSessions.remove(session.peerId, session)) {
+                    connectionListener?.invoke(session.peerId, false)
                 }
                 runCatching { socket.close() }
+            }
+        }
+    }
+
+    private fun sendEncryptedFrame(session: TcpPeerSession, plain: ByteArray) {
+        synchronized(session.output) {
+            val seq = session.txSeq.incrementAndGet()
+            val encrypted = runCatching {
+                PeerChannelCrypto.encrypt(
+                    session.aesKey,
+                    plain,
+                    usbFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
+                )
+            }.getOrNull() ?: return
+            runCatching {
+                session.output.writeLong(seq)
+                session.output.writeInt(encrypted.size)
+                session.output.write(encrypted)
+                session.output.flush()
             }
         }
     }
@@ -272,23 +405,32 @@ class UsbDirectTransport(
         peerId.length in 1..128 && peerId.none { it.isISOControl() }
 
     override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
-        // Strictly route to targetPeerId; only fall back to the unnamed point-to-point USB accessory link
-        // prior to its LobbyHello binding so private key shares can never misroute to another peer.
-        val out = (peerOutputs[targetPeerId]
-            ?: if (peerOutputs.size == 1) peerOutputs["usb-accessory"] else null)
-            ?: return
         val bytes = WireCodec.encode(message)
+        val tcpSession = tcpSessions[targetPeerId]
+        if (tcpSession != null) {
+            ioExecutor.execute { sendEncryptedFrame(tcpSession, bytes) }
+            return
+        }
+        // Fallback only for the unnamed point-to-point USB accessory link prior to LobbyHello binding
+        val accOut = (accessoryOutputs[targetPeerId]
+            ?: if (accessoryOutputs.size == 1) accessoryOutputs["usb-accessory"] else null)
+            ?: return
         ioExecutor.execute {
-            runCatching { writeCrcFrame(out, bytes) }
+            runCatching { writeCrcFrame(accOut, bytes) }
         }
     }
 
     override fun broadcast(message: PeerMessage) {
         val bytes = WireCodec.encode(message)
-        val outs = peerOutputs.values.distinct()
-        ioExecutor.execute {
-            for (out in outs) {
-                runCatching { writeCrcFrame(out, bytes) }
+        for (session in tcpSessions.values) {
+            ioExecutor.execute { sendEncryptedFrame(session, bytes) }
+        }
+        val accOuts = accessoryOutputs.values.distinct()
+        if (accOuts.isNotEmpty()) {
+            ioExecutor.execute {
+                for (out in accOuts) {
+                    runCatching { writeCrcFrame(out, bytes) }
+                }
             }
         }
     }
@@ -301,7 +443,7 @@ class UsbDirectTransport(
         connectionListener = listener
     }
 
-    override fun connectedPeerIds(): Set<String> = peerOutputs.keys.toSet()
+    override fun connectedPeerIds(): Set<String> = tcpSessions.keys + accessoryOutputs.keys
 
     fun stop() {
         running = false
@@ -309,8 +451,8 @@ class UsbDirectTransport(
         serverSocket = null
         runCatching { accessoryFd?.close() }
         accessoryFd = null
-        peerSockets.values.forEach { runCatching { it.close() } }
-        peerSockets.clear()
-        peerOutputs.clear()
+        tcpSessions.values.forEach { runCatching { it.socket.close() } }
+        tcpSessions.clear()
+        accessoryOutputs.clear()
     }
 }

@@ -89,8 +89,12 @@ object FreeForAllEngine {
         val endgameRackPenalties: Map<Int, Int> = emptyMap()
     ) {
         fun humanSeatIndex(): Int = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
+        fun seatIndexForPlayer(playerId: String?): Int =
+            seats.firstOrNull { !playerId.isNullOrBlank() && it.playerId == playerId }?.seatIndex ?: humanSeatIndex()
         fun humanRack(): List<Tile> = racks[humanSeatIndex()].orEmpty()
+        fun rackForSeat(seatIndex: Int): List<Tile> = racks[seatIndex].orEmpty()
         fun botCount(): Int = seats.count { it.kind == PlayerKind.AI }
+        fun isMultiHuman(): Boolean = seats.count { it.kind == PlayerKind.HUMAN } > 1
         fun totalCombinedScore(): Int = scores.values.sum()
     }
 
@@ -319,6 +323,105 @@ object FreeForAllEngine {
         )
     }
 
+    /**
+     * Starts a **Real-Time Multiplayer (Human vs Human)** Free-for-All session for 2–4 humans
+     * sharing one live board with zero turns.
+     */
+    fun startMultiplayerSession(
+        sessionId: String,
+        baseRuleset: Ruleset,
+        humanPlayers: List<Pair<String, String>>,
+        growingBoard: Boolean = false,
+        boardSizeOverride: Int? = null,
+        rng: Random = Random.Default
+    ): FreeForAllSession {
+        val normalizedPlayers = humanPlayers
+            .take(4)
+            .mapIndexed { idx, (uid, name) ->
+                val cleanUid = uid.trim().ifEmpty { "ffa-human-$idx" }
+                val cleanName = name.trim().ifEmpty { "Player ${idx + 1}" }
+                cleanUid to cleanName
+            }
+            .ifEmpty { listOf("ffa-human-0" to "Player 1", "ffa-human-1" to "Player 2") }
+
+        val seats = normalizedPlayers.mapIndexed { idx, (uid, name) ->
+            PlayerSeat(
+                seatIndex = idx,
+                playerId = uid,
+                displayName = name,
+                kind = PlayerKind.HUMAN
+            )
+        }
+
+        val targetW = when {
+            growingBoard -> GrowingBoardEngine.INITIAL_BOARD_SIZE
+            boardSizeOverride != null -> boardSizeOverride.coerceIn(7, 21)
+            else -> baseRuleset.boardWidth
+        }
+        val targetH = when {
+            growingBoard -> GrowingBoardEngine.INITIAL_BOARD_SIZE
+            boardSizeOverride != null -> boardSizeOverride.coerceIn(7, 21)
+            else -> baseRuleset.boardHeight
+        }
+
+        val cleanRuleset = baseRuleset.copy(
+            id = if (growingBoard) "ffa_mp_growing" else "ffa_mp_${targetW}x${targetH}",
+            boardWidth = targetW,
+            boardHeight = targetH,
+            topology = if (growingBoard) BoardTopology() else baseRuleset.topology,
+            allowStealBlank = true,
+            minBagSizeForSwap = 1,
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+        )
+
+        val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)
+        val langScale = GrowingBoardEngine.languageThresholdMultiplier(dist)
+
+        val initialBoard: Board
+        val remainingBag: MutableList<Tile>
+        val nextId: Int
+        if (growingBoard) {
+            initialBoard = GrowingBoardEngine.createInitialFiveByFiveBoard()
+            val startCount = GrowingBoardEngine.STAGES.first().bagTilesAdded +
+                (seats.size - 1) * (cleanRuleset.rackSize + 5)
+            val generated = generateGrowingBagBatch(dist, startCount, startTileId = 1, rng = rng)
+            remainingBag = generated.first.toMutableList()
+            nextId = generated.second
+        } else {
+            initialBoard = MatchEngine.createBoard(cleanRuleset)
+            val expanded = dist.expandToBagTiles().mapIndexed { idx, t -> t.copy(id = idx + 1) }
+            remainingBag = expanded.shuffled(rng).toMutableList()
+            nextId = expanded.size + 1
+        }
+
+        val racks = LinkedHashMap<Int, List<Tile>>()
+        for (seat in seats) {
+            racks[seat.seatIndex] = drawFromBag(remainingBag, cleanRuleset.rackSize)
+        }
+        val scores = seats.associate { it.seatIndex to 0 }
+
+        return FreeForAllSession(
+            sessionId = sessionId,
+            ruleset = cleanRuleset,
+            growingBoard = growingBoard,
+            growingStageIndex = 0,
+            board = initialBoard,
+            seats = seats,
+            racks = racks,
+            scores = scores,
+            tileBag = remainingBag.toList(),
+            nextTileId = nextId,
+            turnHistory = emptyList(),
+            boardVersion = 0,
+            elapsedMillis = 0L,
+            botStates = emptyMap(),
+            recentEvents = emptyList(),
+            isFinished = false,
+            peakBoardSize = initialBoard.width,
+            languageThresholdScale = langScale
+        )
+    }
+
     /** Synthesizes a [MatchState] centered on [seatIndex] for [MatchEngine] / [AiPlayerEngine]. */
     fun asSyntheticMatchState(session: FreeForAllSession, seatIndex: Int): MatchState {
         return MatchState(
@@ -341,9 +444,10 @@ object FreeForAllEngine {
         )
     }
 
-    /** Previews a human play at any time (no turn check!). */
-    fun previewHumanPlay(
+    /** Previews a play for any [seatIndex] at any time (no turn check!). */
+    fun previewPlayForSeat(
         session: FreeForAllSession,
+        seatIndex: Int,
         placements: List<TilePlacementInput>,
         lexicon: CompositeLexicon,
         blankExchanges: List<BlankExchange> = emptyList()
@@ -354,13 +458,46 @@ object FreeForAllEngine {
                 code = MatchEngine.InvalidMoveCode.MATCH_NOT_IN_PROGRESS
             )
         }
-        val seatIndex = session.humanSeatIndex()
         val synthetic = asSyntheticMatchState(session, seatIndex)
         return MatchEngine.previewPlay(
             synthetic,
             seatIndex,
             TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             lexicon
+        )
+    }
+
+    /** Previews a human play at any time (no turn check!). */
+    fun previewHumanPlay(
+        session: FreeForAllSession,
+        placements: List<TilePlacementInput>,
+        lexicon: CompositeLexicon,
+        blankExchanges: List<BlankExchange> = emptyList()
+    ): MatchEngine.MovePreviewResult = previewPlayForSeat(
+        session = session,
+        seatIndex = session.humanSeatIndex(),
+        placements = placements,
+        lexicon = lexicon,
+        blankExchanges = blankExchanges
+    )
+
+    /** Immediately commits a word play for [seatIndex] with zero turn waiting. */
+    fun applyPlayForSeat(
+        session: FreeForAllSession,
+        seatIndex: Int,
+        placements: List<TilePlacementInput>,
+        lexicon: CompositeLexicon,
+        blankExchanges: List<BlankExchange> = emptyList(),
+        rng: Random = Random.Default
+    ): TickResult? {
+        if (session.isFinished || placements.isEmpty()) return null
+        return commitWordPlay(
+            session = session,
+            seatIndex = seatIndex,
+            placements = placements,
+            blankExchanges = blankExchanges,
+            lexicon = lexicon,
+            rng = rng
         )
     }
 
@@ -374,17 +511,24 @@ object FreeForAllEngine {
         lexicon: CompositeLexicon,
         blankExchanges: List<BlankExchange> = emptyList(),
         rng: Random = Random.Default
-    ): TickResult? {
-        if (session.isFinished || placements.isEmpty()) return null
-        val seatIndex = session.humanSeatIndex()
-        return commitWordPlay(
-            session = session,
-            seatIndex = seatIndex,
-            placements = placements,
-            blankExchanges = blankExchanges,
-            lexicon = lexicon,
-            rng = rng
-        )
+    ): TickResult? = applyPlayForSeat(
+        session = session,
+        seatIndex = session.humanSeatIndex(),
+        placements = placements,
+        lexicon = lexicon,
+        blankExchanges = blankExchanges,
+        rng = rng
+    )
+
+    /** Immediately swaps tiles for [seatIndex] while the bag has tiles. */
+    fun applySwapForSeat(
+        session: FreeForAllSession,
+        seatIndex: Int,
+        tileIds: List<Int>,
+        rng: Random = Random.Default
+    ): FreeForAllSession? {
+        if (session.isFinished || tileIds.isEmpty()) return null
+        return commitSwap(session, seatIndex, tileIds, rng)
     }
 
     /** Immediately swaps tiles for the human player at any moment while the bag has tiles. */
@@ -392,10 +536,7 @@ object FreeForAllEngine {
         session: FreeForAllSession,
         tileIds: List<Int>,
         rng: Random = Random.Default
-    ): FreeForAllSession? {
-        if (session.isFinished || tileIds.isEmpty()) return null
-        return commitSwap(session, session.humanSeatIndex(), tileIds, rng)
-    }
+    ): FreeForAllSession? = applySwapForSeat(session, session.humanSeatIndex(), tileIds, rng)
 
     /**
      * Advances the real-time simulation by [deltaMs] milliseconds:
@@ -979,6 +1120,7 @@ object FreeForAllEngine {
             racks = session.racks + (seatIndex to newRack),
             tileBag = bagMutable.toList(),
             turnHistory = session.turnHistory + record,
+            boardVersion = session.boardVersion + 1,
             recentEvents = events
         )
     }
@@ -994,6 +1136,7 @@ object FreeForAllEngine {
         return session.copy(
             scores = finalScores,
             endgameRackPenalties = penalties,
+            boardVersion = session.boardVersion + 1,
             isFinished = true,
             endReason = reason
         )

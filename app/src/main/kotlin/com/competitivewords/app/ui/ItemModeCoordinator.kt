@@ -70,7 +70,8 @@ internal class ItemModeCoordinator(
             botCount = botCount,
             aiTier = aiTier,
             boardSize = boardSize,
-            unlockedPool = progress.unlockedItems()
+            unlockedPool = progress.unlockedItems(),
+            playerItemUsageCounts = progress.itemUsageCounts
         )
         return StepOutcome(session = session)
     }
@@ -134,12 +135,21 @@ internal class ItemModeCoordinator(
             blankExchanges = blankExchanges
         ) ?: return null
         val scoreDelta = ((next.scores[humanSeat] ?: prevScore) - prevScore).coerceAtLeast(0)
+        val lastRecord = next.turnHistory.lastOrNull()
+        val bestWordScoreObserved = lastRecord?.scoreDelta ?: scoreDelta
+        val longestWordLengthObserved = lastRecord?.formedWords?.maxOfOrNull { it.word.length } ?: 0
+        val itemDropsClaimedDelta = (session.itemDropCoords.size - next.itemDropCoords.size).coerceAtLeast(0)
+        val stackedTilesPlayedDelta = (next.stackedCoords.size - session.stackedCoords.size).coerceAtLeast(0)
         return recordActivityAndFinalize(
             session = next,
             currentProgress = currentProgress,
             wordsDelta = 1,
             pointsDelta = scoreDelta,
-            itemsUsedDelta = 0
+            itemsUsedDelta = 0,
+            bestWordScoreObserved = bestWordScoreObserved,
+            longestWordLengthObserved = longestWordLengthObserved,
+            itemDropsClaimedDelta = itemDropsClaimedDelta,
+            stackedTilesPlayedDelta = stackedTilesPlayedDelta
         )
     }
 
@@ -177,9 +187,11 @@ internal class ItemModeCoordinator(
         currentProgress: ItemUnlockProgress
     ): StepOutcome? {
         if (session.isFinished) return null
+        val humanSeat = session.humanSeatIndex()
+        val usedType = session.heldItems(humanSeat).firstOrNull { it.instanceId == instanceId }?.type
         val next = ItemModeEngine.useItem(
             session = session,
-            seatIndex = session.humanSeatIndex(),
+            seatIndex = humanSeat,
             itemInstanceId = instanceId,
             target = target
         ) ?: return null
@@ -188,7 +200,8 @@ internal class ItemModeCoordinator(
             currentProgress = currentProgress,
             wordsDelta = 0,
             pointsDelta = 0,
-            itemsUsedDelta = 1
+            itemsUsedDelta = 1,
+            usedItemType = usedType
         )
     }
 
@@ -256,7 +269,7 @@ internal class ItemModeCoordinator(
                 val occ = next.board.tileAt(d.coord) != null
                 if (!occ) {
                     true
-                } else if (overwriteAllowed && !usedStack) {
+                } else if (overwriteAllowed && !usedStack && d.coord !in next.stackedCoords && d.coord !in next.cagedCoords) {
                     usedStack = true
                     true
                 } else {
@@ -326,7 +339,12 @@ internal class ItemModeCoordinator(
         currentProgress: ItemUnlockProgress,
         wordsDelta: Int,
         pointsDelta: Int,
-        itemsUsedDelta: Int
+        itemsUsedDelta: Int,
+        bestWordScoreObserved: Int = 0,
+        longestWordLengthObserved: Int = 0,
+        itemDropsClaimedDelta: Int = 0,
+        stackedTilesPlayedDelta: Int = 0,
+        usedItemType: ItemType? = null
     ): StepOutcome {
         val matchesPlayedDelta = if (session.isFinished) 1 else 0
         val humanSeat = session.humanSeatIndex()
@@ -335,7 +353,9 @@ internal class ItemModeCoordinator(
         val humanWon = session.isFinished && humanScore >= topScore && humanScore > 0
         val matchesWonDelta = if (humanWon) 1 else 0
 
-        val hasDelta = wordsDelta > 0 || pointsDelta > 0 || itemsUsedDelta > 0 || matchesPlayedDelta > 0
+        val hasDelta = wordsDelta > 0 || pointsDelta > 0 || itemsUsedDelta > 0 || matchesPlayedDelta > 0 ||
+            bestWordScoreObserved > 0 || longestWordLengthObserved > 0 ||
+            itemDropsClaimedDelta > 0 || stackedTilesPlayedDelta > 0 || usedItemType != null
         var updatedProgress: ItemUnlockProgress? = null
         var newlyUnlocked: List<ItemType> = emptyList()
         var finalSession = session
@@ -346,15 +366,20 @@ internal class ItemModeCoordinator(
                 matchesWonDelta = matchesWonDelta,
                 pointsDelta = pointsDelta,
                 wordsDelta = wordsDelta,
-                itemsUsedDelta = itemsUsedDelta
+                itemsUsedDelta = itemsUsedDelta,
+                bestWordScoreObserved = bestWordScoreObserved,
+                longestWordLengthObserved = longestWordLengthObserved,
+                itemDropsClaimedDelta = itemDropsClaimedDelta,
+                stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+                usedItemType = usedItemType
             )
             storage.saveItemUnlockProgress(nextProg)
             updatedProgress = nextProg
             newlyUnlocked = unlocked
-            if (unlocked.isNotEmpty()) {
-                // Immediately expand the active match's item drop pool with newly unlocked items!
-                finalSession = session.copy(availablePool = nextProg.unlockedItems())
-            }
+            finalSession = session.copy(
+                availablePool = if (unlocked.isNotEmpty()) nextProg.unlockedItems() else session.availablePool,
+                playerItemUsageCounts = nextProg.itemUsageCounts
+            )
         }
 
         if (!finalSession.isFinished) {

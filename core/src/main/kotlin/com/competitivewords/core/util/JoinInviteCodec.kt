@@ -177,14 +177,14 @@ object JoinInviteCodec {
         val inflater = Inflater(true)
         return try {
             inflater.setInput(input)
-            val out = ByteArrayOutputStream(input.size * 2)
+            val out = ByteArrayOutputStream(minOf(maxOf(input.size * 2, 128), 64 * 1024))
             val buf = ByteArray(512)
             var total = 0
             while (!inflater.finished()) {
                 val n = inflater.inflate(buf)
                 if (n <= 0) {
                     if (inflater.needsInput() || inflater.needsDictionary()) break
-                    continue
+                    break
                 }
                 total += n
                 require(total <= 64 * 1024) { "Join invite exceeds size limit" }

@@ -56,6 +56,21 @@ object MentalPokerGroup {
         }
     }
 
+    fun requireValidGroupElement(element: BigInteger) {
+        require(element >= BigInteger.TWO && element < P.subtract(BigInteger.ONE)) {
+            "Mental Poker group element out of range"
+        }
+        require(element.modPow(Q, P) == BigInteger.ONE) {
+            "Mental Poker element is not in prime-order subgroup QR_p"
+        }
+    }
+
+    fun requireValidExponent(exponent: BigInteger) {
+        require(exponent >= BigInteger.ONE && exponent < Q) {
+            "Mental Poker exponent out of range"
+        }
+    }
+
     fun encrypt(element: BigInteger, exponent: BigInteger): BigInteger = element.modPow(exponent, P)
 
     fun invertExponent(exponent: BigInteger): BigInteger = exponent.modInverse(Q)
@@ -84,6 +99,8 @@ class MentalPokerPeer(
      * Step 1 (Joint Shuffle): encrypts every element with a fresh secret deck exponent and shuffles uniformly.
      */
     fun shuffleAndEncryptDeck(deck: List<BigInteger>): List<BigInteger> {
+        require(deck.size == totalTiles) { "Deck size mismatch: expected $totalTiles, got ${deck.size}" }
+        for (elem in deck) MentalPokerGroup.requireValidGroupElement(elem)
         val d = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = d
         val encrypted = deck.map { MentalPokerGroup.encrypt(it, d) }.toMutableList()
@@ -102,6 +119,8 @@ class MentalPokerPeer(
      * independent fresh per-slot exponents to each slot index.
      */
     fun applyPerSlotKeys(deck: List<BigInteger>, slotIndices: List<Int> = deck.indices.toList()): List<BigInteger> {
+        require(deck.size == slotIndices.size) { "Deck and slotIndices size mismatch" }
+        for (ciphertext in deck) MentalPokerGroup.requireValidGroupElement(ciphertext)
         val d = requireNotNull(activeDeckExponent) { "Must call shuffleAndEncryptDeck before applyPerSlotKeys" }
         val dInv = MentalPokerGroup.invertExponent(d)
         activeDeckExponent = null
@@ -138,9 +157,11 @@ class MentalPokerPeer(
         lockedCiphertext: BigInteger,
         otherPeersKeys: Collection<BigInteger>
     ): Int {
+        MentalPokerGroup.requireValidGroupElement(lockedCiphertext)
         val ownInv = releaseDecryptionKeyForSlot(slotId)
         var combinedInv = ownInv
         for (k in otherPeersKeys) {
+            MentalPokerGroup.requireValidExponent(k)
             combinedInv = combinedInv.multiply(k).mod(MentalPokerGroup.Q)
         }
         val plaintextElement = MentalPokerGroup.encrypt(lockedCiphertext, combinedInv)
@@ -160,8 +181,10 @@ class MentalPokerPeer(
         claimedTileId: Int
     ): Boolean {
         val expected = tileIdToElement[claimedTileId] ?: return false
+        if (runCatching { MentalPokerGroup.requireValidGroupElement(lockedCiphertext) }.isFailure) return false
         var combinedInv = BigInteger.ONE
         for (k in allPeersRevealedKeys) {
+            if (runCatching { MentalPokerGroup.requireValidExponent(k) }.isFailure) return false
             combinedInv = combinedInv.multiply(k).mod(MentalPokerGroup.Q)
         }
         val recovered = MentalPokerGroup.encrypt(lockedCiphertext, combinedInv)
@@ -176,6 +199,7 @@ class MentalPokerPeer(
      * shuffleAndEncryptDeck + applyPerSlotKeys round on the resulting pool.
      */
     fun remaskSlotsToFreshDeckKey(slotCiphertexts: List<Pair<Int, BigInteger>>): List<BigInteger> {
+        for ((_, ciphertext) in slotCiphertexts) MentalPokerGroup.requireValidGroupElement(ciphertext)
         val dNew = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = dNew
         return slotCiphertexts.map { (slotId, ciphertext) ->
@@ -194,6 +218,7 @@ class MentalPokerPeer(
      * and Fisher-Yates shuffles the re-masked pool so no peer can track returned Tiles.
      */
     fun shuffleRemaskedDeck(deck: List<BigInteger>): List<BigInteger> {
+        for (elem in deck) MentalPokerGroup.requireValidGroupElement(elem)
         val prevD = requireNotNull(activeDeckExponent) { "Must call remaskSlotsToFreshDeckKey before shuffleRemaskedDeck" }
         val extra = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = prevD.multiply(extra).mod(MentalPokerGroup.Q)

@@ -15,6 +15,7 @@ import com.competitivewords.app.firebase.CloudTurnCheckScheduler
 import com.competitivewords.app.firebase.CloudTurnNotificationManager
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
+import com.competitivewords.app.firebase.FreeForAllSessionCodec
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomReactionEvent
@@ -166,6 +167,11 @@ data class AppUiState(
     val freeForAllBusy: Boolean = false,
     val freeForAllPaused: Boolean = false,
     val freeForAllCollisionSeq: Int = 0,
+    val ffaOnlineRoom: MultiplayerRoomDoc? = null,
+    val ffaOpenRooms: List<MultiplayerRoomDoc> = emptyList(),
+    val ffaOnlineStatus: String? = null,
+    val ffaOnlineBusy: Boolean = false,
+    val ffaSameRoom: FfaSameRoomState = FfaSameRoomState(),
     val itemModeSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession? = null,
     val itemModeDrafts: List<DraftPlacement> = emptyList(),
     val itemModeBlankExchanges: List<BlankExchange> = emptyList(),
@@ -173,6 +179,7 @@ data class AppUiState(
     val itemModeBusy: Boolean = false,
     val itemModeProgress: com.competitivewords.core.engine.ItemUnlockProgress = com.competitivewords.core.engine.ItemUnlockProgress(),
     val itemModeNewlyUnlocked: List<com.competitivewords.core.engine.ItemType> = emptyList(),
+    val itemModePendingItemSplash: com.competitivewords.core.engine.ItemModeEngine.ItemEvent? = null,
     val pinnedRulesetIds: Set<String> = emptySet(),
     val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
     val dailyPuzzleLoading: Boolean = false,
@@ -233,6 +240,56 @@ class AppViewModel(
     private val freeForAllCoordinator = FreeForAllCoordinator(storage, lexiconRepo)
     private val ffaStateLock = Any()
     private val ffaTickRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var ffaOpenRoomsJob: Job? = null
+    private var ffaRoomDocJob: Job? = null
+    private var ffaSnapshotJob: Job? = null
+    private var ffaSavedFinishedSessionId: String? = null
+    private var ffaGuestPendingRequestId: String? = null
+    private var ffaGuestTimeoutJob: Job? = null
+    private var ffaSameRoomInitialized: Boolean = false
+    private val ffaSameRoomCoordinator: FfaSameRoomCoordinator by lazy {
+        ffaSameRoomInitialized = true
+        FfaSameRoomCoordinator(
+            application = application,
+            localPeerIdProvider = { _uiState.value.profile.publicKeyHex },
+            localPrivateKeyProvider = { _uiState.value.profile.privateKeyHex },
+            displayNameProvider = { _uiState.value.profile.displayName },
+            activeRulesetProvider = { _uiState.value.activeRuleset },
+            activeLangCodeProvider = { activeLangCode() },
+            boardThemeNameProvider = { _uiState.value.accessibilitySettings.boardTheme.name },
+            tileThemeNameProvider = { _uiState.value.accessibilitySettings.tileTheme.name },
+            activeLexiconProvider = {
+                val ruleset = _uiState.value.freeForAllSession?.ruleset ?: _uiState.value.activeRuleset
+                activeLexicon ?: soloModesCoordinator.buildCompositeLexicon(
+                    ruleset = ruleset,
+                    overrides = WordOverrideList("ffa-sameroom", "Free-for-All"),
+                    installedLexicons = _uiState.value.installedLexicons
+                )
+            },
+            currentSessionProvider = { _uiState.value.freeForAllSession },
+            stopClassicWebHost = {
+                if (_uiState.value.webHostRunning) stopLocalWebHost()
+            },
+            onStateChanged = { next ->
+                _uiState.value = _uiState.value.copy(ffaSameRoom = next)
+            },
+            onIncomingSession = { decoded ->
+                applyIncomingSameRoomFfaSession(decoded)
+            },
+            onHostActionRequest = { fromPeerId, req ->
+                handleSameRoomHostActionRequest(fromPeerId, req)
+            },
+            onGuestActionResponse = { resp ->
+                handleSameRoomGuestActionResponse(resp)
+            },
+            onBrowserPlay = { seatIdx, placements ->
+                handleSameRoomBrowserPlay(seatIdx, placements)
+            },
+            onBrowserSwap = { seatIdx, tileIds ->
+                handleSameRoomBrowserSwap(seatIdx, tileIds)
+            }
+        )
+    }
     private val itemModeCoordinator = ItemModeCoordinator(storage, lexiconRepo)
     private val itemStateLock = Any()
     private val itemFrenzyTickRunning = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1219,6 +1276,7 @@ class AppViewModel(
             context = getApplication(),
             localPeerId = profile.publicKeyHex,
             displayName = profile.displayName,
+            localPrivateKeyHex = profile.privateKeyHex,
             onStatusUpdate = { msg ->
                 _uiState.value = _uiState.value.copy(usbDirectStatus = msg, statusMessage = msg)
             }
@@ -1245,6 +1303,7 @@ class AppViewModel(
             context = getApplication(),
             localPeerId = profile.publicKeyHex,
             displayName = profile.displayName,
+            localPrivateKeyHex = profile.privateKeyHex,
             onStatusUpdate = { msg ->
                 _uiState.value = _uiState.value.copy(usbDirectStatus = msg, statusMessage = msg)
             }
@@ -4341,7 +4400,465 @@ class AppViewModel(
         }
     }
 
-    // ---- Free-for-All Mode (Real-Time, No Turns) ----
+    // ---- Free-for-All Mode (Real-Time, No Turns — vs Bots & Real-Time Online Humans) ----
+
+    private fun localFfaSeatIndex(
+        session: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession
+    ): Int {
+        val state = _uiState.value
+        val id = when {
+            state.ffaOnlineRoom != null -> state.authenticatedUid.ifBlank { null }
+            state.ffaSameRoom.isActive -> state.profile.publicKeyHex.ifBlank { null }
+            else -> state.authenticatedUid.ifBlank { null }
+        }
+        return session.seatIndexForPlayer(id)
+    }
+
+    // ---- Same-Room Real-Time Free-for-All Controls (LAN Wi-Fi, Local Web Host, Nearby Offline, USB Direct) ----
+
+    fun selectFfaSameRoomTransport(transport: FfaSameRoomTransport) {
+        ffaSameRoomCoordinator.selectTransport(transport)
+    }
+
+    fun setFfaWebHostRequirePin(requirePin: Boolean) {
+        ffaSameRoomCoordinator.setWebHostRequirePin(requirePin)
+    }
+
+    fun regenerateFfaWebHostPin() {
+        ffaSameRoomCoordinator.regenerateWebHostPin()
+    }
+
+    fun startFfaLanHost(maxPlayers: Int, growingBoard: Boolean, boardSizeOverride: Int?) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startLanHost(maxPlayers, growingBoard, boardSizeOverride)
+    }
+
+    fun startFfaLanDiscovery() {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startLanDiscovery()
+    }
+
+    fun connectFfaLanHost(host: String, port: Int) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.connectToLanHost(host, port)
+    }
+
+    fun startFfaLocalWebHost(maxPlayers: Int, growingBoard: Boolean, boardSizeOverride: Int?) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startLocalWebHost(maxPlayers, growingBoard, boardSizeOverride)
+    }
+
+    fun startFfaNearbyHost(maxPlayers: Int, growingBoard: Boolean, boardSizeOverride: Int?) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startNearbyHost(maxPlayers, growingBoard, boardSizeOverride)
+    }
+
+    fun startFfaNearbyDiscovery() {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startNearbyDiscovery()
+    }
+
+    fun joinFfaNearbyEndpoint(endpointId: String) {
+        ffaSameRoomCoordinator.joinNearbyEndpoint(endpointId)
+    }
+
+    fun startFfaUsbHost(maxPlayers: Int, growingBoard: Boolean, boardSizeOverride: Int?) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.startUsbHost(maxPlayers, growingBoard, boardSizeOverride)
+    }
+
+    fun connectFfaUsbHost(hostIp: String, port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
+        detachOnlineFfaListeners()
+        _uiState.value = _uiState.value.copy(ffaOnlineRoom = null, ffaOnlineStatus = null)
+        ffaSameRoomCoordinator.connectUsbHost(hostIp, port)
+    }
+
+    fun leaveFfaSameRoom() {
+        ffaGuestTimeoutJob?.cancel()
+        ffaGuestTimeoutJob = null
+        ffaGuestPendingRequestId = null
+        if (ffaSameRoomInitialized) {
+            ffaSameRoomCoordinator.stopAll(preserveTransport = true)
+        }
+        synchronized(ffaStateLock) {
+            _uiState.value = _uiState.value.copy(
+                freeForAllSession = null,
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null,
+                freeForAllBusy = false,
+                freeForAllPaused = false,
+                ffaOnlineStatus = null
+            )
+        }
+    }
+
+    fun startFfaSameRoomMatch() {
+        val sr = _uiState.value.ffaSameRoom
+        if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.freeForAllBusy) return
+        val baseRuleset = _uiState.value.activeRuleset
+        val humanPlayers = sr.players.map { it.playerId to it.displayName }
+        _uiState.value = _uiState.value.copy(freeForAllBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch(Dispatchers.Default) {
+            val session = freeForAllCoordinator.startMultiplayerSession(
+                baseRuleset = baseRuleset,
+                humanPlayers = humanPlayers,
+                growingBoard = sr.growingBoard,
+                boardSizeOverride = if (sr.growingBoard) null else sr.boardSizeOverride
+            )
+            synchronized(ffaStateLock) {
+                ffaSavedFinishedSessionId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = session,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    freeForAllBusy = false,
+                    freeForAllPaused = false
+                )
+            }
+            ffaSameRoomCoordinator.broadcastSession(session)
+        }
+    }
+
+    fun rematchFfaSameRoom() {
+        val sr = _uiState.value.ffaSameRoom
+        if (!sr.isActive || !sr.isHost || sr.players.size < 2) return
+        startFfaSameRoomMatch()
+    }
+
+    private fun applyIncomingSameRoomFfaSession(
+        decoded: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession
+    ) {
+        synchronized(ffaStateLock) {
+            val state = _uiState.value
+            val current = state.freeForAllSession
+            val isNewMatch = current == null || current.sessionId != decoded.sessionId
+            if (!isNewMatch && decoded.boardVersion < current!!.boardVersion) {
+                return
+            }
+            val seatIdx = localFfaSeatIndex(decoded)
+            val update = if (isNewMatch) {
+                FreeForAllCoordinator.TickDraftUpdate(emptyList(), emptyList(), null)
+            } else {
+                freeForAllCoordinator.reconcileDraftsAfterRemoteUpdate(
+                    prevSession = current,
+                    nextSession = decoded,
+                    seatIndex = seatIdx,
+                    currentDrafts = state.freeForAllDrafts,
+                    currentBlankExchanges = state.freeForAllBlankExchanges
+                )
+            }
+            val nextCollisionSeq = if (update.collidedDraftCount > 0) {
+                state.freeForAllCollisionSeq + 1
+            } else {
+                state.freeForAllCollisionSeq
+            }
+            val updatedHistory = if (decoded.isFinished && ffaSavedFinishedSessionId != decoded.sessionId) {
+                ffaSavedFinishedSessionId = decoded.sessionId
+                freeForAllCoordinator.saveFinishedSession(decoded)
+            } else {
+                state.matchHistory
+            }
+            _uiState.value = state.copy(
+                freeForAllSession = decoded,
+                freeForAllDrafts = update.drafts,
+                freeForAllBlankExchanges = update.blankExchanges,
+                freeForAllPreview = update.preview,
+                freeForAllCollisionSeq = nextCollisionSeq,
+                freeForAllPaused = false,
+                matchHistory = updatedHistory
+            )
+        }
+    }
+
+    private fun handleSameRoomHostActionRequest(
+        fromPeerId: String,
+        req: com.competitivewords.core.protocol.PeerMessage.FfaActionRequest
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            var broadcastNext: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+            var response: com.competitivewords.core.protocol.PeerMessage.FfaActionResponse
+            var latestForResync: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+
+            synchronized(ffaStateLock) {
+                val state = _uiState.value
+                val latest = state.freeForAllSession
+                if (latest == null || latest.sessionId != req.sessionId || latest.isFinished) {
+                    latestForResync = latest
+                    response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                        sessionId = req.sessionId,
+                        requestId = req.requestId,
+                        accepted = false,
+                        errorMessage = "Match is not active.",
+                        boardVersion = latest?.boardVersion ?: 0
+                    )
+                } else {
+                    val seat = latest.seats.firstOrNull { it.playerId == fromPeerId }
+                    if (seat == null) {
+                        response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                            sessionId = req.sessionId,
+                            requestId = req.requestId,
+                            accepted = false,
+                            errorMessage = "Unknown player seat.",
+                            boardVersion = latest.boardVersion
+                        )
+                    } else if (
+                        req.placements.size > 32 ||
+                        req.blankExchanges.size > 8 ||
+                        req.swapTileIds.size > 32
+                    ) {
+                        response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                            sessionId = req.sessionId,
+                            requestId = req.requestId,
+                            accepted = false,
+                            errorMessage = "Action request exceeds size limits.",
+                            boardVersion = latest.boardVersion
+                        )
+                    } else {
+                        when (req.actionKind) {
+                            "PLAY" -> {
+                                val ringShift = ((latest.board.width - req.expectedBoardWidth) / 2).coerceAtLeast(0)
+                                val rackById = latest.rackForSeat(seat.seatIndex).associateBy { it.id }
+                                val drafts = req.placements.mapNotNull { p ->
+                                    val tile = rackById[p.tileId] ?: return@mapNotNull null
+                                    val coord = if (ringShift > 0) Coord(p.coord.x + ringShift, p.coord.y + ringShift) else p.coord
+                                    DraftPlacement(coord, tile, p.assignedBlankSymbol)
+                                }
+                                val exchanges = if (ringShift > 0) {
+                                    req.blankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + ringShift, it.boardCoord.y + ringShift)) }
+                                } else {
+                                    req.blankExchanges
+                                }
+                                val next = if (drafts.size == req.placements.size && drafts.isNotEmpty()) {
+                                    freeForAllCoordinator.applyPlayForTransaction(latest, seat.seatIndex, drafts, exchanges)
+                                } else {
+                                    null
+                                }
+                                if (next == null) {
+                                    latestForResync = latest
+                                    response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                        sessionId = req.sessionId,
+                                        requestId = req.requestId,
+                                        accepted = false,
+                                        collision = true,
+                                        errorMessage = "Spot taken or move no longer valid.",
+                                        boardVersion = latest.boardVersion
+                                    )
+                                } else {
+                                    applyRemoteCommitToHostStateLocked(latest, next)
+                                    broadcastNext = next
+                                    response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                        sessionId = req.sessionId,
+                                        requestId = req.requestId,
+                                        accepted = true,
+                                        boardVersion = next.boardVersion
+                                    )
+                                }
+                            }
+                            "SWAP" -> {
+                                val next = freeForAllCoordinator.applySwapForTransaction(latest, seat.seatIndex, req.swapTileIds)
+                                if (next == null) {
+                                    latestForResync = latest
+                                    response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                        sessionId = req.sessionId,
+                                        requestId = req.requestId,
+                                        accepted = false,
+                                        errorMessage = "Could not swap those tiles.",
+                                        boardVersion = latest.boardVersion
+                                    )
+                                } else {
+                                    applyRemoteCommitToHostStateLocked(latest, next)
+                                    broadcastNext = next
+                                    response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                        sessionId = req.sessionId,
+                                        requestId = req.requestId,
+                                        accepted = true,
+                                        boardVersion = next.boardVersion
+                                    )
+                                }
+                            }
+                            "FINISH" -> {
+                                val ended = com.competitivewords.core.engine.FreeForAllEngine.finishSession(
+                                    latest,
+                                    "Match ended by ${seat.displayName}"
+                                )
+                                applyRemoteCommitToHostStateLocked(latest, ended)
+                                broadcastNext = ended
+                                response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                    sessionId = req.sessionId,
+                                    requestId = req.requestId,
+                                    accepted = true,
+                                    boardVersion = ended.boardVersion
+                                )
+                            }
+                            else -> {
+                                response = com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                                    sessionId = req.sessionId,
+                                    requestId = req.requestId,
+                                    accepted = false,
+                                    errorMessage = "Unsupported action.",
+                                    boardVersion = latest.boardVersion
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            ffaSameRoomCoordinator.sendActionResponseToPeer(fromPeerId, response)
+            if (broadcastNext != null) {
+                ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+            } else if (latestForResync != null) {
+                ffaSameRoomCoordinator.sendSnapshotToPeer(fromPeerId, latestForResync!!)
+            }
+        }
+    }
+
+    private fun handleSameRoomGuestActionResponse(
+        resp: com.competitivewords.core.protocol.PeerMessage.FfaActionResponse
+    ) {
+        if (ffaGuestPendingRequestId != resp.requestId) return
+        ffaGuestPendingRequestId = null
+        ffaGuestTimeoutJob?.cancel()
+        ffaGuestTimeoutJob = null
+        synchronized(ffaStateLock) {
+            val state = _uiState.value
+            if (resp.accepted) {
+                if (sfxEnabled()) GameSoundEffects.playWordScored(false)
+                _uiState.value = state.copy(
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    freeForAllBusy = false,
+                    ffaOnlineStatus = null
+                )
+            } else {
+                _uiState.value = state.copy(
+                    freeForAllBusy = false,
+                    freeForAllCollisionSeq = if (resp.collision) state.freeForAllCollisionSeq + 1 else state.freeForAllCollisionSeq,
+                    ffaOnlineStatus = if (resp.collision) null else resp.errorMessage
+                )
+            }
+        }
+    }
+
+    private fun handleSameRoomBrowserPlay(
+        seatIndex: Int,
+        placements: List<TilePlacementInput>
+    ): com.competitivewords.app.network.WebActionResult {
+        var broadcastNext: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+        val result: com.competitivewords.app.network.WebActionResult = synchronized(ffaStateLock) {
+            val latest = _uiState.value.freeForAllSession
+                ?: return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "No active match")
+            if (latest.isFinished) {
+                return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Match is finished")
+            }
+            val rackById = latest.rackForSeat(seatIndex).associateBy { it.id }
+            val drafts = placements.mapNotNull { p ->
+                val tile = rackById[p.tileId] ?: return@mapNotNull null
+                DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+            }
+            if (drafts.size != placements.size || drafts.isEmpty()) {
+                return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Spot taken or tile unavailable — try again!")
+            }
+            val next = freeForAllCoordinator.applyPlayForTransaction(latest, seatIndex, drafts, emptyList())
+            if (next == null) {
+                return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Spot taken or invalid word — board refreshed!")
+            }
+            applyRemoteCommitToHostStateLocked(latest, next)
+            broadcastNext = next
+            val lastRecord = next.turnHistory.lastOrNull()
+            com.competitivewords.app.network.WebActionResult(
+                ok = true,
+                scoreDelta = lastRecord?.scoreDelta ?: 0,
+                formedWords = lastRecord?.formedWords?.map { it.word }.orEmpty()
+            )
+        }
+        if (broadcastNext != null) {
+            ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+        }
+        return result
+    }
+
+    private fun handleSameRoomBrowserSwap(
+        seatIndex: Int,
+        tileIds: List<Int>
+    ): com.competitivewords.app.network.WebActionResult {
+        var broadcastNext: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+        val result: com.competitivewords.app.network.WebActionResult = synchronized(ffaStateLock) {
+            val latest = _uiState.value.freeForAllSession
+                ?: return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "No active match")
+            if (latest.isFinished) {
+                return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Match is finished")
+            }
+            val next = freeForAllCoordinator.applySwapForTransaction(latest, seatIndex, tileIds)
+                ?: return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Could not swap selected tiles.")
+            applyRemoteCommitToHostStateLocked(latest, next)
+            broadcastNext = next
+            com.competitivewords.app.network.WebActionResult(ok = true)
+        }
+        if (broadcastNext != null) {
+            ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+        }
+        return result
+    }
+
+    /** Caller must hold [ffaStateLock]. Reconciles Host's local drafts after a remote player commits. */
+    private fun applyRemoteCommitToHostStateLocked(
+        prevSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession,
+        nextSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession
+    ) {
+        val state = _uiState.value
+        val hostSeatIdx = localFfaSeatIndex(nextSession)
+        val update = freeForAllCoordinator.reconcileDraftsAfterRemoteUpdate(
+            prevSession = prevSession,
+            nextSession = nextSession,
+            seatIndex = hostSeatIdx,
+            currentDrafts = state.freeForAllDrafts,
+            currentBlankExchanges = state.freeForAllBlankExchanges
+        )
+        val nextCollisionSeq = if (update.collidedDraftCount > 0) {
+            state.freeForAllCollisionSeq + 1
+        } else {
+            state.freeForAllCollisionSeq
+        }
+        val updatedHistory = if (nextSession.isFinished && ffaSavedFinishedSessionId != nextSession.sessionId) {
+            ffaSavedFinishedSessionId = nextSession.sessionId
+            freeForAllCoordinator.saveFinishedSession(nextSession)
+        } else {
+            state.matchHistory
+        }
+        _uiState.value = state.copy(
+            freeForAllSession = nextSession,
+            freeForAllDrafts = update.drafts,
+            freeForAllBlankExchanges = update.blankExchanges,
+            freeForAllPreview = update.preview,
+            freeForAllCollisionSeq = nextCollisionSeq,
+            matchHistory = updatedHistory
+        )
+    }
+
+    private fun startFfaGuestActionTimeout(requestId: String) {
+        ffaGuestTimeoutJob?.cancel()
+        ffaGuestTimeoutJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(6_000L)
+            if (ffaGuestPendingRequestId == requestId) {
+                ffaGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllBusy = false,
+                    ffaOnlineStatus = "Host did not respond in time. Try again."
+                )
+            }
+        }
+    }
 
     fun startFreeForAllSession(
         botCount: Int = 1,
@@ -4350,6 +4867,8 @@ class AppViewModel(
         boardSizeOverride: Int? = null
     ) {
         if (_uiState.value.freeForAllBusy) return
+        detachOnlineFfaListeners()
+        if (ffaSameRoomInitialized) ffaSameRoomCoordinator.stopAll(preserveTransport = true)
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
         _uiState.value = _uiState.value.copy(
@@ -4357,7 +4876,9 @@ class AppViewModel(
             freeForAllDrafts = emptyList(),
             freeForAllBlankExchanges = emptyList(),
             freeForAllPreview = null,
-            freeForAllPaused = false
+            freeForAllPaused = false,
+            ffaOnlineRoom = null,
+            ffaOnlineStatus = null
         )
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = synchronized(ffaStateLock) {
@@ -4381,9 +4902,141 @@ class AppViewModel(
         }
     }
 
-    fun clearFreeForAllSession() {
+    fun startObservingFfaOpenRooms() {
+        val repo = firestoreRepo ?: return
+        if (authenticatedUid.isBlank()) return
+        if (ffaOpenRoomsJob?.isActive == true) return
+        ffaOpenRoomsJob = viewModelScope.launch {
+            repo.observeOpenRooms().collect { rooms ->
+                val ffaRooms = rooms.filter { FreeForAllSessionCodec.isFfaRoomRuleset(it.rulesetName) }
+                _uiState.value = _uiState.value.copy(ffaOpenRooms = ffaRooms)
+            }
+        }
+    }
+
+    fun stopObservingFfaOpenRooms() {
+        ffaOpenRoomsJob?.cancel()
+        ffaOpenRoomsJob = null
+    }
+
+    fun clearFfaOnlineStatus() {
+        _uiState.value = _uiState.value.copy(ffaOnlineStatus = null)
+    }
+
+    fun hostOnlineFreeForAllRoom(
+        maxPlayers: Int,
+        growingBoard: Boolean,
+        boardSizeOverride: Int?
+    ) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) {
+            _uiState.value = _uiState.value.copy(ffaOnlineStatus = "Sign in with Google to host online Free-for-All.")
+            return
+        }
+        if (_uiState.value.ffaOnlineBusy) return
+        val state = _uiState.value
+        val targetSize = when {
+            growingBoard -> com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            boardSizeOverride != null -> boardSizeOverride.coerceIn(7, 21)
+            else -> state.activeRuleset.boardWidth
+        }
+        val modeTag = if (growingBoard) "Growing" else "${targetSize}×${targetSize}"
+        val taggedRuleset = state.activeRuleset.copy(
+            name = "${FreeForAllSessionCodec.FFA_RULESET_PREFIX}$modeTag",
+            boardWidth = targetSize,
+            boardHeight = targetSize
+        )
+        _uiState.value = state.copy(ffaOnlineBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.createRoom(
+                hostDisplayName = state.profile.displayName,
+                hostPeerId = state.profile.publicKeyHex,
+                ruleset = taggedRuleset,
+                maxPlayers = maxPlayers.coerceIn(2, 4)
+            )
+            result.onSuccess { room ->
+                attachOnlineFfaRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineRoom = room,
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = err.localizedMessage ?: "Could not create online Free-for-All room."
+                )
+            }
+        }
+    }
+
+    fun joinOnlineFreeForAllByCode(rawCode: String) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) {
+            _uiState.value = _uiState.value.copy(ffaOnlineStatus = "Sign in with Google to join online Free-for-All.")
+            return
+        }
+        if (_uiState.value.ffaOnlineBusy) return
+        val state = _uiState.value
+        _uiState.value = state.copy(ffaOnlineBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.joinRoomByCode(
+                rawCode = rawCode,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachOnlineFfaRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineRoom = room,
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    fun joinOnlineFreeForAllRoom(roomId: String) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) return
+        if (_uiState.value.ffaOnlineBusy) return
+        val state = _uiState.value
+        _uiState.value = state.copy(ffaOnlineBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.joinRoomById(
+                roomId = roomId,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachOnlineFfaRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineRoom = room,
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    fun leaveOnlineFreeForAllRoom() {
+        val room = _uiState.value.ffaOnlineRoom
+        detachOnlineFfaListeners()
         synchronized(ffaStateLock) {
             _uiState.value = _uiState.value.copy(
+                ffaOnlineRoom = null,
+                ffaOnlineBusy = false,
+                ffaOnlineStatus = null,
                 freeForAllSession = null,
                 freeForAllDrafts = emptyList(),
                 freeForAllBlankExchanges = emptyList(),
@@ -4392,9 +5045,297 @@ class AppViewModel(
                 freeForAllPaused = false
             )
         }
+        val repo = firestoreRepo
+        if (room != null && repo != null && room.status == RoomStatus.WAITING) {
+            viewModelScope.launch {
+                repo.leaveWaitingRoom(room.id)
+            }
+        }
+    }
+
+    fun startOnlineFreeForAllMatch() {
+        val repo = firestoreRepo ?: return
+        val room = _uiState.value.ffaOnlineRoom ?: return
+        if (room.hostUid != authenticatedUid) return
+        if (room.members.size < 2) {
+            _uiState.value = _uiState.value.copy(ffaOnlineStatus = "Wait for at least 1 other player to join.")
+            return
+        }
+        if (_uiState.value.ffaOnlineBusy) return
+        val isGrowing = room.rulesetName.contains("Growing", ignoreCase = true)
+        val sizeOverride = if (isGrowing) null else room.boardWidth.coerceIn(7, 21)
+        val baseRuleset = _uiState.value.activeRuleset
+        val humanPlayers = room.members.map { it.uid to it.displayName }
+
+        _uiState.value = _uiState.value.copy(ffaOnlineBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch(Dispatchers.Default) {
+            val session = freeForAllCoordinator.startMultiplayerSession(
+                baseRuleset = baseRuleset,
+                humanPlayers = humanPlayers,
+                growingBoard = isGrowing,
+                boardSizeOverride = sizeOverride
+            )
+            val taggedRuleset = session.ruleset.copy(name = room.rulesetName)
+            val taggedSession = session.copy(ruleset = taggedRuleset)
+            val scoresSummary = FreeForAllSessionCodec.buildScoresSummary(taggedSession)
+            val snapshotJson = FreeForAllSessionCodec.encode(taggedSession)
+
+            // Must transition room to IN_PROGRESS before creating snapshot (per firestore.rules)
+            val startRes = repo.startRoomMatch(
+                roomId = room.id,
+                matchId = taggedSession.sessionId,
+                ruleset = taggedRuleset,
+                activeTurnUid = "",
+                activeTurnName = "Free-for-All",
+                scoresSummary = scoresSummary
+            )
+            if (startRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = startRes.exceptionOrNull()?.localizedMessage ?: "Failed to start match."
+                )
+                return@launch
+            }
+            val snapRes = repo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = taggedSession.sessionId,
+                turnNumber = taggedSession.boardVersion,
+                activeTurnUid = "",
+                activeTurnName = "Free-for-All",
+                status = RoomStatus.IN_PROGRESS,
+                scoresSummary = scoresSummary,
+                snapshotJson = snapshotJson
+            )
+            if (snapRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = snapRes.exceptionOrNull()?.localizedMessage ?: "Failed to publish match board."
+                )
+                return@launch
+            }
+            synchronized(ffaStateLock) {
+                ffaSavedFinishedSessionId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = taggedSession,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    freeForAllPaused = false,
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = null
+                )
+            }
+            attachOnlineFfaSnapshot(room.id)
+        }
+    }
+
+    fun rematchOnlineFreeForAll() {
+        val repo = firestoreRepo ?: return
+        val room = _uiState.value.ffaOnlineRoom ?: return
+        if (room.hostUid != authenticatedUid || room.members.size < 2) return
+        if (_uiState.value.ffaOnlineBusy) return
+        val isGrowing = room.rulesetName.contains("Growing", ignoreCase = true)
+        val sizeOverride = if (isGrowing) null else room.boardWidth.coerceIn(7, 21)
+        val baseRuleset = _uiState.value.activeRuleset
+        val humanPlayers = room.members.map { it.uid to it.displayName }
+
+        _uiState.value = _uiState.value.copy(ffaOnlineBusy = true, ffaOnlineStatus = null)
+        viewModelScope.launch(Dispatchers.Default) {
+            val session = freeForAllCoordinator.startMultiplayerSession(
+                baseRuleset = baseRuleset,
+                humanPlayers = humanPlayers,
+                growingBoard = isGrowing,
+                boardSizeOverride = sizeOverride
+            )
+            val taggedSession = session.copy(ruleset = session.ruleset.copy(name = room.rulesetName))
+            val scoresSummary = FreeForAllSessionCodec.buildScoresSummary(taggedSession)
+            val snapshotJson = FreeForAllSessionCodec.encode(taggedSession)
+
+            val rematchRes = repo.rematchRoom(
+                roomId = room.id,
+                newMatchId = taggedSession.sessionId,
+                activeTurnUid = "",
+                activeTurnName = "Free-for-All",
+                scoresSummary = scoresSummary,
+                nextRematchCount = room.rematchCount + 1
+            )
+            if (rematchRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = rematchRes.exceptionOrNull()?.localizedMessage ?: "Failed to start rematch."
+                )
+                return@launch
+            }
+            val snapRes = repo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = taggedSession.sessionId,
+                turnNumber = 0,
+                activeTurnUid = "",
+                activeTurnName = "Free-for-All",
+                status = RoomStatus.IN_PROGRESS,
+                scoresSummary = scoresSummary,
+                snapshotJson = snapshotJson
+            )
+            if (snapRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = snapRes.exceptionOrNull()?.localizedMessage ?: "Failed to publish rematch board."
+                )
+                return@launch
+            }
+            synchronized(ffaStateLock) {
+                ffaSavedFinishedSessionId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllSession = taggedSession,
+                    freeForAllDrafts = emptyList(),
+                    freeForAllBlankExchanges = emptyList(),
+                    freeForAllPreview = null,
+                    freeForAllPaused = false,
+                    ffaOnlineBusy = false,
+                    ffaOnlineStatus = null
+                )
+            }
+        }
+    }
+
+    private fun detachOnlineFfaListeners() {
+        ffaRoomDocJob?.cancel()
+        ffaRoomDocJob = null
+        ffaSnapshotJob?.cancel()
+        ffaSnapshotJob = null
+    }
+
+    private fun attachOnlineFfaRoom(initialRoom: MultiplayerRoomDoc) {
+        val repo = firestoreRepo ?: return
+        detachOnlineFfaListeners()
+        ffaRoomDocJob = viewModelScope.launch {
+            repo.observeRoom(initialRoom.id).collect { updated ->
+                if (updated == null) {
+                    detachOnlineFfaListeners()
+                    _uiState.value = _uiState.value.copy(
+                        ffaOnlineRoom = null,
+                        freeForAllSession = null,
+                        freeForAllDrafts = emptyList(),
+                        freeForAllBlankExchanges = emptyList(),
+                        freeForAllPreview = null,
+                        ffaOnlineStatus = "Online room was closed by the host."
+                    )
+                    return@collect
+                }
+                _uiState.value = _uiState.value.copy(ffaOnlineRoom = updated)
+                if (updated.status != RoomStatus.WAITING && ffaSnapshotJob?.isActive != true) {
+                    attachOnlineFfaSnapshot(updated.id)
+                }
+            }
+        }
+        if (initialRoom.status != RoomStatus.WAITING) {
+            attachOnlineFfaSnapshot(initialRoom.id)
+        }
+    }
+
+    private fun attachOnlineFfaSnapshot(roomId: String) {
+        val repo = firestoreRepo ?: return
+        if (ffaSnapshotJob?.isActive == true) return
+        ffaSnapshotJob = viewModelScope.launch(Dispatchers.Default) {
+            // Brief retry wait in case the host just set room status=IN_PROGRESS and is still writing the initial snapshot
+            var attempts = 0
+            while (attempts < 6) {
+                val snap = repo.loadRoomSnapshot(roomId).getOrNull()
+                if (snap != null && snap.snapshotJson.isNotBlank()) {
+                    applyIncomingOnlineFfaSnapshot(snap.snapshotJson)
+                    break
+                }
+                attempts++
+                kotlinx.coroutines.delay(350L)
+            }
+            repo.observeRoomSnapshot(roomId).collect { doc ->
+                val json = doc?.snapshotJson ?: return@collect
+                if (json.isNotBlank()) {
+                    applyIncomingOnlineFfaSnapshot(json)
+                }
+            }
+        }
+    }
+
+    private fun applyIncomingOnlineFfaSnapshot(snapshotJson: String) {
+        val fallbackRuleset = _uiState.value.activeRuleset
+        val decoded = FreeForAllSessionCodec.decode(snapshotJson, fallbackRuleset) ?: return
+        synchronized(ffaStateLock) {
+            val state = _uiState.value
+            val current = state.freeForAllSession
+            val isNewMatch = current == null || current.sessionId != decoded.sessionId
+            if (!isNewMatch && decoded.boardVersion < current!!.boardVersion) {
+                return
+            }
+            val seatIdx = localFfaSeatIndex(decoded)
+            val update = if (isNewMatch) {
+                FreeForAllCoordinator.TickDraftUpdate(emptyList(), emptyList(), null)
+            } else {
+                freeForAllCoordinator.reconcileDraftsAfterRemoteUpdate(
+                    prevSession = current,
+                    nextSession = decoded,
+                    seatIndex = seatIdx,
+                    currentDrafts = state.freeForAllDrafts,
+                    currentBlankExchanges = state.freeForAllBlankExchanges
+                )
+            }
+            val nextCollisionSeq = if (update.collidedDraftCount > 0) {
+                state.freeForAllCollisionSeq + 1
+            } else {
+                state.freeForAllCollisionSeq
+            }
+            val updatedHistory = if (decoded.isFinished && ffaSavedFinishedSessionId != decoded.sessionId) {
+                ffaSavedFinishedSessionId = decoded.sessionId
+                freeForAllCoordinator.saveFinishedSession(decoded)
+            } else {
+                state.matchHistory
+            }
+            _uiState.value = state.copy(
+                freeForAllSession = decoded,
+                freeForAllDrafts = update.drafts,
+                freeForAllBlankExchanges = update.blankExchanges,
+                freeForAllPreview = update.preview,
+                freeForAllCollisionSeq = nextCollisionSeq,
+                freeForAllPaused = false,
+                matchHistory = updatedHistory
+            )
+        }
+    }
+
+    fun clearFreeForAllSession() {
+        val room = _uiState.value.ffaOnlineRoom
+        detachOnlineFfaListeners()
+        ffaGuestTimeoutJob?.cancel()
+        ffaGuestTimeoutJob = null
+        ffaGuestPendingRequestId = null
+        if (ffaSameRoomInitialized) {
+            ffaSameRoomCoordinator.stopAll(preserveTransport = true)
+        }
+        synchronized(ffaStateLock) {
+            _uiState.value = _uiState.value.copy(
+                freeForAllSession = null,
+                freeForAllDrafts = emptyList(),
+                freeForAllBlankExchanges = emptyList(),
+                freeForAllPreview = null,
+                freeForAllBusy = false,
+                freeForAllPaused = false,
+                ffaOnlineRoom = null,
+                ffaOnlineBusy = false,
+                ffaOnlineStatus = null
+            )
+        }
+        val repo = firestoreRepo
+        if (room != null && repo != null && room.status == RoomStatus.WAITING) {
+            viewModelScope.launch {
+                repo.leaveWaitingRoom(room.id)
+            }
+        }
     }
 
     fun setFreeForAllPaused(paused: Boolean) {
+        if (_uiState.value.ffaOnlineRoom != null || _uiState.value.ffaSameRoom.isActive) return
         _uiState.value = _uiState.value.copy(freeForAllPaused = paused)
     }
 
@@ -4403,13 +5344,15 @@ class AppViewModel(
             val session = _uiState.value.freeForAllSession ?: return
             if (session.isFinished || _uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
             if (session.board.tileAt(coord) != null || session.board.isBlocked(coord)) return
+            val seatIdx = localFfaSeatIndex(session)
             val (nextDrafts, preview) = freeForAllCoordinator.placeDraft(
                 session = session,
                 currentDrafts = _uiState.value.freeForAllDrafts,
                 currentBlankExchanges = _uiState.value.freeForAllBlankExchanges,
                 coord = coord,
                 tile = tile,
-                blankSymbol = assignedBlankSymbol
+                blankSymbol = assignedBlankSymbol,
+                seatIndex = seatIdx
             )
             _uiState.value = _uiState.value.copy(
                 freeForAllDrafts = nextDrafts,
@@ -4422,11 +5365,13 @@ class AppViewModel(
         synchronized(ffaStateLock) {
             val session = _uiState.value.freeForAllSession ?: return
             if (session.isFinished || _uiState.value.freeForAllBusy) return
+            val seatIdx = localFfaSeatIndex(session)
             val (nextDrafts, preview) = freeForAllCoordinator.removeDraftAt(
                 session = session,
                 currentDrafts = _uiState.value.freeForAllDrafts,
                 currentBlankExchanges = _uiState.value.freeForAllBlankExchanges,
-                coord = coord
+                coord = coord,
+                seatIndex = seatIdx
             )
             _uiState.value = _uiState.value.copy(
                 freeForAllDrafts = nextDrafts,
@@ -4439,10 +5384,12 @@ class AppViewModel(
         synchronized(ffaStateLock) {
             val session = _uiState.value.freeForAllSession ?: return null
             if (session.isFinished || _uiState.value.freeForAllBusy) return null
+            val seatIdx = localFfaSeatIndex(session)
             val (nextDrafts, preview, removedCoord) = freeForAllCoordinator.undoLastDraft(
                 session = session,
                 currentDrafts = _uiState.value.freeForAllDrafts,
-                currentBlankExchanges = _uiState.value.freeForAllBlankExchanges
+                currentBlankExchanges = _uiState.value.freeForAllBlankExchanges,
+                seatIndex = seatIdx
             )
             _uiState.value = _uiState.value.copy(
                 freeForAllDrafts = nextDrafts,
@@ -4469,7 +5416,8 @@ class AppViewModel(
             if (!session.ruleset.allowStealBlank) return false
             val currentExchanges = _uiState.value.freeForAllBlankExchanges
             if (currentExchanges.any { it.boardCoord == coord }) return false
-            val baseRack = session.humanRack()
+            val seatIdx = localFfaSeatIndex(session)
+            val baseRack = session.rackForSeat(seatIdx)
             val (effectiveBoard, effectiveRack) = MatchEngine.applyBlankExchanges(session.board, baseRack, currentExchanges)
                 ?: return false
             val placed = effectiveBoard.tileAt(coord) ?: return false
@@ -4479,7 +5427,12 @@ class AppViewModel(
                 !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
             } ?: return false
             val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
-            val preview = freeForAllCoordinator.evaluatePreview(session, _uiState.value.freeForAllDrafts, nextExchanges)
+            val preview = freeForAllCoordinator.evaluatePreview(
+                session,
+                _uiState.value.freeForAllDrafts,
+                nextExchanges,
+                seatIndex = seatIdx
+            )
             _uiState.value = _uiState.value.copy(
                 freeForAllBlankExchanges = nextExchanges,
                 freeForAllPreview = preview
@@ -4490,14 +5443,140 @@ class AppViewModel(
     }
 
     fun submitFreeForAllPlay() {
-        if (_uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        val state = _uiState.value
+        if (state.freeForAllBusy || state.freeForAllPaused) return
+        val onlineRoom = state.ffaOnlineRoom
+        val repo = firestoreRepo
+        if (onlineRoom != null && repo != null) {
+            val session = state.freeForAllSession ?: return
+            val drafts = state.freeForAllDrafts
+            val exchanges = state.freeForAllBlankExchanges
+            if (session.isFinished || drafts.isEmpty()) return
+            val seatIdx = localFfaSeatIndex(session)
+            val fallbackRuleset = state.activeRuleset
+            _uiState.value = state.copy(freeForAllBusy = true)
+            viewModelScope.launch(Dispatchers.Default) {
+                var committedSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+                val txRes = repo.applyFfaSnapshotTransaction(
+                    roomId = onlineRoom.id,
+                    expectedMatchId = session.sessionId
+                ) { latestJson ->
+                    val latest = FreeForAllSessionCodec.decode(latestJson, fallbackRuleset)
+                        ?: return@applyFfaSnapshotTransaction FirestoreMultiplayerRepository.FfaTxOutcome.Rejected("Invalid match data.")
+                    val latestSeat = latest.seatIndexForPlayer(authenticatedUid.ifBlank { null })
+                    val ringShift = ((latest.board.width - session.board.width) / 2).coerceAtLeast(0)
+                    val adjustedDrafts = if (ringShift > 0) {
+                        drafts.map { it.copy(coord = Coord(it.coord.x + ringShift, it.coord.y + ringShift)) }
+                    } else {
+                        drafts
+                    }
+                    val adjustedExchanges = if (ringShift > 0) {
+                        exchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + ringShift, it.boardCoord.y + ringShift)) }
+                    } else {
+                        exchanges
+                    }
+                    val next = freeForAllCoordinator.applyPlayForTransaction(
+                        session = latest,
+                        seatIndex = latestSeat,
+                        drafts = adjustedDrafts,
+                        blankExchanges = adjustedExchanges
+                    )
+                    if (next == null) {
+                        FirestoreMultiplayerRepository.FfaTxOutcome.Conflict(latestJson)
+                    } else {
+                        committedSession = next
+                        FirestoreMultiplayerRepository.FfaTxOutcome.Committed(
+                            snapshotJson = FreeForAllSessionCodec.encode(next),
+                            turnNumber = next.boardVersion,
+                            scoresSummary = FreeForAllSessionCodec.buildScoresSummary(next),
+                            finished = next.isFinished
+                        )
+                    }
+                }
+                txRes.onSuccess { outcome ->
+                    when (outcome) {
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Committed -> {
+                            if (sfxEnabled()) GameSoundEffects.playWordScored(false)
+                            val applied = committedSession
+                            synchronized(ffaStateLock) {
+                                val updatedHistory = if (applied != null && applied.isFinished && ffaSavedFinishedSessionId != applied.sessionId) {
+                                    ffaSavedFinishedSessionId = applied.sessionId
+                                    freeForAllCoordinator.saveFinishedSession(applied)
+                                } else {
+                                    _uiState.value.matchHistory
+                                }
+                                _uiState.value = _uiState.value.copy(
+                                    freeForAllSession = applied ?: _uiState.value.freeForAllSession,
+                                    freeForAllDrafts = emptyList(),
+                                    freeForAllBlankExchanges = emptyList(),
+                                    freeForAllPreview = null,
+                                    freeForAllBusy = false,
+                                    matchHistory = updatedHistory
+                                )
+                            }
+                        }
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Conflict -> {
+                            _uiState.value = _uiState.value.copy(
+                                freeForAllBusy = false,
+                                freeForAllCollisionSeq = _uiState.value.freeForAllCollisionSeq + 1
+                            )
+                            applyIncomingOnlineFfaSnapshot(outcome.latestSnapshotJson)
+                        }
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Rejected -> {
+                            _uiState.value = _uiState.value.copy(
+                                freeForAllBusy = false,
+                                ffaOnlineStatus = outcome.reason
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        freeForAllBusy = false,
+                        ffaOnlineStatus = err.localizedMessage ?: "Failed to submit move."
+                    )
+                }
+            }
+            return
+        }
+
+        val sameRoom = state.ffaSameRoom
+        if (sameRoom.isGuest()) {
+            val session = state.freeForAllSession ?: return
+            val drafts = state.freeForAllDrafts
+            val exchanges = state.freeForAllBlankExchanges
+            if (session.isFinished || drafts.isEmpty()) return
+            val reqId = UUID.randomUUID().toString()
+            ffaGuestPendingRequestId = reqId
+            _uiState.value = state.copy(freeForAllBusy = true, ffaOnlineStatus = null)
+            val sent = ffaSameRoomCoordinator.sendGuestActionRequest(
+                com.competitivewords.core.protocol.PeerMessage.FfaActionRequest(
+                    sessionId = session.sessionId,
+                    requestId = reqId,
+                    expectedBoardWidth = session.board.width,
+                    actionKind = "PLAY",
+                    placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
+                    blankExchanges = exchanges
+                )
+            )
+            if (sent) {
+                startFfaGuestActionTimeout(reqId)
+            } else {
+                ffaGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllBusy = false,
+                    ffaOnlineStatus = "Not connected to same-room host."
+                )
+            }
+            return
+        }
+
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = synchronized(ffaStateLock) {
                 val session = _uiState.value.freeForAllSession ?: return@synchronized null
                 val drafts = _uiState.value.freeForAllDrafts
                 val exchanges = _uiState.value.freeForAllBlankExchanges
                 if (session.isFinished || drafts.isEmpty()) return@synchronized null
-                freeForAllCoordinator.submitHumanPlay(session, drafts, exchanges)
+                freeForAllCoordinator.submitHumanPlay(session, drafts, exchanges, localFfaSeatIndex(session))
             } ?: return@launch
             if (sfxEnabled()) {
                 GameSoundEffects.playWordScored(false)
@@ -4511,16 +5590,111 @@ class AppViewModel(
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
                 )
             }
+            if (_uiState.value.ffaSameRoom.isActive && _uiState.value.ffaSameRoom.isHost) {
+                ffaSameRoomCoordinator.broadcastSession(outcome.session)
+            }
         }
     }
 
     fun submitFreeForAllSwap(tileIds: List<Int>) {
-        if (tileIds.isEmpty() || _uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        val state = _uiState.value
+        if (tileIds.isEmpty() || state.freeForAllBusy || state.freeForAllPaused) return
+        val onlineRoom = state.ffaOnlineRoom
+        val repo = firestoreRepo
+        if (onlineRoom != null && repo != null) {
+            val session = state.freeForAllSession ?: return
+            if (session.isFinished) return
+            val fallbackRuleset = state.activeRuleset
+            _uiState.value = state.copy(freeForAllBusy = true)
+            viewModelScope.launch(Dispatchers.Default) {
+                var committedSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+                val txRes = repo.applyFfaSnapshotTransaction(
+                    roomId = onlineRoom.id,
+                    expectedMatchId = session.sessionId
+                ) { latestJson ->
+                    val latest = FreeForAllSessionCodec.decode(latestJson, fallbackRuleset)
+                        ?: return@applyFfaSnapshotTransaction FirestoreMultiplayerRepository.FfaTxOutcome.Rejected("Invalid match data.")
+                    val latestSeat = latest.seatIndexForPlayer(authenticatedUid.ifBlank { null })
+                    val next = freeForAllCoordinator.applySwapForTransaction(latest, latestSeat, tileIds)
+                    if (next == null) {
+                        FirestoreMultiplayerRepository.FfaTxOutcome.Conflict(latestJson)
+                    } else {
+                        committedSession = next
+                        FirestoreMultiplayerRepository.FfaTxOutcome.Committed(
+                            snapshotJson = FreeForAllSessionCodec.encode(next),
+                            turnNumber = next.boardVersion,
+                            scoresSummary = FreeForAllSessionCodec.buildScoresSummary(next),
+                            finished = next.isFinished
+                        )
+                    }
+                }
+                txRes.onSuccess { outcome ->
+                    when (outcome) {
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Committed -> {
+                            synchronized(ffaStateLock) {
+                                _uiState.value = _uiState.value.copy(
+                                    freeForAllSession = committedSession ?: _uiState.value.freeForAllSession,
+                                    freeForAllDrafts = emptyList(),
+                                    freeForAllBlankExchanges = emptyList(),
+                                    freeForAllPreview = null,
+                                    freeForAllBusy = false
+                                )
+                            }
+                        }
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Conflict -> {
+                            _uiState.value = _uiState.value.copy(freeForAllBusy = false)
+                            applyIncomingOnlineFfaSnapshot(outcome.latestSnapshotJson)
+                        }
+                        is FirestoreMultiplayerRepository.FfaTxOutcome.Rejected -> {
+                            _uiState.value = _uiState.value.copy(
+                                freeForAllBusy = false,
+                                ffaOnlineStatus = outcome.reason
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        freeForAllBusy = false,
+                        ffaOnlineStatus = err.localizedMessage ?: "Failed to swap tiles."
+                    )
+                }
+            }
+            return
+        }
+
+        val sameRoom = state.ffaSameRoom
+        if (sameRoom.isGuest()) {
+            val session = state.freeForAllSession ?: return
+            if (session.isFinished) return
+            val reqId = UUID.randomUUID().toString()
+            ffaGuestPendingRequestId = reqId
+            _uiState.value = state.copy(freeForAllBusy = true, ffaOnlineStatus = null)
+            val sent = ffaSameRoomCoordinator.sendGuestActionRequest(
+                com.competitivewords.core.protocol.PeerMessage.FfaActionRequest(
+                    sessionId = session.sessionId,
+                    requestId = reqId,
+                    expectedBoardWidth = session.board.width,
+                    actionKind = "SWAP",
+                    swapTileIds = tileIds
+                )
+            )
+            if (sent) {
+                startFfaGuestActionTimeout(reqId)
+            } else {
+                ffaGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(
+                    freeForAllBusy = false,
+                    ffaOnlineStatus = "Not connected to same-room host."
+                )
+            }
+            return
+        }
+
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = synchronized(ffaStateLock) {
                 val session = _uiState.value.freeForAllSession ?: return@synchronized null
                 if (session.isFinished) return@synchronized null
-                freeForAllCoordinator.submitHumanSwap(session, tileIds)
+                freeForAllCoordinator.submitHumanSwap(session, tileIds, localFfaSeatIndex(session))
             } ?: return@launch
             synchronized(ffaStateLock) {
                 _uiState.value = _uiState.value.copy(
@@ -4530,18 +5704,22 @@ class AppViewModel(
                     freeForAllPreview = null
                 )
             }
+            if (_uiState.value.ffaSameRoom.isActive && _uiState.value.ffaSameRoom.isHost) {
+                ffaSameRoomCoordinator.broadcastSession(outcome.session)
+            }
         }
     }
 
     fun tickFreeForAll(deltaMs: Long) {
         if (_uiState.value.freeForAllBusy || _uiState.value.freeForAllPaused) return
+        if (_uiState.value.ffaOnlineRoom != null || _uiState.value.ffaSameRoom.isActive) return
         if (!ffaTickRunning.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 synchronized(ffaStateLock) {
                     val state = _uiState.value
                     val session = state.freeForAllSession ?: return@synchronized
-                    if (session.isFinished || state.freeForAllPaused) return@synchronized
+                    if (session.isFinished || state.freeForAllPaused || session.botCount() == 0) return@synchronized
                     val (outcome, update) = freeForAllCoordinator.tickRealTime(
                         session = session,
                         deltaMs = deltaMs,
@@ -4569,11 +5747,95 @@ class AppViewModel(
     }
 
     fun finishFreeForAllSession() {
+        val state = _uiState.value
+        val onlineRoom = state.ffaOnlineRoom
+        val repo = firestoreRepo
+        if (onlineRoom != null && repo != null) {
+            val session = state.freeForAllSession ?: return
+            if (session.isFinished) return
+            val fallbackRuleset = state.activeRuleset
+            val actorName = state.profile.displayName.ifBlank { "Player" }
+            _uiState.value = state.copy(freeForAllBusy = true)
+            viewModelScope.launch(Dispatchers.Default) {
+                var finishedSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
+                val txRes = repo.applyFfaSnapshotTransaction(
+                    roomId = onlineRoom.id,
+                    expectedMatchId = session.sessionId
+                ) { latestJson ->
+                    val latest = FreeForAllSessionCodec.decode(latestJson, fallbackRuleset)
+                        ?: return@applyFfaSnapshotTransaction FirestoreMultiplayerRepository.FfaTxOutcome.Rejected("Invalid match data.")
+                    val ended = com.competitivewords.core.engine.FreeForAllEngine.finishSession(
+                        latest,
+                        "Match ended by $actorName"
+                    )
+                    finishedSession = ended
+                    FirestoreMultiplayerRepository.FfaTxOutcome.Committed(
+                        snapshotJson = FreeForAllSessionCodec.encode(ended),
+                        turnNumber = ended.boardVersion,
+                        scoresSummary = FreeForAllSessionCodec.buildScoresSummary(ended),
+                        finished = true
+                    )
+                }
+                txRes.onSuccess {
+                    val ended = finishedSession
+                    synchronized(ffaStateLock) {
+                        val updatedHistory = if (ended != null && ffaSavedFinishedSessionId != ended.sessionId) {
+                            ffaSavedFinishedSessionId = ended.sessionId
+                            freeForAllCoordinator.saveFinishedSession(ended)
+                        } else {
+                            _uiState.value.matchHistory
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            freeForAllSession = ended ?: _uiState.value.freeForAllSession,
+                            freeForAllDrafts = emptyList(),
+                            freeForAllBlankExchanges = emptyList(),
+                            freeForAllPreview = null,
+                            freeForAllBusy = false,
+                            freeForAllPaused = false,
+                            matchHistory = updatedHistory
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        freeForAllBusy = false,
+                        ffaOnlineStatus = err.localizedMessage ?: "Failed to finish match."
+                    )
+                }
+            }
+            return
+        }
+
+        val sameRoom = state.ffaSameRoom
+        if (sameRoom.isGuest()) {
+            val session = state.freeForAllSession ?: return
+            if (session.isFinished) return
+            val reqId = UUID.randomUUID().toString()
+            ffaGuestPendingRequestId = reqId
+            _uiState.value = state.copy(freeForAllBusy = true, ffaOnlineStatus = null)
+            val sent = ffaSameRoomCoordinator.sendGuestActionRequest(
+                com.competitivewords.core.protocol.PeerMessage.FfaActionRequest(
+                    sessionId = session.sessionId,
+                    requestId = reqId,
+                    expectedBoardWidth = session.board.width,
+                    actionKind = "FINISH"
+                )
+            )
+            if (sent) {
+                startFfaGuestActionTimeout(reqId)
+            } else {
+                ffaGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(freeForAllBusy = false)
+            }
+            return
+        }
+
         viewModelScope.launch(Dispatchers.Default) {
+            var finishedToBroadcast: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
             synchronized(ffaStateLock) {
                 val session = _uiState.value.freeForAllSession ?: return@synchronized
                 if (session.isFinished) return@synchronized
                 val outcome = freeForAllCoordinator.finishSession(session)
+                finishedToBroadcast = outcome.session
                 _uiState.value = _uiState.value.copy(
                     freeForAllSession = outcome.session,
                     freeForAllDrafts = emptyList(),
@@ -4582,6 +5844,10 @@ class AppViewModel(
                     freeForAllPaused = false,
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory
                 )
+            }
+            val ended = finishedToBroadcast
+            if (ended != null && _uiState.value.ffaSameRoom.isActive && _uiState.value.ffaSameRoom.isHost) {
+                ffaSameRoomCoordinator.broadcastSession(ended)
             }
         }
     }
@@ -4622,7 +5888,8 @@ class AppViewModel(
                     itemModeDrafts = emptyList(),
                     itemModeBlankExchanges = emptyList(),
                     itemModePreview = null,
-                    itemModeBusy = false
+                    itemModeBusy = false,
+                    itemModePendingItemSplash = null
                 )
             }
         }
@@ -4637,7 +5904,8 @@ class AppViewModel(
                 itemModeDrafts = emptyList(),
                 itemModeBlankExchanges = emptyList(),
                 itemModePreview = null,
-                itemModeBusy = false
+                itemModeBusy = false,
+                itemModePendingItemSplash = null
             )
         }
     }
@@ -4657,7 +5925,7 @@ class AppViewModel(
                 val alreadyHasStackedDraft = state.itemModeDrafts.any {
                     it.coord != coord && session.board.tileAt(it.coord) != null
                 }
-                if (!stackArmed || alreadyHasStackedDraft) return
+                if (!stackArmed || alreadyHasStackedDraft || coord in session.stackedCoords || coord in session.cagedCoords) return
             }
             val baseRack = session.racks[humanSeat].orEmpty()
             val effectiveRack = if (state.itemModeBlankExchanges.isNotEmpty()) {
@@ -4718,6 +5986,7 @@ class AppViewModel(
             val humanSeat = session.humanSeatIndex()
             if (!session.isFrenzyActive && session.activeSeatIndex != humanSeat) return false
             if (!session.ruleset.allowStealBlank) return false
+            if (coord in session.cagedCoords) return false
             val currentExchanges = state.itemModeBlankExchanges
             if (currentExchanges.any { it.boardCoord == coord }) return false
             val baseRack = session.racks[humanSeat].orEmpty()
@@ -4904,6 +6173,13 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(itemModeNewlyUnlocked = emptyList())
     }
 
+    fun dismissItemModeSplash() {
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(itemModePendingItemSplash = null)
+        }
+        schedulePendingItemModeAiTurnsIfNeeded()
+    }
+
     private fun applyItemModeOutcome(
         outcome: ItemModeCoordinator.StepOutcome,
         clearDrafts: Boolean,
@@ -4911,6 +6187,9 @@ class AppViewModel(
     ) {
         synchronized(itemStateLock) {
             val state = _uiState.value
+            val prevMaxSeq = state.itemModeSession?.recentEvents?.maxOfOrNull { it.sequenceNumber } ?: 0
+            val newItemActivation = outcome.session.recentEvents
+                .lastOrNull { it.isItemActivation && it.sequenceNumber > prevMaxSeq }
             val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
                 (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()
             } else {
@@ -4923,6 +6202,7 @@ class AppViewModel(
                 itemModePreview = if (clearDrafts) null else state.itemModePreview,
                 itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
                 itemModeNewlyUnlocked = mergedUnlocked,
+                itemModePendingItemSplash = newItemActivation ?: state.itemModePendingItemSplash,
                 matchHistory = outcome.savedHistory ?: state.matchHistory
             )
         }
@@ -4930,24 +6210,30 @@ class AppViewModel(
     }
 
     private fun schedulePendingItemModeAiTurnsIfNeeded() {
-        val cur = _uiState.value.itemModeSession ?: return
+        val state0 = _uiState.value
+        val cur = state0.itemModeSession ?: return
+        if (state0.itemModePendingItemSplash != null) return
         if (cur.isFinished || cur.isFrenzyActive || cur.activeSeat().kind != PlayerKind.AI) return
         if (itemAiJob?.isActive == true) return
         itemAiJob = viewModelScope.launch(Dispatchers.Default) {
             try {
                 while (true) {
-                    val snap = _uiState.value.itemModeSession ?: break
+                    val latestState = _uiState.value
+                    val snap = latestState.itemModeSession ?: break
+                    if (latestState.itemModePendingItemSplash != null) break
                     if (snap.isFinished || snap.isFrenzyActive || snap.activeSeat().kind != PlayerKind.AI) break
                     delay(550L)
                     val outcome = synchronized(itemStateLock) {
                         val latest = _uiState.value
                         val s = latest.itemModeSession ?: return@synchronized null
+                        if (latest.itemModePendingItemSplash != null) return@synchronized null
                         if (s.isFinished || s.isFrenzyActive || s.activeSeat().kind != PlayerKind.AI) {
                             return@synchronized null
                         }
                         itemModeCoordinator.runAiTurn(s, latest.itemModeProgress)
                     } ?: break
                     applyItemModeOutcome(outcome, clearDrafts = true)
+                    if (_uiState.value.itemModePendingItemSplash != null) break
                     if (outcome.session.isFinished || outcome.session.isFrenzyActive) break
                 }
             } finally {
@@ -5858,6 +7144,10 @@ class AppViewModel(
 
     override fun onCleared() {
         clockTickerJob?.cancel()
+        stopObservingFfaOpenRooms()
+        detachOnlineFfaListeners()
+        ffaGuestTimeoutJob?.cancel()
+        if (ffaSameRoomInitialized) ffaSameRoomCoordinator.stopAll()
         firebaseCoordinator.prepareForSignOut()
         webHostCoordinator.stop()
         synchronized(hostStateLock) {

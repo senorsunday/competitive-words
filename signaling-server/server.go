@@ -296,10 +296,12 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		readTimeout := defaultReadTimeout
+		allowKeepalive := true
 		if currentRoom == "" {
 			readTimeout = DefaultPreJoinTTL
+			allowKeepalive = false
 		}
-		raw, err := conn.ReadTextWithTimeout(MaxMessageBytes, readTimeout)
+		raw, err := conn.ReadTextWithOptions(MaxMessageBytes, readTimeout, allowKeepalive)
 		if err != nil {
 			return
 		}

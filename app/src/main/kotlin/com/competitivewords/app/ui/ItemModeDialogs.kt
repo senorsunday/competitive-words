@@ -16,12 +16,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.competitivewords.app.R
 import com.competitivewords.core.engine.ItemInstance
+import com.competitivewords.core.engine.ItemModeEngine
+import com.competitivewords.core.engine.ItemModeEngine.ItemEvent
 import com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
 import com.competitivewords.core.engine.ItemModeEngine.ItemTarget
 import com.competitivewords.core.engine.ItemRarity
@@ -38,6 +46,7 @@ internal fun itemTypeDisplayName(type: ItemType): String = when (type) {
     ItemType.PEEK_RACK -> tr(R.string.item_name_peek_rack)
     ItemType.OVERFLOW_RACK -> tr(R.string.item_name_overflow_rack)
     ItemType.REVEAL_BAG -> tr(R.string.item_name_reveal_bag)
+    ItemType.CAGED_WORDS -> tr(R.string.item_name_caged_words)
     ItemType.BAN_LETTER -> tr(R.string.item_name_ban_letter)
     ItemType.UNBAN_LETTER -> tr(R.string.item_name_unban_letter)
     ItemType.EXTRA_TURN -> tr(R.string.item_name_extra_turn)
@@ -56,6 +65,7 @@ internal fun itemTypeDescription(type: ItemType): String = when (type) {
     ItemType.PEEK_RACK -> tr(R.string.item_desc_peek_rack)
     ItemType.OVERFLOW_RACK -> tr(R.string.item_desc_overflow_rack)
     ItemType.REVEAL_BAG -> tr(R.string.item_desc_reveal_bag)
+    ItemType.CAGED_WORDS -> tr(R.string.item_desc_caged_words)
     ItemType.BAN_LETTER -> tr(R.string.item_desc_ban_letter)
     ItemType.UNBAN_LETTER -> tr(R.string.item_desc_unban_letter)
     ItemType.EXTRA_TURN -> tr(R.string.item_desc_extra_turn)
@@ -76,33 +86,56 @@ internal fun itemRarityLabel(rarity: ItemRarity): String = when (rarity) {
 }
 
 @Composable
-internal fun itemUnlockRequirementText(type: ItemType, progress: ItemUnlockProgress): String {
-    return when {
-        type.requiredMatchesWon > 0 ->
-            tr(R.string.item_req_wins, progress.matchesWon.coerceAtMost(type.requiredMatchesWon), type.requiredMatchesWon)
-        type.requiredMatchesPlayed > 0 ->
-            tr(R.string.item_req_matches, progress.matchesPlayed.coerceAtMost(type.requiredMatchesPlayed), type.requiredMatchesPlayed)
-        type.requiredTotalPoints > 0 ->
-            tr(R.string.item_req_points, progress.totalPointsScored.coerceAtMost(type.requiredTotalPoints), type.requiredTotalPoints)
-        type.requiredTotalWords > 0 ->
-            tr(R.string.item_req_words, progress.totalWordsPlayed.coerceAtMost(type.requiredTotalWords), type.requiredTotalWords)
-        type.requiredItemsUsed > 0 ->
-            tr(R.string.item_req_items_used, progress.totalItemsUsed.coerceAtMost(type.requiredItemsUsed), type.requiredItemsUsed)
-        else -> tr(R.string.item_status_starter)
+internal fun itemUnlockRequirementLines(type: ItemType, progress: ItemUnlockProgress): List<Pair<String, Boolean>> {
+    val lines = mutableListOf<Pair<String, Boolean>>()
+    if (type.requiredMatchesPlayed > 0) {
+        val cur = progress.matchesPlayed.coerceAtMost(type.requiredMatchesPlayed)
+        lines.add(tr(R.string.item_req_matches, cur, type.requiredMatchesPlayed) to (cur >= type.requiredMatchesPlayed))
     }
+    if (type.requiredMatchesWon > 0) {
+        val cur = progress.matchesWon.coerceAtMost(type.requiredMatchesWon)
+        lines.add(tr(R.string.item_req_wins, cur, type.requiredMatchesWon) to (cur >= type.requiredMatchesWon))
+    }
+    if (type.requiredTotalPoints > 0) {
+        val cur = progress.totalPointsScored.coerceAtMost(type.requiredTotalPoints)
+        lines.add(tr(R.string.item_req_points, cur, type.requiredTotalPoints) to (cur >= type.requiredTotalPoints))
+    }
+    if (type.requiredTotalWords > 0) {
+        val cur = progress.totalWordsPlayed.coerceAtMost(type.requiredTotalWords)
+        lines.add(tr(R.string.item_req_words, cur, type.requiredTotalWords) to (cur >= type.requiredTotalWords))
+    }
+    if (type.requiredItemsUsed > 0) {
+        val cur = progress.totalItemsUsed.coerceAtMost(type.requiredItemsUsed)
+        lines.add(tr(R.string.item_req_items_used, cur, type.requiredItemsUsed) to (cur >= type.requiredItemsUsed))
+    }
+    if (type.requiredBestWordScore > 0) {
+        val cur = progress.bestSingleWordScore.coerceAtMost(type.requiredBestWordScore)
+        lines.add(tr(R.string.item_req_best_word, type.requiredBestWordScore, cur) to (cur >= type.requiredBestWordScore))
+    }
+    if (type.requiredLongestWordLength > 0) {
+        val cur = progress.longestWordLength.coerceAtMost(type.requiredLongestWordLength)
+        lines.add(tr(R.string.item_req_longest_word, type.requiredLongestWordLength, cur) to (cur >= type.requiredLongestWordLength))
+    }
+    if (type.requiredItemDropsClaimed > 0) {
+        val cur = progress.itemDropsClaimed.coerceAtMost(type.requiredItemDropsClaimed)
+        lines.add(tr(R.string.item_req_drops_claimed, cur, type.requiredItemDropsClaimed) to (cur >= type.requiredItemDropsClaimed))
+    }
+    if (type.requiredStackedTilesPlayed > 0) {
+        val cur = progress.stackedTilesPlayed.coerceAtMost(type.requiredStackedTilesPlayed)
+        lines.add(tr(R.string.item_req_stacked_tiles, cur, type.requiredStackedTilesPlayed) to (cur >= type.requiredStackedTilesPlayed))
+    }
+    if (type.requiredDistinctItemsUsed > 0) {
+        val cur = progress.distinctItemsUsedCount().coerceAtMost(type.requiredDistinctItemsUsed)
+        lines.add(tr(R.string.item_req_distinct_items, cur, type.requiredDistinctItemsUsed) to (cur >= type.requiredDistinctItemsUsed))
+    }
+    if (lines.isEmpty()) {
+        lines.add(tr(R.string.item_status_starter) to true)
+    }
+    return lines
 }
 
-internal fun itemUnlockProgressFraction(type: ItemType, progress: ItemUnlockProgress): Float {
-    if (progress.isUnlocked(type)) return 1f
-    return when {
-        type.requiredMatchesWon > 0 -> (progress.matchesWon.toFloat() / type.requiredMatchesWon).coerceIn(0f, 1f)
-        type.requiredMatchesPlayed > 0 -> (progress.matchesPlayed.toFloat() / type.requiredMatchesPlayed).coerceIn(0f, 1f)
-        type.requiredTotalPoints > 0 -> (progress.totalPointsScored.toFloat() / type.requiredTotalPoints).coerceIn(0f, 1f)
-        type.requiredTotalWords > 0 -> (progress.totalWordsPlayed.toFloat() / type.requiredTotalWords).coerceIn(0f, 1f)
-        type.requiredItemsUsed > 0 -> (progress.totalItemsUsed.toFloat() / type.requiredItemsUsed).coerceIn(0f, 1f)
-        else -> 1f
-    }
-}
+internal fun itemUnlockProgressFraction(type: ItemType, progress: ItemUnlockProgress): Float =
+    progress.progressFraction(type)
 
 @Composable
 internal fun ItemVaultDialog(
@@ -110,8 +143,14 @@ internal fun ItemVaultDialog(
     onToggleSandboxAll: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val unlockedCount = progress.unlockedItems().size
+    val unlockedPool = progress.unlockedItems()
+    val unlockedCount = unlockedPool.size
     val totalCount = ItemType.entries.size
+    val dropProbabilities = ItemModeEngine.computeNormalizedDropProbabilities(
+        pool = unlockedPool,
+        playerItemUsageCounts = progress.itemUsageCounts,
+        bannedLetters = setOf("A")
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -124,6 +163,11 @@ internal fun ItemVaultDialog(
                 Text(
                     tr(R.string.item_vault_subtitle, unlockedCount, totalCount),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    tr(R.string.item_vault_drop_balance_note),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -252,18 +296,30 @@ internal fun ItemVaultDialog(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            if (!unlocked) {
+                            if (unlocked) {
+                                val pct = ((dropProbabilities[type] ?: 0.0) * 100.0).toInt().coerceIn(1, 100)
+                                val usedCount = progress.usageCount(type)
+                                Text(
+                                    text = tr(R.string.item_vault_drop_rate_line, pct, usedCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = rarityColor
+                                )
+                            } else {
                                 val frac = itemUnlockProgressFraction(type, progress)
                                 LinearProgressIndicator(
                                     progress = { frac },
                                     modifier = Modifier.fillMaxWidth().height(5.dp),
                                     color = rarityColor
                                 )
-                                Text(
-                                    text = itemUnlockRequirementText(type, progress),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                itemUnlockRequirementLines(type, progress).forEach { (reqText, done) ->
+                                    Text(
+                                        text = if (done) "✓ $reqText" else "• $reqText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -331,13 +387,21 @@ internal fun ItemTargetPickerDialog(
                     ItemTargetKind.ANY_SEAT -> {
                         session.seats.forEach { seat ->
                             val isSelf = seat.seatIndex == humanSeat
-                            val label = if (isSelf) {
+                            val shieldTurns = session.scrambleImmunityTurnsBySeat[seat.seatIndex] ?: 0
+                            val shielded = shieldTurns > 0
+                            val baseLabel = if (isSelf) {
                                 tr(R.string.item_target_self_rack, seat.displayName, session.racks[seat.seatIndex].orEmpty().size)
                             } else {
                                 "${seat.displayName} (${session.racks[seat.seatIndex].orEmpty().size} tiles)"
                             }
+                            val label = if (shielded) {
+                                "$baseLabel · ${tr(R.string.item_target_shielded_suffix, shieldTurns)}"
+                            } else {
+                                baseLabel
+                            }
                             FilledTonalButton(
                                 onClick = { onConfirm(ItemTarget.Seat(seat.seatIndex)) },
+                                enabled = !shielded && session.racks[seat.seatIndex].orEmpty().isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text(label, fontWeight = FontWeight.Bold)
@@ -377,11 +441,12 @@ internal fun ItemTargetPickerDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 session.bannedLetters.sorted().forEach { sym ->
+                                    val left = session.bannedLetterTurnsLeft[sym] ?: 0
                                     Button(
                                         onClick = { onConfirm(ItemTarget.Letter(sym)) },
                                         modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
                                     ) {
-                                        Text(sym, fontWeight = FontWeight.ExtraBold)
+                                        Text("$sym (${left}t)", fontWeight = FontWeight.ExtraBold)
                                     }
                                 }
                             }
@@ -589,3 +654,312 @@ internal fun ItemModeFinishedCard(
         }
     }
 }
+
+/**
+ * Full-clarity Item Menu showing each held item grouped with its **count** and **full effect description**
+ * before the player decides to activate it. Strictly communicates the 1-item-per-turn and 2-item capacity rules.
+ */
+@Composable
+internal fun ItemMenuDialog(
+    items: List<ItemInstance>,
+    session: ItemModeSession,
+    canInteract: Boolean,
+    onSelectItem: (ItemInstance) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val humanSeat = session.humanSeatIndex()
+    val grouped = items.groupBy { it.type }
+    val statusNote = when {
+        session.isFrenzyActive -> tr(R.string.item_belt_locked_blitz)
+        !session.canUseMoreItemsThisTurn() -> tr(R.string.item_belt_limit_reached)
+        !canInteract -> tr(R.string.item_menu_wait_turn)
+        else -> tr(R.string.item_menu_one_per_turn_hint)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = tr(R.string.item_menu_title, items.size, ItemModeEngine.MAX_HELD_ITEMS),
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = statusNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (!session.canUseMoreItemsThisTurn() || session.isFrenzyActive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (items.isEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = tr(R.string.item_menu_empty_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    grouped.forEach { (type, instances) ->
+                        val firstInstance = instances.first()
+                        val count = instances.size
+                        val canUse = canInteract && ItemModeEngine.canUseItem(session, humanSeat, type)
+                        val rarityColor = when (type.rarity) {
+                            ItemRarity.STARTER -> MaterialTheme.colorScheme.secondary
+                            ItemRarity.UNCOMMON -> MaterialTheme.colorScheme.primary
+                            ItemRarity.RARE -> MaterialTheme.colorScheme.tertiary
+                            ItemRarity.EPIC -> MaterialTheme.colorScheme.error
+                        }
+                        OutlinedCard(
+                            border = BorderStroke(
+                                width = if (canUse) 1.5.dp else 1.dp,
+                                color = if (canUse) rarityColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("item_menu_row_${type.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        color = rarityColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = type.badgeGlyph,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = rarityColor
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = itemTypeDisplayName(type),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = tr(R.string.item_menu_count_badge, count),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = itemTypeDescription(type),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!canUse && canInteract && session.canUseMoreItemsThisTurn() && !session.isFrenzyActive) {
+                                        Text(
+                                            text = tr(R.string.item_menu_unavailable_now),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { onSelectItem(firstInstance) },
+                                        enabled = canUse,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("item_menu_use_${type.id}")
+                                    ) {
+                                        Text(tr(R.string.item_menu_use_btn), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("item_menu_close_btn")
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+
+/**
+ * Full-focus, strictly **manually dismissed** splash screen displayed whenever ANY player
+ * (human or AI) activates an item, ensuring crystal-clear visibility of what happened.
+ */
+@Composable
+internal fun ItemUsedSplashDialog(
+    event: ItemEvent,
+    onDismiss: () -> Unit
+) {
+    val type = event.itemType ?: return
+    val rarityColor = when (type.rarity) {
+        ItemRarity.STARTER -> MaterialTheme.colorScheme.secondary
+        ItemRarity.UNCOMMON -> MaterialTheme.colorScheme.primary
+        ItemRarity.RARE -> MaterialTheme.colorScheme.tertiary
+        ItemRarity.EPIC -> MaterialTheme.colorScheme.error
+    }
+
+    Dialog(
+        onDismissRequest = { /* Strictly manually dismissed via the Continue button */ },
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(2.5.dp, rarityColor),
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 440.dp)
+                .semantics { liveRegion = LiveRegionMode.Assertive }
+                .testTag("item_used_splash_dialog")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    color = rarityColor.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.item_splash_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = rarityColor,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
+                }
+
+                Surface(
+                    color = rarityColor.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(2.dp, rarityColor.copy(alpha = 0.55f)),
+                    modifier = Modifier.size(76.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = type.badgeGlyph,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = rarityColor
+                        )
+                    }
+                }
+
+                Text(
+                    text = itemTypeDisplayName(type),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.item_splash_used_by, event.actorName),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+
+                Text(
+                    text = event.message,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = itemTypeDescription(type),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("item_splash_dismiss_btn")
+                ) {
+                    Text(
+                        text = tr(R.string.item_splash_continue_btn),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+

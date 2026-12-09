@@ -142,10 +142,16 @@ func computeAcceptKey(key string) string {
 }
 
 func (c *wsConn) ReadText(maxBytes int64) ([]byte, error) {
-	return c.ReadTextWithTimeout(maxBytes, defaultReadTimeout)
+	return c.ReadTextWithOptions(maxBytes, defaultReadTimeout, true)
 }
 
 func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]byte, error) {
+	return c.ReadTextWithOptions(maxBytes, timeout, true)
+}
+
+const maxFragmentsPerMessage = 64
+
+func (c *wsConn) ReadTextWithOptions(maxBytes int64, timeout time.Duration, allowControlKeepalive bool) ([]byte, error) {
 	if timeout > 0 {
 		_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
 	} else {
@@ -154,6 +160,7 @@ func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]b
 	controlCount := 0
 	controlWindowStart := time.Now()
 	inFragment := false
+	fragmentCount := 0
 	var fragBuf []byte
 	for {
 		header := make([]byte, 2)
@@ -226,9 +233,14 @@ func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]b
 				return payload, nil
 			}
 			inFragment = true
+			fragmentCount = 1
 			fragBuf = append(fragBuf[:0], payload...)
 		case opContinuationFrame:
 			if !inFragment {
+				return nil, ErrProtocolError
+			}
+			fragmentCount++
+			if fragmentCount > maxFragmentsPerMessage {
 				return nil, ErrProtocolError
 			}
 			fragBuf = append(fragBuf, payload...)
@@ -245,7 +257,7 @@ func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]b
 			if controlCount > maxControlFramesPerWin {
 				return nil, ErrProtocolError
 			}
-			if timeout > 0 {
+			if allowControlKeepalive && !inFragment && timeout > 0 {
 				_ = c.conn.SetReadDeadline(now.Add(timeout))
 			}
 			_ = c.writeFrame(opPongFrame, payload)
@@ -259,7 +271,7 @@ func (c *wsConn) ReadTextWithTimeout(maxBytes int64, timeout time.Duration) ([]b
 			if controlCount > maxControlFramesPerWin {
 				return nil, ErrProtocolError
 			}
-			if timeout > 0 {
+			if allowControlKeepalive && !inFragment && timeout > 0 {
 				_ = c.conn.SetReadDeadline(now.Add(timeout))
 			}
 			continue

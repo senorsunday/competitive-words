@@ -418,6 +418,9 @@ internal fun InteractiveBoardCanvas(
     decayDangerRingCoords: Set<Coord> = emptySet(),
     decayedBlockedCoords: Set<Coord> = emptySet(),
     decayPulse: Float = 0f,
+    itemDropCoords: Set<Coord> = emptySet(),
+    cagedCoords: Set<Coord> = emptySet(),
+    emphasizeLastMove: Boolean = false,
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
     onTapSquare: (Coord) -> Unit,
     onDoubleTapSquare: ((Coord) -> Unit)? = null
@@ -746,14 +749,17 @@ internal fun InteractiveBoardCanvas(
                         else -> BoardPalette.tileFaceColor(tileTheme)
                     }.copy(alpha = alpha)
                     drawRect(face, Offset(left + inset, top + inset), Size(cell - inset * 2f, cell - inset * 2f))
-                    // Crisp tile outline (distinct cobalt on last move, stronger on draft tiles and in high contrast)
+                    // Crisp tile outline (distinct cobalt on last move, stronger on draft tiles, high contrast, or Emphasize Last Move mode)
+                    val strongLastMove = isLastMove && (emphasizeLastMove || accessibility.emphasizeLastMoveTiles)
                     val tileBorderW = when {
                         draft != null -> maxOf(2.5f, cell * 0.055f)
+                        strongLastMove -> maxOf(3.8f, cell * 0.095f)
                         isLastMove -> maxOf(if (highContrast) 3.0f else 2.2f, cell * 0.052f)
                         highContrast -> maxOf(2.5f, cell * 0.04f)
                         else -> maxOf(1.4f, cell * 0.032f)
                     }
                     val tileBorderColor = when {
+                        strongLastMove -> Color(0xFF0057FF)
                         isLastMove -> BoardPalette.TileBorderLastMove
                         isCommittedStandard -> BoardPalette.tileBorderColor(tileTheme)
                         else -> Color(0xFF1A140C)
@@ -764,6 +770,21 @@ internal fun InteractiveBoardCanvas(
                         size = Size(cell - inset * 2f, cell - inset * 2f),
                         style = Stroke(width = tileBorderW)
                     )
+                    if (strongLastMove && !isGhost) {
+                        // Outer contrasting halo + bright top-right corner indicator for crystal-clear turn visibility
+                        drawRect(
+                            color = Color(0xFFFFD600).copy(alpha = 0.92f),
+                            topLeft = Offset(left + 0.5f, top + 0.5f),
+                            size = Size(cell - 1f, cell - 1f),
+                            style = Stroke(width = maxOf(1.8f, cell * 0.045f))
+                        )
+                        if (cell >= 20f) {
+                            val pipR = cell * 0.13f
+                            val pipCenter = Offset(left + cell - inset - pipR * 0.9f, top + inset + pipR * 0.9f)
+                            drawCircle(color = Color(0xFF0057FF), radius = pipR, center = pipCenter)
+                            drawCircle(color = Color(0xFFFFD600), radius = pipR * 0.52f, center = pipCenter)
+                        }
+                    }
                     if (cell >= 16f) {
                         val inkHex = if (isCommittedStandard) BoardPalette.tileTextHex(tileTheme) else BoardPalette.TILE_TEXT_HEX
                         val rInk = ((inkHex shr 16) and 0xFF).toInt()
@@ -830,6 +851,49 @@ internal fun InteractiveBoardCanvas(
                             }
                         }
                     }
+                    // Caged Words visual cage bars & lock badge (cannot be played off of!)
+                    if (!isGhost && draft == null && coord in cagedCoords) {
+                        val cageBarColor = if (highContrast) Color(0xFFB71C1C) else Color(0xFF37474F)
+                        val barStroke = maxOf(1.8f, cell * 0.055f)
+                        // Vertical iron bars flanking the letter
+                        drawLine(
+                            color = cageBarColor.copy(alpha = 0.85f),
+                            start = Offset(left + inset + cell * 0.14f, top + inset),
+                            end = Offset(left + inset + cell * 0.14f, top + cell - inset),
+                            strokeWidth = barStroke
+                        )
+                        drawLine(
+                            color = cageBarColor.copy(alpha = 0.85f),
+                            start = Offset(left + cell - inset - cell * 0.14f, top + inset),
+                            end = Offset(left + cell - inset - cell * 0.14f, top + cell - inset),
+                            strokeWidth = barStroke
+                        )
+                        // Heavy crimson/iron outer cage border
+                        drawRect(
+                            color = Color(0xFFC62828).copy(alpha = 0.90f),
+                            topLeft = Offset(left + inset, top + inset),
+                            size = Size(cell - inset * 2f, cell - inset * 2f),
+                            style = Stroke(width = maxOf(2.4f, cell * 0.068f))
+                        )
+                        if (cell >= 20f) {
+                            val badgeSize = cell * 0.34f
+                            val badgeTopLeft = Offset(left + inset + 1f, top + inset + 1f)
+                            drawRect(
+                                color = Color(0xFFC62828),
+                                topLeft = badgeTopLeft,
+                                size = Size(badgeSize, badgeSize)
+                            )
+                            textPaint.color = android.graphics.Color.WHITE
+                            textPaint.textSize = badgeSize * 0.70f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText(
+                                "⛓",
+                                badgeTopLeft.x + badgeSize / 2f,
+                                badgeTopLeft.y + badgeSize * 0.76f,
+                                textPaint
+                            )
+                        }
+                    }
                 } else {
                     val coachGhost = if (!isGhost) coachGhostTiles[coord] else null
                     if (coachGhost != null) {
@@ -869,6 +933,31 @@ internal fun InteractiveBoardCanvas(
                                     textPaint
                                 )
                             }
+                        }
+                    } else if (!isGhost && coord in itemDropCoords) {
+                        // Sparse Item Drop bonus square (replaces letter/word multipliers in Item Mode)
+                        val dropFill = if (isDark) Color(0xFFFFB300).copy(alpha = 0.28f) else Color(0xFFFFCA28).copy(alpha = 0.34f)
+                        val dropBorder = if (highContrast) Color(0xFFFF6F00) else Color(0xFFD84315)
+                        drawRect(
+                            color = dropFill,
+                            topLeft = Offset(left + 1.5f, top + 1.5f),
+                            size = Size(cell - 3f, cell - 3f)
+                        )
+                        val dropDash = PathEffect.dashPathEffect(
+                            floatArrayOf(maxOf(5f, cell * 0.14f), maxOf(3f, cell * 0.08f)),
+                            0f
+                        )
+                        drawRect(
+                            color = dropBorder.copy(alpha = 0.90f),
+                            topLeft = Offset(left + 2f, top + 2f),
+                            size = Size(cell - 4f, cell - 4f),
+                            style = Stroke(width = maxOf(2.0f, cell * 0.055f), pathEffect = dropDash)
+                        )
+                        if (cell >= 16f) {
+                            textPaint.color = if (isDark) android.graphics.Color.rgb(255, 224, 130) else android.graphics.Color.rgb(191, 54, 12)
+                            textPaint.textSize = cell * 0.48f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.67f, textPaint)
                         }
                     } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
                         textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)

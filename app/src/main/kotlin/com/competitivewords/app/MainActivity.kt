@@ -3,6 +3,8 @@ package com.competitivewords.app
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.PixelFormat
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -57,6 +59,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.setFormat(PixelFormat.RGBA_8888)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+        }
         if (savedInstanceState == null) {
             extractIncomingDeepLinks(intent)
         }
@@ -505,6 +511,7 @@ private fun AppContent(
                         viewModel = vm,
                         uiState = uiState,
                         initialGrowingBoard = false,
+                        onRequestSignIn = onRequestSignIn,
                         onBack = { nav.popBackStack() },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
                     )
@@ -514,6 +521,7 @@ private fun AppContent(
                         viewModel = vm,
                         uiState = uiState,
                         initialGrowingBoard = true,
+                        onRequestSignIn = onRequestSignIn,
                         onBack = { nav.popBackStack() },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
                     )

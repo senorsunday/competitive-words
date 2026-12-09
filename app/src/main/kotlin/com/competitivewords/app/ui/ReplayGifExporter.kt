@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.competitivewords.app.data.MatchHistoryEntry
@@ -96,7 +98,17 @@ object ReplayGifExporter {
 
         val turnToSeat = entry.playTurnRecords.associate { it.turnNumber to it.seatIndex }
         val sampledFrames = sampleFrames(allFrames, MAX_FRAMES)
-        val bitmap = Bitmap.createBitmap(GIF_WIDTH, GIF_HEIGHT, Bitmap.Config.ARGB_8888)
+        val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Bitmap.createBitmap(
+                GIF_WIDTH,
+                GIF_HEIGHT,
+                Bitmap.Config.ARGB_8888,
+                true,
+                ColorSpace.get(ColorSpace.Named.SRGB)
+            )
+        } else {
+            Bitmap.createBitmap(GIF_WIDTH, GIF_HEIGHT, Bitmap.Config.ARGB_8888)
+        }
         val canvas = Canvas(bitmap)
         val gifFrames = ArrayList<AnimatedGifEncoder.GifFrame>(sampledFrames.size)
 

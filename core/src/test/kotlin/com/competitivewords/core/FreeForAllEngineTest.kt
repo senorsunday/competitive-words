@@ -305,4 +305,66 @@ class FreeForAllEngineTest {
         assertTrue(Coord(3, 3) in res.newlyOccupiedCoords)
         assertEquals("A", res.session.board.tileAt(Coord(3, 3))?.tile?.symbol)
     }
+
+    @Test
+    fun multiplayerHumanSessionSupportsSimultaneousPlaysAndSwaps() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(202)
+        var session = FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa-mp-test",
+            baseRuleset = Ruleset.classic(),
+            humanPlayers = listOf("uid-alice" to "Alice", "uid-bob" to "Bob"),
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+
+        assertTrue(session.isMultiHuman())
+        assertEquals(0, session.botCount())
+        assertEquals(0, session.seatIndexForPlayer("uid-alice"))
+        assertEquals(1, session.seatIndexForPlayer("uid-bob"))
+
+        val aliceRack = listOf(Tile(9601, "C", 3), Tile(9602, "A", 1), Tile(9603, "T", 1))
+        val bobRack = listOf(Tile(9611, "O", 1), Tile(9612, "T", 1), Tile(9613, "S", 1))
+        session = session.copy(racks = mapOf(0 to aliceRack, 1 to bobRack))
+
+        // Alice (seat 0) plays "CAT" across center (4,5)-(6,5)
+        val afterAlice = requireNotNull(
+            FreeForAllEngine.applyPlayForSeat(
+                session = session,
+                seatIndex = 0,
+                placements = listOf(
+                    TilePlacementInput(Coord(4, 5), 9601),
+                    TilePlacementInput(Coord(5, 5), 9602),
+                    TilePlacementInput(Coord(6, 5), 9603)
+                ),
+                lexicon = lexicon,
+                rng = rng
+            )
+        ).session
+        assertEquals(1, afterAlice.boardVersion)
+        assertTrue((afterAlice.scores[0] ?: 0) > 0)
+
+        // Bob (seat 1) immediately plays "OAT" vertically through 'A' at (5,5)
+        val afterBob = requireNotNull(
+            FreeForAllEngine.applyPlayForSeat(
+                session = afterAlice,
+                seatIndex = 1,
+                placements = listOf(
+                    TilePlacementInput(Coord(5, 4), 9611),
+                    TilePlacementInput(Coord(5, 6), 9612)
+                ),
+                lexicon = lexicon,
+                rng = rng
+            )
+        ).session
+        assertEquals(2, afterBob.boardVersion)
+        assertTrue((afterBob.scores[1] ?: 0) > 0)
+        assertEquals(2, afterBob.turnHistory.size)
+
+        // Bob swaps remaining tile 'S' without waiting for Alice
+        val swapRes = FreeForAllEngine.applySwapForSeat(afterBob, seatIndex = 1, tileIds = listOf(9613), rng = rng)
+        assertNotNull(swapRes)
+        assertTrue(swapRes!!.rackForSeat(1).none { it.id == 9613 })
+    }
 }

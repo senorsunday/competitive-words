@@ -502,6 +502,78 @@ fun ProfileAndSettingsScreen(
 
                     HorizontalDivider()
                     Text(
+                        tr(R.string.settings_turn_clarity_heading),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showTurnSummaryBanner,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showTurnSummaryBanner = it)) },
+                            modifier = Modifier.testTag("settings_turn_summary_banner_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_turn_summary_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_turn_summary_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.pauseForTurnRecap,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(pauseForTurnRecap = it)) },
+                            modifier = Modifier.testTag("settings_pause_turn_recap_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_pause_turn_recap_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_pause_turn_recap_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.emphasizeLastMoveTiles,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(emphasizeLastMoveTiles = it)) },
+                            modifier = Modifier.testTag("settings_emphasize_last_move_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_emphasize_last_move_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_emphasize_last_move_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.announceTurnsAloud,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(announceTurnsAloud = it)) },
+                            modifier = Modifier.testTag("settings_announce_turns_aloud_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_announce_turns_aloud_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_announce_turns_aloud_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(
                         tr(R.string.quick_play_settings_section),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,

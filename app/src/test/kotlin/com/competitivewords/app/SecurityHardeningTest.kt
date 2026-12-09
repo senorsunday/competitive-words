@@ -1,7 +1,10 @@
 package com.competitivewords.app
 
+import com.competitivewords.app.data.GrowingBoardStorage
+import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.SecretStorageCipher
+import com.competitivewords.app.firebase.FreeForAllSessionCodec
 import com.competitivewords.app.network.DirectPeerLink
 import com.competitivewords.app.network.LanSocketTransport
 import com.competitivewords.app.network.LocalWebHostServer
@@ -14,12 +17,17 @@ import com.competitivewords.app.network.WebActionResult
 import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.network.WebJoinResult
 import com.competitivewords.app.network.WebLobbySnapshot
+import com.competitivewords.app.network.WireCodec
+import com.competitivewords.app.ui.ShareCardRenderer
 import com.competitivewords.app.ui.TurnTransferCoordinator
 import com.competitivewords.core.ai.AiCommentaryMessage
+import com.competitivewords.core.board.BoardPatternCodec
 import com.competitivewords.core.crypto.Ed25519
+import com.competitivewords.core.engine.FreeForAllEngine
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.BoardTopology
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.MatchStatus
@@ -27,8 +35,15 @@ import com.competitivewords.core.model.PlayerKind
 import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.StartZone
+import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TilePlacementInput
+import com.competitivewords.core.util.MessageTurnCodec
+import com.competitivewords.core.util.RulesetCodec
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.Deflater
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -568,6 +583,468 @@ class SecurityHardeningTest {
             server.stop()
             pollThreads.forEach { it.join(1000) }
         }
+    }
+
+    @Test
+    fun lexiconPackRepositoryValidatorsBlockTraversalUntrustedHostsAndMissingSha256() {
+        assertTrue(LexiconPackRepository.isValidPackId("en-open-v2.1"))
+        assertFalse("Path traversal ID must be rejected", LexiconPackRepository.isValidPackId("../evil"))
+        assertFalse("Nested slash ID must be rejected", LexiconPackRepository.isValidPackId("a/b"))
+        assertFalse("Leading dot ID must be rejected", LexiconPackRepository.isValidPackId(".hidden"))
+        assertFalse("Double dot ID must be rejected", LexiconPackRepository.isValidPackId("foo..bar"))
+
+        assertTrue(
+            LexiconPackRepository.isAllowedRemotePackUrl(
+                "https://senorsunday.github.io/competitive-words/lexicons/manifest.json"
+            )
+        )
+        assertTrue(
+            LexiconPackRepository.isAllowedRemotePackUrl(
+                "https://objects.githubusercontent.com/release/pack.lex.gz"
+            )
+        )
+        assertFalse(
+            "Cleartext HTTP must be rejected",
+            LexiconPackRepository.isAllowedRemotePackUrl("http://senorsunday.github.io/manifest.json")
+        )
+        assertFalse(
+            "Arbitrary third-party host must be rejected",
+            LexiconPackRepository.isAllowedRemotePackUrl("https://evil.example.com/lexicons/pack.lex")
+        )
+        assertFalse(
+            "Loopback / metadata IP must be rejected",
+            LexiconPackRepository.isAllowedRemotePackUrl("https://169.254.169.254/latest/meta-data/")
+        )
+        assertFalse(
+            "Embedded userinfo in URL must be rejected",
+            LexiconPackRepository.isAllowedRemotePackUrl("https://user:pass@github.com/pack.lex")
+        )
+
+        assertTrue(LexiconPackRepository.isValidSha256Hex("a".repeat(64)))
+        assertFalse("Blank SHA-256 must fail closed", LexiconPackRepository.isValidSha256Hex(""))
+        assertFalse("Short SHA-256 must fail closed", LexiconPackRepository.isValidSha256Hex("abcdef"))
+        assertFalse("Non-hex SHA-256 must fail closed", LexiconPackRepository.isValidSha256Hex("g".repeat(64)))
+    }
+
+    @Test
+    fun freeForAllSessionCodecEncodeForPeerRedactsOpponentRacksAndTileBagLetters() {
+        val ruleset = Ruleset.classic().copy(boardWidth = 11, boardHeight = 11)
+        val board = Board(
+            width = 11,
+            height = 11,
+            topology = BoardTopology(),
+            startZone = StartZone.forDimensions(11, 11),
+            bonusSquares = emptyMap()
+        )
+        val session = FreeForAllEngine.FreeForAllSession(
+            sessionId = "ffa-sec-1",
+            ruleset = ruleset,
+            growingBoard = false,
+            growingStageIndex = 0,
+            board = board,
+            seats = listOf(
+                PlayerSeat(0, "host-peer", "Host", PlayerKind.HUMAN),
+                PlayerSeat(1, "guest-peer", "Guest", PlayerKind.HUMAN)
+            ),
+            racks = mapOf(
+                0 to listOf(Tile(1, "Q", 10, false), Tile(2, "Z", 10, false)),
+                1 to listOf(Tile(3, "A", 1, false), Tile(4, "E", 1, false))
+            ),
+            scores = mapOf(0 to 0, 1 to 0),
+            tileBag = listOf(
+                Tile(10, "X", 8, false),
+                Tile(11, "J", 8, false),
+                Tile(12, "K", 5, false)
+            ),
+            nextTileId = 13,
+            turnHistory = emptyList(),
+            boardVersion = 1,
+            elapsedMillis = 1000L,
+            isFinished = false
+        )
+
+        val encodedForGuest = FreeForAllSessionCodec.encodeForPeer(session, recipientSeatIndex = 1)
+        val decodedForGuest = FreeForAllSessionCodec.decode(encodedForGuest, ruleset)
+        assertNotNull(decodedForGuest)
+        decodedForGuest!!
+
+        // Guest receives its own rack accurately
+        assertEquals(listOf("A", "E"), decodedForGuest.rackForSeat(1).map { it.symbol })
+        // Host's rack is completely redacted on the wire
+        assertTrue("Host rack must not be exposed to guest peer", decodedForGuest.rackForSeat(0).isEmpty())
+        assertFalse("Secret host tile Q must not appear in guest JSON", encodedForGuest.contains("\"s\":\"Q\""))
+        assertFalse("Secret host tile Z must not appear in guest JSON", encodedForGuest.contains("\"s\":\"Z\""))
+        // Tile bag preserves exact count for HUD/Swap, without leaking real tile letters
+        assertEquals(3, decodedForGuest.tileBag.size)
+        assertTrue("Tile bag must contain only anonymous placeholders", decodedForGuest.tileBag.all { it.symbol == "?" })
+        assertFalse("Secret bag tile X must not appear in guest JSON", encodedForGuest.contains("\"s\":\"X\""))
+        assertFalse("Secret bag tile J must not appear in guest JSON", encodedForGuest.contains("\"s\":\"J\""))
+
+        // Unseated / unknown peer (-1) gets zero racks
+        val encodedForSpectator = FreeForAllSessionCodec.encodeForPeer(session, recipientSeatIndex = -1)
+        val decodedForSpectator = FreeForAllSessionCodec.decode(encodedForSpectator, ruleset)!!
+        assertTrue(decodedForSpectator.rackForSeat(0).isEmpty())
+        assertTrue(decodedForSpectator.rackForSeat(1).isEmpty())
+        assertEquals(3, decodedForSpectator.tileBag.size)
+    }
+
+    @Test
+    fun growingBoardStorageRejectsPathTraversalSlotKeys() {
+        val tempRoot = Files.createTempDirectory("cw-growing-sec").toFile()
+        try {
+            val storage = GrowingBoardStorage(tempRoot)
+            val outsideSecret = File(tempRoot, "sensitive.json")
+            outsideSecret.writeText("{\"secret\":true}")
+
+            assertNull("Traversal load must be rejected", storage.loadSession("../sensitive"))
+            storage.deleteSlot("../sensitive")
+            assertTrue("Traversal delete must not delete files outside growing_board_slots", outsideSecret.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun localWebHostRejectsCrossSiteFetchAndScrubsInternalServerErrorDetails() {
+        val ruleset = Ruleset.classic()
+        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
+        val bridge = object : WebHostBridge {
+            override fun currentStateVersion(): Long = 1L
+            override fun currentLobbySnapshot(): WebLobbySnapshot {
+                throw IllegalStateException("SECRET_DB_INTERNAL_PATH=/data/user/0/secret")
+            }
+            override fun currentMatchState(): MatchState? = null
+            override fun currentAiCommentary(): AiCommentaryMessage? = null
+            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
+                WebJoinResult(true, token = "tok-1", seatIndex = 1, displayName = displayName)
+            override fun resolveSeatForToken(token: String) = null
+            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                MatchEngine.MovePreviewResult.Invalid("No match")
+            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                WebActionResult(false)
+            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
+            override fun submitBrowserPass(token: String) = WebActionResult(false)
+            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
+            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
+        }
+
+        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
+        val started = CountDownLatch(1)
+        var boundPort = -1
+        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        try {
+            // Sec-Fetch-Site: cross-site must be rejected with 403 even without an Origin header
+            val (crossSiteStatus, _, _) = rawHttp(
+                boundPort,
+                "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\nSec-Fetch-Site: cross-site\r\n\r\n"
+            )
+            assertEquals(403, crossSiteStatus)
+
+            // Unhandled 500 error must not leak internal exception details
+            val (errStatus, _, errBody) = rawHttp(
+                boundPort,
+                "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+            )
+            assertEquals(500, errStatus)
+            assertFalse("500 response must not leak internal exception text", errBody.contains("SECRET_DB_INTERNAL_PATH"))
+            assertTrue(errBody.contains("Internal server error"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun webHostIndexHtmlContainsNoUnsafeInlineOnclickJsonInterpolation() {
+        val candidates = listOf(
+            File("src/main/assets/web/index.html"),
+            File("app/src/main/assets/web/index.html")
+        )
+        val htmlFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("Expected web/index.html asset to exist", htmlFile)
+        val html = htmlFile!!.readText()
+        assertFalse(
+            "Inline onclick must not interpolate raw JSON.stringify into HTML",
+            html.contains("onclick='closeModal();submitPlay(")
+        )
+        assertFalse(
+            "Inline onclick must not interpolate blank assignments into HTML",
+            html.contains("onclick='assignBlank(")
+        )
+    }
+
+    @Test
+    fun messageTurnCodecRejectsDecompressionBombAndMalformedStreamsTerminate() {
+        // Compress 1 MB of zeros into a tiny ~1 KB raw-deflate payload (> 512 KB decompressed cap)
+        val bombPlain = ByteArray(1024 * 1024) { 'A'.code.toByte() }
+        val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
+        val compressedBomb = try {
+            deflater.setInput(bombPlain)
+            deflater.finish()
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(1024)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) out.write(buf, 0, n) else break
+            }
+            out.toByteArray()
+        } finally {
+            deflater.end()
+        }
+        val b64Bomb = Base64.getUrlEncoder().withoutPadding().encodeToString(compressedBomb)
+        val bombResult = runCatching { MessageTurnCodec.decode("CWT2:$b64Bomb") }
+        assertTrue(
+            "Decompression bomb exceeding 512 KB must be rejected by MessageTurnCodec",
+            bombResult.isFailure
+        )
+
+        // Malformed / preset-dictionary-like deflate headers must fail cleanly without hanging
+        val malformed = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x78, 0xBB.toByte(), 0x00, 0x01))
+        val bpRes = runCatching { BoardPatternCodec.decode("CWP1:$malformed") }
+        assertTrue(bpRes.isFailure || bpRes.getOrNull() == null)
+        val rsRes = runCatching { RulesetCodec.decode("CW2:$malformed") }
+        assertTrue(rsRes.isFailure || rsRes.getOrNull() == null)
+    }
+
+    @Test
+    fun wireCodecRejectsOversizedFramesBadBoardDimensionsAndCollectionFloods() {
+        // 1. Wire frame > 2 MB rejected upfront
+        val oversized = ByteArray(WireCodec.MAX_WIRE_BYTES + 1) { ' '.code.toByte() }
+        var threwOversized = false
+        try {
+            WireCodec.decode(oversized)
+        } catch (_: IllegalArgumentException) {
+            threwOversized = true
+        }
+        assertTrue("Oversized wire frame must be rejected", threwOversized)
+
+        // 2. Ruleset with absurd board dimensions rejected before allocation
+        val badRulesetJson = WireCodec.encodeRuleset(Ruleset.classic()).apply {
+            put("w", 100_000)
+            put("h", 100_000)
+        }
+        var threwDims = false
+        try {
+            WireCodec.decodeRuleset(badRulesetJson)
+        } catch (_: IllegalArgumentException) {
+            threwDims = true
+        }
+        assertTrue("Absurd board dimensions must be rejected", threwDims)
+
+        // 3. Oversized FFA placements array rejected
+        val floodReq = JSONObject().apply {
+            put("t", "ffa_req")
+            put("sid", "s1")
+            put("rid", "r1")
+            put("bw", 11)
+            put("kind", "PLAY")
+            put("pl", JSONArray().apply {
+                repeat(WireCodec.MAX_PLACEMENTS_PER_TURN + 5) { idx ->
+                    put(JSONObject().put("x", 0).put("y", 0).put("tid", idx))
+                }
+            })
+        }
+        var threwFlood = false
+        try {
+            WireCodec.decode(floodReq.toString().toByteArray(StandardCharsets.UTF_8))
+        } catch (_: IllegalArgumentException) {
+            threwFlood = true
+        }
+        assertTrue("Oversized placement list must be rejected", threwFlood)
+
+        // 4. LobbyHello displayName newlines are sanitized
+        val hello = JSONObject().apply {
+            put("t", "hello")
+            put("peerId", "peer-1")
+            put("name", "Mallory\r\nAdmin")
+            put("checksums", JSONObject())
+        }
+        val decodedHello = WireCodec.decode(hello.toString().toByteArray(StandardCharsets.UTF_8))
+            as com.competitivewords.core.protocol.PeerMessage.LobbyHello
+        assertFalse(decodedHello.displayName.contains('\n'))
+        assertFalse(decodedHello.displayName.contains('\r'))
+    }
+
+    @Test
+    fun localWebHostHardensQueryParsing404ReflectionAndIpv6Validation() {
+        // Strict IPv6 ULA / link-local validation rejects malformed strings
+        assertTrue(LocalWebHostServer.isStrictLocalIpOrLoopback("::1"))
+        assertTrue(LocalWebHostServer.isStrictLocalIpOrLoopback("fe80::1"))
+        assertTrue(LocalWebHostServer.isStrictLocalIpOrLoopback("fd12:3456:789a::1"))
+        assertTrue(LocalWebHostServer.isStrictLocalIpOrLoopback("[fc00::abcd]"))
+        assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("fc:::1"))
+        assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("fd12345::1"))
+        assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("2001:db8::1"))
+        assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("fe80::1::2"))
+
+        val ruleset = Ruleset.classic()
+        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
+        val bridge = object : WebHostBridge {
+            override fun currentStateVersion(): Long = 1L
+            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
+            override fun currentMatchState(): MatchState? = null
+            override fun currentAiCommentary(): AiCommentaryMessage? = null
+            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
+                WebJoinResult(true, token = "tok-ok", seatIndex = 1, displayName = displayName)
+            override fun resolveSeatForToken(token: String) = null
+            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                MatchEngine.MovePreviewResult.Invalid("No match")
+            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                WebActionResult(false)
+            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
+            override fun submitBrowserPass(token: String) = WebActionResult(false)
+            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
+            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
+        }
+
+        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
+        val started = CountDownLatch(1)
+        var boundPort = -1
+        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        try {
+            // 1. Malformed percent-encoding in query string returns HTTP 400 cleanly
+            val (badQueryStatus, _, _) = rawHttp(
+                boundPort,
+                "GET /api/info?x=%ZZ HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+            )
+            assertEquals(400, badQueryStatus)
+
+            // 2. 404 JSON error does not reflect untrusted request path
+            val (notFoundStatus, _, notFoundBody) = rawHttp(
+                boundPort,
+                "GET /api/probe_secret_reflection_xyz HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+            )
+            assertEquals(404, notFoundStatus)
+            assertFalse("404 response must not reflect raw path", notFoundBody.contains("probe_secret_reflection_xyz"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun shareCardRendererConfinesOutputPathsToShareCardsDirectory() {
+        val tempCache = Files.createTempDirectory("cw-sharecard-sec").toFile()
+        try {
+            val expectedDir = File(tempCache, "share_cards").canonicalFile
+            val out = ShareCardRenderer.safeShareCardFile(tempCache, "match_card_/../../evil.png")
+            assertEquals(expectedDir, out.canonicalFile.parentFile)
+            assertFalse(out.name.contains(".."))
+            assertFalse(out.name.contains("/"))
+        } finally {
+            tempCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun backupImportRejectsCorruptedKeypairAndPlaintextRemoteRelay() {
+        val tempDir = Files.createTempDirectory("cw-backup-sec-p3").toFile()
+        try {
+            val repo = LocalStorageRepository(tempDir)
+            val original = repo.loadOrCreateProfile("Alice")
+            val other = com.competitivewords.core.crypto.Ed25519.createProfile("Other")
+
+            // 1. Mismatched Ed25519 private/public keypair in backup must be rejected without modifying profile
+            val badKeyBackup = JSONObject().apply {
+                put("format", "competitive-words-backup")
+                put("version", 1)
+                put("profile", JSONObject().apply {
+                    put("displayName", "Mallory")
+                    put("avatarColorHex", 0xFF1A73E8L)
+                    put("privateKeyHex", original.privateKeyHex)
+                    put("publicKeyHex", other.publicKeyHex) // mismatched public key!
+                })
+            }.toString()
+            val badKeyRes = repo.importBackupJson(badKeyBackup)
+            assertTrue("Backup with mismatched Ed25519 keypair must fail", badKeyRes.isFailure)
+            assertEquals(original.publicKeyHex, repo.loadOrCreateProfile().publicKeyHex)
+
+            // 2. Plaintext ws:// remote signaling URL in backup must be rejected
+            val badNetBackup = JSONObject().apply {
+                put("format", "competitive-words-backup")
+                put("version", 1)
+                put("network", JSONObject().apply {
+                    put("signalingUrl", "ws://evil-relay.example.com/ws")
+                    put("stuns", JSONArray(listOf("stun:stun.l.google.com:19302")))
+                })
+            }.toString()
+            val badNetRes = repo.importBackupJson(badNetBackup)
+            assertTrue("Backup with plaintext remote ws:// relay must fail", badNetRes.isFailure)
+            assertTrue(
+                "Original secure signaling URL must remain intact",
+                repo.loadNetworkSettings().signalingServerUrl.startsWith("wss://")
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun freeForAllSessionCodecRejectsOutOfBoundsCoordsAndOversizedCollections() {
+        val ruleset = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9)
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Host", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Guest", PlayerKind.HUMAN)
+        )
+        val baseSession = com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession(
+            sessionId = "ffa-sec-p3",
+            ruleset = ruleset,
+            growingBoard = false,
+            growingStageIndex = 0,
+            board = Board(
+                width = 9,
+                height = 9,
+                topology = ruleset.topology,
+                startZone = StartZone.forDimensions(9, 9),
+                bonusSquares = emptyMap()
+            ),
+            seats = seats,
+            racks = mapOf(
+                0 to listOf(Tile(1, "A", 1, false)),
+                1 to listOf(Tile(2, "E", 1, false))
+            ),
+            scores = mapOf(0 to 0, 1 to 0),
+            tileBag = listOf(Tile(3, "T", 1, false)),
+            nextTileId = 4,
+            turnHistory = emptyList(),
+            boardVersion = 1,
+            elapsedMillis = 1000L,
+            isFinished = false
+        )
+        val encoded = FreeForAllSessionCodec.encode(baseSession)
+
+        // 1. Out-of-bounds placed tile coordinate rejected
+        val badPlaced = JSONObject(encoded).apply {
+            val boardObj = getJSONObject("board")
+            boardObj.put("placed", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("x", 99)
+                    put("y", 0)
+                    put("t", 1)
+                    put("tile", JSONObject().put("id", 1).put("s", "A").put("p", 1))
+                })
+            })
+        }.toString()
+        assertNull("Out-of-bounds placed coordinate must be rejected", FreeForAllSessionCodec.decode(badPlaced, ruleset))
+
+        // 2. Oversized events list (> 64) rejected
+        val floodEvents = JSONObject(encoded).apply {
+            put("events", JSONArray().apply {
+                repeat(70) { i ->
+                    put(JSONObject().put("seq", i).put("s", 0).put("a", "Host").put("k", "WORD_PLAYED"))
+                }
+            })
+        }.toString()
+        assertNull("Oversized events array must be rejected", FreeForAllSessionCodec.decode(floodEvents, ruleset))
+
+        // 3. Control characters in ruleset name are sanitized
+        val dirtyName = JSONObject(encoded).apply {
+            getJSONObject("ruleset").put("name", "Arena\r\nSpoof")
+        }.toString()
+        val decoded = FreeForAllSessionCodec.decode(dirtyName, ruleset)
+        assertNotNull(decoded)
+        assertFalse(decoded!!.ruleset.name.contains('\n'))
+        assertFalse(decoded.ruleset.name.contains('\r'))
     }
 
     private fun rawHttp(port: Int, request: String): Triple<Int, Map<String, String>, String> {

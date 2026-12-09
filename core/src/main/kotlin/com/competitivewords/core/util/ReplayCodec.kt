@@ -771,14 +771,14 @@ object ReplayCodec {
         val inflater = Inflater(true)
         try {
             inflater.setInput(compressed)
-            val out = ByteArrayOutputStream(compressed.size * 2)
+            val out = ByteArrayOutputStream(minOf(maxOf(compressed.size * 2, 256), MAX_DECOMPRESSED_BYTES))
             val buf = ByteArray(1024)
             var total = 0
             while (!inflater.finished()) {
                 val n = inflater.inflate(buf)
                 if (n <= 0) {
                     if (inflater.needsInput() || inflater.needsDictionary()) break
-                    continue
+                    break
                 }
                 total += n
                 require(total <= MAX_DECOMPRESSED_BYTES) { "Replay payload exceeds safe decompressed limit" }

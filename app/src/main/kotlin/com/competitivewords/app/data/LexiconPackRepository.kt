@@ -7,11 +7,17 @@ import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.lexicon.SingleLexicon
 import com.competitivewords.core.model.LexiconRef
 import com.competitivewords.core.model.WordOverrideList
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
 data class DownloadablePackDescriptor(
@@ -57,6 +63,33 @@ class LexiconPackRepository(private val context: Context) {
         const val DEFAULT_MANIFEST_URL =
             "https://senorsunday.github.io/competitive-words/lexicons/manifest.json"
 
+        private const val MAX_MANIFEST_BYTES = 512 * 1024L
+        private const val MAX_LEXICON_STREAM_BYTES = 16 * 1024 * 1024L
+        private val PACK_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+        private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
+        private val ALLOWED_PACK_HOSTS = setOf(
+            "senorsunday.github.io",
+            "github.com",
+            "raw.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com"
+        )
+
+        fun isValidPackId(packId: String): Boolean =
+            PACK_ID_REGEX.matches(packId) && !packId.contains("..")
+
+        fun isValidSha256Hex(sha256: String): Boolean =
+            SHA256_HEX_REGEX.matches(sha256.trim())
+
+        fun isAllowedRemotePackUrl(url: String): Boolean {
+            val parsed = url.trim().toHttpUrlOrNull() ?: return false
+            if (!parsed.isHttps) return false
+            if (parsed.port != 443) return false
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+            val host = parsed.host.lowercase()
+            return host in ALLOWED_PACK_HOSTS
+        }
+
         private val BUNDLED_SPECS = listOf(
             BundledPackSpec(BUNDLED_EN_ID, "en", "English (ENABLE1 Open)", "lexicons/en-open.lex"),
             BundledPackSpec(BUNDLED_ES_ID, "es", "Español (Starter)", "lexicons/es-starter.lex"),
@@ -80,9 +113,77 @@ class LexiconPackRepository(private val context: Context) {
 
     private val packDir = File(context.applicationContext.filesDir, "lexicon_packs").apply { mkdirs() }
     private val indexFile = File(packDir, "installed_index.json")
-    private val httpClient = OkHttpClient()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .addNetworkInterceptor { chain ->
+            val req = chain.request()
+            if (!isAllowedRemotePackUrl(req.url.toString())) {
+                throw IOException("Blocked untrusted lexicon host: ${req.url.host}")
+            }
+            chain.proceed(req)
+        }
+        .build()
     private val memoryCache = HashMap<String, SingleLexicon>()
     private val bundledRefCache = java.util.concurrent.ConcurrentHashMap<String, LexiconRef>()
+
+    private fun safePackFile(packId: String): File {
+        require(isValidPackId(packId)) { "Invalid lexicon pack ID" }
+        val canonicalRoot = packDir.canonicalFile
+        val target = File(canonicalRoot, "$packId.cwlx").canonicalFile
+        require(target.path.startsWith(canonicalRoot.path + File.separator)) {
+            "Lexicon pack path escapes storage directory"
+        }
+        return target
+    }
+
+    private fun readBoundedString(stream: InputStream, maxBytes: Long): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IOException("Remote lexicon manifest exceeds size limit")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private class BoundedInputStream(
+        input: InputStream,
+        private val maxBytes: Long
+    ) : FilterInputStream(input) {
+        private var bytesRead = 0L
+
+        override fun read(): Int {
+            val b = super.read()
+            if (b != -1) {
+                bytesRead++
+                if (bytesRead > maxBytes) {
+                    throw IOException("Lexicon stream exceeded maximum allowed size")
+                }
+            }
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) {
+                bytesRead += n
+                if (bytesRead > maxBytes) {
+                    throw IOException("Lexicon stream exceeded maximum allowed size")
+                }
+            }
+            return n
+        }
+    }
 
     @Synchronized
     private fun loadBundledSpec(spec: BundledPackSpec): SingleLexicon {
@@ -146,13 +247,16 @@ class LexiconPackRepository(private val context: Context) {
         BUNDLED_BY_ID[id]?.let { spec ->
             return runCatching { loadBundledSpec(spec) }.getOrElse { ensureBundledEnglishLoaded() }
         }
+        if (!isValidPackId(id)) return ensureBundledEnglishLoaded()
         memoryCache[id]?.let { return it }
         val ref = readInstalledIndex().firstOrNull { it.id == id }
             ?: return ensureBundledEnglishLoaded()
-        val file = File(packDir, "$id.cwlx")
-        if (!file.exists()) return ensureBundledEnglishLoaded()
-        val loaded = file.inputStream().use {
-            LexiconLoader.loadFromStream(ref.id, ref.languageCode, ref.displayName, it, ref.isUserImported)
+        val file = runCatching { safePackFile(id) }.getOrNull() ?: return ensureBundledEnglishLoaded()
+        if (!file.exists() || file.length() > MAX_LEXICON_STREAM_BYTES) return ensureBundledEnglishLoaded()
+        val loaded = file.inputStream().use { raw ->
+            BoundedInputStream(raw, MAX_LEXICON_STREAM_BYTES).use { bounded ->
+                LexiconLoader.loadFromStream(ref.id, ref.languageCode, ref.displayName, bounded, ref.isUserImported)
+            }
         }
         memoryCache[id] = loaded
         return loaded
@@ -177,14 +281,17 @@ class LexiconPackRepository(private val context: Context) {
         languageCode: String,
         displayName: String
     ): LexiconRef {
-        val id = "user-${languageCode.lowercase()}-${System.currentTimeMillis()}"
+        val safeLang = languageCode.lowercase().replace(Regex("[^a-z0-9-]"), "").take(16).ifBlank { "custom" }
+        val id = "user-$safeLang-${System.currentTimeMillis()}"
         val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
             "Unable to open selected word list file"
         }
-        val parsed = input.use {
-            LexiconLoader.loadFromStream(id, languageCode, displayName, it, isUserImported = true)
+        val parsed = input.use { raw ->
+            BoundedInputStream(raw, MAX_LEXICON_STREAM_BYTES).use { bounded ->
+                LexiconLoader.loadFromStream(id, safeLang, displayName.take(64), bounded, isUserImported = true)
+            }
         }
-        val outFile = File(packDir, "$id.cwlx")
+        val outFile = safePackFile(id)
         outFile.writeBytes(LexiconLoader.exportBinary(parsed))
         memoryCache[id] = parsed
         saveToInstalledIndex(parsed.ref)
@@ -195,20 +302,35 @@ class LexiconPackRepository(private val context: Context) {
      * Fetches the static open-license Lexicon Pack catalog from GitHub Pages / Releases.
      */
     fun fetchRemoteCatalog(manifestUrl: String = DEFAULT_MANIFEST_URL): List<DownloadablePackDescriptor> {
+        require(isAllowedRemotePackUrl(manifestUrl)) {
+            "Catalog URL must use HTTPS on an approved lexicon host"
+        }
         val req = Request.Builder().url(manifestUrl).build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Catalog request failed: HTTP ${resp.code}")
-            val body = resp.body?.string() ?: error("Empty manifest")
+            if (!isAllowedRemotePackUrl(resp.request.url.toString())) {
+                error("Catalog redirect escaped trusted host allowlist")
+            }
+            val rawStream = resp.body?.byteStream() ?: error("Empty manifest")
+            val body = rawStream.use { readBoundedString(it, MAX_MANIFEST_BYTES) }
             val arr = JSONObject(body).getJSONArray("packs")
-            return (0 until arr.length()).map { i ->
+            val cap = arr.length().coerceAtMost(128)
+            return (0 until cap).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
+                val id = o.optString("id", "").trim()
+                val downloadUrl = o.optString("url", "").trim()
+                val sha = o.optString("sha256", "").trim().lowercase()
+                if (!isValidPackId(id) || !isAllowedRemotePackUrl(downloadUrl) || !isValidSha256Hex(sha)) {
+                    return@mapNotNull null
+                }
                 DownloadablePackDescriptor(
-                    id = o.getString("id"),
-                    languageCode = o.getString("languageCode"),
-                    displayName = o.getString("displayName"),
-                    downloadUrl = o.getString("url"),
-                    sha256 = o.getString("sha256"),
-                    wordCount = o.optInt("wordCount", 0)
+                    id = id,
+                    languageCode = o.optString("languageCode", "en").lowercase()
+                        .replace(Regex("[^a-z0-9-]"), "").take(16).ifBlank { "en" },
+                    displayName = o.optString("displayName", id).take(64),
+                    downloadUrl = downloadUrl,
+                    sha256 = sha,
+                    wordCount = o.optInt("wordCount", 0).coerceAtLeast(0)
                 )
             }
         }
@@ -218,18 +340,41 @@ class LexiconPackRepository(private val context: Context) {
      * Downloads and caches an open-license Lexicon Pack for offline use, verifying SHA-256 integrity.
      */
     fun downloadOpenPack(pack: DownloadablePackDescriptor): LexiconRef {
+        require(isValidPackId(pack.id)) { "Invalid lexicon pack ID" }
+        require(isAllowedRemotePackUrl(pack.downloadUrl)) {
+            "Lexicon download URL must use HTTPS on an approved host"
+        }
+        val expectedSha = pack.sha256.trim().lowercase()
+        require(isValidSha256Hex(expectedSha)) {
+            "Lexicon pack is missing a valid SHA-256 checksum"
+        }
+        val outFile = safePackFile(pack.id)
         val req = Request.Builder().url(pack.downloadUrl).build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Download failed: HTTP ${resp.code}")
+            if (!isAllowedRemotePackUrl(resp.request.url.toString())) {
+                error("Download redirect escaped trusted host allowlist")
+            }
             val rawStream = resp.body?.byteStream() ?: error("Empty download body")
-            val stream = if (pack.downloadUrl.endsWith(".gz")) GZIPInputStream(rawStream) else rawStream
+            val boundedRaw = BoundedInputStream(rawStream, MAX_LEXICON_STREAM_BYTES)
+            val stream = if (pack.downloadUrl.endsWith(".gz", ignoreCase = true)) {
+                BoundedInputStream(GZIPInputStream(boundedRaw), MAX_LEXICON_STREAM_BYTES)
+            } else {
+                boundedRaw
+            }
             val loaded = stream.use {
-                LexiconLoader.loadFromStream(pack.id, pack.languageCode, pack.displayName, it, isUserImported = false)
+                LexiconLoader.loadFromStream(
+                    pack.id,
+                    pack.languageCode,
+                    pack.displayName.take(64),
+                    it,
+                    isUserImported = false
+                )
             }
-            if (pack.sha256.isNotBlank() && loaded.ref.sha256 != pack.sha256) {
-                error("Downloaded Lexicon Pack SHA-256 mismatch (expected ${pack.sha256}, got ${loaded.ref.sha256})")
+            if (!loaded.ref.sha256.equals(expectedSha, ignoreCase = true)) {
+                error("Downloaded Lexicon Pack SHA-256 mismatch (expected $expectedSha, got ${loaded.ref.sha256})")
             }
-            File(packDir, "${pack.id}.cwlx").writeBytes(LexiconLoader.exportBinary(loaded))
+            outFile.writeBytes(LexiconLoader.exportBinary(loaded))
             memoryCache[pack.id] = loaded
             saveToInstalledIndex(loaded.ref)
             return loaded.ref
@@ -237,13 +382,15 @@ class LexiconPackRepository(private val context: Context) {
     }
 
     private fun readInstalledIndex(): List<LexiconRef> {
-        if (!indexFile.exists()) return emptyList()
+        if (!indexFile.exists() || indexFile.length() > MAX_MANIFEST_BYTES) return emptyList()
         return runCatching {
             val arr = JSONArray(indexFile.readText())
-            (0 until arr.length()).map { i ->
+            (0 until arr.length().coerceAtMost(256)).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
+                val id = o.getString("id")
+                if (!isValidPackId(id)) return@mapNotNull null
                 LexiconRef(
-                    id = o.getString("id"),
+                    id = id,
                     languageCode = o.getString("lang"),
                     displayName = o.getString("name"),
                     sha256 = o.getString("sha"),

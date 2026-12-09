@@ -257,6 +257,177 @@ class CoreSecurityHardeningTest {
         assertArrayEquals(freshPayload, decodedPackets.single().payload)
     }
 
+    @Test
+    fun hexCodecAndMentalPokerRejectInvalidGroupElementsAndOversizedHex() {
+        // 1. HexCodec rejects negative, non-hex, empty, and oversized strings
+        for (bad in listOf("", "-1a", "+ff", "xyz", "a".repeat(513))) {
+            var threw = false
+            try {
+                com.competitivewords.core.protocol.HexCodec.hexToBigInt(bad)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected HexCodec.hexToBigInt to reject '$bad'", threw)
+        }
+
+        // 2. MentalPokerGroup rejects 0, 1, P-1, >= P, and non-quadratic residues (order 2 or 2Q)
+        val p = com.competitivewords.core.crypto.MentalPokerGroup.P
+        val q = com.competitivewords.core.crypto.MentalPokerGroup.Q
+        // P - 1 has order 2 (not in prime-order subgroup QR_p of odd order Q)
+        val badElements = listOf(
+            java.math.BigInteger.ZERO,
+            java.math.BigInteger.ONE,
+            p.subtract(java.math.BigInteger.ONE),
+            p,
+            p.add(java.math.BigInteger.TEN)
+        )
+        for (elem in badElements) {
+            var threw = false
+            try {
+                com.competitivewords.core.crypto.MentalPokerGroup.requireValidGroupElement(elem)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected MentalPokerGroup to reject invalid element $elem", threw)
+        }
+
+        // 3. MentalPokerGroup rejects 0, negative, and >= Q exponents
+        for (exp in listOf(java.math.BigInteger.ZERO, java.math.BigInteger.valueOf(-1), q, q.add(java.math.BigInteger.ONE))) {
+            var threw = false
+            try {
+                com.competitivewords.core.crypto.MentalPokerGroup.requireValidExponent(exp)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected MentalPokerGroup to reject invalid exponent $exp", threw)
+        }
+    }
+
+    @Test
+    fun p2pMatchSessionBlocksTurnReplayMidMatchLockResetSwapHijackAndBagDrain() {
+        val alice = Ed25519.createProfile("Alice")
+        val bob = Ed25519.createProfile("Bob")
+        val single = LexiconLoader.loadFromText("en-test", "en", "Test EN", "CAT\nDOG\nAT\nTO\nON\nIN\nAN")
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = true)
+        val checksums = mapOf(single.ref.id to single.ref.sha256)
+
+        val transports = LinkedHashMap<String, TestPeerTransport>()
+        fun register(peerId: String): TestPeerTransport {
+            val t = TestPeerTransport(peerId, transports)
+            transports[peerId] = t
+            return t
+        }
+        val tAlice = register(alice.publicKeyHex)
+        val tBob = register(bob.publicKeyHex)
+
+        val sAlice = P2pMatchSession(alice, tAlice, lexicon, checksums, SecureRandom(byteArrayOf(11)))
+        val sBob = P2pMatchSession(bob, tBob, lexicon, checksums, SecureRandom(byteArrayOf(22)))
+        sAlice.sendLobbyHello()
+        sBob.sendLobbyHello()
+
+        val ruleset = Ruleset(
+            id = "sec-p3",
+            name = "Sec P3",
+            boardWidth = 11,
+            boardHeight = 11,
+            topology = BoardTopology(),
+            lexiconRefs = listOf(single.ref),
+            targetTileBagSize = 40,
+            rackSize = 7,
+            minBagSizeForSwap = 3
+        )
+        val seats = listOf(
+            PlayerSeat(0, alice.publicKeyHex, alice.displayName, PlayerKind.HUMAN),
+            PlayerSeat(1, bob.publicKeyHex, bob.displayName, PlayerKind.HUMAN)
+        )
+        sAlice.startMatchAsLobbyCreator("match-p3-1", ruleset, seats)
+
+        // Turn 1: Alice legitimately passes
+        sAlice.submitLocalPass(0)
+        val aliceTurn1Record = sBob.state!!.turnHistory.first()
+        assertEquals(2, sBob.state!!.turnNumber)
+        assertEquals(1, sBob.state!!.activeSeatIndex)
+
+        // Turn 2: Bob legitimately passes -> now Turn 3, Alice's turn again
+        sBob.submitLocalPass(1)
+        assertEquals(3, sBob.state!!.turnNumber)
+        assertEquals(0, sBob.state!!.activeSeatIndex)
+
+        // 1. Replay attack: re-injecting Alice's validly signed Turn 1 Pass on Turn 3 MUST be rejected
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.SignedTurnBroadcast("match-p3-1", aliceTurn1Record)
+        )
+        assertEquals("Replayed Turn 1 must not advance Turn 3", 3, sBob.state!!.turnNumber)
+        assertEquals("Active seat must remain Alice (0)", 0, sBob.state!!.activeSeatIndex)
+
+        // 2. Mid-match LockSlotsStep reset attempt MUST be ignored
+        val bagBefore = sBob.state!!.remainingBagCount
+        val validElemHex = com.competitivewords.core.protocol.HexCodec.bigIntToHex(
+            com.competitivewords.core.crypto.MentalPokerGroup.mapTileIdToGroupElement("match-p3-1", 0)
+        )
+        tBob.inject(
+            fromPeer = bob.publicKeyHex,
+            msg = PeerMessage.LockSlotsStep(
+                matchId = "match-p3-1",
+                stepIndex = 1,
+                slotIds = (0 until 40).toList(),
+                lockedDeckHex = List(40) { validElemHex }
+            )
+        )
+        assertEquals("Mid-match LockSlotsStep must not reset turnNumber", 3, sBob.state!!.turnNumber)
+        assertEquals("Mid-match LockSlotsStep must not reset bag count", bagBefore, sBob.state!!.remainingBagCount)
+
+        // 3. Out-of-turn SwapLockStep hijack attempt by Bob (seat 1) while it is Alice's turn (seat 0) MUST be ignored
+        tAlice.inject(
+            fromPeer = bob.publicKeyHex,
+            msg = PeerMessage.SwapLockStep(
+                matchId = "match-p3-1",
+                swapperSeatIndex = 1,
+                newSlotIds = (100 until 100 + bagBefore + 2).toList(),
+                stepIndex = 2,
+                lockedHex = List(bagBefore + 2) { validElemHex }
+            )
+        )
+        assertEquals("Out-of-turn SwapLockStep must not alter bag count", bagBefore, sAlice.state!!.remainingBagCount)
+
+        // 4. Inflated drawnCount bag-drain attempt on PlayWords MUST be rejected
+        val aliceRackTile = sAlice.state!!.racks[0]!!.first()
+        val forgedPlay = TurnRecord(
+            turnNumber = 3,
+            seatIndex = 0,
+            playerId = alice.publicKeyHex,
+            action = TurnAction.PlayWords(
+                listOf(
+                    com.competitivewords.core.model.TilePlacementInput(
+                        coord = com.competitivewords.core.model.Coord(5, 5),
+                        tileId = aliceRackTile.id
+                    )
+                )
+            ),
+            formedWords = emptyList(),
+            scoreDelta = 0,
+            timestampEpochMs = System.currentTimeMillis()
+        )
+        val signedForgedPlay = com.competitivewords.core.engine.MatchEngine.signTurnRecord(
+            "match-p3-1",
+            forgedPlay,
+            alice.privateKeyHex
+        )
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.SignedTurnBroadcast(
+                matchId = "match-p3-1",
+                record = signedForgedPlay,
+                playedSlotRevealKeysHex = emptyMap(),
+                playedTileSlots = emptyMap(),
+                drawnCount = 25
+            )
+        )
+        assertEquals("Bag-drain PlayWords with inflated drawnCount must be rejected", 3, sBob.state!!.turnNumber)
+        assertEquals("Bag count must remain untouched", bagBefore, sBob.state!!.remainingBagCount)
+    }
+
     private class TestPeerTransport(
         override val localPeerId: String,
         private val registry: Map<String, TestPeerTransport>
