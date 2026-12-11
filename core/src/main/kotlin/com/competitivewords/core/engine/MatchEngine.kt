@@ -112,6 +112,7 @@ object MatchEngine {
             MatchClockMode.CHESS_CLOCK -> seats.associate { it.seatIndex to ruleset.matchClock.chessTotalSeconds * 1000L }
         }
         val handicapActive = ruleset.handicapBlankDeficit > 0
+        val initialShift = ShiftyBoardEngine.pickInitialShift(board, matchId, ruleset)
         return MatchState(
             matchId = matchId,
             ruleset = ruleset,
@@ -128,7 +129,8 @@ object MatchEngine {
             remainingClockMillis = clockMillis,
             status = MatchStatus.IN_PROGRESS,
             eloFrozen = handicapActive,
-            eloFreezeReason = if (handicapActive) "Handicap enabled (No Elo)" else null
+            eloFreezeReason = if (handicapActive) "Handicap enabled (No Elo)" else null,
+            pendingBoardShift = initialShift
         )
     }
 
@@ -302,7 +304,8 @@ object MatchEngine {
         seatIndex: Int,
         action: TurnAction.PlayWords,
         lexicon: CompositeLexicon,
-        explicitTiles: Map<Int, Tile>? = null // Used when verifying a remote peer's revealed tiles
+        explicitTiles: Map<Int, Tile>? = null, // Used when verifying a remote peer's revealed tiles
+        allowDisconnected: Boolean = false
     ): MovePreviewResult {
         if (state.status != MatchStatus.IN_PROGRESS) {
             return MovePreviewResult.Invalid("Match is not in progress (${state.status})", code = InvalidMoveCode.MATCH_NOT_IN_PROGRESS)
@@ -362,7 +365,7 @@ object MatchEngine {
             }
         }
 
-        val geom = BoardGeometry.extractPlacementSpans(effectiveBoard, newPlacements)
+        val geom = BoardGeometry.extractPlacementSpans(effectiveBoard, newPlacements, allowDisconnected = allowDisconnected)
         if (geom is BoardGeometry.PlacementGeometryResult.Invalid) {
             return MovePreviewResult.Invalid(geom.reason, code = mapGeometryError(geom.error))
         }
@@ -617,7 +620,8 @@ object MatchEngine {
                 endActorName = actor
             )
         }
-        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
+        val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(shifted))
     }
 
     /**
@@ -688,8 +692,12 @@ object MatchEngine {
                 val updatedScores = state.scores.toMutableMap().apply {
                     put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + 5)
                 }
+                val postChallenge = ShiftyBoardEngine.advanceShiftIfDue(
+                    state.copy(scores = updatedScores, pendingChallenge = null),
+                    completedTurnNumber = pending.turnNumber
+                )
                 ChallengeOutcome(
-                    newState = state.copy(scores = updatedScores, pendingChallenge = null),
+                    newState = postChallenge,
                     upheld = false,
                     invalidWords = emptyList(),
                     returnedDrawnTilesToBag = emptyList()
@@ -750,7 +758,8 @@ object MatchEngine {
                 endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
             )
         }
-        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
+        val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(shifted))
     }
 
     fun applyTileSwap(
@@ -815,7 +824,8 @@ object MatchEngine {
                 endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
             )
         }
-        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(updated))
+        val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
+        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(shifted))
     }
 
     fun applyResign(

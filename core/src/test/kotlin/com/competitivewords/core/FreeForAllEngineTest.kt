@@ -367,4 +367,115 @@ class FreeForAllEngineTest {
         assertNotNull(swapRes)
         assertTrue(swapRes!!.rackForSeat(1).none { it.id == 9613 })
     }
+
+    @Test
+    fun swapCooldownPreventsRapidBagCyclingPerSeatWithoutBlockingOtherSeats() {
+        val rng = Random(303)
+        val session = FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa-swap-cd",
+            baseRuleset = Ruleset.classic(),
+            humanPlayers = listOf("uid-a" to "Alice", "uid-b" to "Bob"),
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+        val t0 = 100_000L
+        val aliceTile = session.rackForSeat(0).first().id
+        val bobTile = session.rackForSeat(1).first().id
+
+        // Alice swaps at t0 -> succeeds and starts cooldown
+        val afterAliceSwap = FreeForAllEngine.applySwapForSeat(session, seatIndex = 0, tileIds = listOf(aliceTile), rng = rng, nowEpochMs = t0)
+        assertNotNull(afterAliceSwap)
+        assertEquals(FreeForAllEngine.HUMAN_SWAP_COOLDOWN_MS, afterAliceSwap!!.swapCooldownRemainingMs(0, t0))
+
+        // Immediate second swap by Alice (t0 + 500ms) is rejected
+        val aliceNewTile = afterAliceSwap.rackForSeat(0).first().id
+        assertNull(
+            "Back-to-back swap inside cooldown window must be rejected",
+            FreeForAllEngine.applySwapForSeat(afterAliceSwap, seatIndex = 0, tileIds = listOf(aliceNewTile), rng = rng, nowEpochMs = t0 + 500L)
+        )
+
+        // Bob is unaffected by Alice's cooldown and can swap immediately at t0 + 500ms
+        val afterBobSwap = FreeForAllEngine.applySwapForSeat(afterAliceSwap, seatIndex = 1, tileIds = listOf(bobTile), rng = rng, nowEpochMs = t0 + 500L)
+        assertNotNull("Another seat must not be blocked by Alice's swap cooldown", afterBobSwap)
+
+        // Once HUMAN_SWAP_COOLDOWN_MS elapses, Alice can swap again
+        val afterCooldown = FreeForAllEngine.applySwapForSeat(
+            afterBobSwap!!,
+            seatIndex = 0,
+            tileIds = listOf(aliceNewTile),
+            rng = rng,
+            nowEpochMs = t0 + FreeForAllEngine.HUMAN_SWAP_COOLDOWN_MS
+        )
+        assertNotNull("Seat 0 must be allowed to swap again once cooldown expires", afterCooldown)
+    }
+
+    @Test
+    fun multiHumanEmptyBagStalemateChecksAllHumanSeatsBeforeEnding() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(304)
+        var session = FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa-mp-stalemate",
+            baseRuleset = Ruleset.classic(),
+            humanPlayers = listOf("uid-a" to "Alice", "uid-b" to "Bob"),
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+        // Seat 0 (Alice) has only unplayable 'Q'; Seat 1 (Bob) has "CAT" which can play on center (5,5)
+        session = session.copy(
+            tileBag = emptyList(),
+            racks = mapOf(
+                0 to listOf(Tile(9701, "Q", 10)),
+                1 to listOf(Tile(9702, "C", 3), Tile(9703, "A", 1), Tile(9704, "T", 1))
+            )
+        )
+        val tickRes = FreeForAllEngine.tick(session, deltaMs = 500L, lexicon = lexicon, rng = rng)
+        assertFalse(
+            "Match must NOT end as stalemate when Seat 0 is stuck but Seat 1 still has a legal move",
+            tickRes.session.isFinished
+        )
+
+        // Now give Seat 1 an unplayable single 'Q' too -> stalemate must end the match
+        val bothStuck = tickRes.session.copy(
+            racks = mapOf(0 to listOf(Tile(9701, "Q", 10)), 1 to listOf(Tile(9705, "Q", 10)))
+        )
+        val stuckTick = FreeForAllEngine.tick(bothStuck, deltaMs = 500L, lexicon = lexicon, rng = rng)
+        assertTrue("Match must finish when ALL human seats have no legal plays with an empty bag", stuckTick.session.isFinished)
+    }
+
+    @Test
+    fun goingOutInFreeForAllAwardsCappedGoOutBonus() {
+        val lexicon = loadTestLexicon()
+        val rng = Random(305)
+        var session = FreeForAllEngine.startSession(
+            sessionId = "ffa-go-out",
+            baseRuleset = Ruleset.classic(),
+            humanName = "Finisher",
+            botCount = 1,
+            aiTier = 5,
+            growingBoard = false,
+            boardSizeOverride = 11,
+            rng = rng
+        )
+        // Empty bag; human plays final "AT", bot holds 25 pts of tiles (penalty capped at ENDGAME_RACK_PENALTY_CAP = 20)
+        val humanRack = listOf(Tile(9801, "A", 1), Tile(9802, "T", 1))
+        val botRack = listOf(Tile(9810, "Q", 10), Tile(9811, "Z", 10), Tile(9812, "K", 5))
+        session = session.copy(
+            tileBag = emptyList(),
+            racks = mapOf(0 to humanRack, 1 to botRack),
+            scores = mapOf(0 to 40, 1 to 40)
+        )
+        val placements = listOf(TilePlacementInput(Coord(5, 5), 9801), TilePlacementInput(Coord(6, 5), 9802))
+        val pv = FreeForAllEngine.previewHumanPlay(session, placements, lexicon) as MatchEngine.MovePreviewResult.Valid
+
+        val res = FreeForAllEngine.applyHumanPlay(session, placements, lexicon, rng = rng)!!
+        assertTrue(res.session.isFinished)
+        assertEquals(
+            "Player going out must receive opponent leftover penalty capped at ${FreeForAllEngine.ENDGAME_RACK_PENALTY_CAP}",
+            40 + pv.totalScore + FreeForAllEngine.ENDGAME_RACK_PENALTY_CAP,
+            res.session.scores[0]
+        )
+        assertEquals(40 - FreeForAllEngine.ENDGAME_RACK_PENALTY_CAP, res.session.scores[1])
+    }
 }

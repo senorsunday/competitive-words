@@ -66,6 +66,12 @@ object SeededTurnCodec {
     private const val OP_SWAP = 2
     private const val OP_PLAY = 3
 
+    private const val MAX_DECOMPRESSED_BYTES = 256 * 1024
+    private const val MAX_RULESET_BYTES = 64 * 1024
+    private const val MAX_OVERRIDE_WORDS = 500
+    private const val MAX_TURNS = 2_000
+    private const val MAX_SHORT_STRING_BYTES = 256
+
     /**
      * Attempts to encode [state] into ultra-compact bit-packed shared-seed bytes + Zstd-22.
      * Returns `null` if [state] lacks a [MatchState.bagSeed], has an unresolved pending challenge,
@@ -83,7 +89,9 @@ object SeededTurnCodec {
             check.state.activeSeatIndex != state.activeSeatIndex ||
             check.state.status != state.status ||
             check.state.scores != state.scores ||
-            check.remainingBagTiles.size != remainingBagTiles.size
+            check.remainingBagTiles.size != remainingBagTiles.size ||
+            check.state.pendingBoardShift != state.pendingBoardShift ||
+            check.state.lastBoardShift != state.lastBoardShift
         ) {
             return null
         }
@@ -91,7 +99,7 @@ object SeededTurnCodec {
     }
 
     fun decodeCompressedBytes(compressed: ByteArray): MessageTurnCodec.DecodedTurn {
-        val raw = CompactCompression.decompress(compressed)
+        val raw = CompactCompression.decompress(compressed, maxOutputBytes = MAX_DECOMPRESSED_BYTES)
         return decodeBitPackedRaw(raw)
     }
 
@@ -129,7 +137,11 @@ object SeededTurnCodec {
                 ruleset.triplePalindromeWords == base.triplePalindromeWords &&
                 ruleset.allowStealBlank == base.allowStealBlank &&
                 ruleset.mysteryBonusSquares == base.mysteryBonusSquares &&
-                ruleset.handicapBlankDeficit == base.handicapBlankDeficit
+                ruleset.handicapBlankDeficit == base.handicapBlankDeficit &&
+                ruleset.shiftyIntervalTurns == base.shiftyIntervalTurns &&
+                ruleset.shiftyLineShiftsEnabled == base.shiftyLineShiftsEnabled &&
+                ruleset.shiftyRingRotationEnabled == base.shiftyRingRotationEnabled &&
+                ruleset.shiftyRingCenterOnly == base.shiftyRingCenterOnly
             ) {
                 return presetId
             }
@@ -331,18 +343,20 @@ object SeededTurnCodec {
             presetRuleset(presetId)
         } else {
             val len = inp.readVarInt()
+            require(len in 1..MAX_RULESET_BYTES) { "Invalid CWT3 ruleset size: $len" }
             val rBytes = inp.readBytes(len)
             RulesetCodec.decodeProtoBytes(rBytes, newId = "cwt3-$matchId")
         }
 
-        val seatCount = inp.readByte().coerceIn(1, 4)
+        val seatCount = inp.readByte()
+        require(seatCount in 1..4) { "Invalid CWT3 seat count: $seatCount" }
         val seats = (0 until seatCount).map { idx ->
             val seatByte = inp.readByte()
             val isAi = (seatByte and 0x80) != 0
             val styleOrd = (seatByte ushr 4) and 0x03
             val tier = (seatByte and 0x0F).coerceIn(1, 12)
-            val playerId = inp.readShortString().ifBlank { "seat-$idx" }
-            val name = inp.readShortString().ifBlank { "Player ${idx + 1}" }
+            val playerId = inp.readShortString().ifBlank { "seat-$idx" }.take(64)
+            val name = inp.readShortString().ifBlank { "Player ${idx + 1}" }.take(40)
             PlayerSeat(
                 seatIndex = idx,
                 playerId = playerId,
@@ -355,9 +369,13 @@ object SeededTurnCodec {
 
         val activeOverrides = if ((flags and FLAG_HAS_OVERRIDES) != 0) {
             val addCount = inp.readVarInt()
-            val added = (0 until addCount).map { inp.readShortString() }.toSet()
+            require(addCount in 0..MAX_OVERRIDE_WORDS) { "Invalid CWT3 added override count: $addCount" }
+            val added = LinkedHashSet<String>(minOf(addCount, 64))
+            repeat(addCount) { added += inp.readShortString(64) }
             val banCount = inp.readVarInt()
-            val banned = (0 until banCount).map { inp.readShortString() }.toSet()
+            require(banCount in 0..MAX_OVERRIDE_WORDS) { "Invalid CWT3 banned override count: $banCount" }
+            val banned = LinkedHashSet<String>(minOf(banCount, 64))
+            repeat(banCount) { banned += inp.readShortString(64) }
             WordOverrideList(id = "cwt3-ov", name = "Overrides", addedWords = added, bannedWords = banned)
         } else {
             baseRuleset.wordOverrides
@@ -366,11 +384,14 @@ object SeededTurnCodec {
         val clockMillis = LinkedHashMap<Int, Long>()
         if ((flags and FLAG_HAS_CLOCK) != 0) {
             for (s in seats) {
-                clockMillis[s.seatIndex] = inp.readVarLong() * 1000L
+                clockMillis[s.seatIndex] = inp.readVarLong().coerceIn(0L, 86_400L * 30L) * 1000L
             }
         }
 
         val turnCount = inp.readVarInt()
+        require(turnCount in 0..MAX_TURNS) { "Invalid CWT3 turn count: $turnCount" }
+        val remainingBits = (raw.size - inp.position).toLong() * 8L
+        require(turnCount.toLong() * 2L <= remainingBits) { "CWT3 turn count exceeds available bit payload" }
         val bits = BitReader(raw, inp.position)
 
         val initBag = DeterministicTileBag.initialBag(baseRuleset, bagSeed)
@@ -423,6 +444,9 @@ object SeededTurnCodec {
                 OP_PLAY -> {
                     val ax = bits.read(xBits)
                     val ay = bits.read(yBits)
+                    require(ax in 0 until baseRuleset.boardWidth && ay in 0 until baseRuleset.boardHeight) {
+                        "CWT3 play anchor out of board bounds: ($ax,$ay)"
+                    }
                     val axis = if (bits.read(1) == 1) Axis.VERTICAL else Axis.HORIZONTAL
                     val count = bits.read(rackBits) + 1
                     val hasExtras = bits.read(1) == 1
@@ -434,6 +458,9 @@ object SeededTurnCodec {
                         for (e in 0 until exCount) {
                             val bx = bits.read(xBits)
                             val by = bits.read(yBits)
+                            require(bx in 0 until baseRuleset.boardWidth && by in 0 until baseRuleset.boardHeight) {
+                                "CWT3 blank exchange coordinate out of bounds: ($bx,$by)"
+                            }
                             val rSlot = bits.read(rackBits)
                             val tile = currentRack.getOrNull(rSlot)
                                 ?: throw IllegalStateException("Invalid blank exchange rack slot $rSlot")
@@ -443,6 +470,8 @@ object SeededTurnCodec {
                         for (l in 0 until lCount) {
                             val isVert = bits.read(1) == 1
                             val startIdx = bits.read(if (isVert) yBits else xBits)
+                            val maxAxis = if (isVert) baseRuleset.boardHeight else baseRuleset.boardWidth
+                            require(startIdx in 0 until maxAxis) { "CWT3 loop start out of bounds: $startIdx" }
                             loopStarts[if (isVert) "V:$ax" else "H:$ay"] = startIdx
                         }
                     }
@@ -453,6 +482,7 @@ object SeededTurnCodec {
                     } else {
                         currentRack
                     }
+                    require(count in 1..effectiveRack.size) { "Invalid CWT3 play tile count: $count" }
                     val targetCoords = resolveEmptyCoordsAlongAxis(
                         board = simState.board,
                         anchor = Coord(ax, ay),
@@ -605,7 +635,7 @@ object SeededTurnCodec {
         }
 
         fun readBytes(len: Int): ByteArray {
-            require(len >= 0 && position + len <= data.size) { "Invalid slice len=$len" }
+            require(len >= 0 && len <= data.size - position) { "Invalid slice len=$len" }
             val out = data.copyOfRange(position, position + len)
             position += len
             return out
@@ -635,8 +665,9 @@ object SeededTurnCodec {
             throw IllegalArgumentException("Malformed varlong")
         }
 
-        fun readShortString(): String {
+        fun readShortString(maxBytes: Int = MAX_SHORT_STRING_BYTES): String {
             val len = readVarInt()
+            require(len in 0..maxBytes) { "CWT3 string length exceeds limit: $len" }
             return String(readBytes(len), StandardCharsets.UTF_8)
         }
     }

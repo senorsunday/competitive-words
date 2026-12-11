@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12+ (API 31+) Data Extraction Rules.
-  Excludes private Ed25519 keys, TURN credentials, transient match slots, and cached lexicons
-  from cloud backup while permitting safe custom rulesets, history, and settings.
+  Allow-lists only competitive_words/ (so cw_secrets/, lexicons/, and sharedpref are excluded
+  automatically) and further excludes private keys, TURN credentials, and transient match slots.
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -11,15 +11,9 @@
         <exclude domain="file" path="competitive_words/network_settings.json" />
         <exclude domain="file" path="competitive_words/active_matches/" />
         <exclude domain="file" path="competitive_words/growing_board_slots/" />
-        <exclude domain="file" path="cw_secrets/" />
-        <exclude domain="file" path="lexicons/" />
-        <exclude domain="sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="competitive_words/" />
-        <exclude domain="file" path="cw_secrets/" />
         <exclude domain="file" path="competitive_words/network_settings.json" />
-        <exclude domain="file" path="lexicons/" />
-        <exclude domain="sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>

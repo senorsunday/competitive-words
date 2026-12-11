@@ -27,6 +27,9 @@ object NfcJoinManager {
             NfcAdapter.FLAG_READER_NFC_F or
             NfcAdapter.FLAG_READER_NFC_V
 
+    internal const val MAX_NFC_PAYLOAD_BYTES = 32_768
+    private const val MAX_HCE_READ_CHUNKS = 256
+
     fun isNfcSupported(context: Context): Boolean = NfcAdapter.getDefaultAdapter(context) != null
 
     fun isNfcEnabled(context: Context): Boolean = NfcAdapter.getDefaultAdapter(context)?.isEnabled == true
@@ -109,11 +112,14 @@ object NfcJoinManager {
 
     private fun extractFromNdefMessage(message: NdefMessage): String? {
         for (record in message.records) {
+            val payload = record.payload ?: continue
+            if (payload.size > MAX_NFC_PAYLOAD_BYTES) continue
             // URI record (e.g. competitivewords://join?data=CWJ2:...)
-            record.toUri()?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+            record.toUri()?.toString()
+                ?.takeIf { it.isNotBlank() && it.length <= MAX_NFC_PAYLOAD_BYTES }
+                ?.let { return it }
             // Well-known Text record
             if (record.tnf == NdefRecord.TNF_WELL_KNOWN && record.type.contentEquals(NdefRecord.RTD_TEXT)) {
-                val payload = record.payload
                 if (payload.isNotEmpty()) {
                     val langLen = payload[0].toInt() and 0x3F
                     if (payload.size > 1 + langLen) {
@@ -123,7 +129,7 @@ object NfcJoinManager {
                 }
             }
             // Fallback raw UTF-8 record
-            val rawText = String(record.payload, StandardCharsets.UTF_8).trim()
+            val rawText = String(payload, StandardCharsets.UTF_8).trim()
             if (rawText.contains("CWJ2:") || rawText.contains("CWT3:") || rawText.contains("CWT2:") || rawText.contains("CWT1:") ||
                 rawText.contains("CW2:") || rawText.contains("CWR2:") || rawText.startsWith("competitivewords://")
             ) {
@@ -151,11 +157,13 @@ object NfcJoinManager {
             val selResp = isoDep.transceive(selectCmd)
             if (selResp.size < 4 || !isSuccessSw(selResp)) return@runCatching null
             val totalLen = ((selResp[0].toInt() and 0xFF) shl 8) or (selResp[1].toInt() and 0xFF)
-            if (totalLen <= 0 || totalLen > 32_768) return@runCatching null
+            if (totalLen <= 0 || totalLen > MAX_NFC_PAYLOAD_BYTES) return@runCatching null
 
             val out = ByteArrayOutputStream(totalLen)
             var offset = 0
-            while (offset < totalLen) {
+            var chunks = 0
+            while (offset < totalLen && chunks < MAX_HCE_READ_CHUNKS) {
+                chunks++
                 val chunk = minOf(220, totalLen - offset)
                 val readCmd = byteArrayOf(
                     0x00,
@@ -166,11 +174,12 @@ object NfcJoinManager {
                 )
                 val resp = isoDep.transceive(readCmd)
                 if (resp.size < 2 || !isSuccessSw(resp)) return@runCatching null
-                val dataLen = resp.size - 2
+                val dataLen = minOf(resp.size - 2, totalLen - offset)
                 if (dataLen <= 0) break
                 out.write(resp, 0, dataLen)
                 offset += dataLen
             }
+            if (out.size() != totalLen) return@runCatching null
             out.toString(StandardCharsets.UTF_8.name()).takeIf { it.isNotBlank() }
         }.also {
             runCatching { isoDep.close() }

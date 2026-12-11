@@ -4,8 +4,11 @@ import com.competitivewords.core.engine.ItemInstance
 import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.ItemModeEngine.ItemTarget
 import com.competitivewords.core.engine.ItemType
+import com.competitivewords.core.engine.ItemUnlockFeatDetector
 import com.competitivewords.core.engine.ItemUnlockProgress
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.ScoreBreakdownBuilder
+import com.competitivewords.core.engine.ScoreEntryKind
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
@@ -644,6 +647,13 @@ class ItemModeEngineTest {
         assertFalse(fresh.isUnlocked(ItemType.BAN_LETTER))
         assertFalse(fresh.isUnlocked(ItemType.BLITZ_FRENZY))
 
+        // Every unlockable item is bound 1:1 to a unique official AchievementId
+        val unlockables = ItemType.entries.filter { it != ItemType.OVERWRITE_TILE }
+        assertEquals(28, unlockables.size)
+        val linkedAchievements = unlockables.mapNotNull { it.requiredAchievement }
+        assertEquals(28, linkedAchievements.size)
+        assertEquals(28, linkedAchievements.toSet().size)
+
         // Starting a fresh session gives players Tile Stacker as their starter item
         val start = ItemModeEngine.startSession(
             sessionId = "it-starter",
@@ -654,58 +664,98 @@ class ItemModeEngineTest {
         )
         assertEquals(listOf(ItemType.OVERWRITE_TILE), start.heldItems(0).map { it.type })
 
-        // Simulate a strong single game (1 match played, 1 win, 420 pts, 18 words, 5 items used,
-        // 36-pt word, 7-letter word, 4 drops claimed, 2 stacked tiles):
-        // Early items unlock, but late/rare/epic items remain locked so you cannot finish in 1 game!
+        // Simulate a solid ordinary Game 1 (win, 1 drop claimed, 1 stacked tile, 22-pt 4-letter word)
+        // without specialized feats (no palindromes, target words, 2x2/3x3 grids, 8+ letter words, or cross-mode badges):
+        // Early starter-friendly items unlock, while specialized & cross-mode items remain locked!
         val (afterGame1, unlocked1) = fresh.withRecordedActivity(
             matchesPlayedDelta = 1,
             matchesWonDelta = 1,
-            pointsDelta = 420,
-            wordsDelta = 18,
-            itemsUsedDelta = 5,
-            bestWordScoreObserved = 36,
-            longestWordLengthObserved = 7,
-            itemDropsClaimedDelta = 4,
-            stackedTilesPlayedDelta = 2,
+            pointsDelta = 180,
+            wordsDelta = 10,
+            itemsUsedDelta = 2,
+            bestWordScoreObserved = 22,
+            longestWordLengthObserved = 4,
+            itemDropsClaimedDelta = 1,
+            stackedTilesPlayedDelta = 1,
             usedItemType = ItemType.OVERWRITE_TILE
         )
         assertTrue(ItemType.PEEK_RACK in unlocked1)
-        assertTrue(ItemType.REVEAL_BAG in unlocked1)
         assertTrue(ItemType.ROTATE_90 in unlocked1)
-        assertTrue("Single game must unlock <= 5 total items (was ${afterGame1.unlockedItems().size})", afterGame1.unlockedItems().size <= 5)
+        assertTrue(ItemType.HOTSPOT_DOUBLE_LETTER in unlocked1)
+        assertFalse(afterGame1.isUnlocked(ItemType.REVEAL_BAG))
+        assertFalse(afterGame1.isUnlocked(ItemType.FREE_MULLIGAN))
+        assertFalse(afterGame1.isUnlocked(ItemType.BALANCED_DRAFT))
+        assertFalse(afterGame1.isUnlocked(ItemType.DROP_BEACON))
         assertFalse(afterGame1.isUnlocked(ItemType.BAN_LETTER))
+        assertFalse(afterGame1.isUnlocked(ItemType.UNBAN_LETTER))
         assertFalse(afterGame1.isUnlocked(ItemType.CAGED_WORDS))
+        assertFalse(afterGame1.isUnlocked(ItemType.CAGE_BREAKER))
+        assertFalse(afterGame1.isUnlocked(ItemType.HOTSPOT_TRIPLE_LETTER))
+        assertFalse(afterGame1.isUnlocked(ItemType.GILD_TILE))
         assertFalse(afterGame1.isUnlocked(ItemType.OVERFLOW_RACK))
+        assertFalse(afterGame1.isUnlocked(ItemType.ISLAND_ANCHOR))
         assertFalse(afterGame1.isUnlocked(ItemType.EXPAND_BOARD))
         assertFalse(afterGame1.isUnlocked(ItemType.SHRINK_BOARD))
         assertFalse(afterGame1.isUnlocked(ItemType.SCRAMBLE_RACK))
+        assertFalse(afterGame1.isUnlocked(ItemType.HOTSPOT_DOUBLE_WORD))
         assertFalse(afterGame1.isUnlocked(ItemType.DOUBLE_WORD_BLESSING))
+        assertFalse(afterGame1.isUnlocked(ItemType.TILE_CLONE))
         assertFalse(afterGame1.isUnlocked(ItemType.EXTRA_TURN))
+        assertFalse(afterGame1.isUnlocked(ItemType.MIRROR_CHARM))
         assertFalse(afterGame1.isUnlocked(ItemType.WILDCARD_FORGE))
+        assertFalse(afterGame1.isUnlocked(ItemType.HOTSPOT_TRIPLE_WORD))
+        assertFalse(afterGame1.isUnlocked(ItemType.WORD_ZAPPER))
+        assertFalse(afterGame1.isUnlocked(ItemType.WORD_STEALER))
         assertFalse(afterGame1.isUnlocked(ItemType.BLITZ_FRENZY))
 
-        // Compound progress fraction smoothly reflects partial completion (e.g. BAN_LETTER needs 2 matches & 20 words)
-        val banFrac = afterGame1.progressFraction(ItemType.BAN_LETTER)
-        assertTrue("Expected partial progress for BAN_LETTER, got $banFrac", banFrac > 0.5f && banFrac < 1.0f)
+        // Partial progress fraction reflects partial completion (REVEAL_BAG needs 2 drops, 1 claimed -> 0.5)
+        assertEquals(0.5f, afterGame1.progressFraction(ItemType.REVEAL_BAG), 0.001f)
+        // WILDCARD_FORGE needs an 8-letter word, longest observed 4 -> 0.5
+        assertEquals(0.5f, afterGame1.progressFraction(ItemType.WILDCARD_FORGE), 0.001f)
 
-        // Multi-match career with diverse item usage unlocks mid & epic tiers
-        var prog = afterGame1
-        for (t in listOf(ItemType.PEEK_RACK, ItemType.REVEAL_BAG, ItemType.ROTATE_90, ItemType.BAN_LETTER, ItemType.CAGED_WORDS)) {
-            prog = prog.withRecordedActivity(usedItemType = t).first
-        }
-        val (veteran, _) = prog.withRecordedActivity(
-            matchesPlayedDelta = 8,
-            matchesWonDelta = 7,
-            pointsDelta = 2_000,
-            wordsDelta = 40,
-            itemsUsedDelta = 25,
-            itemDropsClaimedDelta = 10
+        // Completing varied feats + cross-mode achievements unlocks all 29 items cleanly without grinding
+        val (withAllFeats, _) = afterGame1.withRecordedActivity(
+            bestWordScoreObserved = 42,
+            longestWordLengthObserved = 8,
+            itemDropsClaimedDelta = 1,
+            wordsFormedInTurnObserved = 2,
+            palindromesPlayedDelta = 1,
+            grid2x2Delta = 1,
+            grid3x3Delta = 1,
+            doubleLetterWordsDelta = 1,
+            highValueTileWordsDelta = 1,
+            edgeTilesDelta = 1,
+            cornerTilesDelta = 1,
+            playedWordsUpper = setOf("STAR", "GOLD", "ZAP", "ECHO")
         )
+        val (veteran, syncedItems) = withAllFeats.withSyncedAchievements(
+            setOf(
+                com.competitivewords.core.engine.AchievementId.ARCHITECT,
+                com.competitivewords.core.engine.AchievementId.SOLITAIRE_250,
+                com.competitivewords.core.engine.AchievementId.WRAP_NAVIGATOR,
+                com.competitivewords.core.engine.AchievementId.FOUR_WAY_THINKER,
+                com.competitivewords.core.engine.AchievementId.FIRST_BINGO,
+                com.competitivewords.core.engine.AchievementId.MIRROR_MASTER,
+                com.competitivewords.core.engine.AchievementId.BEAT_HARD_AI
+            )
+        )
+        assertEquals(
+            setOf(
+                ItemType.DROP_BEACON,
+                ItemType.ISLAND_ANCHOR,
+                ItemType.SHRINK_BOARD,
+                ItemType.SCRAMBLE_RACK,
+                ItemType.EXTRA_TURN,
+                ItemType.MIRROR_CHARM,
+                ItemType.WORD_STEALER
+            ),
+            syncedItems.toSet()
+        )
+        assertEquals(29, ItemType.entries.size)
         assertEquals(ItemType.entries.size, veteran.unlockedItems().size)
 
-        // Sandbox still unlocks all 15 immediately
+        // Sandbox still unlocks all 29 immediately
         val sandbox = fresh.copy(sandboxAllUnlocked = true)
-        assertEquals(15, ItemType.entries.size)
         assertEquals(ItemType.entries.size, sandbox.unlockedItems().size)
     }
 
@@ -786,5 +836,720 @@ class ItemModeEngineTest {
         )
         val used = ItemModeEngine.useItem(s, 0, 950)!!
         assertEquals(1, used.playerItemUsageCounts[ItemType.REVEAL_BAG.id])
+    }
+
+    @Test
+    fun overflowRackRefillsOnlyToBaseRackSizeOnExpiringTurn() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-overflow-exp", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(31))
+        val seededRack = listOf(
+            Tile(2100, "C", 3), Tile(2101, "A", 1), Tile(2102, "T", 1),
+            Tile(2103, "S", 1), Tile(2104, "E", 1), Tile(2105, "R", 1),
+            Tile(2106, "N", 1), Tile(2107, "O", 1), Tile(2108, "I", 1),
+            Tile(2109, "L", 1)
+        )
+        // Simulate expiring turn (turnsLeft == 1) with a 10-tile rack
+        s = s.copy(
+            racks = s.racks + (0 to seededRack),
+            extraRackTurnsLeftBySeat = mapOf(0 to 1)
+        )
+        val afterExpiringPlay = ItemModeEngine.applyPlay(
+            session = s,
+            seatIndex = 0,
+            placements = listOf(
+                TilePlacementInput(Coord(4, 5), 2100),
+                TilePlacementInput(Coord(5, 5), 2101),
+                TilePlacementInput(Coord(6, 5), 2102)
+            ),
+            lexicon = lex,
+            rng = Random(32)
+        )!!
+        assertNull("Overflow duration must expire after the 2nd turn", afterExpiringPlay.extraRackTurnsLeftBySeat[0])
+        assertEquals(
+            "Expiring overflow turn must not refill back up to 10 tiles",
+            ruleset.rackSize,
+            afterExpiringPlay.racks[0]!!.size
+        )
+    }
+
+    @Test
+    fun multiplayerScalesTimedDurationsAndScrambleImmunityBySeatCount() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-4p-scale", ruleset, "You", botCount = 3, boardSize = 11, rng = Random(33))
+        assertEquals(4, s.seats.size)
+
+        // Scramble immunity scales to 4 turns in a 4-seat game so the target isn't re-scrambled before their turn
+        s = withItem(s, 0, ItemType.SCRAMBLE_RACK, 2201)
+        val afterScramble = ItemModeEngine.useItem(s, 0, 2201, ItemTarget.Seat(1), Random(34))!!
+        assertEquals(4, afterScramble.scrambleImmunityTurnsBySeat[1])
+
+        // Ban duration scales to 8 turns in a 4-seat game (2 full rounds)
+        val withBan = withItem(afterScramble.copy(itemsUsedThisTurn = 0), 0, ItemType.BAN_LETTER, 2202)
+        val afterBan = ItemModeEngine.useItem(withBan, 0, 2202, ItemTarget.Letter("E"))!!
+        assertEquals(8, afterBan.bannedLetterTurnsLeft["E"])
+
+        // Reveal Bag scales to 8 turns in a 4-seat game
+        val withReveal = withItem(afterBan.copy(itemsUsedThisTurn = 0), 0, ItemType.REVEAL_BAG, 2203)
+        val afterReveal = ItemModeEngine.useItem(withReveal, 0, 2203)!!
+        assertEquals(8, afterReveal.bagRevealedTurnsLeft)
+
+        // Hyper Blitz cooldown scales to 8 turns in a 4-seat game
+        val withBlitz = withItem(afterReveal.copy(itemsUsedThisTurn = 0), 0, ItemType.BLITZ_FRENZY, 2204)
+        val frenzy = ItemModeEngine.useItem(withBlitz, 0, 2204)!!
+        val ended = ItemModeEngine.tickFrenzy(frenzy, ItemModeEngine.BLITZ_FRENZY_DURATION_MS + 500L, lex)
+        assertEquals(8, ended.session.frenzyCooldownTurns)
+    }
+
+    @Test
+    fun cagedWordsEnforcesBoardCapAndHasTierThreePowerRating() {
+        assertEquals(3, ItemType.CAGED_WORDS.powerRating)
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-cage-cap", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(35))
+        val cap = ItemModeEngine.maxCagedTilesForBoard(s.board)
+        assertTrue("11x11 board cage cap should be at least 6", cap >= 6)
+
+        val placed = (0 until cap).associate { i ->
+            Coord(i % 11, i / 11) to PlacedTile(Coord(i % 11, i / 11), Tile(2300 + i, "A", 1), 1)
+        }
+        s = withItem(
+            s.copy(
+                board = s.board.copy(placedTiles = placed),
+                cagedCoords = placed.keys
+            ),
+            0,
+            ItemType.CAGED_WORDS,
+            2350
+        )
+        assertFalse("CAGED_WORDS must be blocked once board reaches cage cap", ItemModeEngine.canUseItem(s, 0, ItemType.CAGED_WORDS))
+        assertNull(ItemModeEngine.useItem(s, 0, 2350))
+    }
+
+    @Test
+    fun fullInventoryItemDropSquareGrantsConsolationBonus() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-drop-bonus", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(36))
+        val dropCoord = Coord(6, 5)
+        val rack = listOf(Tile(2400, "A", 1), Tile(2401, "T", 1))
+        s = s.copy(
+            inventories = s.inventories + (0 to listOf(ItemInstance(1, ItemType.ROTATE_90), ItemInstance(2, ItemType.PEEK_RACK))),
+            itemDropCoords = setOf(dropCoord),
+            racks = s.racks + (0 to rack)
+        )
+        val placements = listOf(TilePlacementInput(Coord(5, 5), 2400), TilePlacementInput(dropCoord, 2401))
+        val baseScore = (ItemModeEngine.previewPlay(s, 0, placements, lex) as MatchEngine.MovePreviewResult.Valid).totalScore
+        val after = ItemModeEngine.applyPlay(s, 0, placements, lex, rng = Random(37))!!
+        assertEquals(ItemModeEngine.MAX_HELD_ITEMS, after.heldItems(0).size)
+        assertEquals(
+            "Covering an Item Drop square with full inventory must award +${ItemModeEngine.FULL_INVENTORY_DROP_BONUS_PTS} pts",
+            baseScore + ItemModeEngine.FULL_INVENTORY_DROP_BONUS_PTS,
+            after.scores[0]
+        )
+    }
+
+    @Test
+    fun freeExchangeBannedTilesIsTurnGatedAndUnbanStaysLockedInGameOne() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-ban-gate", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(38))
+        s = s.copy(
+            activeSeatIndex = 1,
+            bannedLetterTurnsLeft = mapOf("C" to 6),
+            racks = s.racks + (0 to listOf(Tile(2500, "C", 3), Tile(2501, "A", 1)))
+        )
+        assertNull(
+            "Out-of-turn freeExchangeBannedTiles must be rejected outside Hyper Blitz",
+            ItemModeEngine.freeExchangeBannedTiles(s, seatIndex = 0, rng = Random(39))
+        )
+
+        // UNBAN_LETTER unlocks via FIVE_LETTER_WORD (5+ letter word) rather than match count grind
+        val (fourLetterOnly, _) = ItemUnlockProgress().withRecordedActivity(
+            longestWordLengthObserved = 4
+        )
+        assertFalse("UNBAN_LETTER must stay locked on a 4-letter word", fourLetterOnly.isUnlocked(ItemType.UNBAN_LETTER))
+        val (fiveLetterPlayed, unlockedFive) = fourLetterOnly.withRecordedActivity(
+            longestWordLengthObserved = 5
+        )
+        assertTrue("UNBAN_LETTER must unlock on a 5-letter word", fiveLetterPlayed.isUnlocked(ItemType.UNBAN_LETTER))
+        assertTrue(ItemType.UNBAN_LETTER in unlockedFive)
+    }
+
+    @Test
+    fun goingOutInItemModeAwardsCappedGoOutBonus() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-go-out", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(40))
+        // Empty bag; seat 0 plays its last 2 tiles "AT", seat 1 holds 14 pts of unplayed tiles
+        val humanLastTiles = listOf(Tile(2600, "A", 1), Tile(2601, "T", 1))
+        val botLeftover = listOf(Tile(2610, "Q", 10), Tile(2611, "V", 4))
+        s = s.copy(
+            tileBag = emptyList(),
+            itemDropCoords = emptySet(),
+            racks = mapOf(0 to humanLastTiles, 1 to botLeftover),
+            scores = mapOf(0 to 50, 1 to 50)
+        )
+        val placements = listOf(TilePlacementInput(Coord(5, 5), 2600), TilePlacementInput(Coord(6, 5), 2601))
+        val wordPts = (ItemModeEngine.previewPlay(s, 0, placements, lex) as MatchEngine.MovePreviewResult.Valid).totalScore
+        val finished = ItemModeEngine.applyPlay(s, 0, placements, lex, rng = Random(41))!!
+        assertTrue(finished.isFinished)
+        assertEquals(50 + wordPts + 14, finished.scores[0])
+        assertEquals(50 - 14, finished.scores[1])
+    }
+
+    @Test
+    fun freeMulliganSwapsUpToThreeTilesWithoutSpendingTurn() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-mulligan", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(42))
+        val rack = listOf(
+            Tile(3001, "Q", 10), Tile(3002, "Z", 10), Tile(3003, "X", 8),
+            Tile(3004, "A", 1), Tile(3005, "E", 1), Tile(3006, "T", 1), Tile(3007, "S", 1)
+        )
+        val bag = listOf(Tile(3010, "R", 1), Tile(3011, "N", 1), Tile(3012, "O", 1), Tile(3013, "L", 1))
+        s = withItem(s.copy(racks = s.racks + (0 to rack), tileBag = bag), 0, ItemType.FREE_MULLIGAN, 3100)
+
+        // Rejects empty selection or >3 tiles
+        assertNull(ItemModeEngine.useItem(s, 0, 3100, ItemTarget.RackTiles(emptyList()), Random(43)))
+        assertNull(ItemModeEngine.useItem(s, 0, 3100, ItemTarget.RackTiles(listOf(3001, 3002, 3003, 3004)), Random(43)))
+
+        // Valid 3-tile swap preserves turn & consecutiveScorelessTurns
+        val after = ItemModeEngine.useItem(s, 0, 3100, ItemTarget.RackTiles(listOf(3001, 3002, 3003)), Random(43))!!
+        assertEquals(0, after.activeSeatIndex)
+        assertEquals(0, after.consecutiveScorelessTurns)
+        assertEquals(7, after.racks[0]!!.size)
+        assertEquals(4, after.tileBag.size)
+        assertTrue(after.racks[0]!!.none { it.id in setOf(3001, 3002, 3003) })
+        assertTrue(setOf(3001, 3002, 3003).all { id -> after.tileBag.any { it.id == id } })
+    }
+
+    @Test
+    fun balancedDraftDrawsRequestedVowelsOrConsonantsWithoutSpendingTurn() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-draft", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(44))
+        val consonantRack = listOf(
+            Tile(3201, "B", 3), Tile(3202, "C", 3), Tile(3203, "D", 2),
+            Tile(3204, "G", 2), Tile(3205, "T", 1), Tile(3206, "R", 1), Tile(3207, "N", 1)
+        )
+        val mixedBag = listOf(
+            Tile(3210, "A", 1), Tile(3211, "E", 1), Tile(3212, "K", 5), Tile(3213, "M", 3)
+        )
+        s = withItem(s.copy(racks = s.racks + (0 to consonantRack), tileBag = mixedBag), 0, ItemType.BALANCED_DRAFT, 3250)
+
+        val draftedVowels = ItemModeEngine.useItem(s, 0, 3250, ItemTarget.DraftPreference(wantVowels = true), Random(45))!!
+        assertEquals(0, draftedVowels.activeSeatIndex)
+        assertEquals(7, draftedVowels.racks[0]!!.size)
+        assertEquals(2, draftedVowels.racks[0]!!.count { ItemModeEngine.isVowelSymbol(it.symbol) })
+
+        // Requesting consonants when bag has consonants pulls consonants
+        val s2 = withItem(
+            draftedVowels.copy(
+                itemsUsedThisTurn = 0,
+                racks = draftedVowels.racks + (0 to listOf(
+                    Tile(3301, "A", 1), Tile(3302, "E", 1), Tile(3303, "I", 1),
+                    Tile(3304, "O", 1), Tile(3305, "U", 1), Tile(3306, "A", 1), Tile(3307, "E", 1)
+                )),
+                tileBag = listOf(Tile(3310, "T", 1), Tile(3311, "S", 1), Tile(3312, "A", 1))
+            ),
+            0,
+            ItemType.BALANCED_DRAFT,
+            3251
+        )
+        val draftedConsonants = ItemModeEngine.useItem(s2, 0, 3251, ItemTarget.DraftPreference(wantVowels = false), Random(46))!!
+        assertEquals(2, draftedConsonants.racks[0]!!.count { !ItemModeEngine.isVowelSymbol(it.symbol) && !it.isBlank })
+    }
+
+    @Test
+    fun cageBreakerShattersLocalCagesAwardsBonusAndIsFilteredWhenNoCages() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-cage-break", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(47))
+
+        // Unusable & filtered from drops when no caged tiles exist
+        assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.CAGE_BREAKER))
+        val noCageProbs = ItemModeEngine.computeNormalizedDropProbabilities(
+            pool = listOf(ItemType.CAGE_BREAKER, ItemType.PEEK_RACK),
+            playerItemUsageCounts = emptyMap()
+        )
+        assertTrue(noCageProbs.containsKey(ItemType.PEEK_RACK))
+
+        val center = Coord(5, 5)
+        val adjacent = Coord(6, 6) // Chebyshev distance 1 -> shattered
+        val distant = Coord(1, 1)  // Chebyshev distance 4 -> untouched
+        val placed = mapOf(
+            center to PlacedTile(center, Tile(3401, "C", 3), 1),
+            adjacent to PlacedTile(adjacent, Tile(3402, "A", 1), 1),
+            distant to PlacedTile(distant, Tile(3403, "T", 1), 1)
+        )
+        s = withItem(
+            s.copy(
+                board = s.board.copy(placedTiles = placed),
+                cagedCoords = setOf(center, adjacent, distant),
+                scores = mapOf(0 to 20, 1 to 20)
+            ),
+            0,
+            ItemType.CAGE_BREAKER,
+            3450
+        )
+        assertTrue(ItemModeEngine.canUseItem(s, 0, ItemType.CAGE_BREAKER))
+        val after = ItemModeEngine.useItem(s, 0, 3450, ItemTarget.BoardCoord(center))!!
+        assertFalse(center in after.cagedCoords)
+        assertFalse(adjacent in after.cagedCoords)
+        assertTrue("Distant cage outside 3x3 zone must stay intact", distant in after.cagedCoords)
+        assertEquals(20 + ItemModeEngine.CAGE_BREAKER_BONUS, after.scores[0])
+    }
+
+    @Test
+    fun dropBeaconSpawnsDropSquaresUpToBoardCap() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-beacon", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(48))
+        s = withItem(s.copy(itemDropCoords = setOf(Coord(0, 0))), 0, ItemType.DROP_BEACON, 3500)
+
+        assertTrue(ItemModeEngine.canUseItem(s, 0, ItemType.DROP_BEACON))
+        val after = ItemModeEngine.useItem(s, 0, 3500, ItemTarget.None, Random(49))!!
+        assertEquals(1 + ItemModeEngine.DROP_BEACON_SPAWN_COUNT, after.itemDropCoords.size)
+
+        // When already at board drop cap, Drop Beacon cannot be used
+        val cap = ItemModeEngine.maxDropBeaconCount(after.board)
+        val filledDrops = (0 until cap).map { Coord(it % 11, it / 11) }.toSet()
+        val capped = withItem(after.copy(itemsUsedThisTurn = 0, itemDropCoords = filledDrops), 0, ItemType.DROP_BEACON, 3501)
+        assertFalse(ItemModeEngine.canUseItem(capped, 0, ItemType.DROP_BEACON))
+        assertNull(ItemModeEngine.useItem(capped, 0, 3501, ItemTarget.None, Random(50)))
+    }
+
+    @Test
+    fun hotspotSeedVariantsPlantBonusesScoreOnceShiftOnTransformAndBlockLeaderTripleWord() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-hotspot", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(51))
+        val target2L = Coord(6, 5)
+        val target3L = Coord(7, 5)
+        val target2W = Coord(5, 6)
+        val target3W = Coord(5, 7)
+
+        // Ensure target squares have no pre-existing bonus so they are valid hotspot targets
+        val cleanBonuses = s.board.bonusSquares - setOf(target2L, target3L, target2W, target3W)
+        s = s.copy(board = s.board.copy(bonusSquares = cleanBonuses), itemDropCoords = emptySet())
+
+        // Test all 4 Hotspot Seed variants plant their exact BonusSquareType
+        val pairs = listOf(
+            ItemType.HOTSPOT_DOUBLE_LETTER to (target2L to BonusSquareType.DOUBLE_LETTER),
+            ItemType.HOTSPOT_TRIPLE_LETTER to (target3L to BonusSquareType.TRIPLE_LETTER),
+            ItemType.HOTSPOT_DOUBLE_WORD to (target2W to BonusSquareType.DOUBLE_WORD),
+            ItemType.HOTSPOT_TRIPLE_WORD to (target3W to BonusSquareType.TRIPLE_WORD)
+        )
+        var cur = s
+        pairs.forEachIndexed { idx, (itemType, pair) ->
+            val (coord, expectedBonus) = pair
+            assertEquals(expectedBonus, itemType.hotspotBonusType)
+            cur = withItem(cur.copy(itemsUsedThisTurn = 0), 0, itemType, 3600 + idx)
+            cur = ItemModeEngine.useItem(cur, 0, 3600 + idx, ItemTarget.BoardCoord(coord))!!
+            assertEquals(expectedBonus, cur.board.bonusSquares[coord])
+        }
+
+        // Playing "AT" across (5,5)-(6,5) triggers the planted 2L at (6,5) and consumes that seeded hotspot
+        val rack = listOf(Tile(3650, "A", 1), Tile(3651, "T", 1))
+        val withRack = cur.copy(racks = cur.racks + (0 to rack))
+        val placements = listOf(TilePlacementInput(Coord(5, 5), 3650), TilePlacementInput(target2L, 3651))
+        val preview = ItemModeEngine.previewPlay(withRack, 0, placements, lex) as MatchEngine.MovePreviewResult.Valid
+        val afterPlay = ItemModeEngine.applyPlay(withRack, 0, placements, lex, rng = Random(52))!!
+        assertTrue("Planted 2L hotspot must boost AT score above 2", preview.totalScore >= 3)
+        assertNull("Planted hotspot square must be consumed once covered", afterPlay.board.bonusSquares[target2L])
+
+        // Expanding board shifts remaining planted hotspot at (5,7) -> (6,8)
+        val expanded = ItemModeEngine.useItem(
+            withItem(afterPlay.copy(activeSeatIndex = 0, itemsUsedThisTurn = 0), 0, ItemType.EXPAND_BOARD, 3660),
+            0,
+            3660
+        )!!
+        assertEquals(BonusSquareType.TRIPLE_WORD, expanded.board.bonusSquares[Coord(6, 8)])
+
+        // Big leader must not receive HOTSPOT_TRIPLE_WORD from balanced drop pool
+        val rng = Random(53)
+        repeat(100) {
+            val picked = ItemModeEngine.pickBalancedPoolItem(
+                pool = listOf(ItemType.HOTSPOT_TRIPLE_WORD, ItemType.HOTSPOT_DOUBLE_LETTER),
+                bannedLetters = emptySet(),
+                isTrailing = false,
+                isBigLeader = true,
+                isOnBonusTurn = false,
+                rng = rng
+            )
+            assertEquals(ItemType.HOTSPOT_DOUBLE_LETTER, picked)
+        }
+    }
+
+    @Test
+    fun islandAnchorAllowsDisconnectedMultiTilePlayOnly() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-island", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(54))
+        // Seed existing board with "AT" at center (5,5)-(6,5)
+        val existing = mapOf(
+            Coord(5, 5) to PlacedTile(Coord(5, 5), Tile(3700, "A", 1), 1),
+            Coord(6, 5) to PlacedTile(Coord(6, 5), Tile(3701, "T", 1), 1)
+        )
+        val rack = listOf(Tile(3710, "C", 3), Tile(3711, "A", 1), Tile(3712, "T", 1))
+        s = withItem(
+            s.copy(
+                board = s.board.copy(placedTiles = existing),
+                racks = s.racks + (0 to rack),
+                itemDropCoords = emptySet()
+            ),
+            0,
+            ItemType.ISLAND_ANCHOR,
+            3750
+        )
+
+        val remotePlacements = listOf(
+            TilePlacementInput(Coord(0, 0), 3710),
+            TilePlacementInput(Coord(1, 0), 3711),
+            TilePlacementInput(Coord(2, 0), 3712)
+        )
+        // Without Island Anchor, disconnected play at (0,0)-(2,0) is rejected
+        assertTrue(ItemModeEngine.previewPlay(s, 0, remotePlacements, lex) is MatchEngine.MovePreviewResult.Invalid)
+
+        // Arm Island Anchor -> 1-tile disconnected play still rejected, 3-tile "CAT" accepted
+        val armed = ItemModeEngine.useItem(s, 0, 3750, ItemTarget.None)!!
+        assertEquals(0, armed.islandAnchorArmedSeat)
+        assertTrue(
+            ItemModeEngine.previewPlay(armed, 0, listOf(TilePlacementInput(Coord(0, 0), 3710)), lex) is MatchEngine.MovePreviewResult.Invalid
+        )
+        val validPreview = ItemModeEngine.previewPlay(armed, 0, remotePlacements, lex)
+        assertTrue("Armed Island Anchor must allow disconnected 3-tile word", validPreview is MatchEngine.MovePreviewResult.Valid)
+
+        val afterPlay = ItemModeEngine.applyPlay(armed, 0, remotePlacements, lex, rng = Random(55))!!
+        assertNull("Island Anchor arm must clear after playing", afterPlay.islandAnchorArmedSeat)
+        assertEquals("C", afterPlay.board.placedTiles[Coord(0, 0)]?.tile?.symbol)
+    }
+
+    @Test
+    fun gildTileAddsPermanentPointsCappedAtMaximum() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-gild", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(56))
+        val rack = listOf(
+            Tile(3801, "A", 1),
+            Tile(3802, "Q", 10),
+            Tile(3803, "Z", ItemModeEngine.MAX_GILDED_TILE_POINTS),
+            Tile(3804, "?", 0, isBlank = true)
+        )
+        s = withItem(s.copy(racks = s.racks + (0 to rack)), 0, ItemType.GILD_TILE, 3850)
+
+        // Cannot gild blank tile or tile already at max points
+        assertNull(ItemModeEngine.useItem(s, 0, 3850, ItemTarget.RackTile(3804)))
+        assertNull(ItemModeEngine.useItem(s, 0, 3850, ItemTarget.RackTile(3803)))
+
+        // Gilding 'A' (1 pt) adds +4 -> 5 pts
+        val afterA = ItemModeEngine.useItem(s, 0, 3850, ItemTarget.RackTile(3801))!!
+        assertEquals(1 + ItemModeEngine.GILD_TILE_BONUS_PTS, afterA.racks[0]!!.first { it.id == 3801 }.points)
+
+        // Gilding 'Q' (10 pts) caps at MAX_GILDED_TILE_POINTS (14 pts)
+        val withSecond = withItem(afterA.copy(itemsUsedThisTurn = 0), 0, ItemType.GILD_TILE, 3851)
+        val afterQ = ItemModeEngine.useItem(withSecond, 0, 3851, ItemTarget.RackTile(3802))!!
+        assertEquals(ItemModeEngine.MAX_GILDED_TILE_POINTS, afterQ.racks[0]!!.first { it.id == 3802 }.points)
+    }
+
+    @Test
+    fun tileCloneDuplicatesNonBlankTileWithFreshId() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-clone", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(57))
+        val rack = listOf(Tile(3901, "S", 1), Tile(3902, "?", 0, isBlank = true))
+        s = withItem(s.copy(racks = s.racks + (0 to rack), nextTileId = 5000), 0, ItemType.TILE_CLONE, 3950)
+
+        // Cannot clone a blank wildcard
+        assertNull(ItemModeEngine.useItem(s, 0, 3950, ItemTarget.RackTile(3902)))
+
+        val after = ItemModeEngine.useItem(s, 0, 3950, ItemTarget.RackTile(3901))!!
+        val clonedRack = after.racks[0]!!
+        assertEquals(3, clonedRack.size)
+        assertEquals(2, clonedRack.count { it.symbol == "S" && it.points == 1 })
+        assertEquals(3, clonedRack.map { it.id }.toSet().size)
+        assertEquals(5001, after.nextTileId)
+    }
+
+    @Test
+    fun mirrorCharmCopiesOpponentLastNonMirrorItemAndCannotMirrorSelf() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-mirror", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(58))
+        s = withItem(s, 0, ItemType.MIRROR_CHARM, 4000)
+
+        // Cannot use Mirror Charm before any opponent has activated an item
+        assertNull(s.lastMirrorableItemForSeat(0))
+        assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.MIRROR_CHARM))
+        assertNull(ItemModeEngine.useItem(s, 0, 4000, ItemTarget.None))
+
+        // Seat 1 activates DOUBLE_WORD_BLESSING -> Seat 0 can now mirror it
+        val seat1Turn = withItem(s.copy(activeSeatIndex = 1, itemsUsedThisTurn = 0), 1, ItemType.DOUBLE_WORD_BLESSING, 4001)
+        val afterOpp = ItemModeEngine.useItem(seat1Turn, 1, 4001, ItemTarget.None)!!
+        assertEquals(ItemType.DOUBLE_WORD_BLESSING, afterOpp.lastMirrorableItemForSeat(0))
+
+        val backToSeat0 = afterOpp.copy(activeSeatIndex = 0, itemsUsedThisTurn = 0)
+        assertTrue(ItemModeEngine.canUseItem(backToSeat0, 0, ItemType.MIRROR_CHARM))
+        val mirrored = ItemModeEngine.useItem(backToSeat0, 0, 4000, ItemTarget.None)!!
+        assertEquals(0, mirrored.doubleWordArmedSeat)
+        assertTrue(mirrored.heldItems(0).none { it.instanceId == 4000 })
+        // Recent activated items records the mirrored effect, never MIRROR_CHARM itself
+        assertFalse(mirrored.recentActivatedItems.any { it.second == ItemType.MIRROR_CHARM })
+        assertEquals(ItemType.DOUBLE_WORD_BLESSING, mirrored.lastMirrorableItemForSeat(1))
+    }
+
+    @Test
+    fun wordStealerDivertsOpponentsNextWordPointsAndRecordsScoreBreakdown() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-steal", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(61))
+        val oppRack = listOf(
+            Tile(4100, "C", 3), Tile(4101, "A", 1), Tile(4102, "T", 1),
+            Tile(4103, "S", 1), Tile(4104, "E", 1)
+        )
+        s = withItem(
+            s.copy(
+                itemDropCoords = emptySet(),
+                racks = s.racks + (1 to oppRack),
+                scores = mapOf(0 to 10, 1 to 15)
+            ),
+            0,
+            ItemType.WORD_STEALER,
+            4150
+        )
+        s = withItem(s, 0, ItemType.WORD_STEALER, 4151)
+
+        // Cannot target self
+        assertNull(ItemModeEngine.useItem(s, 0, 4150, ItemTarget.Seat(0)))
+
+        // Seat 0 curses Seat 1
+        val cursed = ItemModeEngine.useItem(s, 0, 4150, ItemTarget.Seat(1))!!
+        assertEquals(0, cursed.wordStealTargetToThief[1])
+
+        // Double-cursing an already targeted opponent is rejected
+        assertNull(ItemModeEngine.useItem(cursed.copy(itemsUsedThisTurn = 0), 0, 4151, ItemTarget.Seat(1)))
+
+        // Pass to Seat 1 -> Seat 1 plays "CAT" across center
+        val oppTurn = ItemModeEngine.applyPass(cursed, 0)!!
+        assertEquals(1, oppTurn.activeSeatIndex)
+        val catPlacements = listOf(
+            TilePlacementInput(Coord(4, 5), 4100),
+            TilePlacementInput(Coord(5, 5), 4101),
+            TilePlacementInput(Coord(6, 5), 4102)
+        )
+        val expectedPts = (ItemModeEngine.previewPlay(oppTurn, 1, catPlacements, lex) as MatchEngine.MovePreviewResult.Valid).totalScore
+        assertTrue(expectedPts > 0)
+
+        val afterStolenPlay = ItemModeEngine.applyPlay(oppTurn, 1, catPlacements, lex, rng = Random(62))!!
+        // Thief (Seat 0) receives ALL word points; Victim (Seat 1) receives 0 word points!
+        assertEquals(10 + expectedPts, afterStolenPlay.scores[0])
+        assertEquals(15, afterStolenPlay.scores[1])
+        assertFalse("Word Stealer curse must clear after opponent plays a word", afterStolenPlay.wordStealTargetToThief.containsKey(1))
+
+        // Score breakdown must clearly show the stolen gain for Seat 0 and stolen loss (0 pts) for Seat 1
+        val seat0Entries = ScoreBreakdownBuilder.fromItemSession(afterStolenPlay, 0)
+        val seat1Entries = ScoreBreakdownBuilder.fromItemSession(afterStolenPlay, 1)
+        assertTrue(seat0Entries.any { it.kind == ScoreEntryKind.STOLEN_WORD_GAIN && it.totalDelta == expectedPts })
+        assertTrue(seat1Entries.any { it.kind == ScoreEntryKind.STOLEN_WORD_LOSS && it.totalDelta == 0 })
+        assertEquals(afterStolenPlay.scores[0], seat0Entries.sumOf { it.totalDelta })
+        assertEquals(afterStolenPlay.scores[1], seat1Entries.sumOf { it.totalDelta })
+
+        // Subsequent word by Seat 1 scores normally for Seat 1
+        val nextOppTurn = afterStolenPlay.copy(activeSeatIndex = 1)
+        val extPlacements = listOf(TilePlacementInput(Coord(7, 5), 4103))
+        val extPts = (ItemModeEngine.previewPlay(nextOppTurn, 1, extPlacements, lex) as MatchEngine.MovePreviewResult.Valid).totalScore
+        val afterNormal = ItemModeEngine.applyPlay(nextOppTurn, 1, extPlacements, lex, rng = Random(63))!!
+        assertEquals(15 + extPts, afterNormal.scores[1])
+        assertEquals(10 + expectedPts, afterNormal.scores[0])
+    }
+
+    @Test
+    fun wordZapperRemovesBoardWordRecyclesTilesAndPreservesScores() {
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-zap", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(64))
+
+        // Empty board: Word Zapper cannot be used
+        assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.WORD_ZAPPER))
+        assertTrue(ItemModeEngine.findZappableBoardWords(s.board).isEmpty())
+
+        // Seed intersecting words: "CAT" across (4,5)-(6,5) and "AT" down (5,5)-(5,6)
+        val tiles = mapOf(
+            Coord(4, 5) to PlacedTile(Coord(4, 5), Tile(4201, "C", 3), 1),
+            Coord(5, 5) to PlacedTile(Coord(5, 5), Tile(4202, "A", 1), 1),
+            Coord(6, 5) to PlacedTile(Coord(6, 5), Tile(4203, "T", 1), 1),
+            Coord(5, 6) to PlacedTile(Coord(5, 6), Tile(4204, "T", 1), 2)
+        )
+        s = withItem(
+            s.copy(
+                board = s.board.copy(placedTiles = tiles),
+                cagedCoords = setOf(Coord(4, 5)),
+                stackedCoords = setOf(Coord(6, 5)),
+                scores = mapOf(0 to 42, 1 to 35)
+            ),
+            0,
+            ItemType.WORD_ZAPPER,
+            4250
+        )
+
+        val candidates = ItemModeEngine.findZappableBoardWords(s.board)
+        val catWord = candidates.firstOrNull { it.word == "CAT" }
+        assertNotNull("Expected CAT in zappable words: $candidates", catWord)
+        assertTrue(candidates.any { it.word == "AT" })
+        assertTrue(ItemModeEngine.canUseItem(s, 0, ItemType.WORD_ZAPPER))
+
+        val bagBefore = s.tileBag.size
+        val zapped = ItemModeEngine.useItem(s, 0, 4250, ItemTarget.BoardWord(catWord!!.coords), Random(65))!!
+
+        // CAT tiles removed from board, intersecting tail tile at (5,6) preserved
+        assertNull(zapped.board.tileAt(Coord(4, 5)))
+        assertNull(zapped.board.tileAt(Coord(5, 5)))
+        assertNull(zapped.board.tileAt(Coord(6, 5)))
+        assertNotNull(zapped.board.tileAt(Coord(5, 6)))
+        assertFalse(Coord(4, 5) in zapped.cagedCoords)
+        assertFalse(Coord(6, 5) in zapped.stackedCoords)
+
+        // Removed tiles recycled back to bag & ALL player scores strictly preserved!
+        assertEquals(bagBefore + 3, zapped.tileBag.size)
+        assertTrue(setOf(4201, 4202, 4203).all { id -> zapped.tileBag.any { it.id == id } })
+        assertEquals(42, zapped.scores[0])
+        assertEquals(35, zapped.scores[1])
+    }
+
+    @Test
+    fun scoreBreakdownSumsToExactPlayerScoreAcrossItemsDropsAndEndgame() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic(emptyList())
+        var s = ItemModeEngine.startSession("it-breakdown", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(66))
+        val dropCoord = Coord(6, 5)
+        val cageCoord = Coord(1, 1)
+        s = s.copy(
+            board = s.board.copy(
+                placedTiles = mapOf(cageCoord to PlacedTile(cageCoord, Tile(4300, "Z", 10), 1))
+            ),
+            cagedCoords = setOf(cageCoord),
+            bannedLetterTurnsLeft = mapOf("Q" to 4),
+            itemDropCoords = setOf(dropCoord),
+            tileBag = emptyList(),
+            racks = mapOf(
+                0 to listOf(Tile(4310, "A", 1), Tile(4311, "T", 1)),
+                1 to listOf(Tile(4320, "K", 5), Tile(4321, "K", 5))
+            ),
+            inventories = mapOf(
+                0 to listOf(
+                    ItemInstance(4350, ItemType.UNBAN_LETTER),
+                    ItemInstance(4351, ItemType.CAGE_BREAKER)
+                ),
+                1 to emptyList()
+            ),
+            scores = mapOf(0 to 0, 1 to 20)
+        )
+
+        // 1. UNBAN_LETTER (+5)
+        s = ItemModeEngine.useItem(s, 0, 4350, ItemTarget.Letter("Q"))!!
+        // 2. CAGE_BREAKER (+4)
+        s = ItemModeEngine.useItem(s.copy(itemsUsedThisTurn = 0), 0, 4351, ItemTarget.BoardCoord(cageCoord))!!
+        // 3. Refill bag inventory to MAX_HELD_ITEMS=2 + DOUBLE_WORD_BLESSING so covering dropCoord grants +6 drop bonus too
+        s = s.copy(
+            itemsUsedThisTurn = 0,
+            inventories = s.inventories + (0 to listOf(
+                ItemInstance(4352, ItemType.DOUBLE_WORD_BLESSING),
+                ItemInstance(4353, ItemType.PEEK_RACK),
+                ItemInstance(4354, ItemType.REVEAL_BAG)
+            ))
+        )
+        s = ItemModeEngine.useItem(s, 0, 4352, ItemTarget.None)!! // Leaves 2 held items -> full inventory!
+
+        // 4. Seat 0 plays last 2 tiles "AT" across dropCoord (empties rack with empty bag -> goes out for +10, Seat 1 -10)
+        // Use Island Anchor armed so "AT" at (5,5)-(6,5) is valid even though (1,1) has a tile
+        val readyToFinish = s.copy(islandAnchorArmedSeat = 0)
+        val finished = ItemModeEngine.applyPlay(
+            readyToFinish,
+            0,
+            listOf(TilePlacementInput(Coord(5, 5), 4310), TilePlacementInput(dropCoord, 4311)),
+            lex,
+            rng = Random(67)
+        )!!
+        assertTrue(finished.isFinished)
+
+        val seat0Breakdown = ScoreBreakdownBuilder.fromItemSession(finished, 0)
+        val seat1Breakdown = ScoreBreakdownBuilder.fromItemSession(finished, 1)
+
+        assertEquals(
+            "Seat 0 breakdown entries must sum exactly to final score",
+            finished.scores[0],
+            seat0Breakdown.sumOf { it.totalDelta }
+        )
+        assertEquals(
+            "Seat 1 breakdown entries must sum exactly to final score",
+            finished.scores[1],
+            seat1Breakdown.sumOf { it.totalDelta }
+        )
+        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ITEM_BONUS })
+        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.WORD_PLAY })
+        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.DROP_BONUS })
+        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_GO_OUT_BONUS })
+        assertTrue(seat1Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_RACK_PENALTY })
+    }
+
+    @Test
+    fun unifiedAchievementsAndVariedFeatsUnlockItemsAcrossModes() {
+        // 1. Palindrome detector requires 3+ letters
+        assertFalse(ItemUnlockFeatDetector.isPalindromeWord("AA"))
+        assertTrue(ItemUnlockFeatDetector.isPalindromeWord("level"))
+        assertTrue(ItemUnlockFeatDetector.hasDoubleLetter("BOOK"))
+        assertFalse(ItemUnlockFeatDetector.hasDoubleLetter("CAT"))
+
+        // 2. Valid 2x2 and 3x3 board grid detection
+        val ruleset = Ruleset.classic(emptyList()).copy(boardWidth = 7, boardHeight = 7)
+        var board = MatchEngine.createBoard(ruleset)
+        var id = 5000
+        val twoByTwo = mutableListOf<PlacedTile>()
+        for (x in 2..3) {
+            for (y in 2..3) {
+                twoByTwo += PlacedTile(Coord(x, y), Tile(id++, "A", 1), placedOnTurn = 1)
+            }
+        }
+        board = board.withPlacements(twoByTwo)
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2))
+        assertFalse(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 3))
+
+        // Expand into a filled 3x3 block at (2..4, 2..4)
+        val threeByThreeExtras = mutableListOf<PlacedTile>()
+        for (x in 2..4) {
+            for (y in 2..4) {
+                if (board.tileAt(Coord(x, y)) == null) {
+                    threeByThreeExtras += PlacedTile(Coord(x, y), Tile(id++, "E", 1), placedOnTurn = 2)
+                }
+            }
+        }
+        board = board.withPlacements(threeByThreeExtras)
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(4, 4)), 3))
+
+        // 3. Target words, 8+ letter words, palindromes, 2x2/3x3 grids all unlock their bound items
+        val (p1, u1) = ItemUnlockProgress().withRecordedActivity(
+            playedWordsUpper = setOf("MOON", "COIN", "BOOM", "TWIN"),
+            longestWordLengthObserved = 8,
+            palindromesPlayedDelta = 1,
+            grid2x2Delta = 1,
+            grid3x3Delta = 1
+        )
+        assertTrue(ItemType.HOTSPOT_TRIPLE_LETTER in u1) // MOON -> TARGET_CELESTIAL
+        assertTrue(ItemType.GILD_TILE in u1)             // COIN -> TARGET_TREASURE
+        assertTrue(ItemType.WORD_ZAPPER in u1)           // BOOM -> TARGET_ZAP
+        assertTrue(ItemType.TILE_CLONE in u1)            // TWIN -> TARGET_ECHO
+        assertTrue(ItemType.UNBAN_LETTER in u1)          // 5+ letter word
+        assertTrue(ItemType.OVERFLOW_RACK in u1)         // 6+ letter word
+        assertTrue(ItemType.WILDCARD_FORGE in u1)        // 8+ letter word
+        assertTrue(ItemType.DOUBLE_WORD_BLESSING in u1)  // Palindrome
+        assertTrue(ItemType.CAGED_WORDS in u1)           // 2x2 grid
+        assertTrue(ItemType.HOTSPOT_TRIPLE_WORD in u1)   // 3x3 grid
+
+        // 4. Existing achievements unlocked in other modes unlock their bound items via withSyncedAchievements
+        val (p2, u2) = p1.withSyncedAchievements(
+            setOf(
+                com.competitivewords.core.engine.AchievementId.BEAT_HARD_AI,
+                com.competitivewords.core.engine.AchievementId.BIG_WORD_40,
+                com.competitivewords.core.engine.AchievementId.FIRST_BINGO
+            )
+        )
+        assertTrue(ItemType.WORD_STEALER in u2)
+        assertTrue(ItemType.BLITZ_FRENZY in u2)
+        assertTrue(ItemType.EXTRA_TURN in u2)
+        assertTrue(p2.isUnlocked(ItemType.WORD_STEALER))
+        assertTrue(p2.isUnlocked(ItemType.BLITZ_FRENZY))
+        assertTrue(p2.isUnlocked(ItemType.EXTRA_TURN))
     }
 }

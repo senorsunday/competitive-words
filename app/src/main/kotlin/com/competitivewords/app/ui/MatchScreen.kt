@@ -87,6 +87,8 @@ import com.competitivewords.core.engine.LetterScorePart
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.ScoreBreakdownBuilder
+import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.engine.TileBagTracker
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.engine.WordScoreBreakdown
@@ -160,6 +162,7 @@ fun MatchScreen(
     var showQrTurnScanDialog by remember { mutableStateOf(false) }
     var showSeatScopeSwitchDialog by remember { mutableStateOf(false) }
     var showChangeSyncMethodDialog by remember { mutableStateOf(false) }
+    var scoreBreakdownSeat by remember(match.matchId) { mutableStateOf<Int?>(null) }
     var dismissedSummaryMatchId by remember { mutableStateOf<String?>(null) }
     var forceShowSummary by remember { mutableStateOf(false) }
     var swapMode by remember { mutableStateOf(false) }
@@ -186,6 +189,31 @@ fun MatchScreen(
     }
     var scorePopup by remember(match.matchId) { mutableStateOf<ScoreCelebrationPopup?>(null) }
     var lastPopupTurnNumber by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
+    var previewingShift by remember(match.matchId, match.turnNumber) { mutableStateOf(false) }
+    val pendingBoardShift = if (match.ruleset.isShiftyMode && match.status == MatchStatus.IN_PROGRESS) {
+        match.pendingBoardShift
+    } else null
+    val turnsUntilShift = remember(match.turnNumber, match.status, match.ruleset.shiftyIntervalTurns, pendingBoardShift) {
+        ShiftyBoardEngine.turnsUntilShift(match)
+    }
+    val justShiftedThisTurn = match.lastBoardShift?.executedAfterTurnNumber == match.turnNumber - 1
+    var shiftExecutedBanner by remember(match.matchId) { mutableStateOf<String?>(null) }
+    var lastNotifiedShiftTurn by remember(match.matchId) { mutableIntStateOf(match.lastBoardShift?.executedAfterTurnNumber ?: 0) }
+    LaunchedEffect(match.matchId, match.lastBoardShift?.executedAfterTurnNumber) {
+        val shifted = match.lastBoardShift ?: return@LaunchedEffect
+        if (shifted.executedAfterTurnNumber > lastNotifiedShiftTurn && shifted.executedAfterTurnNumber == match.turnNumber - 1) {
+            lastNotifiedShiftTurn = shifted.executedAfterTurnNumber
+            val lineLabel = when {
+                shifted.isRing -> res.getString(R.string.shifty_ring_label, shifted.ringSize, shifted.ringSize)
+                shifted.axis == Axis.HORIZONTAL -> res.getString(R.string.shifty_row_label, shifted.index + 1)
+                else -> res.getString(R.string.shifty_col_label, shiftyColLabel(shifted.index))
+            }
+            shiftExecutedBanner = res.getString(R.string.shifty_executed_toast, lineLabel, shifted.direction.arrowGlyph)
+            hapticTick()
+            delay(2600L)
+            shiftExecutedBanner = null
+        }
+    }
     LaunchedEffect(match.matchId, match.turnHistory.size) {
         if (match.turnHistory.size > lastPopupTurnNumber) {
             lastPopupTurnNumber = match.turnHistory.size
@@ -473,7 +501,13 @@ fun MatchScreen(
                     modifier = Modifier.semantics { heading() }
                 )
                 for (seat in match.seats) {
-                    SeatScoreCard(match = match, seat = seat, highContrast = highContrast, modifier = Modifier.fillMaxWidth())
+                    SeatScoreCard(
+                        match = match,
+                        seat = seat,
+                        highContrast = highContrast,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { scoreBreakdownSeat = seat.seatIndex }
+                    )
                 }
             }
         } else {
@@ -484,7 +518,13 @@ fun MatchScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(match.seats) { seat ->
-                    SeatScoreCard(match = match, seat = seat, highContrast = highContrast, compact = true)
+                    SeatScoreCard(
+                        match = match,
+                        seat = seat,
+                        highContrast = highContrast,
+                        compact = true,
+                        onClick = { scoreBreakdownSeat = seat.seatIndex }
+                    )
                 }
             }
         }
@@ -505,31 +545,57 @@ fun MatchScreen(
                     }
                 )
         ) {
+            val displayBoard = remember(effectiveBoard, draftMap, previewingShift, pendingBoardShift, match.turnNumber) {
+                if (previewingShift && pendingBoardShift != null) {
+                    val withDrafts = if (draftMap.isEmpty()) {
+                        effectiveBoard
+                    } else {
+                        val draftPlaced = draftMap.values.map { dp ->
+                            val t = if (dp.tile.isBlank && !dp.assignedBlankSymbol.isNullOrEmpty()) {
+                                dp.tile.copy(assignedBlankSymbol = dp.assignedBlankSymbol)
+                            } else dp.tile
+                            PlacedTile(dp.coord, t, match.turnNumber)
+                        }
+                        effectiveBoard.withPlacements(draftPlaced)
+                    }
+                    ShiftyBoardEngine.applyShift(withDrafts, pendingBoardShift, match.turnNumber).first
+                } else {
+                    effectiveBoard
+                }
+            }
             InteractiveBoardCanvas(
-                board = effectiveBoard,
-                draftMap = draftMap,
-                selectedCursor = uiState.selectedCursor,
+                board = displayBoard,
+                draftMap = if (previewingShift) emptyMap() else draftMap,
+                selectedCursor = if (previewingShift) null else uiState.selectedCursor,
                 cursorAxis = uiState.cursorAxis,
                 cursorStepDir = uiState.cursorStepDir,
                 isDark = isDark,
                 highContrast = highContrast,
                 scale = scale,
                 pan = pan,
-                dragHoverCoord = dragHoverCoord,
+                dragHoverCoord = if (previewingShift) null else dragHoverCoord,
                 dragHoverValid = dragHoverValid,
                 dragHoverSymbol = draggedTile?.let { if (it.isBlank) "?" else it.symbol },
                 lastPlayTurn = lastPlayTurn,
                 lastReversedArrows = lastReversedArrows,
-                hintCoords = hintCoords,
-                hintAnchorCoord = hintAnchorCoord,
+                hintCoords = if (previewingShift) emptySet() else hintCoords,
+                hintAnchorCoord = if (previewingShift) null else hintAnchorCoord,
                 hintDirectionGlyph = hintDirectionGlyph,
-                stealableBlankCoords = stealableBlankCoords,
+                stealableBlankCoords = if (previewingShift) emptySet() else stealableBlankCoords,
                 mysteryBonusSquares = match.ruleset.mysteryBonusSquares,
+                pendingBoardShift = pendingBoardShift,
+                turnsUntilShift = turnsUntilShift,
+                lastBoardShift = match.lastBoardShift,
+                justShiftedThisTurn = justShiftedThisTurn,
+                previewingShift = previewingShift,
                 onTransform = { zoomDelta, panDelta ->
                     zoomPreservingCursor(scale * zoomDelta, extraPanDelta = panDelta)
                 },
                 onTapSquare = { coord ->
-                    if (coord in stealableBlankCoords && viewModel.stealBlankAt(coord)) {
+                    if (previewingShift) {
+                        previewingShift = false
+                        hapticTick()
+                    } else if (coord in stealableBlankCoords && viewModel.stealBlankAt(coord)) {
                         hapticConfirm()
                     } else {
                         viewModel.tapBoardSquare(coord)
@@ -575,6 +641,46 @@ fun MatchScreen(
             ) {
                 if (activePopup != null) {
                     SpecialPlayCelebrationBanner(popup = activePopup)
+                }
+            }
+
+            // Shifty Mode executed shift toast pill
+            val shiftToast = shiftExecutedBanner
+            AnimatedVisibility(
+                visible = shiftToast != null && activePopup == null,
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 10.dp)
+            ) {
+                if (shiftToast != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.testTag("match_shifty_toast")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                AppIcons.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = shiftToast,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1043,6 +1149,7 @@ fun MatchScreen(
                                 if (match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords) add("↔×2")
                                 if (match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords) add("×3")
                                 if (match.ruleset.allowStealBlank) add("⇄")
+                                if (match.ruleset.isShiftyMode) add(tr(R.string.shifty_short_badge, match.ruleset.shiftyIntervalTurns))
                                 if (uiState.isReplayingSameTiles) add(tr(R.string.replay_same_tiles_badge))
                                 if (uiState.usedHintsInActiveMatch) add(tr(R.string.match_hints_unrated_badge))
                                 if (match.eloFrozen) add(tr(R.string.elo_frozen_badge))
@@ -1517,6 +1624,108 @@ fun MatchScreen(
                                         .testTag("match_disconnected_switch_sync_btn")
                                 ) {
                                     Text(tr(R.string.sync_method_menu_item), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    // Shifty Mode Live Telegraph Countdown & Post-Shift Preview Bar
+                    if (pendingBoardShift != null && turnsUntilShift != null) {
+                        val isImminent = turnsUntilShift == 1
+                        val lineLabel = when {
+                            pendingBoardShift.isRing -> tr(R.string.shifty_ring_label, pendingBoardShift.ringSize, pendingBoardShift.ringSize)
+                            pendingBoardShift.axis == Axis.HORIZONTAL -> tr(R.string.shifty_row_label, pendingBoardShift.index + 1)
+                            else -> tr(R.string.shifty_col_label, shiftyColLabel(pendingBoardShift.index))
+                        }
+                        val bannerContainer = when {
+                            previewingShift -> MaterialTheme.colorScheme.primaryContainer
+                            isImminent -> MaterialTheme.colorScheme.tertiaryContainer
+                            else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                        }
+                        val bannerOnContainer = when {
+                            previewingShift -> MaterialTheme.colorScheme.onPrimaryContainer
+                            isImminent -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                        Surface(
+                            color = bannerContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("match_shifty_telegraph_bar")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = if (previewingShift) MaterialTheme.colorScheme.primary
+                                    else if (isImminent) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.secondary,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = pendingBoardShift.direction.arrowGlyph,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (previewingShift) MaterialTheme.colorScheme.onPrimary
+                                        else if (isImminent) MaterialTheme.colorScheme.onTertiary
+                                        else MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = if (previewingShift) {
+                                            tr(R.string.shifty_previewing_banner, lineLabel, pendingBoardShift.direction.arrowGlyph)
+                                        } else {
+                                            tr(R.string.shifty_telegraph_banner, lineLabel, pendingBoardShift.direction.arrowGlyph)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = bannerOnContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isImminent) {
+                                            tr(R.string.shifty_countdown_imminent)
+                                        } else {
+                                            tr(R.string.shifty_countdown_turns, turnsUntilShift)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isImminent) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = bannerOnContainer.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        previewingShift = !previewingShift
+                                        hapticTick()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .testTag("match_shifty_preview_btn")
+                                ) {
+                                    Icon(
+                                        AppIcons.Visibility,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = tr(if (previewingShift) R.string.shifty_preview_exit_btn else R.string.shifty_preview_btn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -2115,12 +2324,28 @@ fun MatchScreen(
                 forceShowSummary = false
                 dismissedSummaryMatchId = match.matchId
             },
+            onShowScoreBreakdown = { seatIdx ->
+                scoreBreakdownSeat = seatIdx
+            },
             onExitToHome = {
                 forceShowSummary = false
                 dismissedSummaryMatchId = match.matchId
                 onExitToHome()
             }
         )
+    }
+
+    // Complete Per-Player Score Breakdown Dialog (tapped from any score card or match summary)
+    scoreBreakdownSeat?.let { initialSeat ->
+        if (!isPrivacyHandoffPending) {
+            PlayerScoreBreakdownDialog(
+                seats = match.seats,
+                scores = match.scores,
+                initialSeatIndex = initialSeat,
+                entriesForSeat = { seatIdx -> ScoreBreakdownBuilder.fromMatchState(match, seatIdx) },
+                onDismiss = { scoreBreakdownSeat = null }
+            )
+        }
     }
 
     if (showSmsSendTurnDialog) {
@@ -2247,6 +2472,17 @@ private fun CloudQuickReactionsBar(
             )
         }
     }
+}
+
+private fun shiftyColLabel(colIndex: Int): String {
+    var n = colIndex.coerceAtLeast(0)
+    val sb = StringBuilder()
+    while (true) {
+        sb.append(('A'.code + (n % 26)).toChar())
+        n = n / 26 - 1
+        if (n < 0) break
+    }
+    return sb.reverse().toString()
 }
 
 

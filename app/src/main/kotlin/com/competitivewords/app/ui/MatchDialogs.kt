@@ -1002,6 +1002,24 @@ private fun ActiveRulesSummaryContent(ruleset: Ruleset) {
         if (ruleset.mysteryBonusSquares) {
             add("? • ${res.getString(R.string.ruleset_mystery_bonuses_title)}")
         }
+        if (ruleset.isShiftyMode) {
+            val ringTag = if (ruleset.effectiveShiftyRingRotation) {
+                val place = if (ruleset.shiftyRingCenterOnly) {
+                    res.getString(R.string.shifty_ring_center_chip)
+                } else {
+                    res.getString(R.string.shifty_ring_random_chip)
+                }
+                val kindLabel = if (ruleset.effectiveShiftyLineShifts) {
+                    "${res.getString(R.string.shifty_line_shifts_chip)} + ${res.getString(R.string.shifty_ring_rotation_chip)} ($place)"
+                } else {
+                    "${res.getString(R.string.shifty_ring_rotation_chip)} ($place)"
+                }
+                " · $kindLabel"
+            } else {
+                ""
+            }
+            add("⇄ • ${res.getString(R.string.shifty_rule_summary, ruleset.shiftyIntervalTurns)}$ringTag")
+        }
         val blockedCount = ruleset.bonusLayout.customOverrides.values.count { it == BonusSquareType.BLOCKED }
         if (blockedCount > 0) {
             add("■ • ${res.getString(R.string.ruleset_blocked_count_label, blockedCount)}")
@@ -1100,6 +1118,7 @@ internal fun MatchSummaryDialog(
     onReplaySameTiles: (() -> Unit)? = null,
     onRematch: () -> Unit,
     onInspectBoard: () -> Unit,
+    onShowScoreBreakdown: ((Int) -> Unit)? = null,
     onExitToHome: () -> Unit
 ) {
     val res = LocalAppResources.current
@@ -1254,7 +1273,15 @@ internal fun MatchSummaryDialog(
                         Surface(
                             color = if (isWinner) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (onShowScoreBreakdown != null) {
+                                        Modifier.clickable { onShowScoreBreakdown(seat.seatIndex) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1277,6 +1304,18 @@ internal fun MatchSummaryDialog(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
+                        }
+                    }
+
+                    if (onShowScoreBreakdown != null) {
+                        OutlinedButton(
+                            onClick = { onShowScoreBreakdown(rankedSeats.firstOrNull()?.seatIndex ?: 0) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("match_summary_score_breakdown_btn")
+                        ) {
+                            Text(tr(R.string.score_breakdown_open_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 

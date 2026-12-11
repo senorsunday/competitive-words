@@ -47,7 +47,10 @@ class AchievementEngineTest {
         assertEquals(1f, firstVictory.progressFraction, 0.0001f)
         assertEquals(100, firstVictory.progressPercent)
         assertFalse(firstVictory.isInProgress)
-        assertEquals(listOf(AchievementId.FIRST_VICTORY), result.newlyUnlocked.map { it.id })
+        assertEquals(
+            setOf(AchievementId.FIRST_VICTORY, AchievementId.SOLID_WORD_18, AchievementId.HOT_WORD_30),
+            result.newlyUnlocked.map { it.id }.toSet()
+        )
 
         // RISING_CHAMPION (3 / 10 = 30%)
         val rising = result.items.first { it.id == AchievementId.RISING_CHAMPION }
@@ -283,5 +286,77 @@ class AchievementEngineTest {
         assertTrue(AchievementId.FOUR_WAY_THINKER in unlocked)
         assertTrue(AchievementId.MIRROR_MASTER in unlocked)
         assertTrue(AchievementId.PALINDROME_WIZARD in unlocked)
+        assertTrue(AchievementId.TARGET_CELESTIAL in unlocked)
+        assertTrue(AchievementId.PALINDROME_PLAY in unlocked)
+        assertTrue(AchievementId.FIVE_LETTER_WORD in unlocked)
+        assertTrue(AchievementId.DOUBLE_CROSS_PLAY in unlocked)
+    }
+
+    @Test
+    fun itemUnlockAchievementsAreOneToOneAndApplyPlayObservationTracksAllFeats() {
+        val unlockableItems = com.competitivewords.core.engine.ItemType.entries
+            .filter { it != com.competitivewords.core.engine.ItemType.OVERWRITE_TILE }
+        assertNull(com.competitivewords.core.engine.ItemType.OVERWRITE_TILE.requiredAchievement)
+        val boundAchievements = unlockableItems.mapNotNull { it.requiredAchievement }
+        assertEquals(unlockableItems.size, boundAchievements.size)
+        assertEquals(boundAchievements.size, boundAchievements.toSet().size)
+        for (item in unlockableItems) {
+            assertEquals(item, com.competitivewords.core.engine.ItemType.forAchievement(item.requiredAchievement!!))
+        }
+
+        val obs = com.competitivewords.core.engine.PlayUnlockObservation(
+            bestWordScore = 44,
+            longestWordLength = 8,
+            wordsFormedInTurn = 2,
+            palindromesPlayed = 1,
+            grid2x2Formed = true,
+            grid3x3Formed = true,
+            doubleLetterWordPlayed = true,
+            highValueTilePlayed = true,
+            edgeTilePlayed = true,
+            cornerTilePlayed = true,
+            playedWordsUpper = setOf("STAR", "GOLD", "ZAP", "ECHO", "LEVEL", "ELEPHANT")
+        )
+        val stats = AchievementEngine.applyPlayObservation(
+            current = AchievementStatsSnapshot(),
+            observation = obs,
+            wordsPlayedDelta = 2,
+            pointsDelta = 44,
+            itemDropsClaimedDelta = 2,
+            stackedTilesPlayedDelta = 1,
+            fullRackBingosDelta = 1,
+            matchesPlayedDelta = 1,
+            matchesWonDelta = 1,
+            highestAiTierBeaten = 9
+        )
+        val eval = AchievementEngine.evaluate(stats, nowEpochMs = 1234L)
+        val unlocked = eval.newlyUnlocked.map { it.id }.toSet()
+        for (expected in listOf(
+            AchievementId.FIRST_VICTORY,
+            AchievementId.ITEM_DROP_HUNTER,
+            AchievementId.DOUBLE_LETTER_PLAY,
+            AchievementId.TILE_STACK_PLAY,
+            AchievementId.DOUBLE_CROSS_PLAY,
+            AchievementId.SOLID_WORD_18,
+            AchievementId.RARE_TILE_STRIKE,
+            AchievementId.FIVE_LETTER_WORD,
+            AchievementId.EDGE_EXPLORER,
+            AchievementId.GRID_2X2_BUILDER,
+            AchievementId.CORNER_CONQUEROR,
+            AchievementId.TARGET_CELESTIAL,
+            AchievementId.TARGET_TREASURE,
+            AchievementId.SIX_LETTER_WORD,
+            AchievementId.TARGET_ZAP,
+            AchievementId.HOT_WORD_30,
+            AchievementId.PALINDROME_PLAY,
+            AchievementId.TARGET_ECHO,
+            AchievementId.FIRST_BINGO,
+            AchievementId.BEAT_HARD_AI,
+            AchievementId.OCTO_WORDSMITH,
+            AchievementId.GRID_3X3_MASTER,
+            AchievementId.BIG_WORD_40
+        )) {
+            assertTrue("Expected $expected to unlock from observation", expected in unlocked)
+        }
     }
 }

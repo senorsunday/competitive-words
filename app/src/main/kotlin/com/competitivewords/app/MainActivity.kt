@@ -173,25 +173,27 @@ class MainActivity : ComponentActivity() {
         }
         if (!consumed && intent.data?.scheme.equals("competitivewords", ignoreCase = true)) {
             val rawUri = intent.dataString?.trim()
-            if (!rawUri.isNullOrBlank()) {
+            if (!rawUri.isNullOrBlank() && rawUri.length <= MAX_INCOMING_PAYLOAD_CHARS) {
                 pendingJoinDeepLink.value = rawUri
                 consumed = true
             }
         }
-        com.competitivewords.app.network.NfcJoinManager.extractPayloadFromIntent(intent)?.let { payload ->
-            pendingJoinDeepLink.value = payload
-            consumed = true
-        }
+        com.competitivewords.app.network.NfcJoinManager.extractPayloadFromIntent(intent)
+            ?.takeIf { it.length <= MAX_INCOMING_PAYLOAD_CHARS }
+            ?.let { payload ->
+                pendingJoinDeepLink.value = payload
+                consumed = true
+            }
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
-            if (!sharedText.isNullOrBlank()) {
+            if (!sharedText.isNullOrBlank() && sharedText.length <= MAX_INCOMING_PAYLOAD_CHARS) {
                 pendingJoinDeepLink.value = sharedText
                 consumed = true
             }
         }
         if (intent.action == Intent.ACTION_PROCESS_TEXT) {
             val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()
-            if (!selectedText.isNullOrBlank()) {
+            if (!selectedText.isNullOrBlank() && selectedText.length <= MAX_INCOMING_PAYLOAD_CHARS) {
                 pendingJoinDeepLink.value = selectedText
                 consumed = true
             }
@@ -229,6 +231,8 @@ class MainActivity : ComponentActivity() {
 
     private fun extractTurnDeepLink(intent: Intent?): String? =
         extractDeepLinkData(intent, "turn")
+            ?: extractDeepLinkData(intent, "itemturn")
+            ?: extractDeepLinkData(intent, "gbturn")
 
     private fun extractJoinDeepLink(intent: Intent?): String? =
         extractDeepLinkData(intent, "join")
@@ -237,27 +241,34 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return null
         val isCustomScheme = uri.scheme.equals("competitivewords", ignoreCase = true) &&
             uri.host.equals(routeType, ignoreCase = true)
-        val isGitHubPages = (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
+        val isGitHubPages = uri.scheme.equals("https", ignoreCase = true) &&
             uri.host.equals(com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_HOST, ignoreCase = true) &&
             (uri.path?.lowercase()?.startsWith("${com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_BASE_PATH}/${routeType.lowercase()}") == true)
 
         if (!isCustomScheme && !isGitHubPages) {
             return null
         }
-        uri.getQueryParameter("data")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        uri.getQueryParameter("data")?.trim()
+            ?.takeIf { it.isNotEmpty() && it.length <= MAX_INCOMING_PAYLOAD_CHARS }
+            ?.let { return it }
         // Support fragment fallback (#data=...)
         uri.fragment?.let { frag ->
             val cleanFrag = frag.removePrefix("data=").trim()
-            if (cleanFrag.isNotEmpty()) return cleanFrag
+            if (cleanFrag.isNotEmpty() && cleanFrag.length <= MAX_INCOMING_PAYLOAD_CHARS) return cleanFrag
         }
         if (isCustomScheme) {
             // Also support compact path-style links like competitivewords://turn/CWT3:...
-            uri.path?.trim('/')?.takeIf { it.isNotEmpty() }?.let { return it }
+            uri.path?.trim('/')
+                ?.takeIf { it.isNotEmpty() && it.length <= MAX_INCOMING_PAYLOAD_CHARS }
+                ?.let { return it }
         } else {
             // Support path-style GitHub Pages links like /competitive-words/turn/CWT3:...
             val prefix = "${com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_BASE_PATH}/$routeType"
             val suffix = uri.path?.substringAfter(prefix, "")?.trim('/')
-            if (!suffix.isNullOrEmpty() && !suffix.equals("index.html", ignoreCase = true)) {
+            if (!suffix.isNullOrEmpty() &&
+                suffix.length <= MAX_INCOMING_PAYLOAD_CHARS &&
+                !suffix.equals("index.html", ignoreCase = true)
+            ) {
                 return suffix
             }
         }
@@ -268,6 +279,7 @@ class MainActivity : ComponentActivity() {
         private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
+        internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536
     }
 }
 
@@ -347,8 +359,16 @@ private fun AppContent(
             LaunchedEffect(incomingTurn) {
                 val code = incomingTurn ?: return@LaunchedEffect
                 pendingTurnDeepLink.value = null
+                val isItemTurn = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(code)
+                val isGbTurn = com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(code)
                 if (vm.importMessageTurn(code)) {
-                    nav.navigate("match")
+                    nav.navigate(
+                        when {
+                            isItemTurn -> "item_mode"
+                            isGbTurn -> "growing_board"
+                            else -> "match"
+                        }
+                    )
                 }
             }
             val incomingJoin by pendingJoinDeepLink
@@ -437,6 +457,28 @@ private fun AppContent(
                         onOpenGrowingBoard = { nav.navigate("growing_board") },
                         onOpenFreeForAll = { nav.navigate("free_for_all") },
                         onOpenItemMode = { nav.navigate("item_mode") },
+                        onStartShiftyMatch = { intervalTurns, boardSize, mode, aiTier, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
+                            vm.startShiftyMatch(
+                                intervalTurns = intervalTurns,
+                                boardSize = boardSize,
+                                mode = mode,
+                                aiTier = aiTier,
+                                lineShiftsEnabled = lineShiftsEnabled,
+                                ringRotationEnabled = ringRotationEnabled,
+                                ringCenterOnly = ringCenterOnly
+                            )
+                            nav.navigate("match")
+                        },
+                        onOpenShiftyLobby = { intervalTurns, boardSize, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
+                            vm.openLobbyForShifty(
+                                intervalTurns = intervalTurns,
+                                boardSize = boardSize,
+                                lineShiftsEnabled = lineShiftsEnabled,
+                                ringRotationEnabled = ringRotationEnabled,
+                                ringCenterOnly = ringCenterOnly
+                            )
+                            nav.navigate("lobby")
+                        },
                         onOpenDailyPuzzle = {
                             vm.loadDailyPuzzle()
                             nav.navigate("daily_puzzle")
@@ -503,7 +545,12 @@ private fun AppContent(
                         uiState = uiState,
                         onBack = { nav.popBackStack() },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") },
-                        onOpenFreeForAllGrowing = { nav.navigate("free_for_all_growing") }
+                        onOpenFreeForAllGrowing = { nav.navigate("free_for_all_growing") },
+                        onOpenMultiplayerLobby = { gbMode ->
+                            vm.openLobbyForGrowingBoard(gbMode)
+                            nav.navigate("lobby")
+                        },
+                        onRequestSignIn = onRequestSignIn
                     )
                 }
                 composable("free_for_all") {
@@ -531,7 +578,11 @@ private fun AppContent(
                         viewModel = vm,
                         uiState = uiState,
                         onBack = { nav.popBackStack() },
-                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
+                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") },
+                        onOpenMultiplayerLobby = { boardSize ->
+                            vm.openLobbyForItemMode(boardSize)
+                            nav.navigate("lobby")
+                        }
                     )
                 }
                 composable("history") {
@@ -599,6 +650,8 @@ private fun AppContent(
                         viewModel = vm,
                         onBack = { nav.popBackStack() },
                         onMatchStarted = { nav.navigate("match") },
+                        onItemModeMatchStarted = { nav.navigate("item_mode") },
+                        onGrowingBoardMatchStarted = { nav.navigate("growing_board") },
                         onRequestSignIn = onRequestSignIn
                     )
                 }

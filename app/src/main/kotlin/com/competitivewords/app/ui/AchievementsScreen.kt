@@ -30,6 +30,8 @@ import com.competitivewords.core.engine.AchievementCategory
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.AchievementProgress
 import com.competitivewords.core.engine.BadgeTier
+import com.competitivewords.core.engine.ItemType
+import com.competitivewords.core.engine.ItemUnlockProgress
 
 private enum class AchievementFilter {
     ALL,
@@ -94,6 +96,25 @@ internal fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.MIRROR_MASTER -> AppIcons.SwapHoriz
     AchievementId.PALINDROME_WIZARD -> AppIcons.AutoAwesome
     AchievementId.HINT_FREE_STREAK_5 -> AppIcons.WorkspacePremium
+    AchievementId.ITEM_DROP_HUNTER -> Icons.Default.Star
+    AchievementId.DOUBLE_LETTER_PLAY -> AppIcons.Spellcheck
+    AchievementId.TILE_STACK_PLAY -> AppIcons.TrendingUp
+    AchievementId.DOUBLE_CROSS_PLAY -> AppIcons.SwapHoriz
+    AchievementId.SOLID_WORD_18 -> AppIcons.Bolt
+    AchievementId.RARE_TILE_STRIKE -> AppIcons.Whatshot
+    AchievementId.FIVE_LETTER_WORD -> AppIcons.MenuBook
+    AchievementId.EDGE_EXPLORER -> AppIcons.Map
+    AchievementId.GRID_2X2_BUILDER -> AppIcons.Tune
+    AchievementId.CORNER_CONQUEROR -> AppIcons.MilitaryTech
+    AchievementId.TARGET_CELESTIAL -> AppIcons.Stars
+    AchievementId.TARGET_TREASURE -> AppIcons.EmojiEvents
+    AchievementId.SIX_LETTER_WORD -> AppIcons.MenuBook
+    AchievementId.TARGET_ZAP -> AppIcons.Bolt
+    AchievementId.HOT_WORD_30 -> AppIcons.Whatshot
+    AchievementId.PALINDROME_PLAY -> AppIcons.AutoAwesome
+    AchievementId.TARGET_ECHO -> AppIcons.SwapHoriz
+    AchievementId.OCTO_WORDSMITH -> AppIcons.WorkspacePremium
+    AchievementId.GRID_3X3_MASTER -> AppIcons.Stars
 }
 
 @Composable
@@ -512,7 +533,10 @@ fun AchievementsScreen(
                 }
             } else {
                 items(filteredItems, key = { it.id.name }) { item ->
-                    AchievementBadgeCard(progress = item)
+                    AchievementBadgeCard(
+                        progress = item,
+                        itemUnlockProgress = uiState.itemModeProgress
+                    )
                 }
             }
         }
@@ -520,9 +544,14 @@ fun AchievementsScreen(
 }
 
 @Composable
-private fun AchievementBadgeCard(progress: AchievementProgress) {
+private fun AchievementBadgeCard(
+    progress: AchievementProgress,
+    itemUnlockProgress: ItemUnlockProgress = ItemUnlockProgress()
+) {
     val res = LocalAppResources.current
     val visuals = badgeTierVisuals(progress.tier)
+    val linkedItem = remember(progress.id) { ItemType.forAchievement(progress.id) }
+    val itemRevealed = linkedItem != null && (progress.isUnlocked || itemUnlockProgress.isUnlocked(linkedItem))
     val cardBorder = when {
         progress.isUnlocked -> BorderStroke(1.5.dp, visuals.accent.copy(alpha = 0.65f))
         progress.isInProgress -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
@@ -604,6 +633,35 @@ private fun AchievementBadgeCard(progress: AchievementProgress) {
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                    }
+                    if (linkedItem != null) {
+                        Surface(
+                            color = if (itemRevealed) {
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                            },
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = if (itemRevealed) {
+                                    tr(
+                                        R.string.ach_unlocks_item,
+                                        "${linkedItem.badgeGlyph} ${itemTypeDisplayName(linkedItem)}"
+                                    )
+                                } else {
+                                    tr(R.string.ach_unlocks_mystery_item)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (itemRevealed) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }

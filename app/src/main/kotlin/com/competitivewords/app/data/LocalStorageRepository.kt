@@ -503,6 +503,16 @@ class LocalStorageRepository(
         put("longestWordLength", p.longestWordLength)
         put("itemDropsClaimed", p.itemDropsClaimed)
         put("stackedTilesPlayed", p.stackedTilesPlayed)
+        put("maxWordsInSinglePlay", p.maxWordsInSinglePlay)
+        put("palindromesPlayed", p.palindromesPlayed)
+        put("grid2x2Count", p.grid2x2Count)
+        put("grid3x3Count", p.grid3x3Count)
+        put("doubleLetterWordsPlayed", p.doubleLetterWordsPlayed)
+        put("highValueTileWordsPlayed", p.highValueTileWordsPlayed)
+        put("blankTileWordsPlayed", p.blankTileWordsPlayed)
+        put("edgeTilesPlayed", p.edgeTilesPlayed)
+        put("cornerTilesPlayed", p.cornerTilesPlayed)
+        put("playedTargetWords", JSONArray(p.playedTargetWords.sorted()))
         put("itemUsageCounts", JSONObject().apply {
             p.itemUsageCounts.forEach { (id, cnt) ->
                 if (cnt > 0) put(id, cnt)
@@ -510,6 +520,7 @@ class LocalStorageRepository(
         })
         put("sandboxAllUnlocked", p.sandboxAllUnlocked)
         put("unlockedItemIds", JSONArray(p.unlockedItemIds.sorted()))
+        put("unlockedAchievementIds", JSONArray(p.unlockedAchievementIds.map { it.name }.sorted()))
     }
 
     private fun decodeItemUnlockProgress(o: JSONObject): com.competitivewords.core.engine.ItemUnlockProgress {
@@ -520,6 +531,22 @@ class LocalStorageRepository(
             for (i in 0 until arr.length()) {
                 val id = arr.optString(i, "").trim()
                 if (id.isNotEmpty()) ids.add(id)
+            }
+        }
+        val achIds = LinkedHashSet<AchievementId>()
+        val achArr = o.optJSONArray("unlockedAchievementIds")
+        if (achArr != null) {
+            for (i in 0 until achArr.length()) {
+                val name = achArr.optString(i, "").trim()
+                runCatching { AchievementId.valueOf(name) }.getOrNull()?.let { achIds.add(it) }
+            }
+        }
+        val targets = LinkedHashSet<String>()
+        val targetArr = o.optJSONArray("playedTargetWords")
+        if (targetArr != null) {
+            for (i in 0 until targetArr.length()) {
+                val w = targetArr.optString(i, "").trim().uppercase()
+                if (w.isNotEmpty()) targets.add(w)
             }
         }
         val usageMap = LinkedHashMap<String, Int>()
@@ -542,10 +569,36 @@ class LocalStorageRepository(
             longestWordLength = o.optInt("longestWordLength", 0).coerceAtLeast(0),
             itemDropsClaimed = o.optInt("itemDropsClaimed", 0).coerceAtLeast(0),
             stackedTilesPlayed = o.optInt("stackedTilesPlayed", 0).coerceAtLeast(0),
+            maxWordsInSinglePlay = o.optInt("maxWordsInSinglePlay", 0).coerceAtLeast(0),
+            palindromesPlayed = o.optInt("palindromesPlayed", 0).coerceAtLeast(0),
+            grid2x2Count = o.optInt("grid2x2Count", 0).coerceAtLeast(0),
+            grid3x3Count = o.optInt("grid3x3Count", 0).coerceAtLeast(0),
+            doubleLetterWordsPlayed = o.optInt("doubleLetterWordsPlayed", 0).coerceAtLeast(0),
+            highValueTileWordsPlayed = o.optInt("highValueTileWordsPlayed", 0).coerceAtLeast(0),
+            blankTileWordsPlayed = o.optInt("blankTileWordsPlayed", 0).coerceAtLeast(0),
+            edgeTilesPlayed = o.optInt("edgeTilesPlayed", 0).coerceAtLeast(0),
+            cornerTilesPlayed = o.optInt("cornerTilesPlayed", 0).coerceAtLeast(0),
+            playedTargetWords = targets,
             itemUsageCounts = usageMap.toMap(),
             unlockedItemIds = ids,
+            unlockedAchievementIds = achIds,
             sandboxAllUnlocked = o.optBoolean("sandboxAllUnlocked", false)
         )
+    }
+
+    /**
+     * Synchronizes persisted [ItemUnlockProgress] with officially unlocked [AchievementId]s so
+     * achievements earned in any game mode unlock their bound Item Mode items immediately.
+     */
+    fun syncItemProgressWithAchievements(
+        unlockedAchievements: Set<AchievementId>
+    ): Pair<com.competitivewords.core.engine.ItemUnlockProgress, List<com.competitivewords.core.engine.ItemType>> {
+        val current = loadItemUnlockProgress()
+        val (synced, newlyUnlocked) = current.withSyncedAchievements(unlockedAchievements)
+        if (synced != current) {
+            saveItemUnlockProgress(synced)
+        }
+        return synced to newlyUnlocked
     }
 
     fun clearLocalStatsAndHistory() {
@@ -1722,11 +1775,25 @@ class LocalStorageRepository(
         val daily = loadDailyProgress()
         val customCount = loadRulesets().count { !it.isBuiltIn }
         val hintFreeBest = computeAnalytics(localPlayerId).bestHintFreeWinStreak
+        val imp = loadItemUnlockProgress()
         val mergedStats = record.stats.copy(
+            maxSingleWordScore = maxOf(record.stats.maxSingleWordScore, imp.bestSingleWordScore),
             dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, daily.totalCompleted),
             bestSolitaireScore = maxOf(record.stats.bestSolitaireScore, daily.solitaireBestScore),
             customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customCount),
-            bestHintFreeWinStreak = maxOf(record.stats.bestHintFreeWinStreak, hintFreeBest)
+            bestHintFreeWinStreak = maxOf(record.stats.bestHintFreeWinStreak, hintFreeBest),
+            longestWordLength = maxOf(record.stats.longestWordLength, imp.longestWordLength),
+            maxWordsInSinglePlay = maxOf(record.stats.maxWordsInSinglePlay, imp.maxWordsInSinglePlay),
+            palindromesPlayed = maxOf(record.stats.palindromesPlayed, imp.palindromesPlayed),
+            grid2x2Count = maxOf(record.stats.grid2x2Count, imp.grid2x2Count),
+            grid3x3Count = maxOf(record.stats.grid3x3Count, imp.grid3x3Count),
+            doubleLetterWordsPlayed = maxOf(record.stats.doubleLetterWordsPlayed, imp.doubleLetterWordsPlayed),
+            highValueTileWordsPlayed = maxOf(record.stats.highValueTileWordsPlayed, imp.highValueTileWordsPlayed),
+            edgeTilesPlayed = maxOf(record.stats.edgeTilesPlayed, imp.edgeTilesPlayed),
+            cornerTilesPlayed = maxOf(record.stats.cornerTilesPlayed, imp.cornerTilesPlayed),
+            itemDropsClaimed = maxOf(record.stats.itemDropsClaimed, imp.itemDropsClaimed),
+            stackedTilesPlayed = maxOf(record.stats.stackedTilesPlayed, imp.stackedTilesPlayed),
+            playedTargetWords = record.stats.playedTargetWords + imp.playedTargetWords
         )
         val eval = AchievementEngine.evaluate(mergedStats, record.unlockedAtById)
         if (mergedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
@@ -1776,6 +1843,40 @@ class LocalStorageRepository(
         return eval
     }
 
+    fun recordItemModeActivityForAchievements(
+        localPlayerId: String,
+        observation: com.competitivewords.core.engine.PlayUnlockObservation? = null,
+        wordsPlayedDelta: Int = 0,
+        pointsDelta: Int = 0,
+        fullRackBingosDelta: Int = 0,
+        itemDropsClaimedDelta: Int = 0,
+        stackedTilesPlayedDelta: Int = 0,
+        matchesPlayedDelta: Int = 0,
+        matchesWonDelta: Int = 0,
+        highestAiTierBeaten: Int = 0
+    ): AchievementEngine.EvaluationResult {
+        val record = loadOrBackfillAchievementRecord(localPlayerId)
+        val updatedStats = AchievementEngine.applyPlayObservation(
+            current = record.stats,
+            observation = observation,
+            wordsPlayedDelta = wordsPlayedDelta,
+            pointsDelta = pointsDelta,
+            fullRackBingosDelta = fullRackBingosDelta,
+            itemDropsClaimedDelta = itemDropsClaimedDelta,
+            stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+            matchesPlayedDelta = matchesPlayedDelta,
+            matchesWonDelta = matchesWonDelta,
+            highestAiTierBeaten = highestAiTierBeaten
+        )
+        val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
+        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
+            saveAchievementsRecord(
+                record.copy(stats = updatedStats, unlockedAtById = eval.updatedUnlockMap)
+            )
+        }
+        return eval
+    }
+
     fun syncCustomRulesetAchievements(
         localPlayerId: String,
         customRulesetCount: Int
@@ -1812,6 +1913,18 @@ class LocalStorageRepository(
             put("bidirectionalDoubleWordsPlayed", s.bidirectionalDoubleWordsPlayed)
             put("palindromeTripleWordsPlayed", s.palindromeTripleWordsPlayed)
             put("bestHintFreeWinStreak", s.bestHintFreeWinStreak)
+            put("longestWordLength", s.longestWordLength)
+            put("maxWordsInSinglePlay", s.maxWordsInSinglePlay)
+            put("palindromesPlayed", s.palindromesPlayed)
+            put("grid2x2Count", s.grid2x2Count)
+            put("grid3x3Count", s.grid3x3Count)
+            put("doubleLetterWordsPlayed", s.doubleLetterWordsPlayed)
+            put("highValueTileWordsPlayed", s.highValueTileWordsPlayed)
+            put("edgeTilesPlayed", s.edgeTilesPlayed)
+            put("cornerTilesPlayed", s.cornerTilesPlayed)
+            put("itemDropsClaimed", s.itemDropsClaimed)
+            put("stackedTilesPlayed", s.stackedTilesPlayed)
+            put("playedTargetWords", JSONArray(s.playedTargetWords.sorted()))
             put("unlocked", JSONObject().apply {
                 record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
             })
@@ -1826,6 +1939,13 @@ class LocalStorageRepository(
             for (i in 0 until arr.length()) {
                 val code = arr.optString(i, "")
                 if (code.isNotBlank()) add(code)
+            }
+        }
+        val targetWords = buildSet {
+            val arr = o.optJSONArray("playedTargetWords") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val w = arr.optString(i, "").trim().uppercase()
+                if (w.isNotEmpty()) add(w)
             }
         }
         val unlocks = LinkedHashMap<AchievementId, Long>()
@@ -1862,7 +1982,19 @@ class LocalStorageRepository(
             reverseWordsPlayed = o.optInt("reverseWordsPlayed", 0),
             bidirectionalDoubleWordsPlayed = o.optInt("bidirectionalDoubleWordsPlayed", 0),
             palindromeTripleWordsPlayed = o.optInt("palindromeTripleWordsPlayed", 0),
-            bestHintFreeWinStreak = o.optInt("bestHintFreeWinStreak", 0)
+            bestHintFreeWinStreak = o.optInt("bestHintFreeWinStreak", 0),
+            longestWordLength = o.optInt("longestWordLength", 0),
+            maxWordsInSinglePlay = o.optInt("maxWordsInSinglePlay", 0),
+            palindromesPlayed = o.optInt("palindromesPlayed", 0),
+            grid2x2Count = o.optInt("grid2x2Count", 0),
+            grid3x3Count = o.optInt("grid3x3Count", 0),
+            doubleLetterWordsPlayed = o.optInt("doubleLetterWordsPlayed", 0),
+            highValueTileWordsPlayed = o.optInt("highValueTileWordsPlayed", 0),
+            edgeTilesPlayed = o.optInt("edgeTilesPlayed", 0),
+            cornerTilesPlayed = o.optInt("cornerTilesPlayed", 0),
+            itemDropsClaimed = o.optInt("itemDropsClaimed", 0),
+            stackedTilesPlayed = o.optInt("stackedTilesPlayed", 0),
+            playedTargetWords = targetWords
         )
         return StoredAchievementsRecord(
             stats = stats,
@@ -2230,7 +2362,20 @@ class LocalStorageRepository(
                 languagesPlayed = ls.languagesPlayed + cs.languagesPlayed,
                 reverseWordsPlayed = maxOf(ls.reverseWordsPlayed, cs.reverseWordsPlayed),
                 bidirectionalDoubleWordsPlayed = maxOf(ls.bidirectionalDoubleWordsPlayed, cs.bidirectionalDoubleWordsPlayed),
-                palindromeTripleWordsPlayed = maxOf(ls.palindromeTripleWordsPlayed, cs.palindromeTripleWordsPlayed)
+                palindromeTripleWordsPlayed = maxOf(ls.palindromeTripleWordsPlayed, cs.palindromeTripleWordsPlayed),
+                bestHintFreeWinStreak = maxOf(ls.bestHintFreeWinStreak, cs.bestHintFreeWinStreak),
+                longestWordLength = maxOf(ls.longestWordLength, cs.longestWordLength),
+                maxWordsInSinglePlay = maxOf(ls.maxWordsInSinglePlay, cs.maxWordsInSinglePlay),
+                palindromesPlayed = maxOf(ls.palindromesPlayed, cs.palindromesPlayed),
+                grid2x2Count = maxOf(ls.grid2x2Count, cs.grid2x2Count),
+                grid3x3Count = maxOf(ls.grid3x3Count, cs.grid3x3Count),
+                doubleLetterWordsPlayed = maxOf(ls.doubleLetterWordsPlayed, cs.doubleLetterWordsPlayed),
+                highValueTileWordsPlayed = maxOf(ls.highValueTileWordsPlayed, cs.highValueTileWordsPlayed),
+                edgeTilesPlayed = maxOf(ls.edgeTilesPlayed, cs.edgeTilesPlayed),
+                cornerTilesPlayed = maxOf(ls.cornerTilesPlayed, cs.cornerTilesPlayed),
+                itemDropsClaimed = maxOf(ls.itemDropsClaimed, cs.itemDropsClaimed),
+                stackedTilesPlayed = maxOf(ls.stackedTilesPlayed, cs.stackedTilesPlayed),
+                playedTargetWords = ls.playedTargetWords + cs.playedTargetWords
             )
             val mergedUnlocks = LinkedHashMap(localRec.unlockedAtById)
             cloudRec.unlockedAtById.forEach { (id, ts) -> mergedUnlocks.putIfAbsent(id, ts) }
@@ -2313,8 +2458,19 @@ class LocalStorageRepository(
                 longestWordLength = maxOf(localImp.longestWordLength, cloudImp.longestWordLength),
                 itemDropsClaimed = maxOf(localImp.itemDropsClaimed, cloudImp.itemDropsClaimed),
                 stackedTilesPlayed = maxOf(localImp.stackedTilesPlayed, cloudImp.stackedTilesPlayed),
+                maxWordsInSinglePlay = maxOf(localImp.maxWordsInSinglePlay, cloudImp.maxWordsInSinglePlay),
+                palindromesPlayed = maxOf(localImp.palindromesPlayed, cloudImp.palindromesPlayed),
+                grid2x2Count = maxOf(localImp.grid2x2Count, cloudImp.grid2x2Count),
+                grid3x3Count = maxOf(localImp.grid3x3Count, cloudImp.grid3x3Count),
+                doubleLetterWordsPlayed = maxOf(localImp.doubleLetterWordsPlayed, cloudImp.doubleLetterWordsPlayed),
+                highValueTileWordsPlayed = maxOf(localImp.highValueTileWordsPlayed, cloudImp.highValueTileWordsPlayed),
+                blankTileWordsPlayed = maxOf(localImp.blankTileWordsPlayed, cloudImp.blankTileWordsPlayed),
+                edgeTilesPlayed = maxOf(localImp.edgeTilesPlayed, cloudImp.edgeTilesPlayed),
+                cornerTilesPlayed = maxOf(localImp.cornerTilesPlayed, cloudImp.cornerTilesPlayed),
+                playedTargetWords = localImp.playedTargetWords + cloudImp.playedTargetWords,
                 itemUsageCounts = mergedUsage,
                 unlockedItemIds = localImp.unlockedItemIds + cloudImp.unlockedItemIds,
+                unlockedAchievementIds = localImp.unlockedAchievementIds + cloudImp.unlockedAchievementIds,
                 sandboxAllUnlocked = localImp.sandboxAllUnlocked || cloudImp.sandboxAllUnlocked
             )
             saveItemUnlockProgress(mergedImp)
@@ -2642,6 +2798,41 @@ class LocalStorageRepository(
                     })
                 }
                 if (s.nextHandicapTileId != 100_000) put("nextHandicapTileId", s.nextHandicapTileId)
+                s.pendingBoardShift?.let { ps ->
+                    put("pendingShift", JSONObject().apply {
+                        put("axis", ps.axis.name)
+                        put("idx", ps.index)
+                        put("dir", ps.direction.name)
+                        put("trig", ps.triggerAfterTurnNumber)
+                        if (ps.kind != ShiftKind.LINE) put("kind", ps.kind.name)
+                        if (ps.isRing) {
+                            put("rx", ps.ringMinX)
+                            put("ry", ps.ringMinY)
+                            put("rs", ps.ringSize)
+                        }
+                    })
+                }
+                s.lastBoardShift?.let { ls ->
+                    put("lastShift", JSONObject().apply {
+                        put("axis", ls.axis.name)
+                        put("idx", ls.index)
+                        put("dir", ls.direction.name)
+                        put("exec", ls.executedAfterTurnNumber)
+                        if (ls.kind != ShiftKind.LINE) put("kind", ls.kind.name)
+                        if (ls.isRing) {
+                            put("rx", ls.ringMinX)
+                            put("ry", ls.ringMinY)
+                            put("rs", ls.ringSize)
+                        }
+                        if (ls.movedTileCoords.isNotEmpty()) {
+                            put("moved", JSONArray().apply {
+                                ls.movedTileCoords.forEach { c ->
+                                    put(JSONObject().put("x", c.x).put("y", c.y))
+                                }
+                            })
+                        }
+                    })
+                }
             }
         }
 
@@ -2720,7 +2911,58 @@ class LocalStorageRepository(
                 handicapLastTriggeredTurnBySeat = buildMap {
                     o.optJSONObject("handicapLastTurn")?.let { n -> n.keys().forEach { put(it.toInt(), n.getInt(it)) } }
                 },
-                nextHandicapTileId = o.optInt("nextHandicapTileId", 100_000)
+                nextHandicapTileId = o.optInt("nextHandicapTileId", 100_000),
+                pendingBoardShift = o.optJSONObject("pendingShift")?.let { ps ->
+                    val axis = runCatching { Axis.valueOf(ps.getString("axis")) }.getOrNull()
+                    val dir = runCatching { ShiftDirection.valueOf(ps.getString("dir")) }.getOrNull()
+                    val kind = runCatching { ShiftKind.valueOf(ps.optString("kind", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
+                    if (axis != null && dir != null) {
+                        ScheduledBoardShift(
+                            axis = axis,
+                            index = ps.getInt("idx"),
+                            direction = dir,
+                            triggerAfterTurnNumber = ps.getInt("trig"),
+                            kind = kind,
+                            ringMinX = ps.optInt("rx", 0),
+                            ringMinY = ps.optInt("ry", 0),
+                            ringSize = ps.optInt("rs", 0)
+                        )
+                    } else null
+                } ?: if (ruleset.isShiftyMode) {
+                    com.competitivewords.core.engine.ShiftyBoardEngine.pickNextShift(
+                        board = board,
+                        matchId = o.getString("matchId"),
+                        ruleset = ruleset,
+                        triggerAfterTurnNumber = o.getInt("turnNumber") + ruleset.shiftyIntervalTurns - 1,
+                        previousShift = null
+                    )
+                } else null,
+                lastBoardShift = o.optJSONObject("lastShift")?.let { ls ->
+                    val axis = runCatching { Axis.valueOf(ls.getString("axis")) }.getOrNull()
+                    val dir = runCatching { ShiftDirection.valueOf(ls.getString("dir")) }.getOrNull()
+                    val kind = runCatching { ShiftKind.valueOf(ls.optString("kind", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
+                    if (axis != null && dir != null) {
+                        val moved = buildSet {
+                            ls.optJSONArray("moved")?.let { arr ->
+                                for (i in 0 until arr.length()) {
+                                    val co = arr.getJSONObject(i)
+                                    add(Coord(co.getInt("x"), co.getInt("y")))
+                                }
+                            }
+                        }
+                        ExecutedBoardShift(
+                            axis = axis,
+                            index = ls.getInt("idx"),
+                            direction = dir,
+                            executedAfterTurnNumber = ls.getInt("exec"),
+                            movedTileCoords = moved,
+                            kind = kind,
+                            ringMinX = ls.optInt("rx", 0),
+                            ringMinY = ls.optInt("ry", 0),
+                            ringSize = ls.optInt("rs", 0)
+                        )
+                    } else null
+                }
             )
             ActiveMatchSnapshot(
                 state = state,

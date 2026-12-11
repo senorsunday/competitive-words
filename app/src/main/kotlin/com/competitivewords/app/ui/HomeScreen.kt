@@ -73,6 +73,8 @@ fun HomeScreen(
     onOpenGrowingBoard: () -> Unit = {},
     onOpenFreeForAll: () -> Unit = {},
     onOpenItemMode: () -> Unit = {},
+    onStartShiftyMatch: (intervalTurns: Int, boardSize: Int, mode: Int, aiTier: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
+    onOpenShiftyLobby: (intervalTurns: Int, boardSize: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _ -> },
     onOpenDailyPuzzle: () -> Unit = {},
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
@@ -84,6 +86,7 @@ fun HomeScreen(
     var pendingDeleteRuleset by remember { mutableStateOf<Ruleset?>(null) }
     var showQuickDisplayDialog by remember { mutableStateOf(false) }
     var showQuickPlayCustomizeDialog by remember { mutableStateOf(false) }
+    var showShiftySetupDialog by remember { mutableStateOf(false) }
     var showAccountMenu by remember { mutableStateOf(false) }
     var pendingAbandonMatch by remember { mutableStateOf<ActiveMatchSnapshot?>(null) }
     var pendingCapacityAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -191,7 +194,9 @@ fun HomeScreen(
                                     viewModel.resumeFirebaseCloudRoom(
                                         roomId = room.id,
                                         onReadyForMatch = onResumeMatch,
-                                        onOpenWaitingLobby = onOpenLobby
+                                        onOpenWaitingLobby = onOpenLobby,
+                                        onReadyForItemMode = onOpenItemMode,
+                                        onReadyForGrowingBoard = onOpenGrowingBoard
                                     )
                                 }
                         ) {
@@ -267,7 +272,9 @@ fun HomeScreen(
                                         viewModel.resumeFirebaseCloudRoom(
                                             roomId = room.id,
                                             onReadyForMatch = onResumeMatch,
-                                            onOpenWaitingLobby = onOpenLobby
+                                            onOpenWaitingLobby = onOpenLobby,
+                                            onReadyForItemMode = onOpenItemMode,
+                                            onReadyForGrowingBoard = onOpenGrowingBoard
                                         )
                                     },
                                     modifier = Modifier.size(48.dp)
@@ -820,6 +827,68 @@ fun HomeScreen(
                 }
             }
 
+            // Shifty Mode Card (Telegraphed Sliding Rows & Columns)
+            OutlinedCard(
+                border = BorderStroke(
+                    width = if (highContrast) 2.dp else 1.dp,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                ),
+                colors = CardDefaults.outlinedCardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_shifty_mode_card")
+                    .clickable { showShiftySetupDialog = true }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondary,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                AppIcons.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.shifty_home_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = tr(R.string.shifty_home_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // Curated 1-Tap Featured Game Presets Strip (Issue #40)
             val featuredPresets = remember(uiState.installedLexicons) {
                 RulesetPresets.allPresets(uiState.installedLexicons)
@@ -882,6 +951,7 @@ fun HomeScreen(
                                 val houseBonusTag = buildList {
                                     if (preset.ruleset.isBidirectionalDoubleEffective()) add("↔×2")
                                     if (preset.ruleset.isPalindromeTripleEffective()) add("×3")
+                                    if (preset.ruleset.isShiftyMode) add(tr(R.string.shifty_short_badge, preset.ruleset.shiftyIntervalTurns))
                                 }.takeIf { it.isNotEmpty() }?.joinToString(" • ")?.let { " • $it" }.orEmpty()
                                 Text(
                                     text = "${tr(R.string.home_spec_board, preset.ruleset.boardWidth, preset.ruleset.boardHeight)} • ${AppLocalization.topologyLabel(res, preset.ruleset.topology)}$revDirTag$houseBonusTag",
@@ -2184,6 +2254,182 @@ fun HomeScreen(
                     onClick = { pendingDeleteRuleset = null },
                     modifier = Modifier.defaultMinSize(minHeight = 52.dp)
                 ) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+
+    if (showShiftySetupDialog) {
+        var selectedInterval by remember { mutableIntStateOf(com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS) }
+        var selectedBoardSize by remember { mutableIntStateOf(11) }
+        var selectedMode by remember { mutableIntStateOf(0) } // 0 = vs Computer, 1 = Pass & Play (2P), 2 = Solo
+        var lineShiftsEnabled by remember { mutableStateOf(true) }
+        var ringRotationEnabled by remember { mutableStateOf(false) }
+        var ringCenterOnly by remember { mutableStateOf(false) }
+        val playerCount = if (selectedMode == 2) 1 else 2
+        val isBalancedOrder = com.competitivewords.core.engine.ShiftyBoardEngine.isTurnOrderBalanced(selectedInterval, playerCount)
+        AlertDialog(
+            onDismissRequest = { showShiftySetupDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(AppIcons.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(tr(R.string.shifty_setup_title), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = tr(R.string.shifty_setup_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(R.string.shifty_setup_interval_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
+                                FilterChip(
+                                    selected = selectedInterval == interval,
+                                    onClick = { selectedInterval = interval },
+                                    label = { Text(tr(R.string.shifty_interval_chip, interval)) },
+                                    modifier = Modifier.testTag("shifty_setup_interval_$interval")
+                                )
+                            }
+                        }
+                        if (!isBalancedOrder) {
+                            Text(
+                                text = tr(R.string.shifty_balance_tip),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
+                    ShiftyShiftOptionsPanel(
+                        lineShiftsEnabled = lineShiftsEnabled,
+                        ringRotationEnabled = ringRotationEnabled,
+                        ringCenterOnly = ringCenterOnly,
+                        tagPrefix = "shifty_setup",
+                        onChange = { lines, rings, centerOnly ->
+                            lineShiftsEnabled = lines
+                            ringRotationEnabled = rings
+                            ringCenterOnly = centerOnly
+                        }
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(R.string.shifty_setup_board_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (size in listOf(9, 11, 15)) {
+                                FilterChip(
+                                    selected = selectedBoardSize == size,
+                                    onClick = { selectedBoardSize = size },
+                                    label = { Text("${size}×${size}") },
+                                    modifier = Modifier.testTag("shifty_setup_size_$size")
+                                )
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(R.string.shifty_setup_mode_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedMode == 0,
+                                onClick = { selectedMode = 0 },
+                                label = { Text(tr(R.string.shifty_mode_vs_ai, currentAiTier)) },
+                                modifier = Modifier.testTag("shifty_setup_mode_ai")
+                            )
+                            FilterChip(
+                                selected = selectedMode == 1,
+                                onClick = { selectedMode = 1 },
+                                label = { Text(tr(R.string.shifty_mode_pass_play)) },
+                                modifier = Modifier.testTag("shifty_setup_mode_pnp")
+                            )
+                            FilterChip(
+                                selected = selectedMode == 2,
+                                onClick = { selectedMode = 2 },
+                                label = { Text(tr(R.string.shifty_mode_solo)) },
+                                modifier = Modifier.testTag("shifty_setup_mode_solo")
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    FilledTonalButton(
+                        onClick = {
+                            showShiftySetupDialog = false
+                            onOpenShiftyLobby(
+                                selectedInterval,
+                                selectedBoardSize,
+                                lineShiftsEnabled,
+                                ringRotationEnabled,
+                                ringCenterOnly
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("shifty_setup_multiplayer_lobby_btn")
+                    ) {
+                        Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = tr(R.string.shifty_setup_multiplayer_lobby_btn),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showShiftySetupDialog = false
+                        launchNewGame {
+                            onStartShiftyMatch(
+                                selectedInterval,
+                                selectedBoardSize,
+                                selectedMode,
+                                currentAiTier,
+                                lineShiftsEnabled,
+                                ringRotationEnabled,
+                                ringCenterOnly
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("shifty_setup_start_btn")
+                ) {
+                    Text(tr(R.string.shifty_start_btn))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showShiftySetupDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
             }
         )
     }

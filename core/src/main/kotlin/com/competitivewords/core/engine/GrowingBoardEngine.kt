@@ -209,6 +209,8 @@ object GrowingBoardEngine {
             return minOf(personalSize, sharedSlot().activePlayableSize).coerceAtLeast(0)
         }
 
+        fun activeSeat(): PlayerSeat = seats.getOrElse(activeSeatIndex) { seats.first() }
+
         fun activeRack(): List<Tile> = racks[activeSeatIndex].orEmpty()
 
         fun teamScore(): Int = scores.values.sum()

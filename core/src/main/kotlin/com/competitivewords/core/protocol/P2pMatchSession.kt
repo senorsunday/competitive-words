@@ -72,6 +72,7 @@ class P2pMatchSession(
     private val revealedEndGameRacks: MutableMap<Int, List<Tile>> = HashMap()
 
     private val stateListeners = mutableListOf<(MatchState) -> Unit>()
+    private var turnStateSyncListener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)? = null
 
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
@@ -81,6 +82,10 @@ class P2pMatchSession(
 
     fun addStateListener(listener: (MatchState) -> Unit) {
         stateListeners.add(listener)
+    }
+
+    fun setTurnStateSyncListener(listener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)?) {
+        turnStateSyncListener = listener
     }
 
     /**
@@ -480,14 +485,16 @@ class P2pMatchSession(
                 is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(fromPeerId, message)
                 is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(fromPeerId, message)
                 is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(fromPeerId, message)
+                is PeerMessage.TurnStateSync -> {
+                    turnStateSyncListener?.invoke(fromPeerId, message)
+                }
                 is PeerMessage.ReliableEnvelope,
                 is PeerMessage.AckFrame,
-                is PeerMessage.TurnStateSync,
                 is PeerMessage.FfaLobbySync,
                 is PeerMessage.FfaSnapshotSync,
                 is PeerMessage.FfaActionRequest,
                 is PeerMessage.FfaActionResponse -> {
-                    // Handled by ReliablePeerTransport wrapper, turn-relay sync, or real-time Free-for-All coordinator
+                    // Handled by ReliablePeerTransport wrapper or real-time Free-for-All coordinator
                 }
             }
         } catch (e: Exception) {

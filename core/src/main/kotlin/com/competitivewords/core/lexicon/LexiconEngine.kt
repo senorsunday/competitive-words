@@ -242,6 +242,27 @@ class CompositeLexicon(
 
 object LexiconLoader {
     private const val BINARY_MAGIC = 0x43574C58 // "CWLX"
+    const val MAX_STREAM_BYTES = 32 * 1024 * 1024 // 32 MiB hard cap
+    const val MAX_LEXICON_WORDS = 1_000_000
+    const val MAX_WORD_LENGTH = 64
+    private const val MAX_LINE_LENGTH = 512
+    private const val MAX_INITIAL_COLLECTION_CAPACITY = 65_536
+    private const val MIN_BINARY_ENTRY_BYTES = 7 // 1-byte prefixLen + 2-byte UTF len + 4-byte rank
+
+    private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (n == 0) continue
+            total += n
+            require(total <= maxBytes) { "Lexicon stream exceeds maximum size of $maxBytes bytes" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -327,16 +348,18 @@ object LexiconLoader {
         var prevWord = ""
 
         for (rawLine in lines) {
+            if (rawLine.length > MAX_LINE_LENGTH) continue
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty() || trimmed[0] == '#') continue
             val sep = trimmed.indexOfFirst { it == ' ' || it == '\t' }
             val rawWord = if (sep < 0) trimmed else trimmed.substring(0, sep)
+            if (rawWord.length > MAX_WORD_LENGTH * 2) continue
             val word = if (isAsciiEnglish && isPlainAsciiLetters(rawWord)) {
                 rawWord.uppercase()
             } else {
                 profile.normalizeWord(rawWord)
             }
-            if (word.length < 2) continue
+            if (word.length < 2 || word.length > MAX_WORD_LENGTH) continue
 
             val explicitRank = if (sep >= 0) trimmed.substring(sep + 1).trim().toIntOrNull() else null
             val storedRank = if (explicitRank != null && explicitRank > 0) {
@@ -350,6 +373,9 @@ object LexiconLoader {
 
             val prev = wordRanks[word]
             if (prev == null) {
+                if (wordRanks.size >= MAX_LEXICON_WORDS) {
+                    throw IllegalArgumentException("Lexicon exceeds maximum word count ($MAX_LEXICON_WORDS)")
+                }
                 wordRanks[word] = storedRank
                 insertedOrder.add(word)
                 if (prevWord.isNotEmpty() && word < prevWord) {
@@ -434,28 +460,41 @@ object LexiconLoader {
         input: InputStream,
         isUserImported: Boolean = false
     ): SingleLexicon {
-        val bytes = input.readBytes()
+        val bytes = readBoundedBytes(input, MAX_STREAM_BYTES)
         if (bytes.size >= 4) {
             val magic = ((bytes[0].toInt() and 0xFF) shl 24) or
                 ((bytes[1].toInt() and 0xFF) shl 16) or
                 ((bytes[2].toInt() and 0xFF) shl 8) or
                 (bytes[3].toInt() and 0xFF)
             if (magic == BINARY_MAGIC) {
-                val dis = DataInputStream(bytes.inputStream())
+                val bais = bytes.inputStream()
+                val dis = DataInputStream(bais)
                 dis.readInt() // magic
                 val version = dis.readUnsignedShort()
                 require(version == 1) { "Unsupported binary lexicon version $version" }
                 val langCode = dis.readUTF()
+                require(langCode.length <= 24) { "Invalid language code length in binary lexicon" }
                 val count = dis.readInt()
+                val remainingBytes = bais.available()
+                val maxPossibleEntries = remainingBytes / MIN_BINARY_ENTRY_BYTES
+                require(count in 0..MAX_LEXICON_WORDS && count <= maxPossibleEntries) {
+                    "Invalid binary lexicon word count: $count"
+                }
                 val profile = LanguageRegistry.get(langCode.ifEmpty { languageCode })
-                val ranks = HashMap<String, Int>(count * 4 / 3 + 16)
-                val sortedWords = ArrayList<String>(count)
+                val initCap = minOf(count, MAX_INITIAL_COLLECTION_CAPACITY)
+                val ranks = HashMap<String, Int>(initCap * 4 / 3 + 16)
+                val sortedWords = ArrayList<String>(initCap)
                 var prev = ""
                 repeat(count) {
                     val prefixLen = dis.readUnsignedByte()
+                    require(prefixLen <= prev.length) {
+                        "Invalid binary lexicon prefix length $prefixLen for previous length ${prev.length}"
+                    }
                     val suffix = dis.readUTF()
+                    require(suffix.length <= MAX_WORD_LENGTH) { "Binary lexicon suffix exceeds limit" }
                     val rank = dis.readInt()
                     val word = prev.substring(0, prefixLen) + suffix
+                    require(word.length in 1..MAX_WORD_LENGTH) { "Binary lexicon word length out of bounds" }
                     ranks[word] = rank
                     sortedWords.add(word)
                     prev = word

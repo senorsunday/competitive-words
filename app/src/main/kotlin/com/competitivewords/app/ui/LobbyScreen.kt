@@ -55,6 +55,8 @@ fun LobbyScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onMatchStarted: () -> Unit,
+    onItemModeMatchStarted: () -> Unit = onMatchStarted,
+    onGrowingBoardMatchStarted: () -> Unit = onMatchStarted,
     onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
@@ -64,6 +66,8 @@ fun LobbyScreen(
     var editingAiSeat by remember { mutableStateOf<PlayerSeat?>(null) }
     var showCapacityWarning by remember { mutableStateOf(false) }
     var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
+    var navigatedToItemSessionId by remember { mutableStateOf(uiState.itemModeSession?.sessionId) }
+    var navigatedToGrowingSessionId by remember { mutableStateOf(uiState.growingBoardSession?.sessionId) }
     var showNfcJoinDialog by remember { mutableStateOf(false) }
     var showUhfJoinDialog by remember { mutableStateOf(false) }
     var showQrJoinDisplayDialog by remember { mutableStateOf(false) }
@@ -86,6 +90,42 @@ fun LobbyScreen(
         ) {
             navigatedToOnlineMatchId = activeMatchId
             onMatchStarted()
+        }
+    }
+
+    val activeItemFbRoom = uiState.itemModeActiveFirebaseRoom
+    val activeItemSessionId = uiState.itemModeSession?.sessionId
+    LaunchedEffect(activeItemFbRoom?.status, activeItemFbRoom?.matchId, activeItemSessionId, uiState.itemModeConnectionMode) {
+        if (!activeItemSessionId.isNullOrBlank() && activeItemSessionId != navigatedToItemSessionId) {
+            val cloudStarted = activeItemFbRoom != null &&
+                activeItemFbRoom.status == RoomStatus.IN_PROGRESS &&
+                activeItemSessionId == activeItemFbRoom.matchId
+            val liveP2pStarted = uiState.itemModeConnectionMode == ConnectionMode.LAN_WIFI ||
+                uiState.itemModeConnectionMode == ConnectionMode.NEARBY_OFFLINE ||
+                uiState.itemModeConnectionMode == ConnectionMode.USB_DIRECT ||
+                uiState.itemModeConnectionMode == ConnectionMode.INTERNET_WEBRTC
+            if (cloudStarted || liveP2pStarted) {
+                navigatedToItemSessionId = activeItemSessionId
+                onItemModeMatchStarted()
+            }
+        }
+    }
+
+    val activeGbFbRoom = uiState.growingBoardActiveFirebaseRoom
+    val activeGbSessionId = uiState.growingBoardSession?.sessionId
+    LaunchedEffect(activeGbFbRoom?.status, activeGbFbRoom?.matchId, activeGbSessionId, uiState.growingBoardConnectionMode) {
+        if (!activeGbSessionId.isNullOrBlank() && activeGbSessionId != navigatedToGrowingSessionId) {
+            val cloudStarted = activeGbFbRoom != null &&
+                activeGbFbRoom.status == RoomStatus.IN_PROGRESS &&
+                activeGbSessionId == activeGbFbRoom.matchId
+            val liveP2pStarted = uiState.growingBoardConnectionMode == ConnectionMode.LAN_WIFI ||
+                uiState.growingBoardConnectionMode == ConnectionMode.NEARBY_OFFLINE ||
+                uiState.growingBoardConnectionMode == ConnectionMode.USB_DIRECT ||
+                uiState.growingBoardConnectionMode == ConnectionMode.INTERNET_WEBRTC
+            if (cloudStarted || liveP2pStarted) {
+                navigatedToGrowingSessionId = activeGbSessionId
+                onGrowingBoardMatchStarted()
+            }
         }
     }
 
@@ -137,6 +177,245 @@ fun LobbyScreen(
                                     onClick = { viewModel.saveRuleset(uiState.activeRuleset) },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) { Text(tr(R.string.lobby_save_rules)) }
+                            }
+                        }
+                    }
+
+                    // Game Mode (Standard / Shifty / Item Mode / Growing)
+                    val canEditVariant = activeFbRoom == null || activeFbRoom.hostUid == uiState.authenticatedUid
+                    val currentShiftyInterval = uiState.activeRuleset.shiftyIntervalTurns
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.lobby_game_variant_heading),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("lobby_variant_selector"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.STANDARD,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.STANDARD) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.lobby_variant_standard),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_standard")
+                                    )
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.SHIFTY,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.SHIFTY) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.lobby_variant_shifty),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_shifty")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.ITEM_MODE,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.ITEM_MODE) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.lobby_variant_item_mode),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_item")
+                                    )
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.GROWING_BOARD) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.lobby_variant_growing),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_growing")
+                                    )
+                                }
+                            }
+
+                            when (uiState.lobbyGameVariant) {
+                                LobbyGameVariant.STANDARD -> {
+                                    // Pure Standard mode: no Shifty board toggles displayed
+                                }
+                                LobbyGameVariant.SHIFTY -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = tr(R.string.lobby_shifty_label),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
+                                                FilterChip(
+                                                    selected = currentShiftyInterval == interval,
+                                                    enabled = canEditVariant,
+                                                    onClick = { viewModel.setLobbyShiftyInterval(interval) },
+                                                    label = { Text(tr(R.string.shifty_interval_chip, interval)) },
+                                                    modifier = Modifier.testTag("lobby_shifty_$interval")
+                                                )
+                                            }
+                                        }
+                                        ShiftyShiftOptionsPanel(
+                                            lineShiftsEnabled = uiState.activeRuleset.shiftyLineShiftsEnabled,
+                                            ringRotationEnabled = uiState.activeRuleset.shiftyRingRotationEnabled,
+                                            ringCenterOnly = uiState.activeRuleset.shiftyRingCenterOnly,
+                                            enabled = canEditVariant,
+                                            tagPrefix = "lobby_shifty",
+                                            onChange = { lines, rings, centerOnly ->
+                                                viewModel.setLobbyShiftyShiftOptions(lines, rings, centerOnly)
+                                            }
+                                        )
+                                    }
+                                }
+                                LobbyGameVariant.ITEM_MODE -> {
+                                    Text(
+                                        text = tr(R.string.lobby_item_mode_active_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = tr(R.string.lobby_shifty_label),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = currentShiftyInterval <= 0,
+                                                enabled = canEditVariant,
+                                                onClick = { viewModel.setLobbyShiftyInterval(0) },
+                                                label = { Text(tr(R.string.lobby_shifty_off)) },
+                                                modifier = Modifier.testTag("lobby_shifty_0")
+                                            )
+                                            for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
+                                                FilterChip(
+                                                    selected = currentShiftyInterval == interval,
+                                                    enabled = canEditVariant,
+                                                    onClick = { viewModel.setLobbyShiftyInterval(interval) },
+                                                    label = { Text(tr(R.string.shifty_interval_chip, interval)) },
+                                                    modifier = Modifier.testTag("lobby_shifty_$interval")
+                                                )
+                                            }
+                                        }
+                                        if (currentShiftyInterval > 0) {
+                                            ShiftyShiftOptionsPanel(
+                                                lineShiftsEnabled = uiState.activeRuleset.shiftyLineShiftsEnabled,
+                                                ringRotationEnabled = uiState.activeRuleset.shiftyRingRotationEnabled,
+                                                ringCenterOnly = uiState.activeRuleset.shiftyRingCenterOnly,
+                                                enabled = canEditVariant,
+                                                tagPrefix = "lobby_item_shifty",
+                                                onChange = { lines, rings, centerOnly ->
+                                                    viewModel.setLobbyShiftyShiftOptions(lines, rings, centerOnly)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                LobbyGameVariant.GROWING_BOARD -> {
+                                    Text(
+                                        text = tr(R.string.lobby_growing_mode_active_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = tr(R.string.lobby_growing_mode_heading),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = uiState.lobbyGrowingBoardMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
+                                                enabled = canEditVariant,
+                                                onClick = {
+                                                    viewModel.setLobbyGrowingBoardMode(
+                                                        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+                                                    )
+                                                },
+                                                label = { Text(tr(R.string.gb_mode_comp_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.weight(1f).testTag("lobby_growing_comp")
+                                            )
+                                            FilterChip(
+                                                selected = uiState.lobbyGrowingBoardMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE,
+                                                enabled = canEditVariant,
+                                                onClick = {
+                                                    viewModel.setLobbyGrowingBoardMode(
+                                                        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+                                                    )
+                                                },
+                                                label = { Text(tr(R.string.gb_mode_coop_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.weight(1f).testTag("lobby_growing_coop")
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -432,6 +711,8 @@ fun LobbyScreen(
                                     )
                                 },
                                 onResumeCloudMatch = onMatchStarted,
+                                onResumeItemModeMatch = onItemModeMatchStarted,
+                                onResumeGrowingBoardMatch = onGrowingBoardMatchStarted,
                                 onRequestSignIn = onRequestSignIn
                             )
                         }
@@ -842,8 +1123,11 @@ fun LobbyScreen(
                             if (showImportTurnDialog) {
                                 MessageTurnImportDialog(
                                     onImport = { raw ->
+                                        val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
                                         val ok = viewModel.importMessageTurn(raw)
-                                        if (ok) onMatchStarted()
+                                        if (ok) {
+                                            if (isItem) onItemModeMatchStarted() else onMatchStarted()
+                                        }
                                         ok
                                     },
                                     onDismiss = { showImportTurnDialog = false }
@@ -945,7 +1229,11 @@ fun LobbyScreen(
                             outboundDeepLinkUri = uri,
                             onPayloadReceived = { payload ->
                                 val route = viewModel.applyJoinInvitePayload(payload)
-                                if (route == "match") onMatchStarted()
+                                when (route) {
+                                    "match" -> onMatchStarted()
+                                    "item_mode" -> onItemModeMatchStarted()
+                                    "growing_board" -> onGrowingBoardMatchStarted()
+                                }
                                 route != null
                             },
                             onDismiss = { showNfcJoinDialog = false }
@@ -967,11 +1255,21 @@ fun LobbyScreen(
                             outboundInvite = invite,
                             onInviteReceived = { decoded ->
                                 val route = viewModel.applyJoinInvite(decoded)
-                                if (route == "match") onMatchStarted()
+                                when (route) {
+                                    "match" -> onMatchStarted()
+                                    "item_mode" -> onItemModeMatchStarted()
+                                    "growing_board" -> onGrowingBoardMatchStarted()
+                                }
                             },
                             onTurnBytesReceived = { bytes ->
+                                val isItemBytes = com.competitivewords.app.firebase.ItemModeSessionCodec.decodeCompactBytes(bytes) != null
+                                val isGbBytes = com.competitivewords.app.firebase.GrowingBoardSessionCodec.decodeCompactBytes(bytes) != null
                                 if (viewModel.importUhfTurnBytes(bytes)) {
-                                    onMatchStarted()
+                                    when {
+                                        isItemBytes -> onItemModeMatchStarted()
+                                        isGbBytes -> onGrowingBoardMatchStarted()
+                                        else -> onMatchStarted()
+                                    }
                                 }
                             },
                             onDismiss = { showUhfJoinDialog = false }
@@ -1010,7 +1308,11 @@ fun LobbyScreen(
                             onScanned = { scanned ->
                                 showQrJoinScanDialog = false
                                 val route = viewModel.applyJoinInvitePayload(scanned)
-                                if (route == "match") onMatchStarted()
+                                when (route) {
+                                    "match" -> onMatchStarted()
+                                    "item_mode" -> onItemModeMatchStarted()
+                                    "growing_board" -> onGrowingBoardMatchStarted()
+                                }
                             },
                             onDismiss = { showQrJoinScanDialog = false }
                         )
@@ -1029,8 +1331,16 @@ fun LobbyScreen(
                     if (showResumeMsgImportDialog) {
                         MessageTurnImportDialog(
                             onImport = { raw ->
+                                val isItem = com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(raw)
+                                val isGb = com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(raw)
                                 val ok = viewModel.importMessageTurn(raw)
-                                if (ok) onMatchStarted()
+                                if (ok) {
+                                    when {
+                                        isItem -> onItemModeMatchStarted()
+                                        isGb -> onGrowingBoardMatchStarted()
+                                        else -> onMatchStarted()
+                                    }
+                                }
                                 ok
                             },
                             onDismiss = { showResumeMsgImportDialog = false }
@@ -1278,11 +1588,23 @@ fun LobbyScreen(
 
                     Button(
                         onClick = {
-                            if (viewModel.isAtSavedMatchCapacity()) {
-                                showCapacityWarning = true
-                            } else {
-                                viewModel.startLocalMatch()
-                                onMatchStarted()
+                            when (uiState.lobbyGameVariant) {
+                                LobbyGameVariant.ITEM_MODE -> {
+                                    viewModel.startLobbyItemModeMatch()
+                                    onItemModeMatchStarted()
+                                }
+                                LobbyGameVariant.GROWING_BOARD -> {
+                                    viewModel.startLobbyGrowingBoardMatch()
+                                    onGrowingBoardMatchStarted()
+                                }
+                                LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD -> {
+                                    if (viewModel.isAtSavedMatchCapacity()) {
+                                        showCapacityWarning = true
+                                    } else {
+                                        viewModel.startLocalMatch()
+                                        onMatchStarted()
+                                    }
+                                }
                             }
                         },
                         enabled = uiState.lobbySeats.size in 2..4 && !needsMoreHumans,
@@ -1308,8 +1630,20 @@ fun LobbyScreen(
             onEvictAndContinue = { evictId ->
                 viewModel.abandonSavedMatch(evictId)
                 showCapacityWarning = false
-                viewModel.startLocalMatch()
-                onMatchStarted()
+                when (uiState.lobbyGameVariant) {
+                    LobbyGameVariant.ITEM_MODE -> {
+                        viewModel.startLobbyItemModeMatch()
+                        onItemModeMatchStarted()
+                    }
+                    LobbyGameVariant.GROWING_BOARD -> {
+                        viewModel.startLobbyGrowingBoardMatch()
+                        onGrowingBoardMatchStarted()
+                    }
+                    LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD -> {
+                        viewModel.startLocalMatch()
+                        onMatchStarted()
+                    }
+                }
             },
             onDismiss = { showCapacityWarning = false }
         )

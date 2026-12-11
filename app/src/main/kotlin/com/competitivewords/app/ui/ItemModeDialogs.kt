@@ -13,6 +13,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.competitivewords.app.R
+import com.competitivewords.core.engine.AchievementProgress
 import com.competitivewords.core.engine.ItemInstance
 import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.ItemModeEngine.ItemEvent
@@ -56,6 +61,20 @@ internal fun itemTypeDisplayName(type: ItemType): String = when (type) {
     ItemType.BLITZ_FRENZY -> tr(R.string.item_name_blitz_frenzy)
     ItemType.DOUBLE_WORD_BLESSING -> tr(R.string.item_name_double_word)
     ItemType.WILDCARD_FORGE -> tr(R.string.item_name_wildcard_forge)
+    ItemType.FREE_MULLIGAN -> tr(R.string.item_name_free_mulligan)
+    ItemType.BALANCED_DRAFT -> tr(R.string.item_name_balanced_draft)
+    ItemType.CAGE_BREAKER -> tr(R.string.item_name_cage_breaker)
+    ItemType.DROP_BEACON -> tr(R.string.item_name_drop_beacon)
+    ItemType.HOTSPOT_DOUBLE_LETTER -> tr(R.string.item_name_hotspot_2l)
+    ItemType.HOTSPOT_TRIPLE_LETTER -> tr(R.string.item_name_hotspot_3l)
+    ItemType.HOTSPOT_DOUBLE_WORD -> tr(R.string.item_name_hotspot_2w)
+    ItemType.HOTSPOT_TRIPLE_WORD -> tr(R.string.item_name_hotspot_3w)
+    ItemType.ISLAND_ANCHOR -> tr(R.string.item_name_island_anchor)
+    ItemType.GILD_TILE -> tr(R.string.item_name_gild_tile)
+    ItemType.TILE_CLONE -> tr(R.string.item_name_tile_clone)
+    ItemType.WORD_ZAPPER -> tr(R.string.item_name_word_zapper)
+    ItemType.WORD_STEALER -> tr(R.string.item_name_word_stealer)
+    ItemType.MIRROR_CHARM -> tr(R.string.item_name_mirror_charm)
 }
 
 @Composable
@@ -75,6 +94,20 @@ internal fun itemTypeDescription(type: ItemType): String = when (type) {
     ItemType.BLITZ_FRENZY -> tr(R.string.item_desc_blitz_frenzy)
     ItemType.DOUBLE_WORD_BLESSING -> tr(R.string.item_desc_double_word)
     ItemType.WILDCARD_FORGE -> tr(R.string.item_desc_wildcard_forge)
+    ItemType.FREE_MULLIGAN -> tr(R.string.item_desc_free_mulligan)
+    ItemType.BALANCED_DRAFT -> tr(R.string.item_desc_balanced_draft)
+    ItemType.CAGE_BREAKER -> tr(R.string.item_desc_cage_breaker)
+    ItemType.DROP_BEACON -> tr(R.string.item_desc_drop_beacon)
+    ItemType.HOTSPOT_DOUBLE_LETTER -> tr(R.string.item_desc_hotspot_2l)
+    ItemType.HOTSPOT_TRIPLE_LETTER -> tr(R.string.item_desc_hotspot_3l)
+    ItemType.HOTSPOT_DOUBLE_WORD -> tr(R.string.item_desc_hotspot_2w)
+    ItemType.HOTSPOT_TRIPLE_WORD -> tr(R.string.item_desc_hotspot_3w)
+    ItemType.ISLAND_ANCHOR -> tr(R.string.item_desc_island_anchor)
+    ItemType.GILD_TILE -> tr(R.string.item_desc_gild_tile)
+    ItemType.TILE_CLONE -> tr(R.string.item_desc_tile_clone)
+    ItemType.WORD_ZAPPER -> tr(R.string.item_desc_word_zapper)
+    ItemType.WORD_STEALER -> tr(R.string.item_desc_word_stealer)
+    ItemType.MIRROR_CHARM -> tr(R.string.item_desc_mirror_charm)
 }
 
 @Composable
@@ -86,63 +119,42 @@ internal fun itemRarityLabel(rarity: ItemRarity): String = when (rarity) {
 }
 
 @Composable
-internal fun itemUnlockRequirementLines(type: ItemType, progress: ItemUnlockProgress): List<Pair<String, Boolean>> {
-    val lines = mutableListOf<Pair<String, Boolean>>()
-    if (type.requiredMatchesPlayed > 0) {
-        val cur = progress.matchesPlayed.coerceAtMost(type.requiredMatchesPlayed)
-        lines.add(tr(R.string.item_req_matches, cur, type.requiredMatchesPlayed) to (cur >= type.requiredMatchesPlayed))
+internal fun itemUnlockRequirementLines(
+    type: ItemType,
+    progress: ItemUnlockProgress,
+    linkedAchievement: AchievementProgress? = null
+): List<Pair<String, Boolean>> {
+    val res = LocalAppResources.current
+    val achId = type.requiredAchievement
+    if (achId != null) {
+        val achTitle = AppLocalization.achievementTitle(res, achId)
+        val achDesc = AppLocalization.achievementDesc(res, achId)
+        val done = progress.isUnlocked(type) || (linkedAchievement?.isUnlocked == true)
+        val progressSuffix = linkedAchievement?.let {
+            " (${tr(R.string.ach_progress_fraction, it.clampedCurrent, it.targetValue)})"
+        }.orEmpty()
+        return listOf(
+            tr(R.string.item_vault_ach_label, achTitle) to done,
+            "$achDesc$progressSuffix" to done
+        )
     }
-    if (type.requiredMatchesWon > 0) {
-        val cur = progress.matchesWon.coerceAtMost(type.requiredMatchesWon)
-        lines.add(tr(R.string.item_req_wins, cur, type.requiredMatchesWon) to (cur >= type.requiredMatchesWon))
-    }
-    if (type.requiredTotalPoints > 0) {
-        val cur = progress.totalPointsScored.coerceAtMost(type.requiredTotalPoints)
-        lines.add(tr(R.string.item_req_points, cur, type.requiredTotalPoints) to (cur >= type.requiredTotalPoints))
-    }
-    if (type.requiredTotalWords > 0) {
-        val cur = progress.totalWordsPlayed.coerceAtMost(type.requiredTotalWords)
-        lines.add(tr(R.string.item_req_words, cur, type.requiredTotalWords) to (cur >= type.requiredTotalWords))
-    }
-    if (type.requiredItemsUsed > 0) {
-        val cur = progress.totalItemsUsed.coerceAtMost(type.requiredItemsUsed)
-        lines.add(tr(R.string.item_req_items_used, cur, type.requiredItemsUsed) to (cur >= type.requiredItemsUsed))
-    }
-    if (type.requiredBestWordScore > 0) {
-        val cur = progress.bestSingleWordScore.coerceAtMost(type.requiredBestWordScore)
-        lines.add(tr(R.string.item_req_best_word, type.requiredBestWordScore, cur) to (cur >= type.requiredBestWordScore))
-    }
-    if (type.requiredLongestWordLength > 0) {
-        val cur = progress.longestWordLength.coerceAtMost(type.requiredLongestWordLength)
-        lines.add(tr(R.string.item_req_longest_word, type.requiredLongestWordLength, cur) to (cur >= type.requiredLongestWordLength))
-    }
-    if (type.requiredItemDropsClaimed > 0) {
-        val cur = progress.itemDropsClaimed.coerceAtMost(type.requiredItemDropsClaimed)
-        lines.add(tr(R.string.item_req_drops_claimed, cur, type.requiredItemDropsClaimed) to (cur >= type.requiredItemDropsClaimed))
-    }
-    if (type.requiredStackedTilesPlayed > 0) {
-        val cur = progress.stackedTilesPlayed.coerceAtMost(type.requiredStackedTilesPlayed)
-        lines.add(tr(R.string.item_req_stacked_tiles, cur, type.requiredStackedTilesPlayed) to (cur >= type.requiredStackedTilesPlayed))
-    }
-    if (type.requiredDistinctItemsUsed > 0) {
-        val cur = progress.distinctItemsUsedCount().coerceAtMost(type.requiredDistinctItemsUsed)
-        lines.add(tr(R.string.item_req_distinct_items, cur, type.requiredDistinctItemsUsed) to (cur >= type.requiredDistinctItemsUsed))
-    }
-    if (lines.isEmpty()) {
-        lines.add(tr(R.string.item_status_starter) to true)
-    }
-    return lines
+    return listOf(tr(R.string.item_status_starter) to true)
 }
 
-internal fun itemUnlockProgressFraction(type: ItemType, progress: ItemUnlockProgress): Float =
-    progress.progressFraction(type)
+internal fun itemUnlockProgressFraction(
+    type: ItemType,
+    progress: ItemUnlockProgress,
+    linkedAchievement: AchievementProgress? = null
+): Float = progress.progressFraction(type, linkedAchievement)
 
 @Composable
 internal fun ItemVaultDialog(
     progress: ItemUnlockProgress,
+    achievements: List<AchievementProgress> = emptyList(),
     onToggleSandboxAll: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val achievementsById = remember(achievements) { achievements.associateBy { it.id } }
     val unlockedPool = progress.unlockedItems()
     val unlockedCount = unlockedPool.size
     val totalCount = ItemType.entries.size
@@ -199,7 +211,7 @@ internal fun ItemVaultDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                tr(R.string.item_vault_sandbox_desc),
+                                tr(R.string.item_vault_sandbox_desc, totalCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -250,7 +262,7 @@ internal fun ItemVaultDialog(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = type.badgeGlyph,
+                                            text = if (unlocked) type.badgeGlyph else "?",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = if (unlocked) rarityColor else MaterialTheme.colorScheme.onSurfaceVariant
@@ -263,7 +275,7 @@ internal fun ItemVaultDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = itemTypeDisplayName(type),
+                                            text = if (unlocked) itemTypeDisplayName(type) else tr(R.string.item_locked_mystery_name),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -284,7 +296,7 @@ internal fun ItemVaultDialog(
                                         }
                                     }
                                     Text(
-                                        text = itemTypeDescription(type),
+                                        text = if (unlocked) itemTypeDescription(type) else tr(R.string.item_locked_mystery_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -306,17 +318,18 @@ internal fun ItemVaultDialog(
                                     color = rarityColor
                                 )
                             } else {
-                                val frac = itemUnlockProgressFraction(type, progress)
+                                val linkedAch = type.requiredAchievement?.let { achievementsById[it] }
+                                val frac = itemUnlockProgressFraction(type, progress, linkedAch)
                                 LinearProgressIndicator(
                                     progress = { frac },
                                     modifier = Modifier.fillMaxWidth().height(5.dp),
                                     color = rarityColor
                                 )
-                                itemUnlockRequirementLines(type, progress).forEach { (reqText, done) ->
+                                itemUnlockRequirementLines(type, progress, linkedAch).forEachIndexed { idx, (reqText, done) ->
                                     Text(
-                                        text = if (done) "✓ $reqText" else "• $reqText",
+                                        text = if (idx == 0) reqText else "• $reqText",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontWeight = if (idx == 0 || done) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -342,15 +355,21 @@ internal fun ItemVaultDialog(
 internal fun ItemTargetPickerDialog(
     instance: ItemInstance,
     session: ItemModeSession,
+    viewingSeatIndex: Int = session.humanSeatIndex(),
+    effectiveTypeOverride: ItemType? = null,
     onConfirm: (ItemTarget) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val humanSeat = session.humanSeatIndex()
+    val humanSeat = viewingSeatIndex
+    val effectiveType = effectiveTypeOverride ?: instance.type
+    var selectedMulliganIds by remember(instance.instanceId) { mutableStateOf(emptySet<Int>()) }
+    val maxMulliganCount = minOf(ItemModeEngine.FREE_MULLIGAN_MAX_TILES, session.tileBag.size).coerceAtLeast(1)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                "${instance.type.badgeGlyph} ${itemTypeDisplayName(instance.type)}",
+                "${effectiveType.badgeGlyph} ${itemTypeDisplayName(effectiveType)}",
                 fontWeight = FontWeight.ExtraBold
             )
         },
@@ -363,23 +382,29 @@ internal fun ItemTargetPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    itemTypeDescription(instance.type),
+                    itemTypeDescription(effectiveType),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                when (instance.type.targetKind) {
+                when (effectiveType.targetKind) {
                     ItemTargetKind.OPPONENT_SEAT -> {
                         val opponents = session.seats.filter { it.seatIndex != humanSeat }
                         opponents.forEach { seat ->
+                            val alreadyTargetedByStealer = effectiveType == ItemType.WORD_STEALER &&
+                                seat.seatIndex in session.wordStealTargetToThief
+                            val baseLabel = "${seat.displayName} (${session.racks[seat.seatIndex].orEmpty().size} tiles)"
+                            val label = if (alreadyTargetedByStealer) {
+                                "$baseLabel · ${tr(R.string.item_target_already_cursed_suffix)}"
+                            } else {
+                                baseLabel
+                            }
                             FilledTonalButton(
                                 onClick = { onConfirm(ItemTarget.Seat(seat.seatIndex)) },
+                                enabled = !alreadyTargetedByStealer,
                                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text(
-                                    "${seat.displayName} (${session.racks[seat.seatIndex].orEmpty().size} tiles)",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text(label, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -454,10 +479,18 @@ internal fun ItemTargetPickerDialog(
                     }
 
                     ItemTargetKind.RACK_TILE -> {
-                        val rackTiles: List<Tile> = session.racks[humanSeat].orEmpty().filterNot { it.isBlank }
+                        val rackTiles: List<Tile> = if (effectiveType == ItemType.GILD_TILE) {
+                            session.racks[humanSeat].orEmpty().filter { !it.isBlank && it.points < ItemModeEngine.MAX_GILDED_TILE_POINTS }
+                        } else {
+                            session.racks[humanSeat].orEmpty().filterNot { it.isBlank }
+                        }
                         if (rackTiles.isEmpty()) {
                             Text(
-                                tr(R.string.item_no_forgable_tiles),
+                                text = if (effectiveType == ItemType.GILD_TILE) {
+                                    tr(R.string.item_target_no_gildable_tiles)
+                                } else {
+                                    tr(R.string.item_no_forgable_tiles)
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -478,11 +511,96 @@ internal fun ItemTargetPickerDialog(
                         }
                     }
 
+                    ItemTargetKind.RACK_TILES_MULTI -> {
+                        val rackTiles = session.racks[humanSeat].orEmpty()
+                        Text(
+                            text = tr(R.string.item_target_mulligan_hint, maxMulliganCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rackTiles.forEach { tile ->
+                                val selected = tile.id in selectedMulliganIds
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        selectedMulliganIds = if (selected) {
+                                            selectedMulliganIds - tile.id
+                                        } else if (selectedMulliganIds.size < maxMulliganCount) {
+                                            selectedMulliganIds + tile.id
+                                        } else {
+                                            selectedMulliganIds
+                                        }
+                                    },
+                                    label = {
+                                        val sym = if (tile.isBlank) "?" else tile.symbol
+                                        Text("$sym (${tile.points})", fontWeight = FontWeight.ExtraBold)
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    ItemTargetKind.VOWEL_OR_CONSONANT -> {
+                        FilledTonalButton(
+                            onClick = { onConfirm(ItemTarget.DraftPreference(wantVowels = true)) },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(tr(R.string.item_target_draft_vowels), fontWeight = FontWeight.Bold)
+                        }
+                        FilledTonalButton(
+                            onClick = { onConfirm(ItemTarget.DraftPreference(wantVowels = false)) },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(tr(R.string.item_target_draft_consonants), fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    ItemTargetKind.BOARD_WORD -> {
+                        val words = remember(session.board) { ItemModeEngine.findZappableBoardWords(session.board) }
+                        if (words.isEmpty()) {
+                            Text(
+                                text = tr(R.string.item_target_no_zappable_words),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            words.forEach { candidate ->
+                                val dirArrow = if (candidate.horizontal) "→" else "↓"
+                                FilledTonalButton(
+                                    onClick = { onConfirm(ItemTarget.BoardWord(candidate.coords)) },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(
+                                        text = "${candidate.word} · $dirArrow (${candidate.coords.size})",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ItemTargetKind.HOTSPOT_COORD,
+                    ItemTargetKind.CAGED_COORD,
                     ItemTargetKind.NONE -> Unit
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            if (effectiveType.targetKind == ItemTargetKind.RACK_TILES_MULTI) {
+                Button(
+                    onClick = { onConfirm(ItemTarget.RackTiles(selectedMulliganIds.toList())) },
+                    enabled = selectedMulliganIds.isNotEmpty(),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.item_target_mulligan_confirm, selectedMulliganIds.size), fontWeight = FontWeight.Bold)
+                }
+            }
+        },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
@@ -564,6 +682,7 @@ internal fun RevealedTileBagDialog(
 @Composable
 internal fun ItemModeFinishedCard(
     session: ItemModeSession,
+    onShowScoreBreakdown: () -> Unit,
     onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
     onPlayAgain: () -> Unit,
@@ -610,6 +729,15 @@ internal fun ItemModeFinishedCard(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Normal
                 )
+            }
+            FilledTonalButton(
+                onClick = onShowScoreBreakdown,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("item_finished_score_breakdown_btn")
+            ) {
+                Text(tr(R.string.score_breakdown_open_btn), fontWeight = FontWeight.Bold)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -663,11 +791,12 @@ internal fun ItemModeFinishedCard(
 internal fun ItemMenuDialog(
     items: List<ItemInstance>,
     session: ItemModeSession,
+    viewingSeatIndex: Int = session.humanSeatIndex(),
     canInteract: Boolean,
     onSelectItem: (ItemInstance) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val humanSeat = session.humanSeatIndex()
+    val humanSeat = viewingSeatIndex
     val grouped = items.groupBy { it.type }
     val statusNote = when {
         session.isFrenzyActive -> tr(R.string.item_belt_locked_blitz)
@@ -790,6 +919,19 @@ internal fun ItemMenuDialog(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        if (type == ItemType.MIRROR_CHARM) {
+                                            val mirrored = session.lastMirrorableItemForSeat(humanSeat)
+                                            Text(
+                                                text = if (mirrored != null) {
+                                                    tr(R.string.item_mirror_ready_note, itemTypeDisplayName(mirrored))
+                                                } else {
+                                                    tr(R.string.item_mirror_empty_note)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (mirrored != null) rarityColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
 

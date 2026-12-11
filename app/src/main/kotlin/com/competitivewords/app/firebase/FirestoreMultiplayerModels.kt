@@ -162,8 +162,12 @@ object FirestoreWirePayloadCodec {
         return messageType to nativeMap
     }
 
+    private const val MAX_DEPTH = 16
+    private const val MAX_NODES = 4096
+
     fun decodeFromPayload(payload: Map<String, Any?>): PeerMessage {
-        val json = mapToJsonObject(payload)
+        val nodeCounter = IntArray(1)
+        val json = mapToJsonObject(payload, depth = 0, nodeCounter = nodeCounter)
         return WireCodec.decode(json.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -197,26 +201,36 @@ object FirestoreWirePayloadCodec {
         else -> value.toString()
     }
 
-    private fun mapToJsonObject(map: Map<*, *>): JSONObject {
+    private fun mapToJsonObject(map: Map<*, *>, depth: Int, nodeCounter: IntArray): JSONObject {
+        require(depth <= MAX_DEPTH) { "Firestore payload exceeds maximum nesting depth" }
         val obj = JSONObject()
         for ((k, v) in map) {
             if (k !is String || v == null) continue
-            obj.put(k, convertNativeValue(v))
+            nodeCounter[0]++
+            require(nodeCounter[0] <= MAX_NODES) { "Firestore payload exceeds maximum element count" }
+            obj.put(k, convertNativeValue(v, depth + 1, nodeCounter))
         }
         return obj
     }
 
-    private fun convertNativeValue(value: Any): Any = when (value) {
-        is Map<*, *> -> mapToJsonObject(value)
-        is List<*> -> JSONArray().apply {
-            for (item in value) {
-                if (item != null) put(convertNativeValue(item))
+    private fun convertNativeValue(value: Any, depth: Int, nodeCounter: IntArray): Any {
+        require(depth <= MAX_DEPTH) { "Firestore payload exceeds maximum nesting depth" }
+        return when (value) {
+            is Map<*, *> -> mapToJsonObject(value, depth, nodeCounter)
+            is List<*> -> JSONArray().apply {
+                for (item in value) {
+                    if (item != null) {
+                        nodeCounter[0]++
+                        require(nodeCounter[0] <= MAX_NODES) { "Firestore payload exceeds maximum element count" }
+                        put(convertNativeValue(item, depth + 1, nodeCounter))
+                    }
+                }
             }
+            is Long -> if (value in Int.MIN_VALUE..Int.MAX_VALUE) value.toInt() else value
+            is Number -> value
+            is Boolean -> value
+            else -> value.toString()
         }
-        is Long -> if (value in Int.MIN_VALUE..Int.MAX_VALUE) value.toInt() else value
-        is Number -> value
-        is Boolean -> value
-        else -> value.toString()
     }
 }
 
@@ -292,7 +306,7 @@ object FirestorePayloadBuilders {
             "hostName" to cleanHostName,
             "status" to RoomStatus.WAITING,
             "maxPlayers" to maxPlayers.coerceIn(2, 4),
-            "rulesetName" to rulesetName.trim().take(80).ifBlank { "Classic" },
+            "rulesetName" to rulesetName.trim().take(80).ifBlank { "Standard" },
             "boardWidth" to boardWidth.coerceIn(4, 100),
             "boardHeight" to boardHeight.coerceIn(4, 100),
             "languageCode" to languageCode.trim().take(20).ifBlank { "en" },

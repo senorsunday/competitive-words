@@ -60,7 +60,9 @@ internal fun FreeForAllSameRoomPanel(
     onStartUsbHost: () -> Unit,
     onConnectUsbHost: (String) -> Unit,
     onStartMatch: () -> Unit,
-    onLeaveRoom: () -> Unit
+    onLeaveRoom: () -> Unit,
+    modeLabelOverride: String? = null,
+    showBoardFormatHeading: Boolean = true
 ) {
     val context = LocalContext.current
     val res = LocalAppResources.current
@@ -169,7 +171,7 @@ internal fun FreeForAllSameRoomPanel(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        val modeTag = if (sameRoom.growingBoard) {
+                        val modeTag = modeLabelOverride ?: if (sameRoom.growingBoard) {
                             tr(R.string.ffa_board_growing_title)
                         } else {
                             val sz = sameRoom.boardSizeOverride ?: 11
@@ -498,7 +500,9 @@ internal fun FreeForAllSameRoomPanel(
     }
 
     // Board format + max players for hosting
-    Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    if (showBoardFormatHeading) {
+        Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    }
     boardFormatSelector()
 
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {

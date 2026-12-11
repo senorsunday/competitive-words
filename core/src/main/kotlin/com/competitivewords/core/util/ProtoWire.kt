@@ -125,16 +125,23 @@ object ProtoWire {
     class ProtoReader(
         private val data: ByteArray,
         private var pos: Int = 0,
-        private val end: Int = data.size
+        private val end: Int = data.size,
+        private val depth: Int = 0
     ) {
+        companion object {
+            private const val MAX_NESTING_DEPTH = 32
+        }
+
         fun hasRemaining(): Boolean = pos < end
 
         /** Returns `(fieldNumber shl 3) or wireType`, or `0` if EOF. */
         fun readTag(): Int {
             if (pos >= end) return 0
-            val raw = readRawVarint64().toInt()
-            require(raw != 0) { "Invalid zero protobuf tag" }
-            return raw
+            val raw = readRawVarint64()
+            require(raw in 1L..0xFFFFFFFFL) { "Invalid protobuf tag: $raw" }
+            val tag = raw.toInt()
+            require((tag ushr 3) != 0) { "Invalid zero protobuf field number" }
+            return tag
         }
 
         fun fieldNumber(tag: Int): Int = tag ushr 3
@@ -146,9 +153,15 @@ object ProtoWire {
         fun readSInt64(): Long = decodeZigZag64(readRawVarint64())
         fun readBool(): Boolean = readRawVarint64() != 0L
 
+        private fun readBoundedLength(label: String): Int {
+            val rawLen = readRawVarint64()
+            val remaining = (end - pos).toLong()
+            require(rawLen in 0L..remaining) { "Truncated $label ($rawLen bytes, $remaining remaining)" }
+            return rawLen.toInt()
+        }
+
         fun readBytes(): ByteArray {
-            val len = readRawVarint64().toInt()
-            require(len >= 0 && pos + len <= end) { "Truncated length-delimited field ($len bytes)" }
+            val len = readBoundedLength("length-delimited field")
             val slice = data.copyOfRange(pos, pos + len)
             pos += len
             return slice
@@ -157,9 +170,9 @@ object ProtoWire {
         fun readString(): String = String(readBytes(), StandardCharsets.UTF_8)
 
         fun readSubMessage(): ProtoReader {
-            val len = readRawVarint64().toInt()
-            require(len >= 0 && pos + len <= end) { "Truncated nested message ($len bytes)" }
-            val sub = ProtoReader(data, pos, pos + len)
+            require(depth < MAX_NESTING_DEPTH) { "Protobuf message nesting exceeds maximum depth ($MAX_NESTING_DEPTH)" }
+            val len = readBoundedLength("nested message")
+            val sub = ProtoReader(data, pos, pos + len, depth + 1)
             pos += len
             return sub
         }
@@ -176,16 +189,15 @@ object ProtoWire {
             when (wireType) {
                 WIRE_VARINT -> readRawVarint64()
                 WIRE_FIXED64 -> {
-                    require(pos + 8 <= end) { "Truncated fixed64 field" }
+                    require(end - pos >= 8) { "Truncated fixed64 field" }
                     pos += 8
                 }
                 WIRE_LENGTH_DELIMITED -> {
-                    val len = readRawVarint64().toInt()
-                    require(len >= 0 && pos + len <= end) { "Truncated length-delimited skip" }
+                    val len = readBoundedLength("length-delimited skip")
                     pos += len
                 }
                 WIRE_FIXED32 -> {
-                    require(pos + 4 <= end) { "Truncated fixed32 field" }
+                    require(end - pos >= 4) { "Truncated fixed32 field" }
                     pos += 4
                 }
                 else -> throw IllegalArgumentException("Unsupported protobuf wire type: $wireType")

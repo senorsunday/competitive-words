@@ -460,6 +460,10 @@ object WireCodec {
         put("stealBlank", r.allowStealBlank)
         put("mysteryBonuses", r.mysteryBonusSquares)
         if (r.handicapBlankDeficit > 0) put("handicapDeficit", r.handicapBlankDeficit)
+        if (r.shiftyIntervalTurns in 2..12) put("shiftyInterval", r.shiftyIntervalTurns)
+        if (!r.shiftyLineShiftsEnabled) put("shiftyLineShifts", false)
+        if (r.shiftyRingRotationEnabled) put("shiftyRingRot", true)
+        if (r.shiftyRingCenterOnly) put("shiftyRingCenter", true)
     }
 
     fun decodeRuleset(o: JSONObject): Ruleset {
@@ -578,7 +582,11 @@ object WireCodec {
                 o.optBoolean("triplePalin", false),
             allowStealBlank = o.optBoolean("stealBlank", false),
             mysteryBonusSquares = o.optBoolean("mysteryBonuses", false),
-            handicapBlankDeficit = o.optInt("handicapDeficit", 0).coerceAtLeast(0)
+            handicapBlankDeficit = o.optInt("handicapDeficit", 0).coerceAtLeast(0),
+            shiftyIntervalTurns = o.optInt("shiftyInterval", 0).let { if (it in 2..12) it else 0 },
+            shiftyLineShiftsEnabled = o.optBoolean("shiftyLineShifts", true),
+            shiftyRingRotationEnabled = o.optBoolean("shiftyRingRot", false),
+            shiftyRingCenterOnly = o.optBoolean("shiftyRingCenter", false)
         )
     }
 

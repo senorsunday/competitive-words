@@ -39,6 +39,7 @@ import com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.engine.RackSortMode
+import com.competitivewords.core.engine.ScoreBreakdownBuilder
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
@@ -131,6 +132,7 @@ fun FreeForAllScreen(
     var swapMode by remember(session?.sessionId) { mutableStateOf(false) }
     var selectedSwapIds by remember(session?.sessionId) { mutableStateOf(setOf<Int>()) }
     var inspectedTile by remember { mutableStateOf<PlayedTileInspection?>(null) }
+    var scoreBreakdownSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
     var exportEntry by remember { mutableStateOf<MatchHistoryEntry?>(null) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var showCollisionBanner by remember { mutableStateOf(false) }
@@ -441,7 +443,8 @@ fun FreeForAllScreen(
                     session = session,
                     localSeatIndex = localSeatIndex,
                     isOnline = isOnline,
-                    sameRoomTransport = if (isSameRoom) sameRoom.transport else null
+                    sameRoomTransport = if (isSameRoom) sameRoom.transport else null,
+                    onClickScore = { seatIdx -> scoreBreakdownSeat = seatIdx }
                 )
                 if (showCollisionBanner) {
                     Surface(
@@ -581,6 +584,7 @@ fun FreeForAllScreen(
                         session = session,
                         isLiveMultiplayer = isMultiplayerLive,
                         canRematchLive = canRematchLive,
+                        onShowScoreBreakdown = { scoreBreakdownSeat = localSeatIndex },
                         onWatchReplay = { onOpenReplay(session.sessionId) },
                         onExportReplay = { exportEntry = viewModel.buildFreeForAllReplayEntry() },
                         onPlayAgain = {
@@ -873,6 +877,18 @@ fun FreeForAllScreen(
             entry = entry,
             onDismiss = { exportEntry = null }
         )
+    }
+
+    scoreBreakdownSeat?.let { initialSeat ->
+        session?.let { activeSession ->
+            PlayerScoreBreakdownDialog(
+                seats = activeSession.seats,
+                scores = activeSession.scores,
+                initialSeatIndex = initialSeat,
+                entriesForSeat = { seatIdx -> ScoreBreakdownBuilder.fromFreeForAllSession(activeSession, seatIdx) },
+                onDismiss = { scoreBreakdownSeat = null }
+            )
+        }
     }
 }
 
@@ -1379,7 +1395,8 @@ private fun FreeForAllHudCard(
     session: FreeForAllSession,
     localSeatIndex: Int,
     isOnline: Boolean,
-    sameRoomTransport: FfaSameRoomTransport? = null
+    sameRoomTransport: FfaSameRoomTransport? = null,
+    onClickScore: (Int) -> Unit = {}
 ) {
     val totalSec = (session.elapsedMillis / 1_000L).toInt()
     val min = totalSec / 60
@@ -1466,7 +1483,10 @@ private fun FreeForAllHudCard(
                         border = BorderStroke(
                             width = if (isLocal) 2.dp else 1.dp,
                             color = if (isLocal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        )
+                        ),
+                        modifier = Modifier
+                            .testTag("ffa_score_chip_${seat.seatIndex}")
+                            .clickable { onClickScore(seat.seatIndex) }
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).widthIn(min = 92.dp),
@@ -1536,6 +1556,7 @@ internal fun FreeForAllFinishedCard(
     session: FreeForAllSession,
     isLiveMultiplayer: Boolean = false,
     canRematchLive: Boolean = false,
+    onShowScoreBreakdown: () -> Unit = {},
     onWatchReplay: () -> Unit,
     onExportReplay: () -> Unit,
     onPlayAgain: () -> Unit,
@@ -1577,6 +1598,15 @@ internal fun FreeForAllFinishedCard(
                         )
                     }
                 }
+            }
+            OutlinedButton(
+                onClick = onShowScoreBreakdown,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .testTag("ffa_score_breakdown_btn")
+            ) {
+                Text(tr(R.string.score_breakdown_open_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(

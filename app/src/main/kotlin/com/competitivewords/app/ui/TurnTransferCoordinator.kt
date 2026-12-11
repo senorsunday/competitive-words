@@ -22,6 +22,8 @@ class TurnTransferCoordinator {
 
     sealed interface ParsedTransferPayload {
         data class TurnPacket(val rawText: String, val targetMode: ConnectionMode) : ParsedTransferPayload
+        data class ItemModeTurnPacket(val rawText: String, val targetMode: ConnectionMode) : ParsedTransferPayload
+        data class GrowingBoardTurnPacket(val rawText: String, val targetMode: ConnectionMode) : ParsedTransferPayload
         data class JoinInvitePacket(val invite: JoinInviteCodec.JoinInvite) : ParsedTransferPayload
         data class SharedReplay(val rawText: String) : ParsedTransferPayload
         data class SharedRuleset(val rawText: String) : ParsedTransferPayload
@@ -65,7 +67,7 @@ class TurnTransferCoordinator {
 
     /**
      * Classifies an incoming NFC, UHF, QR, or deep-link string payload into its concrete
-     * transfer envelope type (`CWT2:/CWT1:`, `CWJ2:`, `CWR2:/CWR1:`, or `CW2:/CW1:`).
+     * transfer envelope type (`CWT2:/CWT1:`, `CWIM1:`, `CWGB1:`, `CWJ2:`, `CWR2:/CWR1:`, or `CW2:/CW1:`).
      */
     fun classifyIncomingPayload(
         rawPayload: String,
@@ -74,6 +76,14 @@ class TurnTransferCoordinator {
         val text = rawPayload.trim()
         if (text.isEmpty()) return null
 
+        if (com.competitivewords.app.firebase.ItemModeSessionCodec.isItemTurnCode(text)) {
+            val mode = if (viaUhf) ConnectionMode.UHF_RADIO else ConnectionMode.SMS_MMS_RCS
+            return ParsedTransferPayload.ItemModeTurnPacket(rawText = text, targetMode = mode)
+        }
+        if (com.competitivewords.app.firebase.GrowingBoardSessionCodec.isGrowingBoardTurnCode(text)) {
+            val mode = if (viaUhf) ConnectionMode.UHF_RADIO else ConnectionMode.SMS_MMS_RCS
+            return ParsedTransferPayload.GrowingBoardTurnPacket(rawText = text, targetMode = mode)
+        }
         if (MessageTurnCodec.extractCode(text) != null) {
             val mode = if (viaUhf) ConnectionMode.UHF_RADIO else ConnectionMode.SMS_MMS_RCS
             return ParsedTransferPayload.TurnPacket(rawText = text, targetMode = mode)

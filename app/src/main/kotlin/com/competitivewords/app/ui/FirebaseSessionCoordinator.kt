@@ -4,11 +4,14 @@ import com.competitivewords.app.data.ActiveMatchSnapshot
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
+import com.competitivewords.app.firebase.GrowingBoardSessionCodec
+import com.competitivewords.app.firebase.ItemModeSessionCodec
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomMatchSnapshotDoc
 import com.competitivewords.app.firebase.RoomReactionEvent
 import com.competitivewords.app.firebase.RoomStatus
+import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.MatchStatus
@@ -317,18 +320,122 @@ class FirebaseSessionCoordinator(
         )
     }
 
-    suspend fun loadRoomAndSnapshot(roomId: String): Result<Pair<MultiplayerRoomDoc, ActiveMatchSnapshot?>> {
+    suspend fun loadRoomAndRawSnapshot(roomId: String): Result<Pair<MultiplayerRoomDoc, RoomMatchSnapshotDoc?>> {
         val activeRepo = repo ?: return Result.failure(IllegalStateException("Not signed in"))
         val roomRes = activeRepo.getRoom(roomId)
         val room = roomRes.getOrElse { return Result.failure(it) }
             ?: return Result.failure(IllegalStateException("Room no longer exists."))
         val snapDoc = activeRepo.loadRoomSnapshot(roomId).getOrNull()
+        return Result.success(room to snapDoc)
+    }
+
+    suspend fun loadRoomAndSnapshot(roomId: String): Result<Pair<MultiplayerRoomDoc, ActiveMatchSnapshot?>> {
+        val loaded = loadRoomAndRawSnapshot(roomId).getOrElse { return Result.failure(it) }
+        val (room, snapDoc) = loaded
         val decoded = snapDoc?.snapshotJson?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching {
                 LocalStorageRepository.decodeActiveMatchSnapshot(JSONObject(raw), allowFinished = true)
             }.getOrNull()
         }
         return Result.success(room to decoded)
+    }
+
+    /**
+     * Persists an Item Mode multiplayer session snapshot to `/rooms/{roomId}/snapshots/latest`
+     * and updates `/rooms/{roomId}` turn metadata so all room members sync seamlessly.
+     */
+    fun publishItemModeCloudState(
+        room: MultiplayerRoomDoc,
+        session: ItemModeEngine.ItemModeSession
+    ) {
+        val activeRepo = repo ?: return
+        if (authenticatedUid.isBlank() || room.id.isBlank()) return
+        val activeSeat = session.activeSeat()
+        val activeUid = resolveUidForSeat(room, activeSeat)
+        val scoresSummary = session.seats.joinToString(" • ") { seat ->
+            "${seat.displayName.take(16)}: ${session.scores[seat.seatIndex] ?: 0}"
+        }.take(200)
+        val rev = ItemModeSessionCodec.syncRevision(session)
+        val json = ItemModeSessionCodec.encode(session)
+        val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
+
+        scope.launch {
+            activeRepo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = session.sessionId,
+                turnNumber = rev,
+                activeTurnUid = if (session.isFinished) "" else activeUid,
+                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
+                status = statusStr,
+                scoresSummary = scoresSummary,
+                snapshotJson = json
+            )
+            if (session.isFinished) {
+                activeRepo.markRoomFinished(
+                    roomId = room.id,
+                    turnNumber = rev,
+                    scoresSummary = scoresSummary
+                )
+            } else {
+                activeRepo.updateRoomTurnProgress(
+                    roomId = room.id,
+                    activeTurnUid = activeUid,
+                    activeTurnName = activeSeat.displayName,
+                    turnNumber = rev,
+                    scoresSummary = scoresSummary,
+                    finished = false
+                )
+            }
+        }
+    }
+
+    /**
+     * Persists a Growing Board multiplayer session snapshot (Normal or Hard Mode) to
+     * `/rooms/{roomId}/snapshots/latest` and updates `/rooms/{roomId}` turn metadata.
+     */
+    fun publishGrowingBoardCloudState(
+        room: MultiplayerRoomDoc,
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        val activeRepo = repo ?: return
+        if (authenticatedUid.isBlank() || room.id.isBlank()) return
+        val activeSeat = session.activeSeat()
+        val activeUid = resolveUidForSeat(room, activeSeat)
+        val scoresSummary = GrowingBoardSessionCodec.buildScoresSummary(session)
+        val rev = GrowingBoardSessionCodec.syncRevision(session)
+        val json = GrowingBoardSessionCodec.encode(session)
+        val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
+
+        scope.launch {
+            activeRepo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = session.sessionId,
+                turnNumber = rev,
+                activeTurnUid = if (session.isFinished) "" else activeUid,
+                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
+                status = statusStr,
+                scoresSummary = scoresSummary,
+                snapshotJson = json
+            )
+            if (session.isFinished) {
+                activeRepo.markRoomFinished(
+                    roomId = room.id,
+                    turnNumber = rev,
+                    scoresSummary = scoresSummary
+                )
+            } else {
+                activeRepo.updateRoomTurnProgress(
+                    roomId = room.id,
+                    activeTurnUid = activeUid,
+                    activeTurnName = activeSeat.displayName,
+                    turnNumber = rev,
+                    scoresSummary = scoresSummary,
+                    finished = false
+                )
+            }
+        }
     }
 
     /**

@@ -40,6 +40,9 @@ object RulesetCodec {
     private const val FLAG_PALINDROME = 1 shl 5
     private const val FLAG_STEAL_BLANK = 1 shl 6
     private const val FLAG_MYSTERY_BONUS = 1 shl 7
+    private const val FLAG_SHIFTY_NO_LINES = 1 shl 8
+    private const val FLAG_SHIFTY_RING = 1 shl 9
+    private const val FLAG_SHIFTY_RING_CENTER = 1 shl 10
 
     fun encode(ruleset: Ruleset): String {
         val protoBytes = encodeProtoBytes(ruleset)
@@ -99,6 +102,9 @@ object RulesetCodec {
         if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) flags = flags or FLAG_PALINDROME
         if (ruleset.allowStealBlank) flags = flags or FLAG_STEAL_BLANK
         if (ruleset.mysteryBonusSquares) flags = flags or FLAG_MYSTERY_BONUS
+        if (!ruleset.shiftyLineShiftsEnabled) flags = flags or FLAG_SHIFTY_NO_LINES
+        if (ruleset.shiftyRingRotationEnabled) flags = flags or FLAG_SHIFTY_RING
+        if (ruleset.shiftyRingCenterOnly) flags = flags or FLAG_SHIFTY_RING_CENTER
         writeUInt32(21, flags)
         writeUInt32(22, ruleset.challengePolicy.ordinal)
         for (w in ruleset.wordOverrides.addedWords.sorted()) {
@@ -125,6 +131,9 @@ object RulesetCodec {
                 if (!spec.isBlank) writeUInt32(3, spec.points.coerceIn(0, 100), omitIfDefault = false)
                 if (spec.isBlank) writeBool(4, true)
             }
+        }
+        if (ruleset.shiftyIntervalTurns in 2..12) {
+            writeUInt32(32, ruleset.shiftyIntervalTurns)
         }
     }
 
@@ -160,6 +169,7 @@ object RulesetCodec {
         var densityDwMilli: Int? = null
         var densityTwMilli: Int? = null
         val customTileSpecs = ArrayList<TileSpec>()
+        var shiftyIntervalTurns = 0
 
         val bonusKinds = BonusLayoutKind.entries
         val geoPatterns = GeometricPattern.entries
@@ -252,6 +262,10 @@ object RulesetCodec {
                         }
                     }
                 }
+                32 -> {
+                    val v = reader.readUInt32()
+                    shiftyIntervalTurns = if (v in 2..12) v else 0
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -322,7 +336,11 @@ object RulesetCodec {
             triplePalindromeWords = hasOpp && (flags and FLAG_PALINDROME) != 0,
             allowStealBlank = (flags and FLAG_STEAL_BLANK) != 0,
             mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0,
-            handicapBlankDeficit = handicapBlankDeficit
+            handicapBlankDeficit = handicapBlankDeficit,
+            shiftyIntervalTurns = shiftyIntervalTurns,
+            shiftyLineShiftsEnabled = (flags and FLAG_SHIFTY_NO_LINES) == 0,
+            shiftyRingRotationEnabled = (flags and FLAG_SHIFTY_RING) != 0,
+            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0
         )
     }
 
@@ -389,6 +407,7 @@ object RulesetCodec {
         if (ruleset.hasOppositeDirections && ruleset.triplePalindromeWords) add("pt", "1")
         if (ruleset.allowStealBlank) add("sb", "1")
         if (ruleset.mysteryBonusSquares) add("mb", "1")
+        if (ruleset.shiftyIntervalTurns in 2..12) add("sh", ruleset.shiftyIntervalTurns.toString())
         if (ruleset.wordOverrides.addedWords.isNotEmpty()) {
             add("aw", ruleset.wordOverrides.addedWords.sorted().joinToString(","))
         }
@@ -470,6 +489,7 @@ object RulesetCodec {
         val triplePalindrome = hasOppositeDirs && kv["pt"] == "1"
         val allowStealBlank = kv["sb"] == "1"
         val mysteryBonuses = kv["mb"] == "1"
+        val shiftyInterval = kv["sh"]?.toIntOrNull()?.takeIf { it in 2..12 } ?: 0
         val addedWords = kv["aw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
         val bannedWords = kv["bw"]?.split(',')?.map { it.trim().uppercase() }?.filter { it.length >= 2 }?.toSet().orEmpty()
 
@@ -517,7 +537,8 @@ object RulesetCodec {
             doubleBidirectionalWords = doubleBidirectional,
             triplePalindromeWords = triplePalindrome,
             allowStealBlank = allowStealBlank,
-            mysteryBonusSquares = mysteryBonuses
+            mysteryBonusSquares = mysteryBonuses,
+            shiftyIntervalTurns = shiftyInterval
         )
     }
 

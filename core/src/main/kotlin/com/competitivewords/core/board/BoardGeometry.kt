@@ -84,7 +84,8 @@ object BoardGeometry {
 
     fun extractPlacementSpans(
         board: Board,
-        newPlacements: Map<Coord, Tile>
+        newPlacements: Map<Coord, Tile>,
+        allowDisconnected: Boolean = false
     ): PlacementGeometryResult {
         if (newPlacements.isEmpty()) {
             return PlacementGeometryResult.Invalid("Must place at least one Tile", PlacementGeometryError.EMPTY_PLACEMENT)
@@ -116,7 +117,7 @@ object BoardGeometry {
         // 2. Validate Start Zone / Anchor connectivity
         if (board.isEmpty()) {
             val coversStartZone = coords.any { board.startZone.contains(it) }
-            if (!coversStartZone) {
+            if (!coversStartZone && !allowDisconnected) {
                 return PlacementGeometryResult.Invalid("Opening play must cover at least one square in the Start Zone", PlacementGeometryError.OPENING_START_ZONE)
             }
             if (coords.size < 2) {
@@ -127,7 +128,12 @@ object BoardGeometry {
                 orthogonalNeighbors(board, c).any { neighbor -> board.tileAt(neighbor) != null }
             }
             if (!touchesExisting) {
-                return PlacementGeometryResult.Invalid("Play must connect to at least one existing Tile on the Board", PlacementGeometryError.MUST_CONNECT_EXISTING)
+                if (!allowDisconnected) {
+                    return PlacementGeometryResult.Invalid("Play must connect to at least one existing Tile on the Board", PlacementGeometryError.MUST_CONNECT_EXISTING)
+                }
+                if (coords.size < 2) {
+                    return PlacementGeometryResult.Invalid("Island Anchor word must be at least 2 Tiles long", PlacementGeometryError.OPENING_MIN_TWO)
+                }
             }
         }
 

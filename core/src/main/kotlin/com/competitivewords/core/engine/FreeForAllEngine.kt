@@ -86,7 +86,8 @@ object FreeForAllEngine {
         val endReason: String? = null,
         val peakBoardSize: Int = board.width,
         val languageThresholdScale: Double = 1.0,
-        val endgameRackPenalties: Map<Int, Int> = emptyMap()
+        val endgameRackPenalties: Map<Int, Int> = emptyMap(),
+        val seatLastSwapEpochMs: Map<Int, Long> = emptyMap()
     ) {
         fun humanSeatIndex(): Int = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
         fun seatIndexForPlayer(playerId: String?): Int =
@@ -96,6 +97,10 @@ object FreeForAllEngine {
         fun botCount(): Int = seats.count { it.kind == PlayerKind.AI }
         fun isMultiHuman(): Boolean = seats.count { it.kind == PlayerKind.HUMAN } > 1
         fun totalCombinedScore(): Int = scores.values.sum()
+        fun swapCooldownRemainingMs(seatIndex: Int, nowEpochMs: Long = System.currentTimeMillis()): Long {
+            val last = seatLastSwapEpochMs[seatIndex] ?: return 0L
+            return (HUMAN_SWAP_COOLDOWN_MS - (nowEpochMs - last)).coerceAtLeast(0L)
+        }
     }
 
     data class TickResult(
@@ -112,6 +117,7 @@ object FreeForAllEngine {
     const val INITIAL_SCAN_MAX_MS: Long = 2_000L
     const val BOARD_GLANCE_DELAY_MS: Long = 400L
     const val SWAP_DELAY_BASE_MS: Long = 3_600L
+    const val HUMAN_SWAP_COOLDOWN_MS: Long = 2_500L
     const val LONG_WORD_EXTRA_PER_LETTER_MS: Long = 900L
     const val RECONSIDER_EXTRA_PER_PLANNED_TILE_MS: Long = 500L
     const val ENDGAME_RACK_PENALTY_CAP: Int = 20
@@ -520,23 +526,26 @@ object FreeForAllEngine {
         rng = rng
     )
 
-    /** Immediately swaps tiles for [seatIndex] while the bag has tiles. */
+    /** Immediately swaps tiles for [seatIndex] while the bag has tiles (subject to anti-spam cooldown). */
     fun applySwapForSeat(
         session: FreeForAllSession,
         seatIndex: Int,
         tileIds: List<Int>,
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        nowEpochMs: Long = System.currentTimeMillis()
     ): FreeForAllSession? {
         if (session.isFinished || tileIds.isEmpty()) return null
-        return commitSwap(session, seatIndex, tileIds, rng)
+        if (session.swapCooldownRemainingMs(seatIndex, nowEpochMs) > 0L) return null
+        return commitSwap(session, seatIndex, tileIds, rng, nowEpochMs)
     }
 
-    /** Immediately swaps tiles for the human player at any moment while the bag has tiles. */
+    /** Immediately swaps tiles for the human player at any moment while the bag has tiles (subject to cooldown). */
     fun applyHumanSwap(
         session: FreeForAllSession,
         tileIds: List<Int>,
-        rng: Random = Random.Default
-    ): FreeForAllSession? = applySwapForSeat(session, session.humanSeatIndex(), tileIds, rng)
+        rng: Random = Random.Default,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): FreeForAllSession? = applySwapForSeat(session, session.humanSeatIndex(), tileIds, rng, nowEpochMs)
 
     /**
      * Advances the real-time simulation by [deltaMs] milliseconds:
@@ -659,13 +668,15 @@ object FreeForAllEngine {
             }
         }
 
-        // Check global stalemate when tile bag is empty and every bot is stuck
+        // Check global stalemate when tile bag is empty and every bot is stuck (checking ALL human seats)
         if (!current.isFinished && current.tileBag.isEmpty() && current.botStates.values.all { it.phase == BotPhase.STUCK }) {
-            val humanSeat = current.humanSeatIndex()
-            val humanSynthetic = asSyntheticMatchState(current, humanSeat)
             val symbols = LanguageRegistry.resolveTileDistribution(current.ruleset).nonBlankSymbols
-            val humanCanPlay = AiPlayerEngine.hasAnyLegalPlay(humanSynthetic, humanSeat, lexicon, symbols, budgetMs = 250L)
-            if (!humanCanPlay) {
+            val humanSeats = current.seats.filter { it.kind == PlayerKind.HUMAN }
+            val anyHumanCanPlay = humanSeats.any { seat ->
+                val syn = asSyntheticMatchState(current, seat.seatIndex)
+                AiPlayerEngine.hasAnyLegalPlay(syn, seat.seatIndex, lexicon, symbols, budgetMs = 250L)
+            }
+            if (!anyHumanCanPlay) {
                 current = finalizeSession(current, "No legal moves remaining")
             }
         }
@@ -993,7 +1004,7 @@ object FreeForAllEngine {
 
         // Check if the player emptied their rack with an empty bag -> instant out-of-tiles finish!
         if (newRack.isEmpty() && bagMutable.isEmpty()) {
-            nextSession = finalizeSession(nextSession, "$actorName went out!")
+            nextSession = finalizeSession(nextSession, "$actorName went out!", wentOutSeatIndex = seatIndex)
             return TickResult(
                 session = nextSession,
                 newlyOccupiedCoords = finalNewCoords,
@@ -1083,7 +1094,8 @@ object FreeForAllEngine {
         session: FreeForAllSession,
         seatIndex: Int,
         tileIds: List<Int>,
-        rng: Random
+        rng: Random,
+        nowEpochMs: Long = System.currentTimeMillis()
     ): FreeForAllSession? {
         if (session.tileBag.isEmpty() || tileIds.isEmpty()) return null
         val rack = session.racks[seatIndex].orEmpty()
@@ -1106,7 +1118,7 @@ object FreeForAllEngine {
             action = TurnAction.TileSwap(toReturn.map { it.id }),
             formedWords = emptyList(),
             scoreDelta = 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = nowEpochMs
         )
         val events = (session.recentEvents + FreeForAllEvent(
             sequenceNumber = (session.recentEvents.lastOrNull()?.sequenceNumber ?: 0) + 1,
@@ -1121,17 +1133,28 @@ object FreeForAllEngine {
             tileBag = bagMutable.toList(),
             turnHistory = session.turnHistory + record,
             boardVersion = session.boardVersion + 1,
-            recentEvents = events
+            recentEvents = events,
+            seatLastSwapEpochMs = session.seatLastSwapEpochMs + (seatIndex to nowEpochMs)
         )
     }
 
-    private fun finalizeSession(session: FreeForAllSession, reason: String): FreeForAllSession {
+    private fun finalizeSession(
+        session: FreeForAllSession,
+        reason: String,
+        wentOutSeatIndex: Int? = null
+    ): FreeForAllSession {
         val penalties = session.seats.associate { s ->
             val pts = session.racks[s.seatIndex].orEmpty().sumOf { it.points }
             s.seatIndex to pts.coerceAtMost(ENDGAME_RACK_PENALTY_CAP)
         }
+        val goOutBonus = if (wentOutSeatIndex != null) {
+            penalties.filterKeys { it != wentOutSeatIndex }.values.sum().coerceAtMost(ENDGAME_RACK_PENALTY_CAP)
+        } else {
+            0
+        }
         val finalScores = session.scores.mapValues { (seatIdx, sc) ->
-            (sc - (penalties[seatIdx] ?: 0)).coerceAtLeast(0)
+            val delta = if (seatIdx == wentOutSeatIndex) goOutBonus else -(penalties[seatIdx] ?: 0)
+            (sc + delta).coerceAtLeast(0)
         }
         return session.copy(
             scores = finalScores,

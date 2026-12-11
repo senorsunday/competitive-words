@@ -270,13 +270,52 @@ object MessageTurnCodec {
                 }
             }
         }
+        if (r.shiftyIntervalTurns in 2..12) {
+            writeUInt32(25, r.shiftyIntervalTurns)
+        }
+        state.pendingBoardShift?.let { ps ->
+            writeMessage(26) {
+                writeUInt32(1, ps.axis.ordinal)
+                writeUInt32(2, ps.index)
+                writeUInt32(3, ps.direction.ordinal)
+                writeUInt32(4, ps.triggerAfterTurnNumber)
+                if (ps.kind != ShiftKind.LINE) writeUInt32(6, ps.kind.ordinal)
+                if (ps.isRing) {
+                    writeUInt32(7, ps.ringMinX)
+                    writeUInt32(8, ps.ringMinY)
+                    writeUInt32(9, ps.ringSize)
+                }
+            }
+        }
+        state.lastBoardShift?.let { ls ->
+            writeMessage(27) {
+                writeUInt32(1, ls.axis.ordinal)
+                writeUInt32(2, ls.index)
+                writeUInt32(3, ls.direction.ordinal)
+                writeUInt32(4, ls.executedAfterTurnNumber)
+                if (ls.movedTileCoords.isNotEmpty()) {
+                    writePackedUInt32(
+                        5,
+                        ls.movedTileCoords
+                            .sortedWith(compareBy<Coord> { it.y }.thenBy { it.x })
+                            .map { ((it.y and 0xFFFF) shl 16) or (it.x and 0xFFFF) }
+                    )
+                }
+                if (ls.kind != ShiftKind.LINE) writeUInt32(6, ls.kind.ordinal)
+                if (ls.isRing) {
+                    writeUInt32(7, ls.ringMinX)
+                    writeUInt32(8, ls.ringMinY)
+                    writeUInt32(9, ls.ringSize)
+                }
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray): DecodedTurn {
         val reader = ProtoWire.ProtoReader(bytes)
         var matchId = ""
         var rulesetId = Ruleset.CLASSIC_ID
-        var rulesetName = "Classic 15×15"
+        var rulesetName = "Standard 15×15"
         var width = 15
         var height = 15
         var topoBits = 0
@@ -300,10 +339,14 @@ object MessageTurnCodec {
         val bonusSquares = LinkedHashMap<Coord, BonusSquareType>()
         val placedTiles = LinkedHashMap<Coord, PlacedTile>()
         val turnHistory = ArrayList<TurnRecord>()
+        var shiftyIntervalTurns = 0
+        var pendingBoardShift: ScheduledBoardShift? = null
+        var lastBoardShift: ExecutedBoardShift? = null
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
         val biBonuses = BidirectionalWordBonus.entries
+        val shiftDirs = ShiftDirection.entries
 
         while (reader.hasRemaining()) {
             val tag = reader.readTag()
@@ -484,6 +527,72 @@ object MessageTurnCodec {
                         timestampEpochMs = System.currentTimeMillis()
                     )
                 }
+                25 -> {
+                    val v = reader.readUInt32()
+                    shiftyIntervalTurns = if (v in 2..12) v else 0
+                }
+                26 -> {
+                    val sub = reader.readSubMessage()
+                    var ax = Axis.HORIZONTAL
+                    var idx = 0
+                    var dir = ShiftDirection.RIGHT
+                    var trig = 3
+                    var kind = ShiftKind.LINE
+                    var rx = 0
+                    var ry = 0
+                    var rs = 0
+                    val shiftKinds = ShiftKind.entries
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        when (sub.fieldNumber(st)) {
+                            1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
+                            2 -> idx = sub.readUInt32()
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            4 -> trig = sub.readUInt32()
+                            6 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
+                            7 -> rx = sub.readUInt32()
+                            8 -> ry = sub.readUInt32()
+                            9 -> rs = sub.readUInt32()
+                            else -> sub.skipField(sub.wireType(st))
+                        }
+                    }
+                    pendingBoardShift = ScheduledBoardShift(ax, idx, dir, trig, kind, rx, ry, rs)
+                }
+                27 -> {
+                    val sub = reader.readSubMessage()
+                    var ax = Axis.HORIZONTAL
+                    var idx = 0
+                    var dir = ShiftDirection.RIGHT
+                    var execTurn = 0
+                    val moved = LinkedHashSet<Coord>()
+                    var kind = ShiftKind.LINE
+                    var rx = 0
+                    var ry = 0
+                    var rs = 0
+                    val shiftKinds = ShiftKind.entries
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        when (sub.fieldNumber(st)) {
+                            1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
+                            2 -> idx = sub.readUInt32()
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            4 -> execTurn = sub.readUInt32()
+                            5 -> {
+                                val packedList = ArrayList<Int>()
+                                sub.readPackedUInt32(packedList)
+                                for (packed in packedList) {
+                                    moved += Coord(packed and 0xFFFF, (packed ushr 16) and 0xFFFF)
+                                }
+                            }
+                            6 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
+                            7 -> rx = sub.readUInt32()
+                            8 -> ry = sub.readUInt32()
+                            9 -> rs = sub.readUInt32()
+                            else -> sub.skipField(sub.wireType(st))
+                        }
+                    }
+                    lastBoardShift = ExecutedBoardShift(ax, idx, dir, execTurn, moved, kind, rx, ry, rs)
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -500,7 +609,7 @@ object MessageTurnCodec {
         )
         val ruleset = Ruleset(
             id = rulesetId.ifBlank { Ruleset.CLASSIC_ID },
-            name = rulesetName.ifBlank { "Classic 15×15" },
+            name = rulesetName.ifBlank { "Standard 15×15" },
             boardWidth = width,
             boardHeight = height,
             topology = topology,
@@ -515,7 +624,11 @@ object MessageTurnCodec {
             doubleBidirectionalWords = (flags and FLAG_BIDIR_DOUBLE) != 0,
             triplePalindromeWords = (flags and FLAG_PALINDROME_TRIPLE) != 0,
             allowStealBlank = (flags and FLAG_STEAL_BLANK) != 0,
-            mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0
+            mysteryBonusSquares = (flags and FLAG_MYSTERY_BONUS) != 0,
+            shiftyIntervalTurns = shiftyIntervalTurns,
+            shiftyLineShiftsEnabled = (flags and FLAG_SHIFTY_NO_LINES) == 0,
+            shiftyRingRotationEnabled = (flags and FLAG_SHIFTY_RING) != 0,
+            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0
         )
         val board = Board(
             width = width,
@@ -542,7 +655,9 @@ object MessageTurnCodec {
             turnHistory = fixedHistory,
             status = status,
             endReason = endReason,
-            endCode = endCodeOrd.takeIf { it >= 0 }?.let { MatchEndCode.entries.getOrNull(it) }
+            endCode = endCodeOrd.takeIf { it >= 0 }?.let { MatchEndCode.entries.getOrNull(it) },
+            pendingBoardShift = pendingBoardShift,
+            lastBoardShift = lastBoardShift
         )
         return DecodedTurn(state = state, remainingBagTiles = remainingBag)
     }
@@ -676,7 +791,7 @@ object MessageTurnCodec {
 
         val matchId = unesc(lines[1]).ifBlank { "sms-${System.currentTimeMillis()}" }
         val rulesetId = unesc(lines[2]).ifBlank { Ruleset.CLASSIC_ID }
-        val rulesetName = unesc(lines[3]).ifBlank { "Classic 15×15" }
+        val rulesetName = unesc(lines[3]).ifBlank { "Standard 15×15" }
 
         val nums = lines[4].split(",").map { it.toInt() }
         require(nums.size >= 14) { "Invalid turn header" }
@@ -918,6 +1033,9 @@ object MessageTurnCodec {
     private const val FLAG_PALINDROME_TRIPLE = 1 shl 4
     private const val FLAG_STEAL_BLANK = 1 shl 5
     private const val FLAG_MYSTERY_BONUS = 1 shl 6
+    private const val FLAG_SHIFTY_NO_LINES = 1 shl 7
+    private const val FLAG_SHIFTY_RING = 1 shl 8
+    private const val FLAG_SHIFTY_RING_CENTER = 1 shl 9
 
     private fun buildFlags(r: Ruleset): Int {
         var f = 0
@@ -928,6 +1046,9 @@ object MessageTurnCodec {
         if (r.triplePalindromeWords) f = f or FLAG_PALINDROME_TRIPLE
         if (r.allowStealBlank) f = f or FLAG_STEAL_BLANK
         if (r.mysteryBonusSquares) f = f or FLAG_MYSTERY_BONUS
+        if (!r.shiftyLineShiftsEnabled) f = f or FLAG_SHIFTY_NO_LINES
+        if (r.shiftyRingRotationEnabled) f = f or FLAG_SHIFTY_RING
+        if (r.shiftyRingCenterOnly) f = f or FLAG_SHIFTY_RING_CENTER
         return f
     }
 

@@ -125,6 +125,34 @@ internal class GrowingBoardCoordinator(
         return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
     }
 
+    /** Starts a multiplayer Growing Board session using explicit [PlayerSeat] identities (Cloud, Web Host, P2P, SMS, UHF, Hard Same-Room). */
+    fun startMultiplayerSession(
+        mode: GrowingBoardMode,
+        baseRuleset: Ruleset,
+        seats: List<PlayerSeat>,
+        showAllRacks: Boolean = false,
+        hardModeDecay: Boolean = false,
+        sessionId: String = "gb-${UUID.randomUUID().toString().take(8)}"
+    ): StepOutcome {
+        val lex = ensureLexicon(baseRuleset)
+        val normalizedSeats = seats.take(4).mapIndexed { idx, s -> s.copy(seatIndex = idx) }
+        val resolvedMode = when {
+            normalizedSeats.size <= 1 -> GrowingBoardMode.SOLO
+            mode == GrowingBoardMode.SOLO -> GrowingBoardMode.COMPETITIVE
+            else -> mode
+        }
+        val session = GrowingBoardEngine.startSession(
+            sessionId = sessionId,
+            mode = resolvedMode,
+            baseRuleset = baseRuleset,
+            seats = normalizedSeats,
+            showAllRacks = showAllRacks && resolvedMode == GrowingBoardMode.COOPERATIVE,
+            hardModeDecay = hardModeDecay,
+            lexicon = lex
+        )
+        return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+    }
+
     data class DraftUpdate(
         val drafts: List<DraftPlacement>,
         val blankExchanges: List<BlankExchange>,
@@ -137,11 +165,12 @@ internal class GrowingBoardCoordinator(
         currentBlankExchanges: List<BlankExchange> = emptyList(),
         coord: Coord,
         tile: Tile,
-        blankSymbol: String?
+        blankSymbol: String?,
+        seatIndex: Int = session.activeSeatIndex
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord || it.tile.id == tile.id } +
             DraftPlacement(coord, tile, blankSymbol)
-        val preview = evaluatePreview(session, next, currentBlankExchanges)
+        val preview = evaluatePreview(session, next, currentBlankExchanges, seatIndex)
         return next to preview
     }
 
@@ -149,10 +178,11 @@ internal class GrowingBoardCoordinator(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange> = emptyList(),
-        coord: Coord
+        coord: Coord,
+        seatIndex: Int = session.activeSeatIndex
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord }
-        val preview = evaluatePreview(session, next, currentBlankExchanges)
+        val preview = evaluatePreview(session, next, currentBlankExchanges, seatIndex)
         return next to preview
     }
 
@@ -160,12 +190,13 @@ internal class GrowingBoardCoordinator(
     fun undoLastDraft(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
-        currentBlankExchanges: List<BlankExchange> = emptyList()
+        currentBlankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.activeSeatIndex
     ): Triple<List<DraftPlacement>, MatchEngine.MovePreviewResult?, Coord?> {
         if (currentDrafts.isEmpty()) return Triple(emptyList(), null, null)
         val removed = currentDrafts.last()
         val next = currentDrafts.dropLast(1)
-        val preview = evaluatePreview(session, next, currentBlankExchanges)
+        val preview = evaluatePreview(session, next, currentBlankExchanges, seatIndex)
         return Triple(next, preview, removed.coord)
     }
 
@@ -173,7 +204,8 @@ internal class GrowingBoardCoordinator(
     fun tickDecaySecond(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
-        currentBlankExchanges: List<BlankExchange> = emptyList()
+        currentBlankExchanges: List<BlankExchange> = emptyList(),
+        persistLocally: Boolean = true
     ): Pair<StepOutcome, DraftUpdate> {
         if (!session.hardModeDecay || session.isFinished) {
             return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
@@ -220,41 +252,45 @@ internal class GrowingBoardCoordinator(
             null
         }
         val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
-        val outcome = finalizeIfNeeded(next, persistEveryTick = (didDecay || activeSec % 5 == 0))
+        val outcome = finalizeIfNeeded(next, persistEveryTick = persistLocally && (didDecay || activeSec % 5 == 0))
         return outcome to DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
     }
 
     fun submitHumanPlay(
         session: GrowingBoardSession,
         drafts: List<DraftPlacement>,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.activeSeatIndex,
+        persistLocally: Boolean = true
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         val result = GrowingBoardEngine.applyPlay(
             session = session,
-            seatIndex = session.activeSeatIndex,
+            seatIndex = seatIndex,
             placements = placements,
             lexicon = lex,
             blankExchanges = blankExchanges
         ) ?: return null
-        return finalizeIfNeeded(result.first)
+        return finalizeIfNeeded(result.first, persistEveryTick = persistLocally)
     }
 
     fun submitHumanSwap(
         session: GrowingBoardSession,
-        tileIds: List<Int>
+        tileIds: List<Int>,
+        seatIndex: Int = session.activeSeatIndex,
+        persistLocally: Boolean = true
     ): StepOutcome? {
         if (session.isFinished || tileIds.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val result = GrowingBoardEngine.applySwap(
             session = session,
-            seatIndex = session.activeSeatIndex,
+            seatIndex = seatIndex,
             tileIds = tileIds,
             lexicon = lex
         ) ?: return null
-        return finalizeIfNeeded(result.first)
+        return finalizeIfNeeded(result.first, persistEveryTick = persistLocally)
     }
 
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
@@ -362,11 +398,12 @@ internal class GrowingBoardCoordinator(
     fun evaluatePreview(
         session: GrowingBoardSession,
         drafts: List<DraftPlacement>,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.activeSeatIndex
     ): MatchEngine.MovePreviewResult? {
         if (drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        return GrowingBoardEngine.previewPlay(session, session.activeSeatIndex, placements, lex, blankExchanges)
+        return GrowingBoardEngine.previewPlay(session, seatIndex, placements, lex, blankExchanges)
     }
 }

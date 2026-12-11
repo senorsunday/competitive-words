@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -239,7 +240,8 @@ internal fun SeatScoreCard(
     seat: PlayerSeat,
     highContrast: Boolean,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val isActive = seat.seatIndex == match.activeSeatIndex && match.status == MatchStatus.IN_PROGRESS
     val score = match.scores[seat.seatIndex] ?: 0
@@ -252,7 +254,17 @@ internal fun SeatScoreCard(
     }
 
     OutlinedCard(
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = desc },
+        modifier = modifier
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .testTag("match_score_card_${seat.seatIndex}")
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .semantics(mergeDescendants = true) { contentDescription = desc },
         shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
         border = BorderStroke(
             width = if (isActive) (if (highContrast) 3.dp else 2.dp) else 1.dp,
@@ -420,7 +432,13 @@ internal fun InteractiveBoardCanvas(
     decayPulse: Float = 0f,
     itemDropCoords: Set<Coord> = emptySet(),
     cagedCoords: Set<Coord> = emptySet(),
+    itemTargetHighlightCoords: Set<Coord> = emptySet(),
     emphasizeLastMove: Boolean = false,
+    pendingBoardShift: ScheduledBoardShift? = null,
+    turnsUntilShift: Int? = null,
+    lastBoardShift: ExecutedBoardShift? = null,
+    justShiftedThisTurn: Boolean = false,
+    previewingShift: Boolean = false,
     onTransform: (zoom: Float, panDelta: Offset) -> Unit,
     onTapSquare: (Coord) -> Unit,
     onDoubleTapSquare: ((Coord) -> Unit)? = null
@@ -530,6 +548,17 @@ internal fun InteractiveBoardCanvas(
 
         var selectedSquareRect: Pair<Offset, Boolean>? = null // topLeft + isBonus
         var dragHoverRect: Offset? = null
+        val shiftImminent = turnsUntilShift == 1
+        val shiftAccentColor = when {
+            previewingShift -> Color(0xFF7C4DFF)
+            shiftImminent -> Color(0xFFFF6D00)
+            else -> Color(0xFF00ACC1)
+        }
+        val movedShiftCoords = if (justShiftedThisTurn && !previewingShift) {
+            lastBoardShift?.movedTileCoords.orEmpty()
+        } else {
+            emptySet()
+        }
 
         // Pass 1: Board squares, Start Zone, Bonus labels, and Tiles
         for (vy in minDrawRow..maxDrawRow) {
@@ -593,6 +622,35 @@ internal fun InteractiveBoardCanvas(
                         drawLine(hatchColor, Offset(left + cell * 0.18f, top + cell * 0.45f), Offset(left + cell * 0.45f, top + cell * 0.18f), hatchW)
                         drawLine(hatchColor, Offset(left + cell * 0.55f, top + cell * 0.82f), Offset(left + cell * 0.82f, top + cell * 0.55f), hatchW)
                     }
+                }
+
+                // Shifty Mode telegraphed lane or ring wash (non-blocked squares affected by upcoming shift)
+                val isOnPendingShiftLine = !isGhost &&
+                    pendingBoardShift != null &&
+                    bonus != BonusSquareType.BLOCKED &&
+                    if (pendingBoardShift.isRing) {
+                        val rx = coord.x - pendingBoardShift.ringMinX
+                        val ry = coord.y - pendingBoardShift.ringMinY
+                        val sz = pendingBoardShift.ringSize
+                        rx in 0 until sz && ry in 0 until sz &&
+                            (rx == 0 || rx == sz - 1 || ry == 0 || ry == sz - 1)
+                    } else {
+                        when (pendingBoardShift.axis) {
+                            Axis.HORIZONTAL -> coord.y == pendingBoardShift.index
+                            Axis.VERTICAL -> coord.x == pendingBoardShift.index
+                        }
+                    }
+                if (isOnPendingShiftLine) {
+                    val washAlpha = when {
+                        previewingShift -> 0.16f
+                        shiftImminent -> if (highContrast) 0.26f else 0.19f
+                        else -> if (highContrast) 0.18f else 0.12f
+                    }
+                    drawRect(
+                        color = shiftAccentColor.copy(alpha = washAlpha),
+                        topLeft = Offset(left + 0.5f, top + 0.5f),
+                        size = Size(cell - 1f, cell - 1f)
+                    )
                 }
 
                 // Endangered outer ring base tint & crumbling cracks (Hard Mode Decay)
@@ -1025,6 +1083,79 @@ internal fun InteractiveBoardCanvas(
                     }
                 }
 
+                // Shifty Mode directional chevron hint on empty telegraphed cells + imminent tile slide pill + post-shift trail
+                if (isOnPendingShiftLine && pendingBoardShift != null && !previewingShift) {
+                    val arrow = pendingBoardShift.direction.arrowGlyph
+                    if (symbol == null && cell >= 18f) {
+                        val arrowColor = if (shiftImminent) {
+                            if (isDark) android.graphics.Color.argb(185, 255, 183, 77) else android.graphics.Color.argb(175, 230, 81, 0)
+                        } else {
+                            if (isDark) android.graphics.Color.argb(150, 77, 208, 225) else android.graphics.Color.argb(145, 0, 131, 143)
+                        }
+                        textPaint.color = arrowColor
+                        textPaint.isFakeBoldText = true
+                        if (bonus != BonusSquareType.NONE || isStart) {
+                            textPaint.textSize = cell * 0.28f
+                            drawContext.canvas.nativeCanvas.drawText(
+                                arrow,
+                                left + cell * 0.80f,
+                                top + cell * 0.30f,
+                                textPaint
+                            )
+                        } else {
+                            textPaint.textSize = cell * 0.38f
+                            drawContext.canvas.nativeCanvas.drawText(
+                                arrow,
+                                left + cell * 0.50f,
+                                top + cell * 0.62f,
+                                textPaint
+                            )
+                        }
+                    } else if (symbol != null && shiftImminent && cell >= 20f) {
+                        val badgeSize = cell * 0.32f
+                        val badgeLeft = left + maxOf(1.5f, cell * 0.04f) + 1f
+                        val badgeTop = top + cell - maxOf(1.5f, cell * 0.04f) - badgeSize - 1f
+                        drawRect(
+                            color = Color(0xFFE65100),
+                            topLeft = Offset(badgeLeft, badgeTop),
+                            size = Size(badgeSize, badgeSize)
+                        )
+                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.textSize = badgeSize * 0.78f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(
+                            arrow,
+                            badgeLeft + badgeSize / 2f,
+                            badgeTop + badgeSize * 0.78f,
+                            textPaint
+                        )
+                    }
+                }
+                if (!isGhost && symbol != null && coord in movedShiftCoords) {
+                    drawRect(
+                        color = Color(0xFF00BFA5).copy(alpha = 0.92f),
+                        topLeft = Offset(left + 1.5f, top + 1.5f),
+                        size = Size(cell - 3f, cell - 3f),
+                        style = Stroke(width = maxOf(2.4f, cell * 0.072f))
+                    )
+                }
+
+                // Active Item Mode board-targeting highlight (Hotspot Seeds & Cage Breaker)
+                if (!isGhost && coord in itemTargetHighlightCoords) {
+                    val targetAccent = if (highContrast) Color(0xFF00E676) else Color(0xFF00C853)
+                    drawRect(
+                        color = targetAccent.copy(alpha = 0.24f),
+                        topLeft = Offset(left + 1.5f, top + 1.5f),
+                        size = Size(cell - 3f, cell - 3f)
+                    )
+                    drawRect(
+                        color = targetAccent.copy(alpha = 0.92f),
+                        topLeft = Offset(left + 2f, top + 2f),
+                        size = Size(cell - 4f, cell - 4f),
+                        style = Stroke(width = maxOf(2.2f, cell * 0.068f))
+                    )
+                }
+
                 if (!isGhost && selectedCursor == coord) {
                     selectedSquareRect = Offset(left, top) to (bonus != BonusSquareType.NONE || symbol != null)
                 }
@@ -1034,12 +1165,147 @@ internal fun InteractiveBoardCanvas(
             }
         }
 
-        // Pass 2: Dashed wrap seam boundary lines
+        // Pass 2: Dashed wrap seam boundary lines & Shifty Mode telegraph rail
         val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
         val boardLeft = originX + ghostMarginX * cell
         val boardTop = originY + ghostMarginY * cell
         val boardW = board.width * cell
         val boardH = board.height * cell
+        if (pendingBoardShift != null) {
+            val railStroke = if (shiftImminent) maxOf(3.0f, cell * 0.085f) else maxOf(2.2f, cell * 0.06f)
+            val railDash = PathEffect.dashPathEffect(
+                floatArrayOf(maxOf(8f, cell * 0.22f), maxOf(5f, cell * 0.12f)),
+                0f
+            )
+            if (pendingBoardShift.isRing) {
+                val rLeft = boardLeft + pendingBoardShift.ringMinX * cell
+                val rTop = boardTop + pendingBoardShift.ringMinY * cell
+                val rSpan = pendingBoardShift.ringSize * cell
+                drawRect(
+                    color = shiftAccentColor.copy(alpha = if (shiftImminent) 0.96f else 0.82f),
+                    topLeft = Offset(rLeft + 1f, rTop + 1f),
+                    size = Size(rSpan - 2f, rSpan - 2f),
+                    style = Stroke(width = railStroke, pathEffect = railDash)
+                )
+                if (pendingBoardShift.ringSize >= 3) {
+                    val innerLeft = rLeft + cell
+                    val innerTop = rTop + cell
+                    val innerSpan = (pendingBoardShift.ringSize - 2) * cell
+                    drawRect(
+                        color = shiftAccentColor.copy(alpha = if (shiftImminent) 0.78f else 0.60f),
+                        topLeft = Offset(innerLeft + 1f, innerTop + 1f),
+                        size = Size(innerSpan - 2f, innerSpan - 2f),
+                        style = Stroke(width = railStroke * 0.85f, pathEffect = railDash)
+                    )
+                }
+                if (cell >= 14f) {
+                    val capRadius = (cell * 0.32f).coerceIn(7f, 17f)
+                    val inset = capRadius * 0.9f
+                    val capCenters = if (pendingBoardShift.ringSize == 2) {
+                        listOf(
+                            Offset(rLeft + inset, rTop + inset),
+                            Offset(rLeft + rSpan - inset, rTop + rSpan - inset)
+                        )
+                    } else {
+                        listOf(
+                            Offset(rLeft + inset, rTop + inset),
+                            Offset(rLeft + rSpan - inset, rTop + inset),
+                            Offset(rLeft + rSpan - inset, rTop + rSpan - inset),
+                            Offset(rLeft + inset, rTop + rSpan - inset)
+                        )
+                    }
+                    for (center in capCenters) {
+                        drawCircle(
+                            color = shiftAccentColor,
+                            radius = capRadius,
+                            center = center
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.92f),
+                            radius = capRadius,
+                            center = center,
+                            style = Stroke(width = maxOf(1.5f, capRadius * 0.14f))
+                        )
+                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.textSize = capRadius * 1.32f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(
+                            pendingBoardShift.direction.arrowGlyph,
+                            center.x,
+                            center.y + capRadius * 0.45f,
+                            textPaint
+                        )
+                    }
+                }
+            } else {
+                val laneLeft: Float
+                val laneTop: Float
+                val laneW: Float
+                val laneH: Float
+                if (pendingBoardShift.axis == Axis.HORIZONTAL) {
+                    laneLeft = boardLeft
+                    laneTop = boardTop + pendingBoardShift.index * cell
+                    laneW = boardW
+                    laneH = cell
+                } else {
+                    laneLeft = boardLeft + pendingBoardShift.index * cell
+                    laneTop = boardTop
+                    laneW = cell
+                    laneH = boardH
+                }
+                drawRect(
+                    color = shiftAccentColor.copy(alpha = if (shiftImminent) 0.95f else 0.78f),
+                    topLeft = Offset(laneLeft + 1f, laneTop + 1f),
+                    size = Size(laneW - 2f, laneH - 2f),
+                    style = Stroke(width = railStroke, pathEffect = railDash)
+                )
+                // Bold end-cap directional arrow badges at both ends of the telegraphed lane
+                if (cell >= 14f) {
+                    val capRadius = (cell * 0.34f).coerceIn(7f, 18f)
+                    val capCenters = if (pendingBoardShift.axis == Axis.HORIZONTAL) {
+                        listOf(
+                            Offset(laneLeft + capRadius * 0.95f, laneTop + cell / 2f),
+                            Offset(laneLeft + laneW - capRadius * 0.95f, laneTop + cell / 2f)
+                        )
+                    } else {
+                        listOf(
+                            Offset(laneLeft + cell / 2f, laneTop + capRadius * 0.95f),
+                            Offset(laneLeft + cell / 2f, laneTop + laneH - capRadius * 0.95f)
+                        )
+                    }
+                    for (center in capCenters) {
+                        drawCircle(
+                            color = shiftAccentColor,
+                            radius = capRadius,
+                            center = center
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.92f),
+                            radius = capRadius,
+                            center = center,
+                            style = Stroke(width = maxOf(1.5f, capRadius * 0.14f))
+                        )
+                        textPaint.color = android.graphics.Color.WHITE
+                        textPaint.textSize = capRadius * 1.32f
+                        textPaint.isFakeBoldText = true
+                        drawContext.canvas.nativeCanvas.drawText(
+                            pendingBoardShift.direction.arrowGlyph,
+                            center.x,
+                            center.y + capRadius * 0.45f,
+                            textPaint
+                        )
+                    }
+                }
+            }
+        }
+        if (previewingShift) {
+            drawRect(
+                color = Color(0xFF7C4DFF).copy(alpha = 0.90f),
+                topLeft = Offset(boardLeft, boardTop),
+                size = Size(boardW, boardH),
+                style = Stroke(width = maxOf(3.5f, cell * 0.09f), pathEffect = dash)
+            )
+        }
         if (board.topology.wrapHorizontal) {
             drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft, boardTop), Offset(boardLeft, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)
             drawLine(BoardPalette.WrapSeamLine, Offset(boardLeft + boardW, boardTop), Offset(boardLeft + boardW, boardTop + boardH), maxOf(3.5f, cell * 0.08f), pathEffect = dash)

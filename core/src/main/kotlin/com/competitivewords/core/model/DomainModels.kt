@@ -14,6 +14,46 @@ data class Coord(val x: Int, val y: Int) : Comparable<Coord> {
 
 enum class Axis { HORIZONTAL, VERTICAL }
 
+enum class ShiftKind { LINE, RING }
+
+enum class ShiftDirection(val axis: Axis, val delta: Int, val arrowGlyph: String) {
+    LEFT(Axis.HORIZONTAL, -1, "←"),
+    RIGHT(Axis.HORIZONTAL, 1, "→"),
+    UP(Axis.VERTICAL, -1, "↑"),
+    DOWN(Axis.VERTICAL, 1, "↓"),
+    CLOCKWISE(Axis.HORIZONTAL, 1, "↻"),
+    COUNTER_CLOCKWISE(Axis.HORIZONTAL, -1, "↺");
+
+    val isRingDirection: Boolean get() = this == CLOCKWISE || this == COUNTER_CLOCKWISE
+}
+
+data class ScheduledBoardShift(
+    val axis: Axis,
+    val index: Int,
+    val direction: ShiftDirection,
+    val triggerAfterTurnNumber: Int,
+    val kind: ShiftKind = ShiftKind.LINE,
+    val ringMinX: Int = 0,
+    val ringMinY: Int = 0,
+    val ringSize: Int = 0
+) {
+    val isRing: Boolean get() = kind == ShiftKind.RING && ringSize >= 2
+}
+
+data class ExecutedBoardShift(
+    val axis: Axis,
+    val index: Int,
+    val direction: ShiftDirection,
+    val executedAfterTurnNumber: Int,
+    val movedTileCoords: Set<Coord> = emptySet(),
+    val kind: ShiftKind = ShiftKind.LINE,
+    val ringMinX: Int = 0,
+    val ringMinY: Int = 0,
+    val ringSize: Int = 0
+) {
+    val isRing: Boolean get() = kind == ShiftKind.RING && ringSize >= 2
+}
+
 data class BoardTopology(
     val wrapHorizontal: Boolean = false,
     val wrapVertical: Boolean = false
@@ -290,9 +330,16 @@ data class Ruleset(
     val triplePalindromeWords: Boolean = false,
     val allowStealBlank: Boolean = false,
     val mysteryBonusSquares: Boolean = false,
-    val handicapBlankDeficit: Int = 0 // e.g. 50 => +1 extra blank tile when >=50 pts behind every other active player (No Elo)
+    val handicapBlankDeficit: Int = 0, // e.g. 50 => +1 extra blank tile when >=50 pts behind every other active player (No Elo)
+    val shiftyIntervalTurns: Int = 0, // 0 = off; 2..12 = shift every X turns
+    val shiftyLineShiftsEnabled: Boolean = true, // Row/column cyclic shifts (independent of ring rotation)
+    val shiftyRingRotationEnabled: Boolean = false, // 90° square ring rotations (2x2 up to board border)
+    val shiftyRingCenterOnly: Boolean = false // true = centered on board center only; false = fully random
 ) {
     val isBuiltIn: Boolean get() = id == CLASSIC_ID
+    val isShiftyMode: Boolean get() = shiftyIntervalTurns > 0
+    val effectiveShiftyLineShifts: Boolean get() = shiftyLineShiftsEnabled || !shiftyRingRotationEnabled
+    val effectiveShiftyRingRotation: Boolean get() = shiftyRingRotationEnabled
     val hasOppositeDirections: Boolean get() = allowReverseHorizontal || allowReverseVertical
     fun hasOppositeDirectionsOn(axis: Axis): Boolean =
         if (axis == Axis.HORIZONTAL) allowReverseHorizontal else allowReverseVertical
@@ -308,6 +355,9 @@ data class Ruleset(
         require(fullRackBonus >= 0) { "Full-Rack Bonus must be non-negative" }
         require(minBagSizeForSwap >= 1) { "Minimum bag size for Tile Swap must be >= 1" }
         require(languageCodes.isNotEmpty()) { "At least one language must be selected" }
+        require(shiftyIntervalTurns == 0 || shiftyIntervalTurns in 2..12) {
+            "Shifty interval must be 0 (off) or in 2..12, got $shiftyIntervalTurns"
+        }
         if (targetTileBagSize != null) {
             require(targetTileBagSize in 12..10_000) { "Target Tile Bag size must be in 12..10000" }
         }
@@ -327,7 +377,7 @@ data class Ruleset(
             languageCodes: List<String>
         ): String {
             val bonusLabel = when (bonusKind) {
-                BonusLayoutKind.SCALED_CLASSIC -> "Classic"
+                BonusLayoutKind.SCALED_CLASSIC -> "Standard"
                 BonusLayoutKind.REPEATING_GEOMETRIC -> "Geometric"
                 BonusLayoutKind.SYMMETRIC_RANDOM -> "Sym-Random"
                 BonusLayoutKind.FULLY_RANDOM -> "Random"
@@ -349,7 +399,7 @@ data class Ruleset(
 
         fun classic(lexiconRefs: List<LexiconRef> = emptyList()): Ruleset = Ruleset(
             id = CLASSIC_ID,
-            name = "Classic 15×15",
+            name = "Standard 15×15",
             boardWidth = 15,
             boardHeight = 15,
             lexiconRefs = lexiconRefs
@@ -545,7 +595,9 @@ data class MatchState(
     val eloFreezeReason: String? = null,
     val pendingSeatChangeProposal: SeatChangeProposal? = null,
     val handicapLastTriggeredTurnBySeat: Map<Int, Int> = emptyMap(),
-    val nextHandicapTileId: Int = 100_000
+    val nextHandicapTileId: Int = 100_000,
+    val pendingBoardShift: ScheduledBoardShift? = null,
+    val lastBoardShift: ExecutedBoardShift? = null
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 }

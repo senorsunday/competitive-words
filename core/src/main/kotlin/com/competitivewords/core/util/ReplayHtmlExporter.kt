@@ -28,6 +28,8 @@ object ReplayHtmlExporter {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <title>$safeTitle</title>
 <style>
 :root{--bg:#f4f1ea;--surface:#ffffff;--surface2:#eae5db;--text:#1c1b18;--muted:#5c584f;--border:#d4cec2;--accent:#1e6b52;--tile:#f7e4b6;--tile-border:#c9a66b;--tile-text:#231b0e;--tile-hi:#ffe082;--tile-hi-ring:#e65100;--b2l:#b3e5fc;--b3l:#29b6f6;--b2w:#ffcdd2;--b3w:#e53935;--bblk:#424242;}
@@ -345,7 +347,8 @@ render();
                 '>' -> append("&gt;")
                 '"' -> append("&quot;")
                 '\'' -> append("&#39;")
-                else -> append(ch)
+                '\u2028', '\u2029' -> append(' ')
+                else -> if (!ch.isISOControl()) append(ch)
             }
         }
     }
@@ -363,6 +366,8 @@ render();
                 '<' -> append("\\u003C")
                 '>' -> append("\\u003E")
                 '&' -> append("\\u0026")
+                '\u2028' -> append("\\u2028")
+                '\u2029' -> append("\\u2029")
                 else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
             }
         }

@@ -28,7 +28,8 @@ object RulesetPresets {
         FOUR_WAY_WORDS("preset-four-way-15x15"),
         MIRROR_PALINDROMES("preset-mirror-palindromes-15x15"),
         CROSSWORD_ISLANDS("preset-crossword-islands-15x15"),
-        MYSTERY_BONUSES("preset-mystery-bonuses-15x15")
+        MYSTERY_BONUSES("preset-mystery-bonuses-15x15"),
+        SHIFTY_BOARD("preset-shifty-board-11x11")
     }
 
     data class PresetDescriptor(
@@ -122,7 +123,7 @@ object RulesetPresets {
                 id = PresetId.TOURNAMENT,
                 ruleset = Ruleset(
                     id = PresetId.TOURNAMENT.rulesetId,
-                    name = "Tournament Classic",
+                    name = "Tournament Standard",
                     boardWidth = 15,
                     boardHeight = 15,
                     topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
@@ -233,6 +234,23 @@ object RulesetPresets {
                     languageCodes = listOf("en"),
                     lexiconRefs = enLex,
                     mysteryBonusSquares = true
+                )
+            ),
+            PresetDescriptor(
+                id = PresetId.SHIFTY_BOARD,
+                ruleset = Ruleset(
+                    id = PresetId.SHIFTY_BOARD.rulesetId,
+                    name = "Shifty Mode 11×11",
+                    boardWidth = 11,
+                    boardHeight = 11,
+                    topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+                    bonusLayout = BonusLayoutSpec(BonusLayoutKind.SCALED_CLASSIC, seed = 8811L),
+                    rackSize = 7,
+                    fullRackBonus = 45,
+                    minBagSizeForSwap = 5,
+                    languageCodes = listOf("en"),
+                    lexiconRefs = enLex,
+                    shiftyIntervalTurns = ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
                 )
             )
         )

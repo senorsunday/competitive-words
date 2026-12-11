@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android Auto Backup rules (API 23–30).
-  Excludes private Ed25519 signing keys, TURN credentials, transient match caches,
-  and downloaded lexicon packs so only safe user preferences and custom rulesets back up.
+  Allow-lists only competitive_words/ (so cw_secrets/, lexicons/, and sharedpref are excluded
+  automatically) and further excludes private keys, TURN credentials, and transient match caches.
 -->
 <full-backup-content>
     <include domain="file" path="competitive_words/" />
@@ -10,7 +10,4 @@
     <exclude domain="file" path="competitive_words/network_settings.json" />
     <exclude domain="file" path="competitive_words/active_matches/" />
     <exclude domain="file" path="competitive_words/growing_board_slots/" />
-    <exclude domain="file" path="cw_secrets/" />
-    <exclude domain="file" path="lexicons/" />
-    <exclude domain="sharedpref" path="." />
 </full-backup-content>

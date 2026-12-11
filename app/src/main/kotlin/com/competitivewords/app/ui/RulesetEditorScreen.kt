@@ -62,6 +62,10 @@ fun RulesetEditorScreen(
     var allowStealBlank by remember(initial.id) { mutableStateOf(initial.allowStealBlank) }
     var mysteryBonusSquares by remember(initial.id) { mutableStateOf(initial.mysteryBonusSquares) }
     var handicapBlankEnabled by remember(initial.id) { mutableStateOf(initial.handicapBlankDeficit > 0) }
+    var shiftyIntervalTurns by remember(initial.id) { mutableIntStateOf(initial.shiftyIntervalTurns) }
+    var shiftyLineShiftsEnabled by remember(initial.id) { mutableStateOf(initial.shiftyLineShiftsEnabled) }
+    var shiftyRingRotationEnabled by remember(initial.id) { mutableStateOf(initial.shiftyRingRotationEnabled) }
+    var shiftyRingCenterOnly by remember(initial.id) { mutableStateOf(initial.shiftyRingCenterOnly) }
     val hasOppositeDirs = allowReverseH || allowReverseV
     var bonusKind by remember(initial.id) { mutableStateOf(initial.bonusLayout.kind) }
     var geoPattern by remember(initial.id) { mutableStateOf(initial.bonusLayout.geometricPattern) }
@@ -136,6 +140,10 @@ fun RulesetEditorScreen(
         allowStealBlank = imported.allowStealBlank
         mysteryBonusSquares = imported.mysteryBonusSquares
         handicapBlankEnabled = imported.handicapBlankDeficit > 0
+        shiftyIntervalTurns = imported.shiftyIntervalTurns
+        shiftyLineShiftsEnabled = imported.shiftyLineShiftsEnabled
+        shiftyRingRotationEnabled = imported.shiftyRingRotationEnabled
+        shiftyRingCenterOnly = imported.shiftyRingCenterOnly
         bonusKind = imported.bonusLayout.kind
         geoPattern = imported.bonusLayout.geometricPattern
         bonusDensity = imported.bonusLayout.density
@@ -208,7 +216,11 @@ fun RulesetEditorScreen(
             triplePalindromeWords = hasOppositeDirs && triplePalindrome,
             allowStealBlank = allowStealBlank,
             mysteryBonusSquares = mysteryBonusSquares,
-            handicapBlankDeficit = if (handicapBlankEnabled) 50 else 0
+            handicapBlankDeficit = if (handicapBlankEnabled) 50 else 0,
+            shiftyIntervalTurns = shiftyIntervalTurns,
+            shiftyLineShiftsEnabled = shiftyLineShiftsEnabled,
+            shiftyRingRotationEnabled = shiftyRingRotationEnabled,
+            shiftyRingCenterOnly = shiftyRingCenterOnly
         )
     }
 
@@ -663,6 +675,74 @@ fun RulesetEditorScreen(
                             onCheckedChange = { handicapBlankEnabled = it },
                             modifier = Modifier.testTag("ruleset_handicap_blank_switch")
                         )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = tr(R.string.ruleset_shifty_title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = tr(R.string.ruleset_shifty_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = shiftyIntervalTurns > 0,
+                                onCheckedChange = { enabled ->
+                                    shiftyIntervalTurns = if (enabled) {
+                                        com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
+                                    } else {
+                                        0
+                                    }
+                                },
+                                modifier = Modifier.testTag("ruleset_shifty_switch")
+                            )
+                        }
+                        if (shiftyIntervalTurns > 0) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
+                                    FilterChip(
+                                        selected = shiftyIntervalTurns == interval,
+                                        onClick = { shiftyIntervalTurns = interval },
+                                        label = { Text(tr(R.string.shifty_interval_chip, interval)) },
+                                        modifier = Modifier.testTag("ruleset_shifty_interval_$interval")
+                                    )
+                                }
+                            }
+                            ShiftyShiftOptionsPanel(
+                                lineShiftsEnabled = shiftyLineShiftsEnabled,
+                                ringRotationEnabled = shiftyRingRotationEnabled,
+                                ringCenterOnly = shiftyRingCenterOnly,
+                                tagPrefix = "ruleset_shifty",
+                                onChange = { lines, rings, centerOnly ->
+                                    shiftyLineShiftsEnabled = lines
+                                    shiftyRingRotationEnabled = rings
+                                    shiftyRingCenterOnly = centerOnly
+                                }
+                            )
+                        }
                     }
                 }
             }

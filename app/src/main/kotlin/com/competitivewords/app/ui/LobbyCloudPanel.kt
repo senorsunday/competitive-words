@@ -29,6 +29,8 @@ internal fun FirebaseOnlineRoomPanel(
     onCopyCode: (String) -> Unit,
     onShareCode: (String) -> Unit,
     onResumeCloudMatch: () -> Unit,
+    onResumeItemModeMatch: () -> Unit = onResumeCloudMatch,
+    onResumeGrowingBoardMatch: () -> Unit = onResumeCloudMatch,
     onRequestSignIn: () -> Unit
 ) {
     val activeRoom = uiState.activeFirebaseRoom
@@ -466,7 +468,9 @@ internal fun FirebaseOnlineRoomPanel(
                                 viewModel.resumeFirebaseCloudRoom(
                                     roomId = room.id,
                                     onReadyForMatch = onResumeCloudMatch,
-                                    onOpenWaitingLobby = {}
+                                    onOpenWaitingLobby = {},
+                                    onReadyForItemMode = onResumeItemModeMatch,
+                                    onReadyForGrowingBoard = onResumeGrowingBoardMatch
                                 )
                             },
                             modifier = Modifier

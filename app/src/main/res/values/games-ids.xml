@@ -33,6 +33,25 @@ See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configurati
     <string name="achievement_mirror_master" translatable="false">TODO_REPLACE_MIRROR_MASTER</string>
     <string name="achievement_palindrome_wizard" translatable="false">TODO_REPLACE_PALINDROME_WIZARD</string>
     <string name="achievement_hint_free_streak_5" translatable="false">TODO_REPLACE_HINT_FREE_STREAK_5</string>
+    <string name="achievement_item_drop_hunter" translatable="false">TODO_REPLACE_ITEM_DROP_HUNTER</string>
+    <string name="achievement_double_letter_play" translatable="false">TODO_REPLACE_DOUBLE_LETTER_PLAY</string>
+    <string name="achievement_tile_stack_play" translatable="false">TODO_REPLACE_TILE_STACK_PLAY</string>
+    <string name="achievement_double_cross_play" translatable="false">TODO_REPLACE_DOUBLE_CROSS_PLAY</string>
+    <string name="achievement_solid_word_18" translatable="false">TODO_REPLACE_SOLID_WORD_18</string>
+    <string name="achievement_rare_tile_strike" translatable="false">TODO_REPLACE_RARE_TILE_STRIKE</string>
+    <string name="achievement_five_letter_word" translatable="false">TODO_REPLACE_FIVE_LETTER_WORD</string>
+    <string name="achievement_edge_explorer" translatable="false">TODO_REPLACE_EDGE_EXPLORER</string>
+    <string name="achievement_grid_2x2_builder" translatable="false">TODO_REPLACE_GRID_2X2_BUILDER</string>
+    <string name="achievement_corner_conqueror" translatable="false">TODO_REPLACE_CORNER_CONQUEROR</string>
+    <string name="achievement_target_celestial" translatable="false">TODO_REPLACE_TARGET_CELESTIAL</string>
+    <string name="achievement_target_treasure" translatable="false">TODO_REPLACE_TARGET_TREASURE</string>
+    <string name="achievement_six_letter_word" translatable="false">TODO_REPLACE_SIX_LETTER_WORD</string>
+    <string name="achievement_target_zap" translatable="false">TODO_REPLACE_TARGET_ZAP</string>
+    <string name="achievement_hot_word_30" translatable="false">TODO_REPLACE_HOT_WORD_30</string>
+    <string name="achievement_palindrome_play" translatable="false">TODO_REPLACE_PALINDROME_PLAY</string>
+    <string name="achievement_target_echo" translatable="false">TODO_REPLACE_TARGET_ECHO</string>
+    <string name="achievement_octo_wordsmith" translatable="false">TODO_REPLACE_OCTO_WORDSMITH</string>
+    <string name="achievement_grid_3x3_master" translatable="false">TODO_REPLACE_GRID_3X3_MASTER</string>
 
     <!-- Leaderboards (5 competitive scoreboards) -->
     <string name="leaderboard_elo_rating" translatable="false">TODO_REPLACE_ELO_RATING</string>

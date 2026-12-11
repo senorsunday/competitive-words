@@ -356,6 +356,25 @@ object AppLocalization {
         AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_title)
         AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_title)
         AchievementId.HINT_FREE_STREAK_5 -> res.getString(R.string.ach_hint_free_streak_5_title)
+        AchievementId.ITEM_DROP_HUNTER -> res.getString(R.string.ach_item_drop_hunter_title)
+        AchievementId.DOUBLE_LETTER_PLAY -> res.getString(R.string.ach_double_letter_play_title)
+        AchievementId.TILE_STACK_PLAY -> res.getString(R.string.ach_tile_stack_play_title)
+        AchievementId.DOUBLE_CROSS_PLAY -> res.getString(R.string.ach_double_cross_play_title)
+        AchievementId.SOLID_WORD_18 -> res.getString(R.string.ach_solid_word_18_title)
+        AchievementId.RARE_TILE_STRIKE -> res.getString(R.string.ach_rare_tile_strike_title)
+        AchievementId.FIVE_LETTER_WORD -> res.getString(R.string.ach_five_letter_word_title)
+        AchievementId.EDGE_EXPLORER -> res.getString(R.string.ach_edge_explorer_title)
+        AchievementId.GRID_2X2_BUILDER -> res.getString(R.string.ach_grid_2x2_builder_title)
+        AchievementId.CORNER_CONQUEROR -> res.getString(R.string.ach_corner_conqueror_title)
+        AchievementId.TARGET_CELESTIAL -> res.getString(R.string.ach_target_celestial_title)
+        AchievementId.TARGET_TREASURE -> res.getString(R.string.ach_target_treasure_title)
+        AchievementId.SIX_LETTER_WORD -> res.getString(R.string.ach_six_letter_word_title)
+        AchievementId.TARGET_ZAP -> res.getString(R.string.ach_target_zap_title)
+        AchievementId.HOT_WORD_30 -> res.getString(R.string.ach_hot_word_30_title)
+        AchievementId.PALINDROME_PLAY -> res.getString(R.string.ach_palindrome_play_title)
+        AchievementId.TARGET_ECHO -> res.getString(R.string.ach_target_echo_title)
+        AchievementId.OCTO_WORDSMITH -> res.getString(R.string.ach_octo_wordsmith_title)
+        AchievementId.GRID_3X3_MASTER -> res.getString(R.string.ach_grid_3x3_master_title)
     }
 
     fun achievementDesc(res: Resources, id: AchievementId): String = when (id) {
@@ -381,6 +400,25 @@ object AppLocalization {
         AchievementId.MIRROR_MASTER -> res.getString(R.string.ach_mirror_master_desc)
         AchievementId.PALINDROME_WIZARD -> res.getString(R.string.ach_palindrome_wizard_desc)
         AchievementId.HINT_FREE_STREAK_5 -> res.getString(R.string.ach_hint_free_streak_5_desc)
+        AchievementId.ITEM_DROP_HUNTER -> res.getString(R.string.ach_item_drop_hunter_desc)
+        AchievementId.DOUBLE_LETTER_PLAY -> res.getString(R.string.ach_double_letter_play_desc)
+        AchievementId.TILE_STACK_PLAY -> res.getString(R.string.ach_tile_stack_play_desc)
+        AchievementId.DOUBLE_CROSS_PLAY -> res.getString(R.string.ach_double_cross_play_desc)
+        AchievementId.SOLID_WORD_18 -> res.getString(R.string.ach_solid_word_18_desc)
+        AchievementId.RARE_TILE_STRIKE -> res.getString(R.string.ach_rare_tile_strike_desc)
+        AchievementId.FIVE_LETTER_WORD -> res.getString(R.string.ach_five_letter_word_desc)
+        AchievementId.EDGE_EXPLORER -> res.getString(R.string.ach_edge_explorer_desc)
+        AchievementId.GRID_2X2_BUILDER -> res.getString(R.string.ach_grid_2x2_builder_desc)
+        AchievementId.CORNER_CONQUEROR -> res.getString(R.string.ach_corner_conqueror_desc)
+        AchievementId.TARGET_CELESTIAL -> res.getString(R.string.ach_target_celestial_desc)
+        AchievementId.TARGET_TREASURE -> res.getString(R.string.ach_target_treasure_desc)
+        AchievementId.SIX_LETTER_WORD -> res.getString(R.string.ach_six_letter_word_desc)
+        AchievementId.TARGET_ZAP -> res.getString(R.string.ach_target_zap_desc)
+        AchievementId.HOT_WORD_30 -> res.getString(R.string.ach_hot_word_30_desc)
+        AchievementId.PALINDROME_PLAY -> res.getString(R.string.ach_palindrome_play_desc)
+        AchievementId.TARGET_ECHO -> res.getString(R.string.ach_target_echo_desc)
+        AchievementId.OCTO_WORDSMITH -> res.getString(R.string.ach_octo_wordsmith_desc)
+        AchievementId.GRID_3X3_MASTER -> res.getString(R.string.ach_grid_3x3_master_desc)
     }
 
     fun dailyThemeLabel(res: Resources, theme: com.competitivewords.core.engine.DailyChallengeGenerator.DailyTheme): String = when (theme) {
@@ -427,6 +465,7 @@ object AppLocalization {
         com.competitivewords.core.engine.RulesetPresets.PresetId.MIRROR_PALINDROMES -> res.getString(R.string.preset_mirror_palindromes)
         com.competitivewords.core.engine.RulesetPresets.PresetId.CROSSWORD_ISLANDS -> res.getString(R.string.preset_crossword_islands)
         com.competitivewords.core.engine.RulesetPresets.PresetId.MYSTERY_BONUSES -> res.getString(R.string.preset_mystery_bonuses)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.SHIFTY_BOARD -> res.getString(R.string.preset_shifty_board)
     }
 
     fun cursorDirectionLabel(res: Resources, axis: com.competitivewords.core.model.Axis, stepDir: Int): String = when {

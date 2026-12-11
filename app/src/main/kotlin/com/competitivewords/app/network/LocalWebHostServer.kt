@@ -752,6 +752,41 @@ class LocalWebHostServer(
                 put("allowReverseVertical", match.ruleset.allowReverseVertical)
                 put("doubleBidirectionalWords", match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords)
                 put("triplePalindromeWords", match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords)
+                put("isItemMode", com.competitivewords.app.firebase.ItemModeSessionCodec.isItemModeRoomRuleset(match.ruleset.name))
+                put("isShiftyMode", match.ruleset.isShiftyMode)
+                put("shiftyIntervalTurns", match.ruleset.shiftyIntervalTurns)
+                com.competitivewords.core.engine.ShiftyBoardEngine.turnsUntilShift(match)?.let {
+                    put("turnsUntilShift", it)
+                }
+                match.pendingBoardShift?.let { ps ->
+                    put("pendingBoardShift", JSONObject().apply {
+                        put("kind", ps.kind.name)
+                        put("axis", ps.axis.name)
+                        put("index", ps.index)
+                        put("direction", ps.direction.name)
+                        put("glyph", ps.direction.arrowGlyph)
+                        if (ps.isRing) {
+                            put("ringMinX", ps.ringMinX)
+                            put("ringMinY", ps.ringMinY)
+                            put("ringSize", ps.ringSize)
+                        }
+                    })
+                }
+                match.lastBoardShift?.let { ls ->
+                    put("lastBoardShift", JSONObject().apply {
+                        put("kind", ls.kind.name)
+                        put("axis", ls.axis.name)
+                        put("index", ls.index)
+                        put("direction", ls.direction.name)
+                        put("glyph", ls.direction.arrowGlyph)
+                        put("executedOnTurn", ls.executedAfterTurnNumber)
+                        if (ls.isRing) {
+                            put("ringMinX", ls.ringMinX)
+                            put("ringMinY", ls.ringMinY)
+                            put("ringSize", ls.ringSize)
+                        }
+                    })
+                }
                 match.pendingChallenge?.let { pc ->
                     put("pendingChallenge", JSONObject().apply {
                         put("turnNumber", pc.turnNumber)

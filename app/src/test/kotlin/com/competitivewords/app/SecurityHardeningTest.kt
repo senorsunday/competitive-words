@@ -4,6 +4,8 @@ import com.competitivewords.app.data.GrowingBoardStorage
 import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.SecretStorageCipher
+import com.competitivewords.app.firebase.CloudTurnNotificationManager
+import com.competitivewords.app.firebase.FirestoreWirePayloadCodec
 import com.competitivewords.app.firebase.FreeForAllSessionCodec
 import com.competitivewords.app.network.DirectPeerLink
 import com.competitivewords.app.network.LanSocketTransport
@@ -1045,6 +1047,61 @@ class SecurityHardeningTest {
         assertNotNull(decoded)
         assertFalse(decoded!!.ruleset.name.contains('\n'))
         assertFalse(decoded.ruleset.name.contains('\r'))
+    }
+
+    @Test
+    fun peerChannelCryptoRejectsMismatchedCurvePublicKey() {
+        val localP256 = PeerChannelCrypto.generateEphemeralKeyPair()
+        val p384Gen = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp384r1"))
+        }
+        val remoteP384Encoded = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(p384Gen.generateKeyPair().public.encoded)
+        var rejected = false
+        try {
+            PeerChannelCrypto.deriveSharedAesKey(
+                localPrivateKey = localP256.private,
+                remotePublicKeyEncoded = remoteP384Encoded,
+                peerIdA = "peer-a",
+                peerIdB = "peer-b"
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("Mismatched EC curve (secp384r1 vs secp256r1) must be rejected", rejected)
+    }
+
+    @Test
+    fun firestoreWirePayloadCodecRejectsDeeplyNestedAndOversizedMaps() {
+        // 1. Deeply nested map (> 16 levels) rejected before recursion explosion
+        var deep: Map<String, Any?> = mapOf("leaf" to "x")
+        repeat(24) { deep = mapOf("n" to deep) }
+        var rejectedDepth = false
+        try {
+            FirestoreWirePayloadCodec.decodeFromPayload(deep)
+        } catch (_: IllegalArgumentException) {
+            rejectedDepth = true
+        }
+        assertTrue("Deeply nested Firestore map must be rejected", rejectedDepth)
+
+        // 2. Oversized element count (> 4096 nodes) rejected
+        val hugeList = List(5000) { "x" }
+        var rejectedSize = false
+        try {
+            FirestoreWirePayloadCodec.decodeFromPayload(mapOf("t" to "hello", "flood" to hugeList))
+        } catch (_: IllegalArgumentException) {
+            rejectedSize = true
+        }
+        assertTrue("Oversized Firestore payload map must be rejected", rejectedSize)
+    }
+
+    @Test
+    fun cloudTurnNotificationManagerSanitizesControlCharsAndLength() {
+        val cleaned = CloudTurnNotificationManager.sanitizeNotificationText("  Mallory\r\n\u0000Admin  ", 12)
+        assertEquals("MalloryAdmin", cleaned)
+        assertFalse(cleaned.contains('\n'))
+        assertFalse(cleaned.contains('\r'))
+        assertFalse(cleaned.contains('\u0000'))
     }
 
     private fun rawHttp(port: Int, request: String): Triple<Int, Map<String, String>, String> {

@@ -34,11 +34,17 @@ import com.competitivewords.core.engine.ItemUnlockProgress
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.engine.RackSortMode
+import com.competitivewords.core.engine.ScoreBreakdownBuilder
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import com.competitivewords.app.firebase.ItemModeSessionCodec
+import com.competitivewords.core.engine.ShiftyBoardEngine
 
 /**
  * **Item Mode** game screen with 14 unlockable, single-use tactical items:
@@ -54,8 +60,11 @@ fun ItemModeScreen(
     viewModel: AppViewModel,
     uiState: AppUiState,
     onBack: () -> Unit,
-    onOpenReplay: (String) -> Unit = {}
+    onOpenReplay: (String) -> Unit = {},
+    onOpenMultiplayerLobby: (boardSize: Int) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val res = LocalAppResources.current
     val session = uiState.itemModeSession
     val drafts = uiState.itemModeDrafts
     val blankExchanges = uiState.itemModeBlankExchanges
@@ -83,10 +92,12 @@ fun ItemModeScreen(
     var swapMode by remember(session?.sessionId) { mutableStateOf(false) }
     var selectedSwapIds by remember(session?.sessionId) { mutableStateOf(setOf<Int>()) }
     var showItemMenu by remember(session?.sessionId) { mutableStateOf(false) }
-    var pendingItemForTarget by remember { mutableStateOf<ItemInstance?>(null) }
+    var pendingItemForTarget by remember { mutableStateOf<Pair<ItemInstance, ItemType>?>(null) }
+    var pendingBoardTarget by remember(session?.sessionId) { mutableStateOf<Pair<ItemInstance, ItemType>?>(null) }
     var showBagDialog by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var inspectedTile by remember { mutableStateOf<PlayedTileInspection?>(null) }
+    var scoreBreakdownSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
     var exportEntry by remember { mutableStateOf<MatchHistoryEntry?>(null) }
     var rackOrderIds by remember(session?.sessionId) { mutableStateOf<List<Int>>(emptyList()) }
     var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
@@ -94,6 +105,11 @@ fun ItemModeScreen(
     var pendingTurnRecap by remember(session?.sessionId) { mutableStateOf<TurnRecapInfo?>(null) }
     var lastClarityTurnCount by remember(session?.sessionId) { mutableIntStateOf(session?.turnHistory?.size ?: 0) }
     var lastSpokenSplashSeq by remember(session?.sessionId) { mutableIntStateOf(0) }
+    var previewingShift by remember(session?.sessionId, session?.turnHistory?.size) { mutableStateOf(false) }
+    var showItemImportTurnDialog by remember { mutableStateOf(false) }
+    var showItemQrDisplayDialog by remember { mutableStateOf(false) }
+    var showItemQrScanDialog by remember { mutableStateOf(false) }
+    var showItemNfcDialog by remember { mutableStateOf(false) }
 
     // Speak item activations aloud when Spoken Turn Announcements is enabled
     LaunchedEffect(pendingItemSplash?.sequenceNumber, a11y.announceTurnsAloud) {
@@ -115,11 +131,13 @@ fun ItemModeScreen(
                 if (a11y.announceTurnsAloud && pendingItemSplash == null) {
                     speakTurn("${recap.headline}. ${recap.detail}")
                 }
+                val viewerSeat = viewModel.resolveItemModeViewingSeat(cur, uiState)
                 if (a11y.pauseForTurnRecap &&
                     pendingItemSplash == null &&
+                    uiState.itemModeHandoffSeatName == null &&
                     !cur.isFinished &&
                     !cur.isFrenzyActive &&
-                    latest.seatIndex != cur.humanSeatIndex()
+                    latest.seatIndex != viewerSeat
                 ) {
                     pendingTurnRecap = recap
                 }
@@ -214,6 +232,7 @@ fun ItemModeScreen(
                 progress = progress,
                 busy = busy,
                 onOpenVault = { showVaultDialog = true },
+                onOpenMultiplayerLobby = { onOpenMultiplayerLobby(boardSize) },
                 onStart = {
                     viewModel.startItemModeSession(
                         botCount = botCount,
@@ -225,8 +244,8 @@ fun ItemModeScreen(
             return@Scaffold
         }
 
-        val humanSeat = session.humanSeatIndex()
-        val isHumanTurn = !session.isFinished && (session.isFrenzyActive || session.activeSeatIndex == humanSeat)
+        val humanSeat = viewModel.resolveItemModeViewingSeat(session, uiState)
+        val isHumanTurn = viewModel.isLocalItemModePlayersTurn(session, uiState)
         val stackArmed = session.overwriteArmedSeat == humanSeat
         val alreadyStackedDraft = drafts.any { session.board.tileAt(it.coord) != null }
         val baseRack = session.racks[humanSeat].orEmpty()
@@ -306,10 +325,254 @@ fun ItemModeScreen(
                 ItemModeHudCard(
                     session = session,
                     humanSeat = humanSeat,
+                    onClickScore = { seatIdx -> scoreBreakdownSeat = seatIdx },
                     onClickBag = {
                         if (session.isBagRevealed()) showBagDialog = true
                     }
                 )
+
+                // Multiplayer transport status & sync controls (when playing via Cloud, Wi-Fi, Web, SMS, UHF, etc.)
+                val mpMode = uiState.itemModeConnectionMode
+                if (mpMode != ConnectionMode.PASS_AND_PLAY && !session.isFinished) {
+                    val activeSeatName = session.activeSeat().displayName
+                    if (mpMode == ConnectionMode.UHF_RADIO) {
+                        UhfMatchTransceiverBar(
+                            activePlayerName = activeSeatName,
+                            selectedBand = uiState.uhfBand,
+                            onToggleBand = {
+                                val next = when (uiState.uhfBand) {
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE
+                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE ->
+                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
+                                }
+                                viewModel.setUhfBand(next)
+                            },
+                            onExportTurnBytes = { viewModel.exportActiveItemModeUhfBytes() },
+                            onImportTurnBytes = { bytes -> viewModel.importItemModeUhfBytes(bytes) },
+                            onOpenNfcHandoff = { showItemNfcDialog = true },
+                            onOpenQrTurn = { showItemQrDisplayDialog = true }
+                        )
+                    } else {
+                        val mpDetail = when (mpMode) {
+                            ConnectionMode.FIREBASE_CLOUD -> uiState.itemModeActiveFirebaseRoom?.roomCode?.let { "#$it" }
+                            ConnectionMode.LOCAL_WEB_HOST -> uiState.webHostUrls.firstOrNull()
+                            ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { "#$it" }
+                            else -> null
+                        }
+                        Surface(
+                            color = if (isHumanTurn) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("item_mp_sync_bar")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append(AppLocalization.connectionModeLabel(res, mpMode))
+                                            if (!mpDetail.isNullOrBlank()) append(" · ").append(mpDetail)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isHumanTurn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (isHumanTurn) {
+                                            tr(R.string.item_mp_your_turn, activeSeatName)
+                                        } else {
+                                            tr(R.string.item_mp_waiting_for_player, activeSeatName)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isHumanTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (mpMode == ConnectionMode.SMS_MMS_RCS) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val exported = viewModel.exportActiveItemModeMessageTurn() ?: return@FilledTonalButton
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, exported.second)
+                                                }
+                                                context.startActivity(
+                                                    Intent.createChooser(shareIntent, res.getString(R.string.item_mp_share_turn_btn))
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .testTag("item_mp_share_turn_btn")
+                                        ) {
+                                            Text(tr(R.string.item_mp_share_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showItemImportTurnDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .testTag("item_mp_import_turn_btn")
+                                        ) {
+                                            Text(tr(R.string.item_mp_import_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showItemQrDisplayDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .testTag("item_mp_qr_btn")
+                                        ) {
+                                            Text(tr(R.string.item_mp_qr_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showItemNfcDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .testTag("item_mp_nfc_btn")
+                                        ) {
+                                            Text(tr(R.string.item_mp_nfc_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Shifty Mode Live Telegraph Countdown & Post-Shift Preview Bar (when Shifty + Item Mode combined)
+                val itemPendingShift = if (session.ruleset.isShiftyMode && !session.isFinished) session.pendingBoardShift else null
+                val itemTurnsUntilShift = session.turnsUntilShift()
+                if (itemPendingShift != null && itemTurnsUntilShift != null) {
+                    val isImminent = itemTurnsUntilShift == 1
+                    val lineLabel = when {
+                        itemPendingShift.isRing -> tr(
+                            R.string.shifty_ring_label,
+                            itemPendingShift.ringSize,
+                            itemPendingShift.ringSize
+                        )
+                        itemPendingShift.axis == Axis.HORIZONTAL ->
+                            tr(R.string.shifty_row_label, itemPendingShift.index + 1)
+                        else -> {
+                            val colName = buildString {
+                                var n = itemPendingShift.index
+                                do {
+                                    insert(0, ('A' + (n % 26)))
+                                    n = (n / 26) - 1
+                                } while (n >= 0)
+                            }
+                            tr(R.string.shifty_col_label, colName)
+                        }
+                    }
+                    val bannerBg = when {
+                        previewingShift -> MaterialTheme.colorScheme.primaryContainer
+                        isImminent -> MaterialTheme.colorScheme.tertiaryContainer
+                        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                    }
+                    val bannerFg = when {
+                        previewingShift -> MaterialTheme.colorScheme.onPrimaryContainer
+                        isImminent -> MaterialTheme.colorScheme.onTertiaryContainer
+                        else -> MaterialTheme.colorScheme.onSecondaryContainer
+                    }
+                    Surface(
+                        color = bannerBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("item_shifty_telegraph_bar")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = if (previewingShift) MaterialTheme.colorScheme.primary
+                                else if (isImminent) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.secondary,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = itemPendingShift.direction.arrowGlyph,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (previewingShift) MaterialTheme.colorScheme.onPrimary
+                                    else if (isImminent) MaterialTheme.colorScheme.onTertiary
+                                    else MaterialTheme.colorScheme.onSecondary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = if (previewingShift) {
+                                        tr(R.string.shifty_previewing_banner, lineLabel, itemPendingShift.direction.arrowGlyph)
+                                    } else {
+                                        tr(R.string.shifty_telegraph_banner, lineLabel, itemPendingShift.direction.arrowGlyph)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bannerFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isImminent) {
+                                        tr(R.string.shifty_countdown_imminent)
+                                    } else {
+                                        tr(R.string.shifty_countdown_turns, itemTurnsUntilShift)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isImminent) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = bannerFg.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { previewingShift = !previewingShift },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 36.dp)
+                                    .testTag("item_shifty_preview_btn")
+                            ) {
+                                Icon(AppIcons.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = tr(if (previewingShift) R.string.shifty_preview_exit_btn else R.string.shifty_preview_btn),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (a11y.showTurnSummaryBanner && lastTurnRecap != null) {
                     LastTurnClarityBanner(recap = lastTurnRecap)
@@ -400,12 +663,66 @@ fun ItemModeScreen(
 
         @Composable
         fun ItemBoardSection(modifier: Modifier = Modifier) {
+            val activeBoardTarget = pendingBoardTarget
+            val highlightedTargetCoords = remember(activeBoardTarget, session.board, session.cagedCoords, session.itemDropCoords) {
+                when (activeBoardTarget?.second?.targetKind) {
+                    ItemTargetKind.HOTSPOT_COORD -> ItemModeEngine.validHotspotCoords(session)
+                    ItemTargetKind.CAGED_COORD -> session.cagedCoords
+                    else -> emptySet()
+                }
+            }
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (activeBoardTarget != null) {
+                    val targetType = activeBoardTarget.second
+                    val bannerText = when (targetType.targetKind) {
+                        ItemTargetKind.CAGED_COORD -> tr(R.string.item_board_target_cage_breaker_banner)
+                        else -> tr(R.string.item_board_target_hotspot_banner, itemTypeDisplayName(targetType))
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("item_board_target_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${targetType.badgeGlyph} $bannerText",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            TextButton(
+                                onClick = { pendingBoardTarget = null },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(tr(R.string.action_cancel), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                val activePendingShift = if (session.ruleset.isShiftyMode && !session.isFinished) session.pendingBoardShift else null
+                val displayBoard = remember(effectiveBoard, draftMap, previewingShift, activePendingShift, session.turnHistory.size) {
+                    if (previewingShift && activePendingShift != null) {
+                        val nextTurn = session.turnHistory.size + 1
+                        val withDrafts = effectiveBoard.copy(
+                            placedTiles = effectiveBoard.placedTiles + draftMap.mapValues { (c, d) ->
+                                PlacedTile(coord = c, tile = d.tile, placedOnTurn = nextTurn)
+                            }
+                        )
+                        ShiftyBoardEngine.applyShift(withDrafts, activePendingShift, nextTurn).first
+                    } else {
+                        effectiveBoard
+                    }
+                }
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     InteractiveBoardCanvas(
-                        board = effectiveBoard,
-                        draftMap = draftMap,
-                        selectedCursor = if (isHumanTurn) cursor else null,
+                        board = displayBoard,
+                        draftMap = if (previewingShift) emptyMap() else draftMap,
+                        selectedCursor = if (isHumanTurn && activeBoardTarget == null && !previewingShift) cursor else null,
                         cursorAxis = axis,
                         cursorStepDir = stepDir,
                         isDark = isDark,
@@ -413,9 +730,13 @@ fun ItemModeScreen(
                         scale = scale,
                         pan = pan,
                         lastPlayTurn = session.turnHistory.lastOrNull()?.turnNumber,
-                        stealableBlankCoords = stealableBlankCoords,
+                        stealableBlankCoords = if (previewingShift) emptySet() else stealableBlankCoords,
                         itemDropCoords = session.itemDropCoords,
                         cagedCoords = session.cagedCoords,
+                        itemTargetHighlightCoords = highlightedTargetCoords,
+                        pendingBoardShift = activePendingShift,
+                        previewingShift = previewingShift,
+                        lastBoardShift = session.lastBoardShift,
                         emphasizeLastMove = a11y.emphasizeLastMoveTiles,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
@@ -423,6 +744,13 @@ fun ItemModeScreen(
                             pan = next.pan
                         },
                         onTapSquare = { coord ->
+                            if (activeBoardTarget != null) {
+                                if (coord in highlightedTargetCoords) {
+                                    viewModel.useItemModeItem(activeBoardTarget.first.instanceId, ItemTarget.BoardCoord(coord))
+                                    pendingBoardTarget = null
+                                }
+                                return@InteractiveBoardCanvas
+                            }
                             if (isHumanTurn && draftMap.containsKey(coord)) {
                                 viewModel.removeItemModeDraftTile(coord)
                                 cursor = coord
@@ -509,15 +837,20 @@ fun ItemModeScreen(
                 if (session.isFinished) {
                     ItemModeFinishedCard(
                         session = session,
+                        onShowScoreBreakdown = { scoreBreakdownSeat = humanSeat },
                         onWatchReplay = { onOpenReplay(session.sessionId) },
                         onExportReplay = { exportEntry = viewModel.buildItemModeReplayEntry() },
                         onPlayAgain = {
-                            viewModel.startItemModeSession(
-                                botCount = session.seats.count { it.kind == PlayerKind.AI }.coerceAtLeast(1),
-                                aiTier = session.seats.firstOrNull { it.kind == PlayerKind.AI }?.aiTier
-                                    ?: uiState.quickPlaySettings.aiTier,
-                                boardSize = boardSize
-                            )
+                            if (session.isMultiHuman()) {
+                                viewModel.startLobbyItemModeMatch()
+                            } else {
+                                viewModel.startItemModeSession(
+                                    botCount = session.seats.count { it.kind == PlayerKind.AI }.coerceAtLeast(1),
+                                    aiTier = session.seats.firstOrNull { it.kind == PlayerKind.AI }?.aiTier
+                                        ?: uiState.quickPlaySettings.aiTier,
+                                    boardSize = boardSize
+                                )
+                            }
                         },
                         onChangeSetup = { viewModel.exitItemModeSession() }
                     )
@@ -772,35 +1105,53 @@ fun ItemModeScreen(
     if (showVaultDialog) {
         ItemVaultDialog(
             progress = progress,
+            achievements = uiState.achievements,
             onToggleSandboxAll = { viewModel.setItemModeSandboxAllUnlocked(it) },
             onDismiss = { showVaultDialog = false }
         )
     }
 
     if (showItemMenu && session != null) {
-        val humanSeat = session.humanSeatIndex()
-        val isHumanTurnNow = !session.isFinished && (session.isFrenzyActive || session.activeSeatIndex == humanSeat)
+        val viewingSeat = viewModel.resolveItemModeViewingSeat(session, uiState)
+        val isHumanTurnNow = viewModel.isLocalItemModePlayersTurn(session, uiState)
         ItemMenuDialog(
-            items = session.heldItems(humanSeat),
+            items = session.heldItems(viewingSeat),
             session = session,
+            viewingSeatIndex = viewingSeat,
             canInteract = isHumanTurnNow && !busy && !swapMode && pendingItemSplash == null,
             onSelectItem = { inst ->
                 showItemMenu = false
-                if (inst.type.targetKind == ItemTargetKind.NONE) {
-                    viewModel.useItemModeItem(inst.instanceId, ItemTarget.None)
+                val effectiveType = if (inst.type == ItemType.MIRROR_CHARM) {
+                    session.lastMirrorableItemForSeat(viewingSeat) ?: inst.type
                 } else {
-                    pendingItemForTarget = inst
+                    inst.type
+                }
+                when (effectiveType.targetKind) {
+                    ItemTargetKind.NONE -> {
+                        viewModel.useItemModeItem(inst.instanceId, ItemTarget.None)
+                    }
+                    ItemTargetKind.HOTSPOT_COORD,
+                    ItemTargetKind.CAGED_COORD -> {
+                        viewModel.clearItemModeDrafts()
+                        pendingBoardTarget = inst to effectiveType
+                    }
+                    else -> {
+                        pendingItemForTarget = inst to effectiveType
+                    }
                 }
             },
             onDismiss = { showItemMenu = false }
         )
     }
 
-    pendingItemForTarget?.let { inst ->
+    pendingItemForTarget?.let { (inst, effectiveType) ->
         if (session != null) {
+            val viewingSeat = viewModel.resolveItemModeViewingSeat(session, uiState)
             ItemTargetPickerDialog(
                 instance = inst,
                 session = session,
+                viewingSeatIndex = viewingSeat,
+                effectiveTypeOverride = effectiveType,
                 onConfirm = { target ->
                     viewModel.useItemModeItem(inst.instanceId, target)
                     pendingItemForTarget = null
@@ -905,6 +1256,132 @@ fun ItemModeScreen(
             onDismiss = { exportEntry = null }
         )
     }
+
+    val breakdownSeat = scoreBreakdownSeat
+    val breakdownSession = session
+    if (breakdownSeat != null && breakdownSession != null) {
+        PlayerScoreBreakdownDialog(
+            seats = breakdownSession.seats,
+            scores = breakdownSession.scores,
+            initialSeatIndex = breakdownSeat,
+            entriesForSeat = { seatIdx -> ScoreBreakdownBuilder.fromItemSession(breakdownSession, seatIdx) },
+            onDismiss = { scoreBreakdownSeat = null }
+        )
+    }
+
+    if (showItemImportTurnDialog) {
+        MessageTurnImportDialog(
+            onImport = { raw -> viewModel.importItemModeTurnCode(raw, uiState.itemModeConnectionMode) },
+            onDismiss = { showItemImportTurnDialog = false }
+        )
+    }
+
+    if (showItemQrDisplayDialog && session != null) {
+        val qrCode = remember(session.sessionId, session.turnHistory.size, session.recentEvents.size) {
+            viewModel.exportActiveItemModeMessageTurn()?.first.orEmpty()
+        }
+        if (qrCode.isNotEmpty()) {
+            QrCodeDisplayDialog(
+                title = tr(R.string.qr_turn_dialog_title),
+                subtitle = tr(R.string.qr_turn_dialog_subtitle),
+                payload = qrCode,
+                onScanAnother = {
+                    showItemQrDisplayDialog = false
+                    showItemQrScanDialog = true
+                },
+                onDismiss = { showItemQrDisplayDialog = false }
+            )
+        }
+    }
+
+    if (showItemQrScanDialog) {
+        QrScannerDialog(
+            title = tr(R.string.qr_scan_dialog_title),
+            subtitle = tr(R.string.qr_scan_dialog_subtitle),
+            onScanned = { scanned ->
+                showItemQrScanDialog = false
+                viewModel.importItemModeTurnCode(scanned, uiState.itemModeConnectionMode)
+            },
+            onDismiss = { showItemQrScanDialog = false }
+        )
+    }
+
+    if (showItemNfcDialog && session != null) {
+        val code = remember(session.sessionId, session.turnHistory.size, session.recentEvents.size) {
+            viewModel.exportActiveItemModeMessageTurn()?.first.orEmpty()
+        }
+        val uri = remember(code) {
+            if (code.isNotEmpty()) "${ItemModeSessionCodec.DEEP_LINK_PREFIX}$code" else ""
+        }
+        NfcJoinAndHandoffDialog(
+            title = tr(R.string.nfc_turn_handoff_title),
+            outboundPayloadText = uri,
+            outboundDeepLinkUri = uri,
+            onPayloadReceived = { payload ->
+                viewModel.importItemModeTurnCode(payload, uiState.itemModeConnectionMode)
+            },
+            onDismiss = { showItemNfcDialog = false }
+        )
+    }
+
+    // Pass-and-Play Privacy Handoff Cover (hides next human player's rack & held items until ready)
+    uiState.itemModeHandoffSeatName?.let { nextName ->
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("item_handoff_cover")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ElevatedCard(
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = tr(R.string.match_handoff_title, nextName),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = tr(R.string.match_handoff_body, nextName),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        )
+                        Button(
+                            onClick = { viewModel.dismissItemModeHandoff() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minWidth = 120.dp, minHeight = 56.dp)
+                                .testTag("item_handoff_ready_btn")
+                        ) {
+                            Text(
+                                text = tr(R.string.match_handoff_ready),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -912,6 +1389,7 @@ fun ItemModeScreen(
 private fun ItemModeHudCard(
     session: ItemModeSession,
     humanSeat: Int,
+    onClickScore: (Int) -> Unit,
     onClickBag: () -> Unit
 ) {
     ElevatedCard(
@@ -945,7 +1423,7 @@ private fun ItemModeHudCard(
                 }
             }
 
-            // Scores & Bag row
+            // Scores & Bag row (tap any player score chip to open full Score Breakdown)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -957,16 +1435,22 @@ private fun ItemModeHudCard(
                     val isCurrent = !session.isFrenzyActive && session.activeSeatIndex == seat.seatIndex
                     val sc = session.scores[seat.seatIndex] ?: 0
                     val itemCnt = session.heldItems(seat.seatIndex).size
+                    val isCursed = seat.seatIndex in session.wordStealTargetToThief
                     Surface(
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        border = if (isCursed) BorderStroke(1.5.dp, MaterialTheme.colorScheme.error) else null,
+                        modifier = Modifier
+                            .testTag("item_score_chip_${seat.seatIndex}")
+                            .clickable { onClickScore(seat.seatIndex) }
                     ) {
+                        val curseTag = if (isCursed) " 💸" else ""
                         Text(
-                            text = "${seat.displayName}: $sc · ★$itemCnt",
+                            text = "${seat.displayName}: $sc · ★$itemCnt$curseTag ▾",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isCurrent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -988,17 +1472,22 @@ private fun ItemModeHudCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (bagRevealed) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
             }
 
             // Active status pills
             val shieldTurns = session.scrambleImmunityTurnsBySeat[humanSeat] ?: 0
+            val humanThiefSeat = session.wordStealTargetToThief[humanSeat]
+            val humanStealVictims = session.wordStealTargetToThief.filterValues { it == humanSeat }.keys
             val hasStatus = session.bannedLetters.isNotEmpty() ||
                 session.overwriteArmedSeat == humanSeat ||
                 session.doubleWordArmedSeat == humanSeat ||
                 session.cagedWordsArmedSeat == humanSeat ||
+                session.islandAnchorArmedSeat == humanSeat ||
+                humanThiefSeat != null ||
+                humanStealVictims.isNotEmpty() ||
                 (session.extraTurnsQueuedBySeat[humanSeat] ?: 0) > 0 ||
                 (session.extraRackSlotsBySeat[humanSeat] ?: 0) > 0 ||
                 session.isOnBonusTurn ||
@@ -1009,6 +1498,19 @@ private fun ItemModeHudCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (humanThiefSeat != null) {
+                        val thiefName = session.seats.firstOrNull { it.seatIndex == humanThiefSeat }?.displayName ?: "Bot"
+                        StatusPill(
+                            text = tr(R.string.item_pill_word_stealer_victim, thiefName),
+                            isError = true
+                        )
+                    }
+                    humanStealVictims.forEach { victimIdx ->
+                        val victimName = session.seats.firstOrNull { it.seatIndex == victimIdx }?.displayName ?: "Bot"
+                        StatusPill(
+                            text = tr(R.string.item_pill_word_stealer_armed, victimName)
+                        )
+                    }
                     if (session.bannedLetters.isNotEmpty()) {
                         val bannedSummary = session.bannedLetterTurnsLeft.entries
                             .sortedBy { it.key }
@@ -1026,6 +1528,9 @@ private fun ItemModeHudCard(
                     }
                     if (session.cagedWordsArmedSeat == humanSeat) {
                         StatusPill(text = tr(R.string.item_pill_caged_armed))
+                    }
+                    if (session.islandAnchorArmedSeat == humanSeat) {
+                        StatusPill(text = tr(R.string.item_pill_island_armed))
                     }
                     if (session.isOnBonusTurn) {
                         StatusPill(text = tr(R.string.item_pill_bonus_turn))
@@ -1189,6 +1694,7 @@ private fun ItemModeSetupContent(
     progress: ItemUnlockProgress,
     busy: Boolean,
     onOpenVault: () -> Unit,
+    onOpenMultiplayerLobby: () -> Unit = {},
     onStart: () -> Unit
 ) {
     Column(
@@ -1275,7 +1781,7 @@ private fun ItemModeSetupContent(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = tr(R.string.item_setup_vault_sub),
+                            text = tr(R.string.item_setup_vault_sub, ItemType.entries.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1370,6 +1876,25 @@ private fun ItemModeSetupContent(
                     tr(R.string.item_setup_start_btn),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onOpenMultiplayerLobby,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .testTag("item_mode_multiplayer_lobby_btn")
+            ) {
+                Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = tr(R.string.item_setup_multiplayer_lobby_btn),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

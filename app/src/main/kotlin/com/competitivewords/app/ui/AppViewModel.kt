@@ -16,6 +16,8 @@ import com.competitivewords.app.firebase.CloudTurnNotificationManager
 import com.competitivewords.app.firebase.FirebasePeerTransport
 import com.competitivewords.app.firebase.FirestoreMultiplayerRepository
 import com.competitivewords.app.firebase.FreeForAllSessionCodec
+import com.competitivewords.app.firebase.GrowingBoardSessionCodec
+import com.competitivewords.app.firebase.ItemModeSessionCodec
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.QuickReactionId
 import com.competitivewords.app.firebase.RoomReactionEvent
@@ -77,6 +79,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, USB_DIRECT, INTERNET_WEBRTC, SMS_MMS_RCS, UHF_RADIO }
+
+enum class LobbyGameVariant { STANDARD, SHIFTY, ITEM_MODE, GROWING_BOARD }
 
 data class DraftPlacement(
     val coord: Coord,
@@ -158,6 +162,14 @@ data class AppUiState(
     val growingBoardBlankExchanges: List<BlankExchange> = emptyList(),
     val growingBoardPreview: MatchEngine.MovePreviewResult? = null,
     val growingBoardBusy: Boolean = false,
+    val growingBoardConnectionMode: ConnectionMode = ConnectionMode.PASS_AND_PLAY,
+    val growingBoardLocalSeatIndex: Int? = null,
+    val growingBoardActiveFirebaseRoom: MultiplayerRoomDoc? = null,
+    val growingHardOnlineRoom: MultiplayerRoomDoc? = null,
+    val growingHardOpenRooms: List<MultiplayerRoomDoc> = emptyList(),
+    val growingHardOnlineStatus: String? = null,
+    val growingHardOnlineBusy: Boolean = false,
+    val growingHardSameRoom: FfaSameRoomState = FfaSameRoomState(growingBoard = true, boardSizeOverride = 0),
     val savedGrowingBoardSlots: List<com.competitivewords.app.data.SavedGrowingBoardSummary> = emptyList(),
     val growingBoardStats: GrowingBoardStatsSummary = GrowingBoardStatsSummary(),
     val freeForAllSession: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null,
@@ -172,6 +184,10 @@ data class AppUiState(
     val ffaOnlineStatus: String? = null,
     val ffaOnlineBusy: Boolean = false,
     val ffaSameRoom: FfaSameRoomState = FfaSameRoomState(),
+    val lobbyGameVariant: LobbyGameVariant = LobbyGameVariant.STANDARD,
+    val lobbyGrowingBoardMode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode =
+        com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
+    val lobbyItemModeEnabled: Boolean = false,
     val itemModeSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession? = null,
     val itemModeDrafts: List<DraftPlacement> = emptyList(),
     val itemModeBlankExchanges: List<BlankExchange> = emptyList(),
@@ -180,6 +196,10 @@ data class AppUiState(
     val itemModeProgress: com.competitivewords.core.engine.ItemUnlockProgress = com.competitivewords.core.engine.ItemUnlockProgress(),
     val itemModeNewlyUnlocked: List<com.competitivewords.core.engine.ItemType> = emptyList(),
     val itemModePendingItemSplash: com.competitivewords.core.engine.ItemModeEngine.ItemEvent? = null,
+    val itemModeConnectionMode: ConnectionMode = ConnectionMode.PASS_AND_PLAY,
+    val itemModeHandoffSeatName: String? = null,
+    val itemModeLocalSeatIndex: Int? = null,
+    val itemModeActiveFirebaseRoom: MultiplayerRoomDoc? = null,
     val pinnedRulesetIds: Set<String> = emptySet(),
     val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
     val dailyPuzzleLoading: Boolean = false,
@@ -237,6 +257,58 @@ class AppViewModel(
     private val practiceAndBackup = PracticeAndBackupCoordinator(application, storage, lexiconRepo)
     private val duplicateCoordinator = DuplicateModeCoordinator(storage, lexiconRepo)
     private val growingBoardCoordinator = GrowingBoardCoordinator(storage, lexiconRepo)
+    private val gbStateLock = Any()
+    private var gbHardOpenRoomsJob: Job? = null
+    private var gbHardRoomDocJob: Job? = null
+    private var gbHardSnapshotJob: Job? = null
+    private var gbHardGuestPendingRequestId: String? = null
+    private var gbHardGuestTimeoutJob: Job? = null
+    private var gbHardSameRoomInitialized: Boolean = false
+    private val growingHardSameRoomCoordinator: GrowingHardSameRoomCoordinator by lazy {
+        gbHardSameRoomInitialized = true
+        GrowingHardSameRoomCoordinator(
+            application = application,
+            localPeerIdProvider = { _uiState.value.profile.publicKeyHex },
+            localPrivateKeyProvider = { _uiState.value.profile.privateKeyHex },
+            displayNameProvider = { _uiState.value.profile.displayName },
+            activeRulesetProvider = { _uiState.value.activeRuleset },
+            activeLangCodeProvider = { activeLangCode() },
+            boardThemeNameProvider = { _uiState.value.accessibilitySettings.boardTheme.name },
+            tileThemeNameProvider = { _uiState.value.accessibilitySettings.tileTheme.name },
+            installedLexiconsProvider = { _uiState.value.installedLexicons },
+            currentSessionProvider = { _uiState.value.growingBoardSession },
+            previewProvider = { session, seat, placements ->
+                val rack = session.racks[seat].orEmpty()
+                val drafts = placements.mapNotNull { p ->
+                    val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                    DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+                }
+                growingBoardCoordinator.evaluatePreview(session, drafts, emptyList(), seatIndex = seat)
+                    ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
+            },
+            stopClassicWebHost = {
+                if (_uiState.value.webHostRunning) stopLocalWebHost()
+            },
+            onStateChanged = { next ->
+                _uiState.value = _uiState.value.copy(growingHardSameRoom = next)
+            },
+            onIncomingSession = { decoded ->
+                applyIncomingSameRoomGrowingHardSession(decoded)
+            },
+            onHostActionRequest = { fromPeerId, req ->
+                handleHostGrowingHardSameRoomActionRequest(fromPeerId, req)
+            },
+            onGuestActionResponse = { resp ->
+                handleGuestGrowingHardSameRoomActionResponse(resp)
+            },
+            onBrowserPlay = { seatIdx, placements ->
+                handleBrowserGrowingHardPlay(seatIdx, placements)
+            },
+            onBrowserSwap = { seatIdx, tileIds ->
+                handleBrowserGrowingHardSwap(seatIdx, tileIds)
+            }
+        )
+    }
     private val freeForAllCoordinator = FreeForAllCoordinator(storage, lexiconRepo)
     private val ffaStateLock = Any()
     private val ffaTickRunning = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -317,6 +389,11 @@ class AppViewModel(
     }
     private val initialSavedMatches = storage.loadInProgressMatches(initialProfile.publicKeyHex)
 
+    private val initialAchievementsEval = storage.loadAchievements(initialProfile.publicKeyHex)
+    private val initialSyncedItemProgress = storage.syncItemProgressWithAchievements(
+        initialAchievementsEval.updatedUnlockMap.keys
+    ).first
+
     private val _uiState: MutableStateFlow<AppUiState> = MutableStateFlow(
         AppUiState(
             profile = initialProfile,
@@ -326,14 +403,14 @@ class AppViewModel(
             matchHistory = storage.loadHistory(),
             savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
             growingBoardStats = storage.loadGrowingBoardStats(),
-            itemModeProgress = storage.loadItemUnlockProgress(),
+            itemModeProgress = initialSyncedItemProgress,
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             stats = storage.computeStats(initialProfile.publicKeyHex),
             networkSettings = storage.loadNetworkSettings(),
             connectionMode = if (authenticatedUid.isNotBlank()) ConnectionMode.FIREBASE_CLOUD else ConnectionMode.PASS_AND_PLAY,
             lobbySeats = defaultLobbySeats(initialProfile, initialResources, initialQuickPlay.aiTier, initialQuickPlay.aiStyle),
             dailyProgress = storage.loadDailyProgress(),
-            achievements = storage.loadAchievements(initialProfile.publicKeyHex).items,
+            achievements = initialAchievementsEval.items,
             analytics = storage.computeAnalytics(initialProfile.publicKeyHex),
             aiLadder = storage.computeAiLadderProgress(initialProfile.publicKeyHex),
             duplicateStats = storage.loadDuplicateStats(),
@@ -455,6 +532,8 @@ class AppViewModel(
         val nextActive = rulesets.firstOrNull { it.id == currentActive.id } ?: rulesets.first().let { r ->
             if (r.lexiconRefs.isEmpty()) r.copy(lexiconRefs = _uiState.value.installedLexicons.take(1)) else r
         }
+        val achEval = storage.loadAchievements(prof.publicKeyHex)
+        val syncedItemProg = storage.syncItemProgressWithAchievements(achEval.updatedUnlockMap.keys).first
         _uiState.value = _uiState.value.copy(
             profile = prof,
             savedRulesets = rulesets,
@@ -464,10 +543,10 @@ class AppViewModel(
             analytics = storage.computeAnalytics(prof.publicKeyHex),
             aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
             dailyProgress = storage.loadDailyProgress(),
-            achievements = storage.loadAchievements(prof.publicKeyHex).items,
+            achievements = achEval.items,
             duplicateStats = storage.loadDuplicateStats(),
             growingBoardStats = storage.loadGrowingBoardStats(),
-            itemModeProgress = storage.loadItemUnlockProgress(),
+            itemModeProgress = syncedItemProg,
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
             wordBank = storage.loadWordBank(),
@@ -794,10 +873,12 @@ class AppViewModel(
             localPlayerId = _uiState.value.profile.publicKeyHex,
             customRulesetCount = refreshedRulesets.count { !it.isBuiltIn }
         )
+        val (syncedItemProg, _) = storage.syncItemProgressWithAchievements(eval.updatedUnlockMap.keys)
         _uiState.value = _uiState.value.copy(
             activeRuleset = target,
             savedRulesets = refreshedRulesets,
             achievements = eval.items,
+            itemModeProgress = syncedItemProg,
             statusMessage = res().getString(R.string.status_saved_ruleset, target.name)
         )
         bumpWebStateVersion()
@@ -830,6 +911,176 @@ class AppViewModel(
 
     fun setConnectionMode(mode: ConnectionMode) {
         _uiState.value = _uiState.value.copy(connectionMode = mode)
+    }
+
+    fun setLobbyGameVariant(variant: LobbyGameVariant) {
+        synchronized(hostStateLock) {
+            val currentRuleset = _uiState.value.activeRuleset
+            val nextRuleset = when (variant) {
+                LobbyGameVariant.STANDARD -> if (currentRuleset.shiftyIntervalTurns != 0) {
+                    currentRuleset.copy(shiftyIntervalTurns = 0)
+                } else {
+                    currentRuleset
+                }
+                LobbyGameVariant.SHIFTY -> if (currentRuleset.shiftyIntervalTurns <= 0) {
+                    currentRuleset.copy(
+                        shiftyIntervalTurns = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
+                    )
+                } else {
+                    currentRuleset
+                }
+                LobbyGameVariant.ITEM_MODE, LobbyGameVariant.GROWING_BOARD -> currentRuleset
+            }
+            _uiState.value = _uiState.value.copy(
+                activeRuleset = nextRuleset,
+                lobbyGameVariant = variant,
+                lobbyItemModeEnabled = (variant == LobbyGameVariant.ITEM_MODE)
+            )
+            bumpWebStateVersion()
+        }
+    }
+
+    fun setLobbyItemModeEnabled(enabled: Boolean) {
+        setLobbyGameVariant(if (enabled) LobbyGameVariant.ITEM_MODE else LobbyGameVariant.STANDARD)
+    }
+
+    fun setLobbyGrowingBoardMode(mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode) {
+        val resolved = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO) {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+        } else {
+            mode
+        }
+        synchronized(hostStateLock) {
+            _uiState.value = _uiState.value.copy(lobbyGrowingBoardMode = resolved)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun setLobbyShiftyInterval(intervalTurns: Int) {
+        synchronized(hostStateLock) {
+            val variant = _uiState.value.lobbyGameVariant
+            val clamped = when {
+                variant == LobbyGameVariant.SHIFTY -> intervalTurns.coerceIn(2, 12)
+                intervalTurns <= 0 -> 0
+                else -> intervalTurns.coerceIn(2, 12)
+            }
+            val current = _uiState.value.activeRuleset
+            val updated = current.copy(shiftyIntervalTurns = clamped)
+            _uiState.value = _uiState.value.copy(activeRuleset = updated)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun setLobbyShiftyShiftOptions(
+        lineShiftsEnabled: Boolean,
+        ringRotationEnabled: Boolean,
+        ringCenterOnly: Boolean
+    ) {
+        synchronized(hostStateLock) {
+            // Ensure at least one shift mechanism remains enabled
+            val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
+            val current = _uiState.value.activeRuleset
+            val updated = current.copy(
+                shiftyLineShiftsEnabled = effLine,
+                shiftyRingRotationEnabled = ringRotationEnabled,
+                shiftyRingCenterOnly = ringCenterOnly
+            )
+            _uiState.value = _uiState.value.copy(activeRuleset = updated)
+            bumpWebStateVersion()
+        }
+    }
+
+    fun openLobbyForShifty(
+        intervalTurns: Int = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS,
+        boardSize: Int = 11,
+        lineShiftsEnabled: Boolean = true,
+        ringRotationEnabled: Boolean = false,
+        ringCenterOnly: Boolean = false
+    ) {
+        val clampedInterval = intervalTurns.coerceIn(2, 12)
+        val clampedSize = boardSize.coerceIn(7, 25)
+        val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
+        val active = _uiState.value.activeRuleset
+        val langs = active.languageCodes.ifEmpty { listOf("en") }
+        val installed = _uiState.value.installedLexicons
+        val lexRefs = langs.mapNotNull { code ->
+            installed.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
+        }.ifEmpty { installed.take(1) }
+        val shiftyRuleset = Ruleset(
+            id = "shifty-${clampedSize}x${clampedSize}-${clampedInterval}t",
+            name = res().getString(R.string.shifty_ruleset_name_format, clampedSize, clampedSize, clampedInterval),
+            boardWidth = clampedSize,
+            boardHeight = clampedSize,
+            topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+            bonusLayout = BonusLayoutSpec(
+                kind = BonusLayoutKind.SCALED_CLASSIC,
+                seed = System.currentTimeMillis() and 0xFFFFL
+            ),
+            languageCodes = langs,
+            lexiconRefs = lexRefs,
+            rackSize = 7,
+            fullRackBonus = if (clampedSize <= 11) 45 else 50,
+            minBagSizeForSwap = if (clampedSize <= 9) 4 else 5,
+            shiftyIntervalTurns = clampedInterval,
+            shiftyLineShiftsEnabled = effLine,
+            shiftyRingRotationEnabled = ringRotationEnabled,
+            shiftyRingCenterOnly = ringCenterOnly
+        )
+        synchronized(hostStateLock) {
+            _uiState.value = _uiState.value.copy(
+                activeRuleset = shiftyRuleset,
+                lobbyGameVariant = LobbyGameVariant.SHIFTY,
+                lobbyItemModeEnabled = false
+            )
+            bumpWebStateVersion()
+        }
+    }
+
+    fun openLobbyForItemMode(boardSize: Int = 11) {
+        val clampedSize = boardSize.coerceIn(7, 25)
+        val active = _uiState.value.activeRuleset
+        val updatedRuleset = if (active.boardWidth == clampedSize && active.boardHeight == clampedSize) {
+            active
+        } else {
+            active.copy(
+                id = "item-${clampedSize}x${clampedSize}",
+                boardWidth = clampedSize,
+                boardHeight = clampedSize,
+                bonusLayout = BonusLayoutSpec(
+                    kind = BonusLayoutKind.SCALED_CLASSIC,
+                    seed = System.currentTimeMillis() and 0xFFFFL
+                ),
+                fullRackBonus = if (clampedSize <= 11) 45 else 50,
+                minBagSizeForSwap = if (clampedSize <= 9) 4 else 5
+            )
+        }
+        synchronized(hostStateLock) {
+            _uiState.value = _uiState.value.copy(
+                activeRuleset = updatedRuleset,
+                lobbyGameVariant = LobbyGameVariant.ITEM_MODE,
+                lobbyItemModeEnabled = true
+            )
+            bumpWebStateVersion()
+        }
+    }
+
+    fun openLobbyForGrowingBoard(
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode =
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+    ) {
+        val resolved = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO) {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+        } else {
+            mode
+        }
+        synchronized(hostStateLock) {
+            _uiState.value = _uiState.value.copy(
+                lobbyGameVariant = LobbyGameVariant.GROWING_BOARD,
+                lobbyGrowingBoardMode = resolved,
+                lobbyItemModeEnabled = false
+            )
+            bumpWebStateVersion()
+        }
     }
 
     fun updateLobbySeats(seats: List<PlayerSeat>) {
@@ -941,16 +1192,72 @@ class AppViewModel(
         )
     }
 
+    private fun projectItemModeToWebMatchState(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ): MatchState {
+        return MatchState(
+            matchId = session.sessionId,
+            ruleset = session.ruleset.copy(
+                name = ItemModeSessionCodec.tagRoomRulesetName(session.ruleset.name)
+            ),
+            seats = session.seats,
+            board = session.board,
+            racks = session.racks,
+            rackCounts = session.seats.associate { it.seatIndex to (session.racks[it.seatIndex]?.size ?: 0) },
+            scores = session.scores,
+            remainingBagCount = session.tileBag.size,
+            activeSeatIndex = session.activeSeatIndex,
+            turnNumber = session.turnNumber,
+            consecutiveScorelessTurns = session.consecutiveScorelessTurns,
+            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS,
+            turnHistory = session.turnHistory,
+            activeOverrides = session.ruleset.wordOverrides,
+            pendingBoardShift = session.pendingBoardShift,
+            lastBoardShift = session.lastBoardShift
+        )
+    }
+
+    private fun isWebHostRunningItemMode(): Boolean {
+        val s = _uiState.value
+        val item = s.itemModeSession
+        return item != null && s.itemModeConnectionMode == ConnectionMode.LOCAL_WEB_HOST
+    }
+
+    private fun isWebHostRunningGrowingBoard(): Boolean {
+        val s = _uiState.value
+        val gb = s.growingBoardSession
+        return gb != null && !gb.hardModeDecay && s.growingBoardConnectionMode == ConnectionMode.LOCAL_WEB_HOST
+    }
+
     private fun createWebHostBridge(): WebHostBridge = object : WebHostBridge {
         override fun currentStateVersion(): Long = webHostCoordinator.currentVersion
 
         override fun currentLobbySnapshot(): WebLobbySnapshot {
             val s = _uiState.value
+            val displayRulesetName = when (s.lobbyGameVariant) {
+                LobbyGameVariant.ITEM_MODE -> ItemModeSessionCodec.tagRoomRulesetName(s.activeRuleset.name)
+                LobbyGameVariant.GROWING_BOARD -> GrowingBoardSessionCodec.tagRoomRulesetName(
+                    s.activeRuleset.name,
+                    s.lobbyGrowingBoardMode,
+                    hardModeDecay = false
+                )
+                LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD -> s.activeRuleset.name
+            }
+            val bw = if (s.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD) {
+                com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            } else {
+                s.activeRuleset.boardWidth
+            }
+            val bh = if (s.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD) {
+                com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            } else {
+                s.activeRuleset.boardHeight
+            }
             return WebLobbySnapshot(
                 hostDisplayName = s.profile.displayName,
-                rulesetName = s.activeRuleset.name,
-                boardWidth = s.activeRuleset.boardWidth,
-                boardHeight = s.activeRuleset.boardHeight,
+                rulesetName = displayRulesetName,
+                boardWidth = bw,
+                boardHeight = bh,
                 topologyLabel = AppLocalization.topologyLabel(res(), s.activeRuleset.topology),
                 seats = s.lobbySeats,
                 hostLanguageCode = activeLangCode(),
@@ -963,7 +1270,15 @@ class AppViewModel(
             )
         }
 
-        override fun currentMatchState(): MatchState? = _uiState.value.activeMatch
+        override fun currentMatchState(): MatchState? {
+            if (isWebHostRunningItemMode()) {
+                return _uiState.value.itemModeSession?.let { projectItemModeToWebMatchState(it) }
+            }
+            if (isWebHostRunningGrowingBoard()) {
+                return _uiState.value.growingBoardSession?.let { projectGrowingBoardSessionToMatchState(it) }
+            }
+            return _uiState.value.activeMatch
+        }
 
         override fun currentAiCommentary(): AiCommentaryMessage? = latestWebCommentary
 
@@ -977,7 +1292,7 @@ class AppViewModel(
         override fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult {
             synchronized(hostStateLock) {
                 val cleanName = Ruleset.sanitizeName(displayName).take(24).ifBlank { "Guest" }
-                val match = _uiState.value.activeMatch
+                val match = currentMatchState()
 
                 // 1. Reconnect existing browser token if still in match or lobby
                 if (!existingToken.isNullOrBlank()) {
@@ -1047,7 +1362,12 @@ class AppViewModel(
 
         override fun resolveSeatForToken(token: String): Pair<Int, String>? {
             val pid = webTokenToPlayerId[token] ?: return null
-            val matchSeat = _uiState.value.activeMatch?.seats?.firstOrNull { it.playerId == pid }
+            val activeSeats = when {
+                isWebHostRunningItemMode() -> _uiState.value.itemModeSession?.seats
+                isWebHostRunningGrowingBoard() -> _uiState.value.growingBoardSession?.seats
+                else -> _uiState.value.activeMatch?.seats
+            }
+            val matchSeat = activeSeats?.firstOrNull { it.playerId == pid }
             if (matchSeat != null) return matchSeat.seatIndex to matchSeat.displayName
             val lobbySeat = _uiState.value.lobbySeats.firstOrNull { it.playerId == pid }
             if (lobbySeat != null) return lobbySeat.seatIndex to lobbySeat.displayName
@@ -1060,6 +1380,40 @@ class AppViewModel(
             chosenLoopStarts: Map<String, Int>
         ): MatchEngine.MovePreviewResult {
             synchronized(hostStateLock) {
+                if (isWebHostRunningItemMode()) {
+                    val itemSession = _uiState.value.itemModeSession
+                        ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
+                    val seat = resolveSeatForToken(token)?.first
+                        ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
+                    val rack = itemSession.racks[seat].orEmpty()
+                    val drafts = placements.mapNotNull { p ->
+                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+                    }
+                    return itemModeCoordinator.evaluatePreview(
+                        session = itemSession,
+                        drafts = drafts,
+                        blankExchanges = emptyList(),
+                        seatIndex = seat
+                    ) ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
+                }
+                if (isWebHostRunningGrowingBoard()) {
+                    val gbSession = _uiState.value.growingBoardSession
+                        ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
+                    val seat = resolveSeatForToken(token)?.first
+                        ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
+                    val rack = gbSession.racks[seat].orEmpty()
+                    val drafts = placements.mapNotNull { p ->
+                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+                    }
+                    return growingBoardCoordinator.evaluatePreview(
+                        session = gbSession,
+                        drafts = drafts,
+                        blankExchanges = emptyList(),
+                        seatIndex = seat
+                    ) ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
+                }
                 val match = _uiState.value.activeMatch
                     ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
                 val lex = activeLexicon
@@ -1081,6 +1435,50 @@ class AppViewModel(
             chosenLoopStarts: Map<String, Int>
         ): WebActionResult {
             synchronized(hostStateLock) {
+                if (isWebHostRunningItemMode()) {
+                    val state = _uiState.value
+                    val itemSession = state.itemModeSession ?: return WebActionResult(false, error = "No active match")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    if (!itemSession.isFrenzyActive && seat != itemSession.activeSeatIndex) {
+                        return WebActionResult(false, error = "Wait for your turn")
+                    }
+                    val rack = itemSession.racks[seat].orEmpty()
+                    val drafts = placements.mapNotNull { p ->
+                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+                    }
+                    val preview = itemModeCoordinator.evaluatePreview(itemSession, drafts, emptyList(), seatIndex = seat)
+                    if (preview !is MatchEngine.MovePreviewResult.Valid) {
+                        val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
+                        return WebActionResult(
+                            ok = false,
+                            error = if (invalid != null) AppLocalization.invalidMoveMessage(res(), invalid) else res().getString(R.string.match_preview_loop),
+                            invalidCode = invalid?.code,
+                            invalidWords = invalid?.invalidWords.orEmpty()
+                        )
+                    }
+                    val outcome = itemModeCoordinator.submitHumanPlay(
+                        session = itemSession,
+                        drafts = drafts,
+                        blankExchanges = emptyList(),
+                        currentProgress = state.itemModeProgress,
+                        localPlayerId = state.profile.publicKeyHex,
+                        seatIndex = seat
+                    ) ?: return WebActionResult(false, error = "Could not apply move")
+                    applyItemModeOutcome(outcome, clearDrafts = false, playChime = true)
+                    schedulePendingItemModeAiTurnsIfNeeded()
+                    return WebActionResult(
+                        ok = true,
+                        scoreDelta = preview.totalScore,
+                        formedWords = preview.formedWords.map { it.word }
+                    )
+                }
+                if (isWebHostRunningGrowingBoard()) {
+                    val gbSession = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    if (seat != gbSession.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                    return applyBrowserGrowingBoardPlayInternal(gbSession, seat, placements)
+                }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 val lex = activeLexicon ?: return WebActionResult(false, error = "Dictionary not loaded")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
@@ -1109,6 +1507,23 @@ class AppViewModel(
 
         override fun submitBrowserSwap(token: String, tileIds: List<Int>): WebActionResult {
             synchronized(hostStateLock) {
+                if (isWebHostRunningItemMode()) {
+                    val itemSession = _uiState.value.itemModeSession ?: return WebActionResult(false, error = "No active match")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    if (seat != itemSession.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                    if (tileIds.isEmpty()) return WebActionResult(false, error = "Pick at least one tile to swap")
+                    val outcome = itemModeCoordinator.submitHumanSwap(itemSession, tileIds, seatIndex = seat)
+                        ?: return WebActionResult(false, error = "Cannot swap right now")
+                    applyItemModeOutcome(outcome, clearDrafts = false)
+                    schedulePendingItemModeAiTurnsIfNeeded()
+                    return WebActionResult(ok = true)
+                }
+                if (isWebHostRunningGrowingBoard()) {
+                    val gbSession = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    if (seat != gbSession.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                    return applyBrowserGrowingBoardSwapInternal(gbSession, seat, tileIds)
+                }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                 if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
@@ -1128,6 +1543,24 @@ class AppViewModel(
 
         override fun submitBrowserPass(token: String): WebActionResult {
             synchronized(hostStateLock) {
+                if (isWebHostRunningItemMode()) {
+                    val state = _uiState.value
+                    val itemSession = state.itemModeSession ?: return WebActionResult(false, error = "No active match")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    if (seat != itemSession.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+                    val outcome = itemModeCoordinator.applyPass(
+                        session = itemSession,
+                        currentProgress = state.itemModeProgress,
+                        localPlayerId = state.profile.publicKeyHex,
+                        seatIndex = seat
+                    ) ?: return WebActionResult(false, error = "Could not pass turn")
+                    applyItemModeOutcome(outcome, clearDrafts = false)
+                    schedulePendingItemModeAiTurnsIfNeeded()
+                    return WebActionResult(ok = true)
+                }
+                if (isWebHostRunningGrowingBoard()) {
+                    return WebActionResult(false, error = "In Growing Board, play a word or swap tiles.")
+                }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                 if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
@@ -1139,6 +1572,18 @@ class AppViewModel(
 
         override fun submitBrowserResign(token: String): WebActionResult {
             synchronized(hostStateLock) {
+                if (isWebHostRunningItemMode()) {
+                    val state = _uiState.value
+                    val itemSession = state.itemModeSession ?: return WebActionResult(false, error = "No active match")
+                    if (itemSession.isFinished) return WebActionResult(false, error = "Match is already finished")
+                    val outcome = itemModeCoordinator.finishSession(
+                        session = itemSession,
+                        currentProgress = state.itemModeProgress,
+                        localPlayerId = state.profile.publicKeyHex
+                    )
+                    applyItemModeOutcome(outcome, clearDrafts = true)
+                    return WebActionResult(ok = true)
+                }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 if (match.status != MatchStatus.IN_PROGRESS) return WebActionResult(false, error = "Match is already finished")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
@@ -1185,6 +1630,10 @@ class AppViewModel(
         }
 
         override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? {
+            if (isWebHostRunningGrowingBoard()) {
+                val gb = _uiState.value.growingBoardSession ?: return null
+                return TileInspector.inspectPlayedTile(projectGrowingBoardSessionToMatchState(gb), coord)
+            }
             val match = _uiState.value.activeMatch ?: return null
             return TileInspector.inspectPlayedTile(match, coord)
         }
@@ -1407,12 +1856,34 @@ class AppViewModel(
     fun createFirebaseRoom() {
         if (!firebaseCoordinator.isEnabled) return
         val state = _uiState.value
+        val roomRuleset = when (state.lobbyGameVariant) {
+            LobbyGameVariant.ITEM_MODE -> state.activeRuleset.copy(
+                name = ItemModeSessionCodec.tagRoomRulesetName(state.activeRuleset.name)
+            )
+            LobbyGameVariant.GROWING_BOARD -> state.activeRuleset.copy(
+                name = GrowingBoardSessionCodec.tagRoomRulesetName(
+                    state.activeRuleset.name,
+                    state.lobbyGrowingBoardMode,
+                    hardModeDecay = false
+                ),
+                boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
+                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            )
+            LobbyGameVariant.SHIFTY -> state.activeRuleset.copy(
+                shiftyIntervalTurns = if (state.activeRuleset.shiftyIntervalTurns > 0) {
+                    state.activeRuleset.shiftyIntervalTurns
+                } else {
+                    com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
+                }
+            )
+            LobbyGameVariant.STANDARD -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
+        }
         _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
             val result = firebaseCoordinator.createRoom(
                 hostDisplayName = state.profile.displayName,
                 hostPeerId = state.profile.publicKeyHex,
-                ruleset = state.activeRuleset,
+                ruleset = roomRuleset,
                 maxPlayers = 4
             )
             result.onSuccess { room ->
@@ -1496,9 +1967,27 @@ class AppViewModel(
     fun resumeFirebaseCloudRoom(
         roomId: String,
         onReadyForMatch: () -> Unit,
-        onOpenWaitingLobby: () -> Unit
+        onOpenWaitingLobby: () -> Unit,
+        onReadyForItemMode: () -> Unit = onReadyForMatch,
+        onReadyForGrowingBoard: () -> Unit = onReadyForMatch
     ) {
         if (!firebaseCoordinator.isEnabled) return
+        val activeGbRoom = _uiState.value.growingBoardActiveFirebaseRoom
+        val activeGbSession = _uiState.value.growingBoardSession
+        if (activeGbRoom != null && activeGbRoom.id == roomId && activeGbSession != null &&
+            activeGbRoom.matchId.isNotBlank() && activeGbSession.sessionId == activeGbRoom.matchId
+        ) {
+            onReadyForGrowingBoard()
+            return
+        }
+        val activeItemRoom = _uiState.value.itemModeActiveFirebaseRoom
+        val activeItemSession = _uiState.value.itemModeSession
+        if (activeItemRoom != null && activeItemRoom.id == roomId && activeItemSession != null &&
+            activeItemRoom.matchId.isNotBlank() && activeItemSession.sessionId == activeItemRoom.matchId
+        ) {
+            onReadyForItemMode()
+            return
+        }
         val activeRoom = _uiState.value.activeFirebaseRoom
         val activeMatch = _uiState.value.activeMatch
         if (activeRoom != null && activeRoom.id == roomId && activeMatch != null &&
@@ -1509,9 +1998,47 @@ class AppViewModel(
         }
         _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
-            val loaded = firebaseCoordinator.loadRoomAndSnapshot(roomId)
-            loaded.onSuccess { (room, snapshot) ->
-                if (room.status == RoomStatus.WAITING || snapshot == null) {
+            val loaded = firebaseCoordinator.loadRoomAndRawSnapshot(roomId)
+            loaded.onSuccess { (room, snapDoc) ->
+                val rawJson = snapDoc?.snapshotJson.orEmpty()
+                if (room.status == RoomStatus.WAITING || rawJson.isBlank()) {
+                    attachFirebaseRoom(room)
+                    _uiState.value = _uiState.value.copy(
+                        connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                        firebaseBusy = false
+                    )
+                    onOpenWaitingLobby()
+                    return@onSuccess
+                }
+                if (GrowingBoardSessionCodec.isGrowingBoardSnapshot(rawJson)) {
+                    val decodedGb = runCatching {
+                        GrowingBoardSessionCodec.decode(rawJson, _uiState.value.installedLexicons)
+                    }.getOrNull()
+                    if (decodedGb != null) {
+                        applyAsyncCloudGrowingBoardRoomAndSnapshot(room, decodedGb)
+                        attachAsyncCloudObservers(room.id)
+                        _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                        onReadyForGrowingBoard()
+                        return@onSuccess
+                    }
+                }
+                if (ItemModeSessionCodec.isItemModeSnapshot(rawJson)) {
+                    val decodedItem = runCatching { ItemModeSessionCodec.decode(rawJson) }.getOrNull()
+                    if (decodedItem != null) {
+                        applyAsyncCloudItemModeRoomAndSnapshot(room, decodedItem)
+                        attachAsyncCloudObservers(room.id)
+                        _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                        onReadyForItemMode()
+                        return@onSuccess
+                    }
+                }
+                val snapshot = runCatching {
+                    LocalStorageRepository.decodeActiveMatchSnapshot(
+                        org.json.JSONObject(rawJson),
+                        allowFinished = true
+                    )
+                }.getOrNull()
+                if (snapshot == null) {
                     attachFirebaseRoom(room)
                     _uiState.value = _uiState.value.copy(
                         connectionMode = ConnectionMode.FIREBASE_CLOUD,
@@ -1530,6 +2057,70 @@ class AppViewModel(
                     firebaseError = err.localizedMessage ?: "Could not resume cloud match."
                 )
             }
+        }
+    }
+
+    private fun hydrateItemModeSessionLexicons(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ): com.competitivewords.core.engine.ItemModeEngine.ItemModeSession {
+        val installed = _uiState.value.installedLexicons
+        val langCodes = session.ruleset.languageCodes
+        val matchingRefs = langCodes.flatMap { code ->
+            installed.filter { it.languageCode.equals(code, ignoreCase = true) }
+        }.distinctBy { it.id }.ifEmpty { installed.take(1) }
+        val cleanName = ItemModeSessionCodec.stripRoomRulesetPrefix(session.ruleset.name)
+        val hydratedRuleset = session.ruleset.copy(
+            name = cleanName,
+            lexiconRefs = matchingRefs
+        )
+        return session.copy(ruleset = hydratedRuleset)
+    }
+
+    private fun resolveCloudItemModeLocalSeat(
+        room: MultiplayerRoomDoc,
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ): Int {
+        val localPeerId = _uiState.value.profile.publicKeyHex
+        session.seats.firstOrNull { matchesLocalPlayerId(it.playerId, localPeerId) }?.let { return it.seatIndex }
+        if (authenticatedUid.isNotBlank()) {
+            val memberIdx = room.members.indexOfFirst { it.uid == authenticatedUid }
+            if (memberIdx in session.seats.indices) {
+                val memberPeerId = room.members[memberIdx].peerId
+                session.seats.firstOrNull { it.playerId == memberPeerId }?.let { return it.seatIndex }
+                return session.seats[memberIdx].seatIndex
+            }
+        }
+        return session.humanSeatIndex()
+    }
+
+    private fun applyAsyncCloudItemModeRoomAndSnapshot(
+        room: MultiplayerRoomDoc,
+        rawSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
+    ) {
+        p2pSession = null
+        val hydrated = hydrateItemModeSessionLexicons(rawSession)
+        val localSeat = resolveCloudItemModeLocalSeat(room, hydrated)
+        val seatsNow = room.members.mapIndexed { idx, member ->
+            PlayerSeat(idx, member.peerId, member.displayName, PlayerKind.HUMAN)
+        }
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                lobbyItemModeEnabled = true,
+                activeFirebaseRoom = room,
+                itemModeActiveFirebaseRoom = room,
+                roomCode = room.roomCode,
+                activeRuleset = hydrated.ruleset,
+                lobbySeats = seatsNow.ifEmpty { hydrated.seats },
+                itemModeSession = hydrated,
+                itemModeConnectionMode = ConnectionMode.FIREBASE_CLOUD,
+                itemModeLocalSeatIndex = localSeat,
+                itemModeHandoffSeatName = null,
+                itemModeDrafts = emptyList(),
+                itemModeBlankExchanges = emptyList(),
+                itemModePreview = null,
+                itemModeBusy = false
+            )
         }
     }
 
@@ -1580,13 +2171,72 @@ class AppViewModel(
             roomId = roomId,
             onRoomChanged = { updatedRoom ->
                 if (updatedRoom != null) {
+                    val isItemRoom = ItemModeSessionCodec.isItemModeRoomRuleset(updatedRoom.rulesetName)
+                    val isGbRoom = GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(updatedRoom.rulesetName)
                     _uiState.value = _uiState.value.copy(
                         activeFirebaseRoom = updatedRoom,
+                        itemModeActiveFirebaseRoom = if (isItemRoom) updatedRoom else _uiState.value.itemModeActiveFirebaseRoom,
+                        growingBoardActiveFirebaseRoom = if (isGbRoom) updatedRoom else _uiState.value.growingBoardActiveFirebaseRoom,
                         roomCode = updatedRoom.roomCode
                     )
                 }
             },
             onSnapshotReceived = { snapDoc ->
+                if (GrowingBoardSessionCodec.isGrowingBoardSnapshot(snapDoc.snapshotJson)) {
+                    val decodedGb = runCatching {
+                        GrowingBoardSessionCodec.decode(snapDoc.snapshotJson, _uiState.value.installedLexicons)
+                    }.getOrNull() ?: return@attachAsyncRoomObservers
+                    val curGb = _uiState.value.growingBoardSession
+                    if (curGb != null && !GrowingBoardSessionCodec.isNewerThan(decodedGb, curGb)) {
+                        return@attachAsyncRoomObservers
+                    }
+                    val room = _uiState.value.growingBoardActiveFirebaseRoom
+                        ?: _uiState.value.activeFirebaseRoom
+                        ?: return@attachAsyncRoomObservers
+                    val prevGb = _uiState.value.growingBoardSession
+                    applyAsyncCloudGrowingBoardRoomAndSnapshot(room, decodedGb)
+                    val hydratedNow = _uiState.value.growingBoardSession
+                    if (hydratedNow != null &&
+                        prevGb != null &&
+                        hydratedNow.sessionId == prevGb.sessionId &&
+                        hydratedNow.turnNumber > prevGb.turnNumber &&
+                        isLocalGrowingBoardPlayersTurn(hydratedNow, _uiState.value) &&
+                        sfxEnabled()
+                    ) {
+                        GameSoundEffects.playTurnReady()
+                    }
+                    return@attachAsyncRoomObservers
+                }
+                if (ItemModeSessionCodec.isItemModeSnapshot(snapDoc.snapshotJson)) {
+                    val curItem = _uiState.value.itemModeSession
+                    val curRev = curItem?.let { ItemModeSessionCodec.syncRevision(it) } ?: -1
+                    val isNewerItem = curItem == null ||
+                        snapDoc.matchId != curItem.sessionId ||
+                        snapDoc.turnNumber > curRev ||
+                        (snapDoc.status == MatchStatus.FINISHED.name && !curItem.isFinished)
+                    if (!isNewerItem) return@attachAsyncRoomObservers
+
+                    val decodedItem = runCatching {
+                        ItemModeSessionCodec.decode(snapDoc.snapshotJson)
+                    }.getOrNull() ?: return@attachAsyncRoomObservers
+                    val room = _uiState.value.itemModeActiveFirebaseRoom
+                        ?: _uiState.value.activeFirebaseRoom
+                        ?: return@attachAsyncRoomObservers
+                    val prevItem = _uiState.value.itemModeSession
+                    applyAsyncCloudItemModeRoomAndSnapshot(room, decodedItem)
+                    val hydratedNow = _uiState.value.itemModeSession
+                    if (hydratedNow != null &&
+                        prevItem != null &&
+                        hydratedNow.sessionId == prevItem.sessionId &&
+                        ItemModeSessionCodec.syncRevision(hydratedNow) > ItemModeSessionCodec.syncRevision(prevItem) &&
+                        isLocalItemModePlayersTurn(hydratedNow, _uiState.value) &&
+                        sfxEnabled()
+                    ) {
+                        GameSoundEffects.playTurnReady()
+                    }
+                    return@attachAsyncRoomObservers
+                }
+
                 val currentMatch = _uiState.value.activeMatch
                 val isNewerTurn = currentMatch == null ||
                     snapDoc.matchId != currentMatch.matchId ||
@@ -1717,10 +2367,14 @@ class AppViewModel(
             postStatus(res().getString(R.string.fb_status_need_two_players))
             return
         }
-        val session = p2pSession ?: return
         val rawRuleset = _uiState.value.activeRuleset
         val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
-        val ruleset = rawRuleset.copy(lexiconRefs = resolvedRefs)
+        val ruleset = rawRuleset.copy(
+            name = GrowingBoardSessionCodec.stripRoomRulesetPrefix(
+                ItemModeSessionCodec.stripRoomRulesetPrefix(rawRuleset.name)
+            ),
+            lexiconRefs = resolvedRefs
+        )
         val seats = room.members.mapIndexed { idx, member ->
             PlayerSeat(
                 seatIndex = idx,
@@ -1729,6 +2383,93 @@ class AppViewModel(
                 kind = PlayerKind.HUMAN
             )
         }
+
+        // Growing Board (Non-Hard) Cloud Multiplayer: start authoritative GrowingBoardSession & sync via Cloud snapshots
+        if (_uiState.value.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD ||
+            GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(room.rulesetName)
+        ) {
+            val gbMode = if (GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(room.rulesetName) ||
+                _uiState.value.lobbyGrowingBoardMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+            ) {
+                com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+            } else {
+                com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+            }
+            val newSessionId = "gb-${UUID.randomUUID().toString().take(8)}"
+            val taggedRuleset = ruleset.copy(
+                name = GrowingBoardSessionCodec.tagRoomRulesetName(ruleset.name, gbMode, hardModeDecay = false),
+                boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
+                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            )
+            _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
+            viewModelScope.launch {
+                val outcome = withContext(Dispatchers.Default) {
+                    growingBoardCoordinator.startMultiplayerSession(
+                        mode = gbMode,
+                        baseRuleset = ruleset,
+                        seats = seats,
+                        showAllRacks = (gbMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
+                        hardModeDecay = false,
+                        sessionId = newSessionId
+                    )
+                }
+                val startResult = firebaseCoordinator.startRoomMatch(room, newSessionId, taggedRuleset)
+                startResult.onSuccess {
+                    val liveRoom = room.copy(
+                        status = RoomStatus.IN_PROGRESS,
+                        matchId = newSessionId,
+                        rulesetName = taggedRuleset.name
+                    )
+                    firebaseCoordinator.publishGrowingBoardCloudState(liveRoom, outcome.session)
+                    applyAsyncCloudGrowingBoardRoomAndSnapshot(liveRoom, outcome.session)
+                    attachAsyncCloudObservers(liveRoom.id)
+                    _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        firebaseError = err.localizedMessage ?: "Could not start online match."
+                    )
+                }
+            }
+            return
+        }
+
+        // Item Mode Cloud Multiplayer: start authoritative ItemModeSession and sync via Cloud snapshots
+        if (_uiState.value.lobbyItemModeEnabled || ItemModeSessionCodec.isItemModeRoomRuleset(room.rulesetName)) {
+            val newSessionId = "item-${UUID.randomUUID().toString().take(8)}"
+            val taggedRuleset = ruleset.copy(name = ItemModeSessionCodec.tagRoomRulesetName(ruleset.name))
+            _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
+            viewModelScope.launch {
+                val outcome = withContext(Dispatchers.Default) {
+                    itemModeCoordinator.startMultiplayerSession(
+                        baseRuleset = ruleset,
+                        seats = seats,
+                        progress = _uiState.value.itemModeProgress,
+                        sessionId = newSessionId
+                    )
+                }
+                val startResult = firebaseCoordinator.startRoomMatch(room, newSessionId, taggedRuleset)
+                startResult.onSuccess {
+                    val liveRoom = room.copy(
+                        status = RoomStatus.IN_PROGRESS,
+                        matchId = newSessionId,
+                        rulesetName = taggedRuleset.name
+                    )
+                    firebaseCoordinator.publishItemModeCloudState(liveRoom, outcome.session)
+                    applyAsyncCloudItemModeRoomAndSnapshot(liveRoom, outcome.session)
+                    attachAsyncCloudObservers(liveRoom.id)
+                    _uiState.value = _uiState.value.copy(firebaseBusy = false, firebaseError = null)
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        firebaseBusy = false,
+                        firebaseError = err.localizedMessage ?: "Could not start online match."
+                    )
+                }
+            }
+            return
+        }
+
+        val session = p2pSession ?: return
         val peerIds = seats.map { it.playerId }.distinct()
         val checksumErrors = session.verifyLexiconChecksums(ruleset, peerIds)
         if (checksumErrors.isNotEmpty()) {
@@ -1775,8 +2516,25 @@ class AppViewModel(
                 kind = PlayerKind.HUMAN
             )
         }
+        val roomIsItemMode = ItemModeSessionCodec.isItemModeRoomRuleset(room.rulesetName)
+        val roomIsGrowingBoard = GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(room.rulesetName)
+        val roomGbMode = if (GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(room.rulesetName)) {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+        } else {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+        }
+        val nextVariant = when {
+            roomIsGrowingBoard -> LobbyGameVariant.GROWING_BOARD
+            roomIsItemMode -> LobbyGameVariant.ITEM_MODE
+            else -> _uiState.value.lobbyGameVariant
+        }
         _uiState.value = _uiState.value.copy(
             activeFirebaseRoom = room,
+            itemModeActiveFirebaseRoom = if (roomIsItemMode) room else _uiState.value.itemModeActiveFirebaseRoom,
+            growingBoardActiveFirebaseRoom = if (roomIsGrowingBoard) room else _uiState.value.growingBoardActiveFirebaseRoom,
+            lobbyGameVariant = nextVariant,
+            lobbyGrowingBoardMode = if (roomIsGrowingBoard) roomGbMode else _uiState.value.lobbyGrowingBoardMode,
+            lobbyItemModeEnabled = (nextVariant == LobbyGameVariant.ITEM_MODE),
             roomCode = room.roomCode,
             lobbySeats = mappedSeats.ifEmpty { _uiState.value.lobbySeats }
         )
@@ -1789,6 +2547,8 @@ class AppViewModel(
                     p2pSession = null
                     _uiState.value = _uiState.value.copy(
                         activeFirebaseRoom = null,
+                        itemModeActiveFirebaseRoom = null,
+                        growingBoardActiveFirebaseRoom = null,
                         roomCode = null,
                         statusMessage = res().getString(R.string.fb_status_room_closed)
                     )
@@ -1801,18 +2561,47 @@ class AppViewModel(
                             kind = PlayerKind.HUMAN
                         )
                     }
+                    val updatedIsItem = ItemModeSessionCodec.isItemModeRoomRuleset(updatedRoom.rulesetName)
+                    val updatedIsGb = GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(updatedRoom.rulesetName)
+                    val updatedVariant = when {
+                        updatedIsGb -> LobbyGameVariant.GROWING_BOARD
+                        updatedIsItem -> LobbyGameVariant.ITEM_MODE
+                        else -> _uiState.value.lobbyGameVariant
+                    }
                     _uiState.value = _uiState.value.copy(
                         activeFirebaseRoom = updatedRoom,
+                        itemModeActiveFirebaseRoom = if (updatedIsItem) updatedRoom else _uiState.value.itemModeActiveFirebaseRoom,
+                        growingBoardActiveFirebaseRoom = if (updatedIsGb) updatedRoom else _uiState.value.growingBoardActiveFirebaseRoom,
+                        lobbyGameVariant = updatedVariant,
+                        lobbyItemModeEnabled = (updatedVariant == LobbyGameVariant.ITEM_MODE),
                         roomCode = updatedRoom.roomCode,
                         lobbySeats = seatsNow.ifEmpty { _uiState.value.lobbySeats }
                     )
                     if (countChanged) {
                         p2pSession?.sendLobbyHello()
                     }
+                    // If host started a Growing Board Cloud room, seamlessly pull snapshot & enter Growing Board!
+                    if (updatedIsGb &&
+                        updatedRoom.status == RoomStatus.IN_PROGRESS &&
+                        updatedRoom.matchId.isNotBlank() &&
+                        _uiState.value.growingBoardSession?.sessionId != updatedRoom.matchId
+                    ) {
+                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                    }
+                    // If host started an Item Mode Cloud room, seamlessly pull snapshot & enter Item Mode!
+                    if (updatedIsItem &&
+                        updatedRoom.status == RoomStatus.IN_PROGRESS &&
+                        updatedRoom.matchId.isNotBlank() &&
+                        _uiState.value.itemModeSession?.sessionId != updatedRoom.matchId
+                    ) {
+                        resumeFirebaseCloudRoom(updatedRoom.id, onReadyForMatch = {}, onOpenWaitingLobby = {})
+                    }
                     // If another member triggered a one-tap cloud rematch while we were on the finished screen,
                     // seamlessly transition to the async rematch snapshot!
                     val currentMatch = _uiState.value.activeMatch
-                    if (updatedRoom.status == RoomStatus.IN_PROGRESS &&
+                    if (!updatedIsItem &&
+                        !updatedIsGb &&
+                        updatedRoom.status == RoomStatus.IN_PROGRESS &&
                         updatedRoom.matchId.isNotBlank() &&
                         currentMatch != null &&
                         currentMatch.status == MatchStatus.FINISHED &&
@@ -1861,14 +2650,27 @@ class AppViewModel(
             return
         }
 
-        // Case 2: Active local / cloud / turn-transfer match -> attach live TurnStateSync relay!
+        // Case 2: Active local / cloud / turn-transfer match (Standard, Shifty, Item Mode, OR Growing Board) -> attach live TurnStateSync relay!
         val currentMatch = _uiState.value.activeMatch
-        if (currentMatch != null && currentMatch.status != MatchStatus.FINISHED) {
+        val currentItemSession = _uiState.value.itemModeSession
+        val currentGbSession = _uiState.value.growingBoardSession
+        val hasActiveStandard = currentMatch != null && currentMatch.status != MatchStatus.FINISHED
+        val hasActiveItem = currentItemSession != null && !currentItemSession.isFinished
+        val hasActiveGb = currentGbSession != null && !currentGbSession.isFinished
+        if (hasActiveStandard || hasActiveItem || hasActiveGb) {
             liveTurnRelayTransport?.shutdown()
             liveTurnRelayTransport = reliableTransport
             reliableTransport.setMessageListener { _, msg ->
                 if (msg is com.competitivewords.core.protocol.PeerMessage.TurnStateSync) {
                     viewModelScope.launch(Dispatchers.Main) {
+                        if (ItemModeSessionCodec.isItemTurnCode(msg.encodedTurnCode)) {
+                            applyIncomingItemModeTurnCode(msg.encodedTurnCode, _uiState.value.connectionMode)
+                            return@launch
+                        }
+                        if (GrowingBoardSessionCodec.isGrowingBoardTurnCode(msg.encodedTurnCode)) {
+                            applyIncomingGrowingBoardTurnCode(msg.encodedTurnCode, _uiState.value.connectionMode)
+                            return@launch
+                        }
                         val active = _uiState.value.activeMatch
                         if (active == null || msg.turnNumber > active.turnNumber || msg.matchId != active.matchId) {
                             val decoded = runCatching {
@@ -1883,14 +2685,24 @@ class AppViewModel(
             }
             reliableTransport.setConnectionListener { _, connected ->
                 if (connected) {
-                    broadcastLiveTurnStateSync()
+                    when {
+                        _uiState.value.itemModeSession != null && !_uiState.value.itemModeSession!!.isFinished ->
+                            broadcastLiveItemModeSync()
+                        _uiState.value.growingBoardSession != null && !_uiState.value.growingBoardSession!!.isFinished ->
+                            broadcastLiveGrowingBoardSync()
+                        else -> broadcastLiveTurnStateSync()
+                    }
                 }
             }
-            broadcastLiveTurnStateSync()
+            when {
+                hasActiveItem -> broadcastLiveItemModeSync()
+                hasActiveGb -> broadcastLiveGrowingBoardSync()
+                else -> broadcastLiveTurnStateSync()
+            }
             return
         }
 
-        // Case 3: Lobby setup -> create a fresh P2pMatchSession
+        // Case 3: Lobby setup -> create a fresh P2pMatchSession (also relays Item Mode & Growing Board TurnStateSync!)
         reliableWrapper?.shutdown()
         reliableWrapper = reliableTransport
         val session = P2pMatchSession(
@@ -1899,6 +2711,17 @@ class AppViewModel(
             lexicon = lex,
             localLexiconChecksums = lexiconRepo.installedChecksums()
         )
+        session.setTurnStateSyncListener { _, msg ->
+            if (ItemModeSessionCodec.isItemTurnCode(msg.encodedTurnCode)) {
+                viewModelScope.launch(Dispatchers.Main) {
+                    applyIncomingItemModeTurnCode(msg.encodedTurnCode, _uiState.value.connectionMode)
+                }
+            } else if (GrowingBoardSessionCodec.isGrowingBoardTurnCode(msg.encodedTurnCode)) {
+                viewModelScope.launch(Dispatchers.Main) {
+                    applyIncomingGrowingBoardTurnCode(msg.encodedTurnCode, _uiState.value.connectionMode)
+                }
+            }
+        }
         session.addStateListener { updated ->
             val prev = _uiState.value.activeMatch
             val nextCommentary = maybeGenerateAiCommentary(prev, updated)
@@ -2022,6 +2845,94 @@ class AppViewModel(
         startQuickMatchVsAi(clamped, clearSeries = false)
     }
 
+    /**
+     * Launches a balanced **Shifty Mode** match directly with the chosen shift interval, board size,
+     * and opponent mode (`0` = vs Computer, `1` = Pass & Play 2P, `2` = Solo).
+     */
+    fun startShiftyMatch(
+        intervalTurns: Int = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS,
+        boardSize: Int = 11,
+        mode: Int = 0,
+        aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
+        lineShiftsEnabled: Boolean = true,
+        ringRotationEnabled: Boolean = false,
+        ringCenterOnly: Boolean = false
+    ) {
+        val clampedInterval = intervalTurns.coerceIn(2, 12)
+        val clampedSize = boardSize.coerceIn(7, 25)
+        val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
+        val active = _uiState.value.activeRuleset
+        val langs = active.languageCodes.ifEmpty { listOf("en") }
+        val installed = _uiState.value.installedLexicons
+        val lexRefs = langs.mapNotNull { code ->
+            installed.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
+        }.ifEmpty { installed.take(1) }
+        val shiftyRuleset = Ruleset(
+            id = "shifty-${clampedSize}x${clampedSize}-${clampedInterval}t",
+            name = res().getString(R.string.shifty_ruleset_name_format, clampedSize, clampedSize, clampedInterval),
+            boardWidth = clampedSize,
+            boardHeight = clampedSize,
+            topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+            bonusLayout = BonusLayoutSpec(
+                kind = BonusLayoutKind.SCALED_CLASSIC,
+                seed = System.currentTimeMillis() and 0xFFFFL
+            ),
+            languageCodes = langs,
+            lexiconRefs = lexRefs,
+            rackSize = 7,
+            fullRackBonus = if (clampedSize <= 11) 45 else 50,
+            minBagSizeForSwap = if (clampedSize <= 9) 4 else 5,
+            shiftyIntervalTurns = clampedInterval,
+            shiftyLineShiftsEnabled = effLine,
+            shiftyRingRotationEnabled = ringRotationEnabled,
+            shiftyRingCenterOnly = ringCenterOnly
+        )
+        val profile = _uiState.value.profile
+        when (mode) {
+            2 -> {
+                // Solo Shifty Mode
+                _uiState.value = _uiState.value.copy(
+                    activeRuleset = shiftyRuleset,
+                    lobbyItemModeEnabled = false,
+                    activeSeries = null
+                )
+                startSolitaireMatch()
+            }
+            1 -> {
+                // 2P Pass & Play Shifty Mode
+                val seats = listOf(
+                    PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+                    PlayerSeat(1, "local-p2", res().getString(R.string.label_player_number, 2), PlayerKind.HUMAN)
+                )
+                _uiState.value = _uiState.value.copy(
+                    activeRuleset = shiftyRuleset,
+                    lobbyItemModeEnabled = false,
+                    connectionMode = ConnectionMode.PASS_AND_PLAY,
+                    lobbySeats = seats,
+                    activeSeries = null
+                )
+                startLocalMatch()
+            }
+            else -> {
+                // vs Computer Shifty Mode
+                val seats = soloModesCoordinator.buildQuickMatchVsAiSeats(
+                    aiTier = aiTier,
+                    aiStyle = _uiState.value.quickPlaySettings.aiStyle,
+                    profile = profile,
+                    res = res()
+                )
+                _uiState.value = _uiState.value.copy(
+                    activeRuleset = shiftyRuleset,
+                    lobbyItemModeEnabled = false,
+                    connectionMode = ConnectionMode.PASS_AND_PLAY,
+                    lobbySeats = seats,
+                    activeSeries = null
+                )
+                startLocalMatch()
+            }
+        }
+    }
+
     fun startDailyChallenge(isoDate: String = LocalDate.now().toString()) {
         synchronized(hostStateLock) {
             val built = soloModesCoordinator.buildDailyChallengeMatch(
@@ -2135,6 +3046,10 @@ class AppViewModel(
     }
 
     fun startLocalMatch() {
+        if (_uiState.value.lobbyItemModeEnabled) {
+            startLobbyItemModeMatch()
+            return
+        }
         synchronized(hostStateLock) {
             val ruleset = _uiState.value.activeRuleset
             val mode = _uiState.value.connectionMode
@@ -3897,7 +4812,9 @@ class AppViewModel(
                     analytics = storage.computeAnalytics(prof.publicKeyHex),
                     aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
                     dailyProgress = storage.loadDailyProgress(),
-                    achievements = storage.loadAchievements(prof.publicKeyHex).items,
+                    achievements = storage.loadAchievements(prof.publicKeyHex).also { ev ->
+                        storage.syncItemProgressWithAchievements(ev.updatedUnlockMap.keys)
+                    }.items,
                     duplicateStats = storage.loadDuplicateStats(),
                     growingBoardStats = storage.loadGrowingBoardStats(),
                     itemModeProgress = storage.loadItemUnlockProgress(),
@@ -4119,6 +5036,61 @@ class AppViewModel(
     }
 
     // ---- Growing Board Mode (No tips / No coach) ----
+    // Non-Hard Mode supports all Standard multiplayer transports via LobbyScreen;
+    // Hard Mode supports Free-for-All real-time multiplayer (Same Room LAN/Web/Nearby/USB + Online Humans).
+
+    fun isGrowingBoardNetworkSession(state: AppUiState = _uiState.value): Boolean =
+        state.growingBoardConnectionMode != ConnectionMode.PASS_AND_PLAY ||
+            state.growingHardOnlineRoom != null ||
+            state.growingHardSameRoom.isActive
+
+    fun resolveGrowingBoardViewingSeat(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        state: AppUiState = _uiState.value
+    ): Int {
+        if (!isGrowingBoardNetworkSession(state)) {
+            return session.activeSeatIndex
+        }
+        val bound = state.growingBoardLocalSeatIndex
+        if (bound != null && bound in session.seats.indices) return bound
+        val uid = authenticatedUid
+        val peerId = state.profile.publicKeyHex
+        session.seats.firstOrNull {
+            it.kind == PlayerKind.HUMAN &&
+                (matchesLocalPlayerId(it.playerId, peerId) || (uid.isNotBlank() && it.playerId == uid))
+        }?.let { return it.seatIndex }
+        return session.seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
+    }
+
+    fun isLocalGrowingBoardPlayersTurn(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        state: AppUiState = _uiState.value
+    ): Boolean {
+        if (session.isFinished) return false
+        if (session.activeSeat().kind != PlayerKind.HUMAN) return false
+        if (!isGrowingBoardNetworkSession(state)) return true
+        return session.activeSeatIndex == resolveGrowingBoardViewingSeat(session, state)
+    }
+
+    /**
+     * In multi-device Hard Mode matches, only the authoritative host drives the 1-second decay timer
+     * so guests never conflict or double-tick.
+     */
+    fun shouldLocalDeviceDriveGrowingBoardDecay(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        state: AppUiState = _uiState.value
+    ): Boolean {
+        if (!session.hardModeDecay || session.isFinished) return false
+        if (state.growingHardSameRoom.isActive) return state.growingHardSameRoom.isHost
+        val onlineRoom = state.growingHardOnlineRoom
+        if (onlineRoom != null) return onlineRoom.hostUid == authenticatedUid
+        val cloudRoom = state.growingBoardActiveFirebaseRoom
+        if (cloudRoom != null) return cloudRoom.hostUid == authenticatedUid
+        return true
+    }
+
+    private fun isLocalGrowingHardSameRoomGuest(state: AppUiState = _uiState.value): Boolean =
+        state.growingHardSameRoom.isActive && !state.growingHardSameRoom.isHost
 
     fun startGrowingBoardSession(
         mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
@@ -4131,12 +5103,17 @@ class AppViewModel(
         if (_uiState.value.growingBoardBusy) return
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
-        // Persist any currently open Growing Board session into its own slot before starting a new type
-        _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
-            growingBoardCoordinator.persistSession(current)
+        // Persist any currently open local Growing Board session into its own slot before starting a new type
+        if (!isGrowingBoardNetworkSession()) {
+            _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
+                growingBoardCoordinator.persistSession(current)
+            }
         }
         _uiState.value = _uiState.value.copy(
             growingBoardBusy = true,
+            growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+            growingBoardLocalSeatIndex = null,
+            growingBoardActiveFirebaseRoom = null,
             growingBoardDrafts = emptyList(),
             growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null
@@ -4152,27 +5129,113 @@ class AppViewModel(
                 showAllRacks = showAllRacks,
                 hardModeDecay = hardModeDecay
             )
-            _uiState.value = _uiState.value.copy(
-                growingBoardSession = outcome.session,
-                growingBoardDrafts = emptyList(),
-                growingBoardBlankExchanges = emptyList(),
-                growingBoardPreview = null,
-                growingBoardBusy = false,
-                savedGrowingBoardSlots = outcome.savedSlots
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+                    growingBoardLocalSeatIndex = null,
+                    growingBoardActiveFirebaseRoom = null,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false,
+                    savedGrowingBoardSlots = outcome.savedSlots
+                )
+            }
+        }
+    }
+
+    /** Starts a Non-Hard Growing Board match configured in the Standard Multiplayer Lobby. */
+    fun startLobbyGrowingBoardMatch() {
+        val state = _uiState.value
+        val mode = state.connectionMode
+        val gbMode = state.lobbyGrowingBoardMode
+        val rawSeats = state.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(state.profile)
+        val seats = if (gbMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) {
+            rawSeats.mapIndexed { idx, s ->
+                if (s.kind == PlayerKind.AI) {
+                    s.copy(seatIndex = idx, kind = PlayerKind.HUMAN, aiTier = null)
+                } else {
+                    s.copy(seatIndex = idx)
+                }
+            }
+        } else {
+            rawSeats.mapIndexed { idx, s -> s.copy(seatIndex = idx) }
+        }
+        if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
+            val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
+                mode == ConnectionMode.LOCAL_WEB_HOST ||
+                mode == ConnectionMode.NEARBY_OFFLINE ||
+                mode == ConnectionMode.USB_DIRECT ||
+                mode == ConnectionMode.UHF_RADIO
+            postStatus(
+                res().getString(
+                    if (isSameRoom) R.string.lobby_same_room_min_humans_warning
+                    else R.string.lobby_remote_min_humans_warning
+                )
             )
+            return
+        }
+        val creatorSeat = seats.firstOrNull {
+            it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex)
+        }?.seatIndex ?: seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
+
+        _uiState.value = state.copy(
+            growingBoardBusy = true,
+            growingBoardDrafts = emptyList(),
+            growingBoardBlankExchanges = emptyList(),
+            growingBoardPreview = null,
+            growingBoardActiveFirebaseRoom = null
+        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val latest = _uiState.value
+            val outcome = growingBoardCoordinator.startMultiplayerSession(
+                mode = gbMode,
+                baseRuleset = latest.activeRuleset,
+                seats = seats,
+                showAllRacks = (gbMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
+                hardModeDecay = false
+            )
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardConnectionMode = mode,
+                    growingBoardLocalSeatIndex = if (mode == ConnectionMode.PASS_AND_PLAY) null else creatorSeat,
+                    growingBoardActiveFirebaseRoom = null,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false
+                )
+            }
+            if (mode == ConnectionMode.LOCAL_WEB_HOST) {
+                bumpWebStateVersion()
+            }
+            if (mode == ConnectionMode.LAN_WIFI ||
+                mode == ConnectionMode.NEARBY_OFFLINE ||
+                mode == ConnectionMode.USB_DIRECT ||
+                mode == ConnectionMode.INTERNET_WEBRTC
+            ) {
+                broadcastLiveGrowingBoardSync()
+            }
         }
     }
 
     fun resumeGrowingBoardSlot(slotKey: String) {
         if (_uiState.value.growingBoardBusy) return
-        _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
-            growingBoardCoordinator.persistSession(current)
+        if (!isGrowingBoardNetworkSession()) {
+            _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
+                growingBoardCoordinator.persistSession(current)
+            }
         }
         viewModelScope.launch(Dispatchers.Default) {
             val loaded = growingBoardCoordinator.resumeSavedSlot(slotKey)
             val slots = growingBoardCoordinator.listSavedSlots()
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = loaded,
+                growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+                growingBoardLocalSeatIndex = null,
+                growingBoardActiveFirebaseRoom = null,
                 growingBoardDrafts = emptyList(),
                 growingBoardBlankExchanges = emptyList(),
                 growingBoardPreview = null,
@@ -4190,14 +5253,26 @@ class AppViewModel(
     }
 
     fun clearGrowingBoardSession() {
-        val current = _uiState.value.growingBoardSession
-        val updatedSlots = if (current != null && !current.isFinished) {
+        val state = _uiState.value
+        val current = state.growingBoardSession
+        val updatedSlots = if (current != null && !current.isFinished && !isGrowingBoardNetworkSession(state)) {
             growingBoardCoordinator.persistSession(current)
         } else {
             growingBoardCoordinator.listSavedSlots()
         }
+        if (state.growingHardOnlineRoom != null) {
+            leaveOnlineGrowingHardRoom()
+            return
+        }
+        if (state.growingHardSameRoom.isActive) {
+            leaveGrowingHardSameRoom()
+            return
+        }
         _uiState.value = _uiState.value.copy(
             growingBoardSession = null,
+            growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+            growingBoardLocalSeatIndex = null,
+            growingBoardActiveFirebaseRoom = null,
             growingBoardDrafts = emptyList(),
             growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null,
@@ -4207,20 +5282,26 @@ class AppViewModel(
     }
 
     fun toggleGrowingBoardShowAllRacks() {
-        val session = _uiState.value.growingBoardSession ?: return
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
         val toggled = com.competitivewords.core.engine.GrowingBoardEngine.toggleShowAllRacks(session)
-        growingBoardCoordinator.persistSession(toggled)
-        _uiState.value = _uiState.value.copy(growingBoardSession = toggled)
+        if (!isGrowingBoardNetworkSession(state)) {
+            growingBoardCoordinator.persistSession(toggled)
+        }
+        _uiState.value = state.copy(growingBoardSession = toggled)
+        propagateGrowingBoardUpdate(toggled)
     }
 
     /** Executes a draft "Steal the Blank" exchange in Growing Board mode when the active player holds the matching letter. */
     fun stealGrowingBoardBlankAt(coord: Coord): Boolean {
-        val session = _uiState.value.growingBoardSession ?: return false
-        if (session.isFinished || _uiState.value.growingBoardBusy || !session.ruleset.allowStealBlank) return false
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return false
+        if (session.isFinished || state.growingBoardBusy || !session.ruleset.allowStealBlank) return false
+        if (!isLocalGrowingBoardPlayersTurn(session, state)) return false
         val seat = session.activeSeatIndex
         val activeSeat = session.seats.getOrNull(seat) ?: return false
         if (activeSeat.kind != PlayerKind.HUMAN) return false
-        val currentExchanges = _uiState.value.growingBoardBlankExchanges
+        val currentExchanges = state.growingBoardBlankExchanges
         if (currentExchanges.any { it.boardCoord == coord }) return false
         val maskedBoard = com.competitivewords.core.engine.GrowingBoardEngine.boardMaskedForSeat(session, seat)
         val baseRack = session.activeRack()
@@ -4228,14 +5309,14 @@ class AppViewModel(
             ?: return false
         val placed = effectiveBoard.tileAt(coord) ?: return false
         val needed = placed.tile.assignedBlankSymbol?.takeIf { placed.tile.isBlank && it.isNotEmpty() } ?: return false
-        val draftedTileIds = _uiState.value.growingBoardDrafts.map { it.tile.id }.toSet()
+        val draftedTileIds = state.growingBoardDrafts.map { it.tile.id }.toSet()
         val matchingTile = effectiveRack.firstOrNull {
             !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
         } ?: return false
         val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
-        val drafts = _uiState.value.growingBoardDrafts
-        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, nextExchanges)
-        _uiState.value = _uiState.value.copy(
+        val drafts = state.growingBoardDrafts
+        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, nextExchanges, seatIndex = seat)
+        _uiState.value = state.copy(
             growingBoardBlankExchanges = nextExchanges,
             growingBoardPreview = preview
         )
@@ -4244,32 +5325,39 @@ class AppViewModel(
     }
 
     fun placeGrowingBoardDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
-        val session = _uiState.value.growingBoardSession ?: return
-        if (session.isFinished || _uiState.value.growingBoardBusy) return
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (session.isFinished || state.growingBoardBusy) return
+        if (!isLocalGrowingBoardPlayersTurn(session, state)) return
+        val seat = resolveGrowingBoardViewingSeat(session, state)
         val (nextDrafts, preview) = growingBoardCoordinator.placeDraft(
             session = session,
-            currentDrafts = _uiState.value.growingBoardDrafts,
-            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges,
+            currentDrafts = state.growingBoardDrafts,
+            currentBlankExchanges = state.growingBoardBlankExchanges,
             coord = coord,
             tile = tile,
-            blankSymbol = assignedBlankSymbol
+            blankSymbol = assignedBlankSymbol,
+            seatIndex = seat
         )
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = state.copy(
             growingBoardDrafts = nextDrafts,
             growingBoardPreview = preview
         )
     }
 
     fun removeGrowingBoardDraftAt(coord: Coord) {
-        val session = _uiState.value.growingBoardSession ?: return
-        if (session.isFinished || _uiState.value.growingBoardBusy) return
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (session.isFinished || state.growingBoardBusy) return
+        val seat = resolveGrowingBoardViewingSeat(session, state)
         val (nextDrafts, preview) = growingBoardCoordinator.removeDraftAt(
             session = session,
-            currentDrafts = _uiState.value.growingBoardDrafts,
-            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges,
-            coord = coord
+            currentDrafts = state.growingBoardDrafts,
+            currentBlankExchanges = state.growingBoardBlankExchanges,
+            coord = coord,
+            seatIndex = seat
         )
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = state.copy(
             growingBoardDrafts = nextDrafts,
             growingBoardPreview = preview
         )
@@ -4277,14 +5365,17 @@ class AppViewModel(
 
     /** Undoes only the last placed draft tile and returns its coordinate so the cursor resets cleanly. */
     fun undoLastGrowingBoardDraft(): Coord? {
-        val session = _uiState.value.growingBoardSession ?: return null
-        if (session.isFinished || _uiState.value.growingBoardBusy) return null
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return null
+        if (session.isFinished || state.growingBoardBusy) return null
+        val seat = resolveGrowingBoardViewingSeat(session, state)
         val (nextDrafts, preview, removedCoord) = growingBoardCoordinator.undoLastDraft(
             session = session,
-            currentDrafts = _uiState.value.growingBoardDrafts,
-            currentBlankExchanges = _uiState.value.growingBoardBlankExchanges
+            currentDrafts = state.growingBoardDrafts,
+            currentBlankExchanges = state.growingBoardBlankExchanges,
+            seatIndex = seat
         )
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = state.copy(
             growingBoardDrafts = nextDrafts,
             growingBoardPreview = preview
         )
@@ -4299,34 +5390,88 @@ class AppViewModel(
         )
     }
 
-    /** Advances Hard Mode Decaying Board timer by 1 second during an active turn. */
+    /** Advances Hard Mode Decaying Board timer by 1 second during an active turn (local or authoritative host). */
     fun tickGrowingBoardDecay() {
-        val session = _uiState.value.growingBoardSession ?: return
-        if (!session.hardModeDecay || session.isFinished || _uiState.value.growingBoardBusy) return
-        val drafts = _uiState.value.growingBoardDrafts
-        val exchanges = _uiState.value.growingBoardBlankExchanges
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (!session.hardModeDecay || session.isFinished || state.growingBoardBusy) return
+        if (!shouldLocalDeviceDriveGrowingBoardDecay(session, state)) return
+        val drafts = state.growingBoardDrafts
+        val exchanges = state.growingBoardBlankExchanges
+        val persistLocal = !isGrowingBoardNetworkSession(state)
+        val prevRingsLost = session.decayRingsLost
         viewModelScope.launch(Dispatchers.Default) {
-            val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(session, drafts, exchanges)
-            _uiState.value = _uiState.value.copy(
-                growingBoardSession = outcome.session,
-                growingBoardDrafts = draftUpdate.drafts,
-                growingBoardBlankExchanges = draftUpdate.blankExchanges,
-                growingBoardPreview = draftUpdate.preview,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
-                savedGrowingBoardSlots = outcome.savedSlots,
-                growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+            val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(
+                session = session,
+                currentDrafts = drafts,
+                currentBlankExchanges = exchanges,
+                persistLocally = persistLocal
             )
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardDrafts = draftUpdate.drafts,
+                    growingBoardBlankExchanges = draftUpdate.blankExchanges,
+                    growingBoardPreview = draftUpdate.preview,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    savedGrowingBoardSlots = outcome.savedSlots,
+                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                )
+            }
+            val next = outcome.session
+            val ringCollapsed = next.decayRingsLost > prevRingsLost || next.isFinished
+            val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
+            if (state.growingHardSameRoom.isActive && state.growingHardSameRoom.isHost) {
+                growingHardSameRoomCoordinator.broadcastSession(next)
+            } else if (state.growingHardOnlineRoom != null && (ringCollapsed || activeSec % 3 == 0)) {
+                publishOnlineGrowingHardSnapshot(state.growingHardOnlineRoom, next)
+            }
         }
     }
 
     fun submitGrowingBoardPlay() {
-        val session = _uiState.value.growingBoardSession ?: return
-        val drafts = _uiState.value.growingBoardDrafts
-        val exchanges = _uiState.value.growingBoardBlankExchanges
-        if (session.isFinished || drafts.isEmpty() || _uiState.value.growingBoardBusy) return
-        _uiState.value = _uiState.value.copy(growingBoardBusy = true)
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        val drafts = state.growingBoardDrafts
+        val exchanges = state.growingBoardBlankExchanges
+        if (session.isFinished || drafts.isEmpty() || state.growingBoardBusy) return
+        if (!isLocalGrowingBoardPlayersTurn(session, state)) return
+
+        // Hard Mode Same-Room Guest: send action to authoritative host
+        if (isLocalGrowingHardSameRoomGuest(state)) {
+            val reqId = UUID.randomUUID().toString().take(12)
+            gbHardGuestPendingRequestId = reqId
+            _uiState.value = state.copy(growingBoardBusy = true)
+            val sent = growingHardSameRoomCoordinator.sendGuestActionRequest(
+                com.competitivewords.core.protocol.PeerMessage.FfaActionRequest(
+                    sessionId = session.sessionId,
+                    requestId = reqId,
+                    expectedBoardWidth = session.sharedSlot().board.width,
+                    actionKind = "PLAY",
+                    placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) },
+                    blankExchanges = exchanges
+                )
+            )
+            if (!sent) {
+                gbHardGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(growingBoardBusy = false)
+            } else {
+                startGrowingHardGuestTimeout(reqId)
+            }
+            return
+        }
+
+        val seat = resolveGrowingBoardViewingSeat(session, state)
+        val persistLocal = !isGrowingBoardNetworkSession(state)
+        _uiState.value = state.copy(growingBoardBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val outcome = growingBoardCoordinator.submitHumanPlay(session, drafts, exchanges)
+            val outcome = growingBoardCoordinator.submitHumanPlay(
+                session = session,
+                drafts = drafts,
+                blankExchanges = exchanges,
+                seatIndex = seat,
+                persistLocally = persistLocal
+            )
             if (outcome == null) {
                 _uiState.value = _uiState.value.copy(growingBoardBusy = false)
                 return@launch
@@ -4334,50 +5479,311 @@ class AppViewModel(
             if (sfxEnabled()) {
                 GameSoundEffects.playWordScored(outcome.session.lastExpansionEvent != null)
             }
-            _uiState.value = _uiState.value.copy(
-                growingBoardSession = outcome.session,
-                growingBoardDrafts = emptyList(),
-                growingBoardBlankExchanges = emptyList(),
-                growingBoardPreview = null,
-                growingBoardBusy = false,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
-                savedGrowingBoardSlots = outcome.savedSlots,
-                growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
-            )
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    savedGrowingBoardSlots = outcome.savedSlots,
+                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                )
+            }
+            propagateGrowingBoardUpdate(outcome.session)
         }
     }
 
     fun submitGrowingBoardSwap(tileIds: List<Int>) {
-        val session = _uiState.value.growingBoardSession ?: return
-        if (session.isFinished || tileIds.isEmpty() || _uiState.value.growingBoardBusy) return
-        _uiState.value = _uiState.value.copy(growingBoardBusy = true)
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (session.isFinished || tileIds.isEmpty() || state.growingBoardBusy) return
+        if (!isLocalGrowingBoardPlayersTurn(session, state)) return
+
+        // Hard Mode Same-Room Guest: send swap request to authoritative host
+        if (isLocalGrowingHardSameRoomGuest(state)) {
+            val reqId = UUID.randomUUID().toString().take(12)
+            gbHardGuestPendingRequestId = reqId
+            _uiState.value = state.copy(growingBoardBusy = true)
+            val sent = growingHardSameRoomCoordinator.sendGuestActionRequest(
+                com.competitivewords.core.protocol.PeerMessage.FfaActionRequest(
+                    sessionId = session.sessionId,
+                    requestId = reqId,
+                    expectedBoardWidth = session.sharedSlot().board.width,
+                    actionKind = "SWAP",
+                    swapTileIds = tileIds
+                )
+            )
+            if (!sent) {
+                gbHardGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(growingBoardBusy = false)
+            } else {
+                startGrowingHardGuestTimeout(reqId)
+            }
+            return
+        }
+
+        val seat = resolveGrowingBoardViewingSeat(session, state)
+        val persistLocal = !isGrowingBoardNetworkSession(state)
+        _uiState.value = state.copy(growingBoardBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val outcome = growingBoardCoordinator.submitHumanSwap(session, tileIds)
+            val outcome = growingBoardCoordinator.submitHumanSwap(
+                session = session,
+                tileIds = tileIds,
+                seatIndex = seat,
+                persistLocally = persistLocal
+            )
             if (outcome == null) {
                 _uiState.value = _uiState.value.copy(growingBoardBusy = false)
                 return@launch
             }
-            _uiState.value = _uiState.value.copy(
-                growingBoardSession = outcome.session,
-                growingBoardDrafts = emptyList(),
-                growingBoardBlankExchanges = emptyList(),
-                growingBoardPreview = null,
-                growingBoardBusy = false,
-                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
-                savedGrowingBoardSlots = outcome.savedSlots,
-                growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
-            )
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    savedGrowingBoardSlots = outcome.savedSlots,
+                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                )
+            }
+            propagateGrowingBoardUpdate(outcome.session)
         }
     }
 
     fun stepGrowingBoardAiTurn() {
-        val session = _uiState.value.growingBoardSession ?: return
-        if (session.isFinished || _uiState.value.growingBoardBusy) return
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (session.isFinished || state.growingBoardBusy) return
         val seat = session.seats.getOrNull(session.activeSeatIndex) ?: return
         if (seat.kind != PlayerKind.AI) return
-        _uiState.value = _uiState.value.copy(growingBoardBusy = true)
+        _uiState.value = state.copy(growingBoardBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = growingBoardCoordinator.stepAiTurn(session)
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    savedGrowingBoardSlots = outcome.savedSlots,
+                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                )
+            }
+            propagateGrowingBoardUpdate(outcome.session)
+        }
+    }
+
+    private fun propagateGrowingBoardUpdate(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        val stateAfter = _uiState.value
+        val hardOnline = stateAfter.growingHardOnlineRoom
+        if (hardOnline != null) {
+            publishOnlineGrowingHardSnapshot(hardOnline, session)
+            return
+        }
+        if (stateAfter.growingHardSameRoom.isActive && stateAfter.growingHardSameRoom.isHost) {
+            growingHardSameRoomCoordinator.broadcastSession(session)
+            return
+        }
+        val cloudRoom = stateAfter.growingBoardActiveFirebaseRoom
+        if (cloudRoom != null && stateAfter.growingBoardConnectionMode == ConnectionMode.FIREBASE_CLOUD) {
+            firebaseCoordinator.publishGrowingBoardCloudState(cloudRoom, session)
+        }
+        if (stateAfter.growingBoardConnectionMode == ConnectionMode.LOCAL_WEB_HOST) {
+            bumpWebStateVersion()
+        }
+        if (stateAfter.growingBoardConnectionMode == ConnectionMode.LAN_WIFI ||
+            stateAfter.growingBoardConnectionMode == ConnectionMode.NEARBY_OFFLINE ||
+            stateAfter.growingBoardConnectionMode == ConnectionMode.USB_DIRECT ||
+            stateAfter.growingBoardConnectionMode == ConnectionMode.INTERNET_WEBRTC
+        ) {
+            broadcastLiveGrowingBoardSync()
+        }
+    }
+
+    // ---- Non-Hard Growing Board Cloud / Web / P2P / SMS / UHF / QR / NFC Sync ----
+
+    private fun resolveCloudGrowingBoardLocalSeat(
+        room: MultiplayerRoomDoc,
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ): Int {
+        val localPeerId = _uiState.value.profile.publicKeyHex
+        session.seats.firstOrNull { matchesLocalPlayerId(it.playerId, localPeerId) }?.let { return it.seatIndex }
+        if (authenticatedUid.isNotBlank()) {
+            session.seats.firstOrNull { it.playerId == authenticatedUid }?.let { return it.seatIndex }
+            val memberIdx = room.members.indexOfFirst { it.uid == authenticatedUid }
+            if (memberIdx in session.seats.indices) {
+                val memberPeerId = room.members[memberIdx].peerId
+                session.seats.firstOrNull { it.playerId == memberPeerId }?.let { return it.seatIndex }
+                return session.seats[memberIdx].seatIndex
+            }
+        }
+        return session.seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
+    }
+
+    private fun applyAsyncCloudGrowingBoardRoomAndSnapshot(
+        room: MultiplayerRoomDoc,
+        rawSession: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        p2pSession = null
+        val localSeat = resolveCloudGrowingBoardLocalSeat(room, rawSession)
+        val seatsNow = room.members.mapIndexed { idx, member ->
+            PlayerSeat(idx, member.peerId, member.displayName, PlayerKind.HUMAN)
+        }
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                connectionMode = ConnectionMode.FIREBASE_CLOUD,
+                lobbyGameVariant = LobbyGameVariant.GROWING_BOARD,
+                lobbyGrowingBoardMode = rawSession.mode,
+                lobbyItemModeEnabled = false,
+                activeFirebaseRoom = room,
+                growingBoardActiveFirebaseRoom = room,
+                roomCode = room.roomCode,
+                lobbySeats = seatsNow.ifEmpty { rawSession.seats },
+                growingBoardSession = rawSession,
+                growingBoardConnectionMode = ConnectionMode.FIREBASE_CLOUD,
+                growingBoardLocalSeatIndex = localSeat,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false
+            )
+        }
+    }
+
+    private fun broadcastLiveGrowingBoardSync() {
+        val session = _uiState.value.growingBoardSession ?: return
+        val code = runCatching { GrowingBoardSessionCodec.encodeCompactTurnCode(session) }.getOrNull() ?: return
+        val packet = com.competitivewords.core.protocol.PeerMessage.TurnStateSync(
+            matchId = session.sessionId,
+            turnNumber = GrowingBoardSessionCodec.syncRevision(session),
+            encodedTurnCode = code
+        )
+        val relay = liveTurnRelayTransport ?: reliableWrapper
+        relay?.broadcast(packet)
+    }
+
+    fun exportActiveGrowingBoardMessageTurn(): Pair<String, String>? {
+        val session = _uiState.value.growingBoardSession ?: return null
+        val code = runCatching { GrowingBoardSessionCodec.encodeCompactTurnCode(session) }.getOrNull() ?: return null
+        val msg = GrowingBoardSessionCodec.formatShareMessage(session, code)
+        return code to msg
+    }
+
+    fun exportActiveGrowingBoardUhfBytes(): ByteArray? {
+        val session = _uiState.value.growingBoardSession ?: return null
+        return runCatching { GrowingBoardSessionCodec.encodeCompactBytes(session) }.getOrNull()
+    }
+
+    fun importGrowingBoardTurnCode(
+        rawCodeOrLink: String,
+        targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS
+    ): Boolean {
+        val decoded = GrowingBoardSessionCodec.decodeCompactTurnCode(
+            rawCodeOrLink,
+            _uiState.value.installedLexicons
+        ) ?: return false
+        return applyDecodedGrowingBoardSession(decoded, targetMode)
+    }
+
+    fun importGrowingBoardUhfBytes(bytes: ByteArray): Boolean {
+        val decoded = GrowingBoardSessionCodec.decodeCompactBytes(
+            bytes,
+            _uiState.value.installedLexicons
+        ) ?: return false
+        return applyDecodedGrowingBoardSession(decoded, ConnectionMode.UHF_RADIO)
+    }
+
+    private fun applyIncomingGrowingBoardTurnCode(rawCode: String, targetMode: ConnectionMode): Boolean {
+        val decoded = GrowingBoardSessionCodec.decodeCompactTurnCode(
+            rawCode,
+            _uiState.value.installedLexicons
+        ) ?: return false
+        return applyDecodedGrowingBoardSession(decoded, targetMode)
+    }
+
+    private fun applyDecodedGrowingBoardSession(
+        decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        targetMode: ConnectionMode
+    ): Boolean {
+        val cur = _uiState.value.growingBoardSession
+        if (cur != null && !GrowingBoardSessionCodec.isNewerThan(decoded, cur)) {
+            return false
+        }
+        val localPeerId = _uiState.value.profile.publicKeyHex
+        val existingBoundSeat = if (cur?.sessionId == decoded.sessionId) _uiState.value.growingBoardLocalSeatIndex else null
+        val resolvedSeat = existingBoundSeat
+            ?: decoded.seats.firstOrNull {
+                it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, localPeerId)
+            }?.seatIndex
+            ?: decoded.activeSeatIndex.takeIf { decoded.activeSeat().kind == PlayerKind.HUMAN }
+            ?: decoded.seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex
+            ?: 0
+
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                connectionMode = targetMode,
+                lobbyGameVariant = LobbyGameVariant.GROWING_BOARD,
+                lobbyGrowingBoardMode = decoded.mode,
+                lobbyItemModeEnabled = false,
+                lobbySeats = decoded.seats,
+                growingBoardSession = decoded,
+                growingBoardConnectionMode = targetMode,
+                growingBoardLocalSeatIndex = resolvedSeat,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false,
+                statusMessage = res().getString(
+                    if (targetMode == ConnectionMode.UHF_RADIO) R.string.uhf_turn_received_status
+                    else R.string.sms_turn_loaded_status,
+                    decoded.activeSeat().displayName
+                )
+            )
+        }
+        if (isLocalGrowingBoardPlayersTurn(decoded, _uiState.value) && sfxEnabled()) {
+            GameSoundEffects.playTurnReady()
+        }
+        bumpWebStateVersion()
+        return true
+    }
+
+    private fun applyBrowserGrowingBoardPlayInternal(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        seat: Int,
+        placements: List<TilePlacementInput>
+    ): WebActionResult {
+        val rack = session.racks[seat].orEmpty()
+        val drafts = placements.mapNotNull { p ->
+            val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+            DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+        }
+        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, emptyList(), seatIndex = seat)
+        if (preview !is MatchEngine.MovePreviewResult.Valid) {
+            val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
+            return WebActionResult(
+                ok = false,
+                error = if (invalid != null) AppLocalization.invalidMoveMessage(res(), invalid) else res().getString(R.string.match_preview_loop),
+                invalidCode = invalid?.code,
+                invalidWords = invalid?.invalidWords.orEmpty()
+            )
+        }
+        val outcome = growingBoardCoordinator.submitHumanPlay(
+            session = session,
+            drafts = drafts,
+            blankExchanges = emptyList(),
+            seatIndex = seat,
+            persistLocally = false
+        ) ?: return WebActionResult(false, error = "Could not apply move")
+        if (sfxEnabled()) GameSoundEffects.playWordScored(outcome.session.lastExpansionEvent != null)
+        synchronized(gbStateLock) {
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = outcome.session,
                 growingBoardDrafts = emptyList(),
@@ -4385,8 +5791,696 @@ class AppViewModel(
                 growingBoardPreview = null,
                 growingBoardBusy = false,
                 matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
-                savedGrowingBoardSlots = outcome.savedSlots,
                 growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+            )
+        }
+        propagateGrowingBoardUpdate(outcome.session)
+        return WebActionResult(
+            ok = true,
+            scoreDelta = preview.totalScore,
+            formedWords = preview.formedWords.map { it.word }
+        )
+    }
+
+    private fun applyBrowserGrowingBoardSwapInternal(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
+        seat: Int,
+        tileIds: List<Int>
+    ): WebActionResult {
+        if (tileIds.isEmpty()) return WebActionResult(false, error = "Pick at least one tile to swap")
+        val outcome = growingBoardCoordinator.submitHumanSwap(
+            session = session,
+            tileIds = tileIds,
+            seatIndex = seat,
+            persistLocally = false
+        ) ?: return WebActionResult(false, error = "Cannot swap right now")
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                growingBoardSession = outcome.session,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false,
+                matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+            )
+        }
+        propagateGrowingBoardUpdate(outcome.session)
+        return WebActionResult(ok = true)
+    }
+
+    // ---- Growing Board Hard Mode: Real-Time Same-Room Multiplayer (LAN, Web Host, Nearby, USB) ----
+
+    fun selectGrowingHardSameRoomTransport(transport: FfaSameRoomTransport) {
+        growingHardSameRoomCoordinator.selectTransport(transport)
+    }
+
+    fun setGrowingHardWebHostRequirePin(requirePin: Boolean) {
+        growingHardSameRoomCoordinator.setWebHostRequirePin(requirePin)
+    }
+
+    fun regenerateGrowingHardWebHostPin() {
+        growingHardSameRoomCoordinator.regenerateWebHostPin()
+    }
+
+    fun startGrowingHardLanHost(
+        maxPlayers: Int,
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+    ) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startLanHost(maxPlayers, mode)
+    }
+
+    fun startGrowingHardLanDiscovery() {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startLanDiscovery()
+    }
+
+    fun connectGrowingHardLanHost(host: String, port: Int) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.connectToLanHost(host, port)
+    }
+
+    fun startGrowingHardLocalWebHost(
+        maxPlayers: Int,
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+    ) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startLocalWebHost(maxPlayers, mode)
+    }
+
+    fun startGrowingHardNearbyHost(
+        maxPlayers: Int,
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+    ) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startNearbyHost(maxPlayers, mode)
+    }
+
+    fun startGrowingHardNearbyDiscovery() {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startNearbyDiscovery()
+    }
+
+    fun joinGrowingHardNearbyEndpoint(endpointId: String) {
+        growingHardSameRoomCoordinator.joinNearbyEndpoint(endpointId)
+    }
+
+    fun startGrowingHardUsbHost(
+        maxPlayers: Int,
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+    ) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.startUsbHost(maxPlayers, mode)
+    }
+
+    fun connectGrowingHardUsbHost(
+        hostIp: String,
+        port: Int = com.competitivewords.app.network.UsbDirectTransport.DEFAULT_USB_TCP_PORT
+    ) {
+        detachOnlineGrowingHardListeners()
+        _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
+        growingHardSameRoomCoordinator.connectUsbHost(hostIp, port)
+    }
+
+    fun leaveGrowingHardSameRoom() {
+        gbHardGuestTimeoutJob?.cancel()
+        gbHardGuestTimeoutJob = null
+        gbHardGuestPendingRequestId = null
+        if (gbHardSameRoomInitialized) {
+            growingHardSameRoomCoordinator.stopAll(preserveTransport = true)
+        }
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                growingBoardSession = null,
+                growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+                growingBoardLocalSeatIndex = null,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false,
+                growingHardOnlineStatus = null
+            )
+        }
+    }
+
+    fun startGrowingHardSameRoomMatch() {
+        val sr = _uiState.value.growingHardSameRoom
+        if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.growingBoardBusy) return
+        val baseRuleset = _uiState.value.activeRuleset
+        val mode = growingHardSameRoomCoordinator.resolvedMode()
+        val seats = sr.players.mapIndexed { idx, p ->
+            PlayerSeat(idx, p.playerId, p.displayName, PlayerKind.HUMAN)
+        }
+        val connMode = when (sr.transport) {
+            FfaSameRoomTransport.LAN_WIFI -> ConnectionMode.LAN_WIFI
+            FfaSameRoomTransport.LOCAL_WEB_HOST -> ConnectionMode.LOCAL_WEB_HOST
+            FfaSameRoomTransport.NEARBY_OFFLINE -> ConnectionMode.NEARBY_OFFLINE
+            FfaSameRoomTransport.USB_DIRECT -> ConnectionMode.USB_DIRECT
+        }
+        _uiState.value = _uiState.value.copy(growingBoardBusy = true, growingHardOnlineStatus = null)
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = growingBoardCoordinator.startMultiplayerSession(
+                mode = mode,
+                baseRuleset = baseRuleset,
+                seats = seats,
+                showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
+                hardModeDecay = true
+            )
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardConnectionMode = connMode,
+                    growingBoardLocalSeatIndex = 0,
+                    growingBoardActiveFirebaseRoom = null,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false
+                )
+            }
+            growingHardSameRoomCoordinator.broadcastSession(outcome.session)
+        }
+    }
+
+    private fun applyIncomingSameRoomGrowingHardSession(
+        decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        synchronized(gbStateLock) {
+            val state = _uiState.value
+            val current = state.growingBoardSession
+            val isNewMatch = current == null || current.sessionId != decoded.sessionId
+            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current!!)) {
+                return
+            }
+            val localPeerId = state.profile.publicKeyHex
+            val localSeat = decoded.seats.firstOrNull { matchesLocalPlayerId(it.playerId, localPeerId) }?.seatIndex ?: 0
+            val connMode = when (state.growingHardSameRoom.transport) {
+                FfaSameRoomTransport.LAN_WIFI -> ConnectionMode.LAN_WIFI
+                FfaSameRoomTransport.LOCAL_WEB_HOST -> ConnectionMode.LOCAL_WEB_HOST
+                FfaSameRoomTransport.NEARBY_OFFLINE -> ConnectionMode.NEARBY_OFFLINE
+                FfaSameRoomTransport.USB_DIRECT -> ConnectionMode.USB_DIRECT
+            }
+            val turnChanged = isNewMatch || decoded.turnNumber != current!!.turnNumber
+            _uiState.value = state.copy(
+                growingBoardSession = decoded,
+                growingBoardConnectionMode = connMode,
+                growingBoardLocalSeatIndex = localSeat,
+                growingBoardDrafts = if (turnChanged) emptyList() else state.growingBoardDrafts,
+                growingBoardBlankExchanges = if (turnChanged) emptyList() else state.growingBoardBlankExchanges,
+                growingBoardPreview = if (turnChanged) null else state.growingBoardPreview,
+                growingBoardBusy = if (turnChanged) false else state.growingBoardBusy
+            )
+        }
+    }
+
+    private fun handleHostGrowingHardSameRoomActionRequest(
+        fromPeerId: String,
+        req: com.competitivewords.core.protocol.PeerMessage.FfaActionRequest
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val session = _uiState.value.growingBoardSession ?: return@launch
+            if (session.sessionId != req.sessionId || session.isFinished) {
+                growingHardSameRoomCoordinator.sendActionResponseToPeer(
+                    fromPeerId,
+                    com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                        sessionId = req.sessionId,
+                        requestId = req.requestId,
+                        accepted = false,
+                        errorMessage = "Match is not active."
+                    )
+                )
+                return@launch
+            }
+            val seatIdx = session.seats.firstOrNull { it.playerId == fromPeerId }?.seatIndex
+            if (seatIdx == null || seatIdx != session.activeSeatIndex) {
+                growingHardSameRoomCoordinator.sendActionResponseToPeer(
+                    fromPeerId,
+                    com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                        sessionId = req.sessionId,
+                        requestId = req.requestId,
+                        accepted = false,
+                        errorMessage = "Wait for your turn."
+                    )
+                )
+                return@launch
+            }
+            val outcome = when (req.actionKind) {
+                "PLAY" -> {
+                    val rack = session.racks[seatIdx].orEmpty()
+                    val drafts = req.placements.mapNotNull { p ->
+                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
+                    }
+                    growingBoardCoordinator.submitHumanPlay(
+                        session = session,
+                        drafts = drafts,
+                        blankExchanges = req.blankExchanges,
+                        seatIndex = seatIdx,
+                        persistLocally = false
+                    )
+                }
+                "SWAP" -> growingBoardCoordinator.submitHumanSwap(
+                    session = session,
+                    tileIds = req.swapTileIds,
+                    seatIndex = seatIdx,
+                    persistLocally = false
+                )
+                else -> null
+            }
+            if (outcome == null) {
+                growingHardSameRoomCoordinator.sendActionResponseToPeer(
+                    fromPeerId,
+                    com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                        sessionId = req.sessionId,
+                        requestId = req.requestId,
+                        accepted = false,
+                        errorMessage = "Move rejected."
+                    )
+                )
+                return@launch
+            }
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = outcome.session,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingBoardBusy = false,
+                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                )
+            }
+            growingHardSameRoomCoordinator.sendActionResponseToPeer(
+                fromPeerId,
+                com.competitivewords.core.protocol.PeerMessage.FfaActionResponse(
+                    sessionId = outcome.session.sessionId,
+                    requestId = req.requestId,
+                    accepted = true,
+                    boardVersion = GrowingBoardSessionCodec.syncRevision(outcome.session)
+                )
+            )
+            growingHardSameRoomCoordinator.broadcastSession(outcome.session)
+        }
+    }
+
+    private fun handleGuestGrowingHardSameRoomActionResponse(
+        resp: com.competitivewords.core.protocol.PeerMessage.FfaActionResponse
+    ) {
+        if (gbHardGuestPendingRequestId == resp.requestId) {
+            gbHardGuestPendingRequestId = null
+            gbHardGuestTimeoutJob?.cancel()
+            gbHardGuestTimeoutJob = null
+        }
+        _uiState.value = _uiState.value.copy(
+            growingBoardBusy = false,
+            growingBoardDrafts = if (resp.accepted) emptyList() else _uiState.value.growingBoardDrafts,
+            growingBoardBlankExchanges = if (resp.accepted) emptyList() else _uiState.value.growingBoardBlankExchanges,
+            growingBoardPreview = if (resp.accepted) null else _uiState.value.growingBoardPreview,
+            growingHardOnlineStatus = if (!resp.accepted) resp.errorMessage else null
+        )
+    }
+
+    private fun startGrowingHardGuestTimeout(requestId: String) {
+        gbHardGuestTimeoutJob?.cancel()
+        gbHardGuestTimeoutJob = viewModelScope.launch {
+            delay(5_000L)
+            if (gbHardGuestPendingRequestId == requestId) {
+                gbHardGuestPendingRequestId = null
+                _uiState.value = _uiState.value.copy(growingBoardBusy = false)
+            }
+        }
+    }
+
+    private fun handleBrowserGrowingHardPlay(
+        seatIdx: Int,
+        placements: List<TilePlacementInput>
+    ): WebActionResult {
+        val session = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
+        if (seatIdx != session.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+        return applyBrowserGrowingBoardPlayInternal(session, seatIdx, placements)
+    }
+
+    private fun handleBrowserGrowingHardSwap(
+        seatIdx: Int,
+        tileIds: List<Int>
+    ): WebActionResult {
+        val session = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
+        if (seatIdx != session.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
+        return applyBrowserGrowingBoardSwapInternal(session, seatIdx, tileIds)
+    }
+
+    // ---- Growing Board Hard Mode: Real-Time Online Humans (Firebase Firestore) ----
+
+    fun startObservingGrowingHardOpenRooms() {
+        val repo = firestoreRepo ?: return
+        if (authenticatedUid.isBlank()) return
+        if (gbHardOpenRoomsJob?.isActive == true) return
+        gbHardOpenRoomsJob = viewModelScope.launch {
+            repo.observeOpenRooms().collect { rooms ->
+                val hardRooms = rooms.filter { GrowingBoardSessionCodec.isHardGrowingBoardRoomRuleset(it.rulesetName) }
+                _uiState.value = _uiState.value.copy(growingHardOpenRooms = hardRooms)
+            }
+        }
+    }
+
+    fun stopObservingGrowingHardOpenRooms() {
+        gbHardOpenRoomsJob?.cancel()
+        gbHardOpenRoomsJob = null
+    }
+
+    fun clearGrowingHardOnlineStatus() {
+        _uiState.value = _uiState.value.copy(growingHardOnlineStatus = null)
+    }
+
+    fun hostOnlineGrowingHardRoom(
+        maxPlayers: Int,
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+    ) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) {
+            _uiState.value = _uiState.value.copy(growingHardOnlineStatus = "Sign in with Google to host online Hard Mode.")
+            return
+        }
+        if (_uiState.value.growingHardOnlineBusy) return
+        val resolvedMode = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+        } else {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+        }
+        val state = _uiState.value
+        val modeTag = if (resolvedMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) "Co-op" else "Competitive"
+        val taggedRuleset = state.activeRuleset.copy(
+            name = GrowingBoardSessionCodec.tagRoomRulesetName(modeTag, resolvedMode, hardModeDecay = true),
+            boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
+            boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+        )
+        _uiState.value = state.copy(growingHardOnlineBusy = true, growingHardOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.createRoom(
+                hostDisplayName = state.profile.displayName,
+                hostPeerId = state.profile.publicKeyHex,
+                ruleset = taggedRuleset,
+                maxPlayers = maxPlayers.coerceIn(2, 4)
+            )
+            result.onSuccess { room ->
+                attachOnlineGrowingHardRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineRoom = room,
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = err.localizedMessage ?: "Could not create Hard Mode room."
+                )
+            }
+        }
+    }
+
+    fun joinOnlineGrowingHardByCode(rawCode: String) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) {
+            _uiState.value = _uiState.value.copy(growingHardOnlineStatus = "Sign in with Google to join online Hard Mode.")
+            return
+        }
+        if (_uiState.value.growingHardOnlineBusy) return
+        val state = _uiState.value
+        _uiState.value = state.copy(growingHardOnlineBusy = true, growingHardOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.joinRoomByCode(
+                rawCode = rawCode,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachOnlineGrowingHardRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineRoom = room,
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    fun joinOnlineGrowingHardRoom(roomId: String) {
+        val repo = firestoreRepo
+        if (repo == null || authenticatedUid.isBlank()) return
+        if (_uiState.value.growingHardOnlineBusy) return
+        val state = _uiState.value
+        _uiState.value = state.copy(growingHardOnlineBusy = true, growingHardOnlineStatus = null)
+        viewModelScope.launch {
+            val result = repo.joinRoomById(
+                roomId = roomId,
+                displayName = state.profile.displayName,
+                peerId = state.profile.publicKeyHex
+            )
+            result.onSuccess { room ->
+                attachOnlineGrowingHardRoom(room)
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineRoom = room,
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = null
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = err.localizedMessage ?: "Could not join room."
+                )
+            }
+        }
+    }
+
+    fun leaveOnlineGrowingHardRoom() {
+        val room = _uiState.value.growingHardOnlineRoom
+        detachOnlineGrowingHardListeners()
+        synchronized(gbStateLock) {
+            _uiState.value = _uiState.value.copy(
+                growingHardOnlineRoom = null,
+                growingHardOnlineBusy = false,
+                growingHardOnlineStatus = null,
+                growingBoardSession = null,
+                growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
+                growingBoardLocalSeatIndex = null,
+                growingBoardDrafts = emptyList(),
+                growingBoardBlankExchanges = emptyList(),
+                growingBoardPreview = null,
+                growingBoardBusy = false
+            )
+        }
+        val repo = firestoreRepo
+        if (room != null && repo != null && room.status == RoomStatus.WAITING) {
+            viewModelScope.launch {
+                repo.leaveWaitingRoom(room.id)
+            }
+        }
+    }
+
+    fun startOnlineGrowingHardMatch() {
+        val repo = firestoreRepo ?: return
+        val room = _uiState.value.growingHardOnlineRoom ?: return
+        if (room.hostUid != authenticatedUid) return
+        if (room.members.size < 2) {
+            _uiState.value = _uiState.value.copy(growingHardOnlineStatus = "Wait for at least 1 other player to join.")
+            return
+        }
+        if (_uiState.value.growingHardOnlineBusy) return
+        val mode = if (GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(room.rulesetName)) {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE
+        } else {
+            com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
+        }
+        val baseRuleset = _uiState.value.activeRuleset
+        val seats = room.members.mapIndexed { idx, m ->
+            PlayerSeat(idx, m.uid, m.displayName, PlayerKind.HUMAN)
+        }
+        val newSessionId = "gbh-${UUID.randomUUID().toString().take(8)}"
+        _uiState.value = _uiState.value.copy(growingHardOnlineBusy = true, growingHardOnlineStatus = null)
+        viewModelScope.launch(Dispatchers.Default) {
+            val outcome = growingBoardCoordinator.startMultiplayerSession(
+                mode = mode,
+                baseRuleset = baseRuleset,
+                seats = seats,
+                showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
+                hardModeDecay = true,
+                sessionId = newSessionId
+            )
+            val taggedRuleset = outcome.session.ruleset.copy(name = room.rulesetName)
+            val taggedSession = outcome.session.copy(ruleset = taggedRuleset)
+            val scoresSummary = GrowingBoardSessionCodec.buildScoresSummary(taggedSession)
+            val snapshotJson = GrowingBoardSessionCodec.encode(taggedSession)
+            val activeSeat = taggedSession.activeSeat()
+            val startRes = repo.startRoomMatch(
+                roomId = room.id,
+                matchId = taggedSession.sessionId,
+                ruleset = taggedRuleset,
+                activeTurnUid = activeSeat.playerId,
+                activeTurnName = activeSeat.displayName,
+                scoresSummary = scoresSummary
+            )
+            if (startRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = startRes.exceptionOrNull()?.localizedMessage ?: "Failed to start match."
+                )
+                return@launch
+            }
+            val snapRes = repo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = taggedSession.sessionId,
+                turnNumber = GrowingBoardSessionCodec.syncRevision(taggedSession),
+                activeTurnUid = activeSeat.playerId,
+                activeTurnName = activeSeat.displayName,
+                status = RoomStatus.IN_PROGRESS,
+                scoresSummary = scoresSummary,
+                snapshotJson = snapshotJson
+            )
+            if (snapRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = snapRes.exceptionOrNull()?.localizedMessage ?: "Failed to publish match board."
+                )
+                return@launch
+            }
+            val localSeat = resolveCloudGrowingBoardLocalSeat(room, taggedSession)
+            synchronized(gbStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    growingBoardSession = taggedSession,
+                    growingBoardConnectionMode = ConnectionMode.FIREBASE_CLOUD,
+                    growingBoardLocalSeatIndex = localSeat,
+                    growingBoardDrafts = emptyList(),
+                    growingBoardBlankExchanges = emptyList(),
+                    growingBoardPreview = null,
+                    growingHardOnlineBusy = false,
+                    growingHardOnlineStatus = null
+                )
+            }
+            attachOnlineGrowingHardSnapshot(room.id)
+        }
+    }
+
+    private fun publishOnlineGrowingHardSnapshot(
+        room: MultiplayerRoomDoc,
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ) {
+        val repo = firestoreRepo ?: return
+        val activeSeat = session.activeSeat()
+        val scoresSummary = GrowingBoardSessionCodec.buildScoresSummary(session)
+        val snapshotJson = GrowingBoardSessionCodec.encode(session)
+        val rev = GrowingBoardSessionCodec.syncRevision(session)
+        val statusStr = if (session.isFinished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS
+        viewModelScope.launch {
+            repo.saveRoomSnapshot(
+                roomId = room.id,
+                memberUids = room.memberUids,
+                matchId = session.sessionId,
+                turnNumber = rev,
+                activeTurnUid = if (session.isFinished) "" else activeSeat.playerId,
+                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
+                status = statusStr,
+                scoresSummary = scoresSummary,
+                snapshotJson = snapshotJson
+            )
+            if (session.isFinished) {
+                repo.markRoomFinished(room.id, rev, scoresSummary)
+            }
+        }
+    }
+
+    private fun detachOnlineGrowingHardListeners() {
+        gbHardRoomDocJob?.cancel()
+        gbHardRoomDocJob = null
+        gbHardSnapshotJob?.cancel()
+        gbHardSnapshotJob = null
+    }
+
+    private fun attachOnlineGrowingHardRoom(initialRoom: MultiplayerRoomDoc) {
+        val repo = firestoreRepo ?: return
+        detachOnlineGrowingHardListeners()
+        gbHardRoomDocJob = viewModelScope.launch {
+            repo.observeRoom(initialRoom.id).collect { updated ->
+                if (updated == null) {
+                    detachOnlineGrowingHardListeners()
+                    _uiState.value = _uiState.value.copy(
+                        growingHardOnlineRoom = null,
+                        growingBoardSession = null,
+                        growingBoardDrafts = emptyList(),
+                        growingBoardBlankExchanges = emptyList(),
+                        growingBoardPreview = null,
+                        growingHardOnlineStatus = "Online room was closed by the host."
+                    )
+                    return@collect
+                }
+                _uiState.value = _uiState.value.copy(growingHardOnlineRoom = updated)
+                if (updated.status != RoomStatus.WAITING && gbHardSnapshotJob?.isActive != true) {
+                    attachOnlineGrowingHardSnapshot(updated.id)
+                }
+            }
+        }
+        if (initialRoom.status != RoomStatus.WAITING) {
+            attachOnlineGrowingHardSnapshot(initialRoom.id)
+        }
+    }
+
+    private fun attachOnlineGrowingHardSnapshot(roomId: String) {
+        val repo = firestoreRepo ?: return
+        if (gbHardSnapshotJob?.isActive == true) return
+        gbHardSnapshotJob = viewModelScope.launch(Dispatchers.Default) {
+            var attempts = 0
+            while (attempts < 6) {
+                val snap = repo.loadRoomSnapshot(roomId).getOrNull()
+                if (snap != null && snap.snapshotJson.isNotBlank()) {
+                    applyIncomingOnlineGrowingHardSnapshot(snap.snapshotJson)
+                    break
+                }
+                attempts++
+                delay(350L)
+            }
+            repo.observeRoomSnapshot(roomId).collect { doc ->
+                val json = doc?.snapshotJson ?: return@collect
+                if (json.isNotBlank()) {
+                    applyIncomingOnlineGrowingHardSnapshot(json)
+                }
+            }
+        }
+    }
+
+    private fun applyIncomingOnlineGrowingHardSnapshot(snapshotJson: String) {
+        if (!GrowingBoardSessionCodec.isGrowingBoardSnapshot(snapshotJson)) return
+        val decoded = GrowingBoardSessionCodec.decode(snapshotJson, _uiState.value.installedLexicons) ?: return
+        synchronized(gbStateLock) {
+            val state = _uiState.value
+            val current = state.growingBoardSession
+            val isNewMatch = current == null || current.sessionId != decoded.sessionId
+            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current!!)) {
+                return
+            }
+            val room = state.growingHardOnlineRoom ?: return
+            val localSeat = resolveCloudGrowingBoardLocalSeat(room, decoded)
+            val turnChanged = isNewMatch || decoded.turnNumber != current!!.turnNumber
+            _uiState.value = state.copy(
+                growingBoardSession = decoded,
+                growingBoardConnectionMode = ConnectionMode.FIREBASE_CLOUD,
+                growingBoardLocalSeatIndex = localSeat,
+                growingBoardDrafts = if (turnChanged) emptyList() else state.growingBoardDrafts,
+                growingBoardBlankExchanges = if (turnChanged) emptyList() else state.growingBoardBlankExchanges,
+                growingBoardPreview = if (turnChanged) null else state.growingBoardPreview,
+                growingBoardBusy = if (turnChanged) false else state.growingBoardBusy
             )
         }
     }
@@ -5857,7 +7951,39 @@ class AppViewModel(
         return freeForAllCoordinator.buildHistoryEntry(session)
     }
 
-    // ---- Item Mode (14 Unlockable Single-Use Tactical Items + Hyper Blitz Frenzy) ----
+    // ---- Item Mode (Unlockable Single-Use Tactical Items + Hyper Blitz Frenzy + Full Multiplayer) ----
+
+    fun resolveItemModeViewingSeat(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
+        state: AppUiState = _uiState.value
+    ): Int {
+        if (state.itemModeConnectionMode == ConnectionMode.PASS_AND_PLAY) {
+            if (session.activeSeat().kind == PlayerKind.HUMAN) {
+                return session.activeSeatIndex
+            }
+            return session.humanSeatIndex()
+        }
+        state.itemModeLocalSeatIndex?.takeIf { idx -> session.seats.any { it.seatIndex == idx } }?.let { return it }
+        session.seats.firstOrNull {
+            it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex)
+        }?.let { return it.seatIndex }
+        return session.humanSeatIndex()
+    }
+
+    fun isLocalItemModePlayersTurn(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
+        state: AppUiState = _uiState.value
+    ): Boolean {
+        if (session.isFinished) return false
+        if (session.isFrenzyActive) return true
+        val active = session.activeSeat()
+        if (active.kind != PlayerKind.HUMAN) return false
+        return when (state.itemModeConnectionMode) {
+            ConnectionMode.PASS_AND_PLAY -> true
+            ConnectionMode.LOCAL_WEB_HOST -> !active.playerId.startsWith("web-")
+            else -> active.seatIndex == resolveItemModeViewingSeat(session, state)
+        }
+    }
 
     fun startItemModeSession(
         botCount: Int = 1,
@@ -5870,7 +7996,9 @@ class AppViewModel(
             itemModeBusy = true,
             itemModeDrafts = emptyList(),
             itemModeBlankExchanges = emptyList(),
-            itemModePreview = null
+            itemModePreview = null,
+            itemModeHandoffSeatName = null,
+            itemModeActiveFirebaseRoom = null
         )
         viewModelScope.launch(Dispatchers.Default) {
             val state = _uiState.value
@@ -5885,6 +8013,10 @@ class AppViewModel(
             synchronized(itemStateLock) {
                 _uiState.value = _uiState.value.copy(
                     itemModeSession = outcome.session,
+                    itemModeConnectionMode = ConnectionMode.PASS_AND_PLAY,
+                    itemModeLocalSeatIndex = 0,
+                    itemModeHandoffSeatName = null,
+                    itemModeActiveFirebaseRoom = null,
                     itemModeDrafts = emptyList(),
                     itemModeBlankExchanges = emptyList(),
                     itemModePreview = null,
@@ -5892,6 +8024,73 @@ class AppViewModel(
                     itemModePendingItemSplash = null
                 )
             }
+        }
+    }
+
+    fun startLobbyItemModeMatch() {
+        val state = _uiState.value
+        val mode = state.connectionMode
+        val seats = state.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(state.profile)
+        if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
+            val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
+                mode == ConnectionMode.LOCAL_WEB_HOST ||
+                mode == ConnectionMode.NEARBY_OFFLINE ||
+                mode == ConnectionMode.USB_DIRECT ||
+                mode == ConnectionMode.UHF_RADIO
+            postStatus(
+                res().getString(
+                    if (isSameRoom) R.string.lobby_same_room_min_humans_warning
+                    else R.string.lobby_remote_min_humans_warning
+                )
+            )
+            return
+        }
+        itemAiJob?.cancel()
+        itemAiJob = null
+        val creatorSeat = seats.firstOrNull {
+            it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, state.profile.publicKeyHex)
+        }?.seatIndex ?: seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
+
+        _uiState.value = state.copy(
+            itemModeBusy = true,
+            itemModeDrafts = emptyList(),
+            itemModeBlankExchanges = emptyList(),
+            itemModePreview = null,
+            itemModeHandoffSeatName = null,
+            itemModeActiveFirebaseRoom = null
+        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val latest = _uiState.value
+            val outcome = itemModeCoordinator.startMultiplayerSession(
+                baseRuleset = latest.activeRuleset,
+                seats = seats,
+                progress = latest.itemModeProgress
+            )
+            synchronized(itemStateLock) {
+                _uiState.value = _uiState.value.copy(
+                    itemModeSession = outcome.session,
+                    itemModeConnectionMode = mode,
+                    itemModeLocalSeatIndex = creatorSeat,
+                    itemModeHandoffSeatName = null,
+                    itemModeActiveFirebaseRoom = null,
+                    itemModeDrafts = emptyList(),
+                    itemModeBlankExchanges = emptyList(),
+                    itemModePreview = null,
+                    itemModeBusy = false,
+                    itemModePendingItemSplash = null
+                )
+            }
+            if (mode == ConnectionMode.LOCAL_WEB_HOST) {
+                bumpWebStateVersion()
+            }
+            broadcastLiveItemModeSync()
+            schedulePendingItemModeAiTurnsIfNeeded()
+        }
+    }
+
+    fun dismissItemModeHandoff() {
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(itemModeHandoffSeatName = null)
         }
     }
 
@@ -5905,9 +8104,13 @@ class AppViewModel(
                 itemModeBlankExchanges = emptyList(),
                 itemModePreview = null,
                 itemModeBusy = false,
-                itemModePendingItemSplash = null
+                itemModePendingItemSplash = null,
+                itemModeHandoffSeatName = null,
+                itemModeLocalSeatIndex = null,
+                itemModeActiveFirebaseRoom = null
             )
         }
+        bumpWebStateVersion()
     }
 
     fun placeItemModeDraftTile(coord: Coord, tileId: Int, assignedBlankSymbol: String? = null) {
@@ -5915,8 +8118,8 @@ class AppViewModel(
             val state = _uiState.value
             val session = state.itemModeSession ?: return
             if (session.isFinished || state.itemModeBusy) return
-            val humanSeat = session.humanSeatIndex()
-            if (!session.isFrenzyActive && session.activeSeatIndex != humanSeat) return
+            if (!isLocalItemModePlayersTurn(session, state)) return
+            val humanSeat = resolveItemModeViewingSeat(session, state)
             if (coord.x !in 0 until session.board.width || coord.y !in 0 until session.board.height) return
             if (session.board.isBlocked(coord)) return
             val isOccupied = session.board.tileAt(coord) != null
@@ -5940,7 +8143,8 @@ class AppViewModel(
                 currentBlankExchanges = state.itemModeBlankExchanges,
                 coord = coord,
                 tile = tile,
-                blankSymbol = assignedBlankSymbol
+                blankSymbol = assignedBlankSymbol,
+                seatIndex = humanSeat
             )
             _uiState.value = state.copy(
                 itemModeDrafts = nextDrafts,
@@ -5955,11 +8159,13 @@ class AppViewModel(
             val state = _uiState.value
             val session = state.itemModeSession ?: return
             if (session.isFinished || state.itemModeBusy) return
+            val humanSeat = resolveItemModeViewingSeat(session, state)
             val (nextDrafts, preview) = itemModeCoordinator.removeDraftAt(
                 session = session,
                 currentDrafts = state.itemModeDrafts,
                 currentBlankExchanges = state.itemModeBlankExchanges,
-                coord = coord
+                coord = coord,
+                seatIndex = humanSeat
             )
             _uiState.value = state.copy(
                 itemModeDrafts = nextDrafts,
@@ -5983,8 +8189,8 @@ class AppViewModel(
             val state = _uiState.value
             val session = state.itemModeSession ?: return false
             if (session.isFinished || state.itemModeBusy) return false
-            val humanSeat = session.humanSeatIndex()
-            if (!session.isFrenzyActive && session.activeSeatIndex != humanSeat) return false
+            if (!isLocalItemModePlayersTurn(session, state)) return false
+            val humanSeat = resolveItemModeViewingSeat(session, state)
             if (!session.ruleset.allowStealBlank) return false
             if (coord in session.cagedCoords) return false
             val currentExchanges = state.itemModeBlankExchanges
@@ -5999,7 +8205,7 @@ class AppViewModel(
                 !it.isBlank && it.id !in draftedTileIds && it.symbol.equals(needed, ignoreCase = true)
             } ?: return false
             val nextExchanges = currentExchanges + BlankExchange(coord, matchingTile.id)
-            val preview = itemModeCoordinator.evaluatePreview(session, state.itemModeDrafts, nextExchanges)
+            val preview = itemModeCoordinator.evaluatePreview(session, state.itemModeDrafts, nextExchanges, seatIndex = humanSeat)
             _uiState.value = state.copy(
                 itemModeBlankExchanges = nextExchanges,
                 itemModePreview = preview
@@ -6012,18 +8218,24 @@ class AppViewModel(
     fun submitItemModePlay() {
         if (_uiState.value.itemModeBusy) return
         viewModelScope.launch(Dispatchers.Default) {
+            var prevActiveSeat = -1
             val outcome = synchronized(itemStateLock) {
                 val state = _uiState.value
                 val session = state.itemModeSession ?: return@synchronized null
                 if (session.isFinished || state.itemModeDrafts.isEmpty()) return@synchronized null
+                if (!isLocalItemModePlayersTurn(session, state)) return@synchronized null
+                val humanSeat = resolveItemModeViewingSeat(session, state)
+                prevActiveSeat = session.activeSeatIndex
                 itemModeCoordinator.submitHumanPlay(
                     session = session,
                     drafts = state.itemModeDrafts,
                     blankExchanges = state.itemModeBlankExchanges,
-                    currentProgress = state.itemModeProgress
+                    currentProgress = state.itemModeProgress,
+                    localPlayerId = state.profile.publicKeyHex,
+                    seatIndex = humanSeat
                 )
             } ?: return@launch
-            applyItemModeOutcome(outcome, clearDrafts = true, playChime = true)
+            applyItemModeOutcome(outcome, clearDrafts = true, playChime = true, prevActiveSeat = prevActiveSeat)
             schedulePendingItemModeAiTurnsIfNeeded()
         }
     }
@@ -6031,12 +8243,16 @@ class AppViewModel(
     fun submitItemModeSwap(tileIds: List<Int>) {
         if (_uiState.value.itemModeBusy || tileIds.isEmpty()) return
         viewModelScope.launch(Dispatchers.Default) {
+            var prevActiveSeat = -1
             val outcome = synchronized(itemStateLock) {
-                val session = _uiState.value.itemModeSession ?: return@synchronized null
-                if (session.isFinished) return@synchronized null
-                itemModeCoordinator.submitHumanSwap(session, tileIds)
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished || !isLocalItemModePlayersTurn(session, state)) return@synchronized null
+                val humanSeat = resolveItemModeViewingSeat(session, state)
+                prevActiveSeat = session.activeSeatIndex
+                itemModeCoordinator.submitHumanSwap(session, tileIds, seatIndex = humanSeat)
             } ?: return@launch
-            applyItemModeOutcome(outcome, clearDrafts = true)
+            applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevActiveSeat)
             schedulePendingItemModeAiTurnsIfNeeded()
         }
     }
@@ -6045,9 +8261,11 @@ class AppViewModel(
         if (_uiState.value.itemModeBusy) return
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = synchronized(itemStateLock) {
-                val session = _uiState.value.itemModeSession ?: return@synchronized null
-                if (session.isFinished) return@synchronized null
-                itemModeCoordinator.freeExchangeBannedTiles(session)
+                val state = _uiState.value
+                val session = state.itemModeSession ?: return@synchronized null
+                if (session.isFinished || !isLocalItemModePlayersTurn(session, state)) return@synchronized null
+                val humanSeat = resolveItemModeViewingSeat(session, state)
+                itemModeCoordinator.freeExchangeBannedTiles(session, seatIndex = humanSeat)
             } ?: return@launch
             applyItemModeOutcome(outcome, clearDrafts = true)
         }
@@ -6056,13 +8274,21 @@ class AppViewModel(
     fun passItemModeTurn() {
         if (_uiState.value.itemModeBusy) return
         viewModelScope.launch(Dispatchers.Default) {
+            var prevActiveSeat = -1
             val outcome = synchronized(itemStateLock) {
                 val state = _uiState.value
                 val session = state.itemModeSession ?: return@synchronized null
-                if (session.isFinished) return@synchronized null
-                itemModeCoordinator.applyPass(session, state.itemModeProgress)
+                if (session.isFinished || !isLocalItemModePlayersTurn(session, state)) return@synchronized null
+                val humanSeat = resolveItemModeViewingSeat(session, state)
+                prevActiveSeat = session.activeSeatIndex
+                itemModeCoordinator.applyPass(
+                    session = session,
+                    currentProgress = state.itemModeProgress,
+                    localPlayerId = state.profile.publicKeyHex,
+                    seatIndex = humanSeat
+                )
             } ?: return@launch
-            applyItemModeOutcome(outcome, clearDrafts = true)
+            applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevActiveSeat)
             schedulePendingItemModeAiTurnsIfNeeded()
         }
     }
@@ -6077,12 +8303,15 @@ class AppViewModel(
             val outcome = synchronized(itemStateLock) {
                 val state = _uiState.value
                 val session = state.itemModeSession ?: return@synchronized null
-                if (session.isFinished) return@synchronized null
+                if (session.isFinished || !isLocalItemModePlayersTurn(session, state)) return@synchronized null
+                val humanSeat = resolveItemModeViewingSeat(session, state)
                 itemModeCoordinator.useItem(
                     session = session,
                     instanceId = instanceId,
                     target = target,
-                    currentProgress = state.itemModeProgress
+                    currentProgress = state.itemModeProgress,
+                    localPlayerId = state.profile.publicKeyHex,
+                    seatIndex = humanSeat
                 )
             } ?: return@launch
             // Clear drafts safely on item activation (board geometry or rack may have changed)
@@ -6105,7 +8334,8 @@ class AppViewModel(
                         deltaMs = deltaMs,
                         currentDrafts = state.itemModeDrafts,
                         currentBlankExchanges = state.itemModeBlankExchanges,
-                        currentProgress = state.itemModeProgress
+                        currentProgress = state.itemModeProgress,
+                        localPlayerId = state.profile.publicKeyHex
                     )
                     val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
                         (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()
@@ -6119,6 +8349,7 @@ class AppViewModel(
                         itemModePreview = update.preview,
                         itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
                         itemModeNewlyUnlocked = mergedUnlocked,
+                        achievements = outcome.updatedAchievements ?: state.achievements,
                         matchHistory = outcome.savedHistory ?: state.matchHistory
                     )
                     if (update.frenzyJustEnded && !outcome.session.isFinished &&
@@ -6144,7 +8375,11 @@ class AppViewModel(
                 val state = _uiState.value
                 val session = state.itemModeSession ?: return@synchronized null
                 if (session.isFinished) return@synchronized null
-                itemModeCoordinator.finishSession(session, state.itemModeProgress)
+                itemModeCoordinator.finishSession(
+                    session = session,
+                    currentProgress = state.itemModeProgress,
+                    localPlayerId = state.profile.publicKeyHex
+                )
             } ?: return@launch
             applyItemModeOutcome(outcome, clearDrafts = true)
         }
@@ -6180,10 +8415,105 @@ class AppViewModel(
         schedulePendingItemModeAiTurnsIfNeeded()
     }
 
+    fun exportActiveItemModeMessageTurn(): Pair<String, String>? {
+        val session = _uiState.value.itemModeSession ?: return null
+        val code = runCatching { ItemModeSessionCodec.encodeCompactTurnCode(session) }.getOrNull() ?: return null
+        val body = ItemModeSessionCodec.formatShareMessage(session, code)
+        lastHandledTurnCode = code
+        return code to body
+    }
+
+    fun exportActiveItemModeUhfBytes(): ByteArray? {
+        val session = _uiState.value.itemModeSession ?: return null
+        return runCatching { ItemModeSessionCodec.encodeCompactBytes(session) }.getOrNull()
+    }
+
+    fun importItemModeTurnCode(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
+        val decoded = runCatching { ItemModeSessionCodec.decodeCompactTurnCode(rawCodeOrLink) }.getOrNull()
+            ?: return false
+        return applyIncomingItemModeSession(decoded, targetMode)
+    }
+
+    fun importItemModeUhfBytes(bytes: ByteArray): Boolean {
+        val decoded = runCatching { ItemModeSessionCodec.decodeCompactBytes(bytes) }.getOrNull()
+            ?: return false
+        return applyIncomingItemModeSession(decoded, ConnectionMode.UHF_RADIO)
+    }
+
+    private fun applyIncomingItemModeTurnCode(rawCode: String, targetMode: ConnectionMode): Boolean {
+        val decoded = runCatching { ItemModeSessionCodec.decodeCompactTurnCode(rawCode) }.getOrNull()
+            ?: return false
+        return applyIncomingItemModeSession(decoded, targetMode)
+    }
+
+    private fun applyIncomingItemModeSession(
+        rawSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
+        targetMode: ConnectionMode
+    ): Boolean {
+        val hydrated = hydrateItemModeSessionLexicons(rawSession)
+        val cur = _uiState.value.itemModeSession
+        if (cur != null && cur.sessionId == hydrated.sessionId) {
+            val curRev = ItemModeSessionCodec.syncRevision(cur)
+            val newRev = ItemModeSessionCodec.syncRevision(hydrated)
+            val finishingTransition = hydrated.isFinished && !cur.isFinished
+            if (newRev < curRev || (!finishingTransition && newRev == curRev)) {
+                return false
+            }
+        }
+        val localPeerId = _uiState.value.profile.publicKeyHex
+        val existingBoundSeat = if (cur?.sessionId == hydrated.sessionId) _uiState.value.itemModeLocalSeatIndex else null
+        val resolvedSeat = existingBoundSeat
+            ?: hydrated.seats.firstOrNull {
+                it.kind == PlayerKind.HUMAN && matchesLocalPlayerId(it.playerId, localPeerId)
+            }?.seatIndex
+            ?: hydrated.activeSeatIndex.takeIf { hydrated.activeSeat().kind == PlayerKind.HUMAN }
+            ?: hydrated.humanSeatIndex()
+
+        synchronized(itemStateLock) {
+            _uiState.value = _uiState.value.copy(
+                connectionMode = targetMode,
+                lobbyItemModeEnabled = true,
+                activeRuleset = hydrated.ruleset,
+                lobbySeats = hydrated.seats,
+                itemModeSession = hydrated,
+                itemModeConnectionMode = targetMode,
+                itemModeLocalSeatIndex = resolvedSeat,
+                itemModeHandoffSeatName = null,
+                itemModeDrafts = emptyList(),
+                itemModeBlankExchanges = emptyList(),
+                itemModePreview = null,
+                itemModeBusy = false,
+                statusMessage = res().getString(
+                    if (targetMode == ConnectionMode.UHF_RADIO) R.string.uhf_turn_received_status
+                    else R.string.sms_turn_loaded_status,
+                    hydrated.activeSeat().displayName
+                )
+            )
+        }
+        if (isLocalItemModePlayersTurn(hydrated, _uiState.value) && sfxEnabled()) {
+            GameSoundEffects.playTurnReady()
+        }
+        bumpWebStateVersion()
+        return true
+    }
+
+    private fun broadcastLiveItemModeSync() {
+        val session = _uiState.value.itemModeSession ?: return
+        val code = runCatching { ItemModeSessionCodec.encodeCompactTurnCode(session) }.getOrNull() ?: return
+        val packet = com.competitivewords.core.protocol.PeerMessage.TurnStateSync(
+            matchId = session.sessionId,
+            turnNumber = ItemModeSessionCodec.syncRevision(session),
+            encodedTurnCode = code
+        )
+        val relay = liveTurnRelayTransport ?: reliableWrapper
+        relay?.broadcast(packet)
+    }
+
     private fun applyItemModeOutcome(
         outcome: ItemModeCoordinator.StepOutcome,
         clearDrafts: Boolean,
-        playChime: Boolean = false
+        playChime: Boolean = false,
+        prevActiveSeat: Int = -1
     ) {
         synchronized(itemStateLock) {
             val state = _uiState.value
@@ -6195,6 +8525,19 @@ class AppViewModel(
             } else {
                 state.itemModeNewlyUnlocked
             }
+            val nextHandoffName = if (
+                state.itemModeConnectionMode == ConnectionMode.PASS_AND_PLAY &&
+                outcome.session.isMultiHuman() &&
+                !outcome.session.isFinished &&
+                !outcome.session.isFrenzyActive &&
+                outcome.session.activeSeat().kind == PlayerKind.HUMAN &&
+                prevActiveSeat >= 0 &&
+                outcome.session.activeSeatIndex != prevActiveSeat
+            ) {
+                outcome.session.activeSeat().displayName
+            } else {
+                state.itemModeHandoffSeatName
+            }
             _uiState.value = state.copy(
                 itemModeSession = outcome.session,
                 itemModeDrafts = if (clearDrafts) emptyList() else state.itemModeDrafts,
@@ -6203,10 +8546,32 @@ class AppViewModel(
                 itemModeProgress = outcome.updatedProgress ?: state.itemModeProgress,
                 itemModeNewlyUnlocked = mergedUnlocked,
                 itemModePendingItemSplash = newItemActivation ?: state.itemModePendingItemSplash,
+                itemModeHandoffSeatName = nextHandoffName,
+                achievements = outcome.updatedAchievements ?: state.achievements,
                 matchHistory = outcome.savedHistory ?: state.matchHistory
             )
         }
-        if (playChime && sfxEnabled()) GameSoundEffects.playWordScored(isBigScore = false)
+        val stateAfter = _uiState.value
+        val cloudRoom = stateAfter.itemModeActiveFirebaseRoom
+        if (cloudRoom != null && stateAfter.itemModeConnectionMode == ConnectionMode.FIREBASE_CLOUD) {
+            firebaseCoordinator.publishItemModeCloudState(cloudRoom, outcome.session)
+        }
+        if (stateAfter.itemModeConnectionMode == ConnectionMode.LOCAL_WEB_HOST) {
+            bumpWebStateVersion()
+        }
+        if (stateAfter.itemModeConnectionMode == ConnectionMode.LAN_WIFI ||
+            stateAfter.itemModeConnectionMode == ConnectionMode.NEARBY_OFFLINE ||
+            stateAfter.itemModeConnectionMode == ConnectionMode.USB_DIRECT ||
+            stateAfter.itemModeConnectionMode == ConnectionMode.INTERNET_WEBRTC
+        ) {
+            broadcastLiveItemModeSync()
+        }
+        if (outcome.newlyUnlockedAchievements.isNotEmpty()) {
+            if (sfxEnabled()) GameSoundEffects.playBadgeUnlocked()
+            syncPlayGamesProgress()
+        } else if (playChime && sfxEnabled()) {
+            GameSoundEffects.playWordScored(isBigScore = false)
+        }
     }
 
     private fun schedulePendingItemModeAiTurnsIfNeeded() {
@@ -6223,6 +8588,7 @@ class AppViewModel(
                     if (latestState.itemModePendingItemSplash != null) break
                     if (snap.isFinished || snap.isFrenzyActive || snap.activeSeat().kind != PlayerKind.AI) break
                     delay(550L)
+                    var prevSeat = -1
                     val outcome = synchronized(itemStateLock) {
                         val latest = _uiState.value
                         val s = latest.itemModeSession ?: return@synchronized null
@@ -6230,9 +8596,14 @@ class AppViewModel(
                         if (s.isFinished || s.isFrenzyActive || s.activeSeat().kind != PlayerKind.AI) {
                             return@synchronized null
                         }
-                        itemModeCoordinator.runAiTurn(s, latest.itemModeProgress)
+                        prevSeat = s.activeSeatIndex
+                        itemModeCoordinator.runAiTurn(
+                            session = s,
+                            currentProgress = latest.itemModeProgress,
+                            localPlayerId = latest.profile.publicKeyHex
+                        )
                     } ?: break
-                    applyItemModeOutcome(outcome, clearDrafts = true)
+                    applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevSeat)
                     if (_uiState.value.itemModePendingItemSplash != null) break
                     if (outcome.session.isFinished || outcome.session.isFrenzyActive) break
                 }
@@ -6388,7 +8759,9 @@ class AppViewModel(
                             analytics = storage.computeAnalytics(prof.publicKeyHex),
                             aiLadder = storage.computeAiLadderProgress(prof.publicKeyHex),
                             dailyProgress = storage.loadDailyProgress(),
-                            achievements = storage.loadAchievements(prof.publicKeyHex).items,
+                            achievements = storage.loadAchievements(prof.publicKeyHex).also { ev ->
+                                storage.syncItemProgressWithAchievements(ev.updatedUnlockMap.keys)
+                            }.items,
                             duplicateStats = storage.loadDuplicateStats(),
                             growingBoardStats = storage.loadGrowingBoardStats(),
                             itemModeProgress = storage.loadItemUnlockProgress(),
@@ -6432,6 +8805,7 @@ class AppViewModel(
             dailyProgress = state.dailyProgress,
             customRulesetCount = state.savedRulesets.count { !it.isBuiltIn }
         )
+        val (syncedItemProg, _) = storage.syncItemProgressWithAchievements(eval.updatedUnlockMap.keys)
         if (eval.newlyUnlocked.isNotEmpty() && sfxEnabled()) {
             GameSoundEffects.playBadgeUnlocked()
         }
@@ -6454,6 +8828,7 @@ class AppViewModel(
             achievements = eval.items,
             newlyUnlockedBadges = eval.newlyUnlocked,
             newlyUnlockedMatchId = if (eval.newlyUnlocked.isNotEmpty()) finished.matchId else null,
+            itemModeProgress = syncedItemProg,
             activeSeries = updatedSeries
         )
         syncPlayGamesProgress()
@@ -6748,6 +9123,12 @@ class AppViewModel(
     }
 
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
+        if (ItemModeSessionCodec.isItemTurnCode(rawCodeOrLink)) {
+            return importItemModeTurnCode(rawCodeOrLink, targetMode)
+        }
+        if (GrowingBoardSessionCodec.isGrowingBoardTurnCode(rawCodeOrLink)) {
+            return importGrowingBoardTurnCode(rawCodeOrLink, targetMode)
+        }
         val (extracted, decoded) = turnTransferCoordinator.decodeMessageTurn(rawCodeOrLink) ?: return false
         if (extracted != null) {
             lastHandledTurnCode = extracted
@@ -6899,6 +9280,8 @@ class AppViewModel(
     }
 
     fun importUhfTurnBytes(bytes: ByteArray): Boolean {
+        if (importItemModeUhfBytes(bytes)) return true
+        if (importGrowingBoardUhfBytes(bytes)) return true
         val decoded = turnTransferCoordinator.decodeUhfTurnBytes(bytes) ?: return false
         return applyDecodedTurnPacket(decoded, ConnectionMode.UHF_RADIO)
     }
@@ -6927,12 +9310,16 @@ class AppViewModel(
     }
 
     /**
-     * Parses any incoming NFC/UHF/deep-link payload (`CWJ2:`, `CWT2:`, `CWT1:`, `CW2:`, `CW1:`,
+     * Parses any incoming NFC/UHF/deep-link payload (`CWJ2:`, `CWIM1:`, `CWGB1:`, `CWT2:`, `CWT1:`, `CW2:`, `CW1:`,
      * `CWR2:`, `CWR1:`, or `competitivewords://...`), applies it to app state, and returns the
-     * target NavHost route (`"match"`, `"lobby"`, `"ruleset"`, `"finished/<id>"`), or `null` if invalid.
+     * target NavHost route (`"match"`, `"item_mode"`, `"growing_board"`, `"lobby"`, `"ruleset"`, `"finished/<id>"`), or `null` if invalid.
      */
     fun applyJoinInvitePayload(rawPayload: String, viaUhf: Boolean = false): String? {
         return when (val parsed = turnTransferCoordinator.classifyIncomingPayload(rawPayload, viaUhf)) {
+            is TurnTransferCoordinator.ParsedTransferPayload.ItemModeTurnPacket ->
+                if (importItemModeTurnCode(parsed.rawText, targetMode = parsed.targetMode)) "item_mode" else null
+            is TurnTransferCoordinator.ParsedTransferPayload.GrowingBoardTurnPacket ->
+                if (importGrowingBoardTurnCode(parsed.rawText, targetMode = parsed.targetMode)) "growing_board" else null
             is TurnTransferCoordinator.ParsedTransferPayload.TurnPacket ->
                 if (importMessageTurn(parsed.rawText, targetMode = parsed.targetMode)) "match" else null
             is TurnTransferCoordinator.ParsedTransferPayload.JoinInvitePacket ->
@@ -7148,6 +9535,10 @@ class AppViewModel(
         detachOnlineFfaListeners()
         ffaGuestTimeoutJob?.cancel()
         if (ffaSameRoomInitialized) ffaSameRoomCoordinator.stopAll()
+        stopObservingGrowingHardOpenRooms()
+        detachOnlineGrowingHardListeners()
+        gbHardGuestTimeoutJob?.cancel()
+        if (gbHardSameRoomInitialized) growingHardSameRoomCoordinator.stopAll()
         firebaseCoordinator.prepareForSignOut()
         webHostCoordinator.stop()
         synchronized(hostStateLock) {

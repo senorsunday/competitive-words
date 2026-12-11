@@ -9,8 +9,10 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECPoint
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
@@ -69,6 +71,14 @@ internal object PeerChannelCrypto {
         }
         val remotePubKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(remotePubBytes))
         require(remotePubKey is ECPublicKey) { "Remote key is not an EC public key" }
+        require(remotePubKey.w != ECPoint.POINT_INFINITY) { "Remote EC public key is point at infinity" }
+        if (localPrivateKey is ECPrivateKey) {
+            require(
+                remotePubKey.params.curve == localPrivateKey.params.curve &&
+                    remotePubKey.params.order == localPrivateKey.params.order &&
+                    remotePubKey.params.cofactor == localPrivateKey.params.cofactor
+            ) { "Remote EC public key does not match expected P-256 curve parameters" }
+        }
 
         val agreement = KeyAgreement.getInstance("ECDH")
         agreement.init(localPrivateKey)

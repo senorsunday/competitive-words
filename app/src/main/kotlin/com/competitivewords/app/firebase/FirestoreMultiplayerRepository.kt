@@ -561,7 +561,7 @@ class FirestoreMultiplayerRepository(context: Context) {
                 mapOf(
                     "status" to RoomStatus.IN_PROGRESS,
                     "matchId" to matchId.take(80),
-                    "rulesetName" to ruleset.name.trim().take(80).ifBlank { "Classic" },
+                    "rulesetName" to ruleset.name.trim().take(80).ifBlank { "Standard" },
                     "boardWidth" to ruleset.boardWidth.coerceIn(4, 100),
                     "boardHeight" to ruleset.boardHeight.coerceIn(4, 100),
                     "languageCode" to langCode.take(20),
@@ -950,7 +950,11 @@ class FirestoreMultiplayerRepository(context: Context) {
                 ?: return@map null
             val reaction = QuickReactionId.fromWire(latest.payload["reactionId"] as? String)
                 ?: return@map null
-            val senderName = (latest.payload["senderName"] as? String).orEmpty().ifBlank { "Player" }
+            val senderName = (latest.payload["senderName"] as? String).orEmpty()
+                .filterNot { it.isISOControl() }
+                .trim()
+                .take(40)
+                .ifBlank { "Player" }
             val createdMs = latest.createdAt?.toDate()?.time ?: latest.clientSeq
             RoomReactionEvent(
                 id = latest.id,

@@ -37,6 +37,417 @@ class GrowingBoardStorage(rootDir: File) {
     companion object {
         private const val MAX_SLOT_FILE_BYTES = 4 * 1024 * 1024L
         private val SLOT_KEY_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+
+        internal fun encodeSessionJson(
+            s: GrowingBoardSession,
+            savedAt: Long = System.currentTimeMillis()
+        ): JSONObject = encodeSessionImpl(s, savedAt)
+
+        internal fun decodeSessionJson(o: JSONObject): GrowingBoardSession? =
+            decodeSessionImpl(o)
+
+        private fun encodeSessionImpl(s: GrowingBoardSession, savedAt: Long): JSONObject = JSONObject().apply {
+            put("v", 1)
+            put("savedAt", savedAt)
+            put("sessionId", s.sessionId)
+            put("mode", s.mode.name)
+            put("showAllRacks", s.showAllRacks)
+            put("activeSeat", s.activeSeatIndex)
+            put("turnNumber", s.turnNumber)
+            put("activeHasPlay", s.activePlayerHasWordPlay)
+            put("isFinished", s.isFinished)
+            put("hardModeDecay", s.hardModeDecay)
+            put("decaySec", s.decaySecondsRemaining)
+            put("decayGraceSec", s.decayGraceSecondsRemaining)
+            put("seatDecaySec", JSONObject().apply { s.seatDecaySeconds.forEach { (k, v) -> put(k.toString(), v) } })
+            put("seatDecayGraceSec", JSONObject().apply { s.seatDecayGraceSeconds.forEach { (k, v) -> put(k.toString(), v) } })
+            put("seatDecayLost", JSONObject().apply { s.seatDecayRingsLost.forEach { (k, v) -> put(k.toString(), v) } })
+            put("decayLost", s.decayRingsLost)
+            put("voidedTiles", s.voidedTilesCount)
+            put("peakSize", s.peakBoardSize)
+            put("langScale", s.languageThresholdScale)
+            put("endgamePenalties", JSONObject().apply { s.endgameRackPenalties.forEach { (k, v) -> put(k.toString(), v) } })
+
+            // Ruleset essentials
+            put("ruleset", JSONObject().apply {
+                put("id", s.ruleset.id)
+                put("name", s.ruleset.name)
+                put("rackSize", s.ruleset.rackSize)
+                put("fullRackBonus", s.ruleset.fullRackBonus)
+                put("langs", JSONArray(s.ruleset.languageCodes))
+                put("lexIds", JSONArray(s.ruleset.lexiconRefs.map { it.id }))
+                put("lexLangs", JSONArray(s.ruleset.lexiconRefs.map { it.languageCode }))
+                put("lexNames", JSONArray(s.ruleset.lexiconRefs.map { it.displayName }))
+                put("splitDigraphs", s.ruleset.splitDigraphsInMixedLanguage)
+            })
+
+            // Seats
+            put("seats", JSONArray().apply {
+                s.seats.forEach { seat ->
+                    put(JSONObject().apply {
+                        put("idx", seat.seatIndex)
+                        put("pid", seat.playerId)
+                        put("name", seat.displayName)
+                        put("kind", seat.kind.name)
+                        seat.aiTier?.let { put("aiTier", it) }
+                        put("aiStyle", seat.aiStyle.name)
+                    })
+                }
+            })
+
+            // Scores, stages, racks
+            put("scores", JSONObject().apply { s.scores.forEach { (k, v) -> put(k.toString(), v) } })
+            put("playerStages", JSONObject().apply { s.playerStages.forEach { (k, v) -> put(k.toString(), v) } })
+            put("racks", JSONObject().apply {
+                s.racks.forEach { (k, tiles) ->
+                    put(k.toString(), JSONArray().apply { tiles.forEach { put(encodeTileImpl(it)) } })
+                }
+            })
+
+            // Shared board slot
+            val slot = s.sharedSlot()
+            put("slot", JSONObject().apply {
+                put("stageIndex", slot.stageIndex)
+                put("nextTileId", slot.nextTileId)
+                put("consecSwaps", slot.consecutiveSwaps)
+                put("seatConsecSwaps", JSONObject().apply {
+                    slot.seatConsecutiveSwaps.forEach { (k, v) -> put(k.toString(), v) }
+                })
+                put("isFinished", slot.isFinished)
+                put("decayedInset", slot.decayedRingInset)
+                put("decayedTiles", JSONArray().apply {
+                    slot.decayedTileCoords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
+                })
+                put("bag", JSONArray().apply { slot.tileBag.forEach { put(encodeTileImpl(it)) } })
+                put("board", encodeBoardImpl(slot.board))
+                put("history", JSONArray().apply { slot.turnHistory.forEach { put(encodeTurnRecordImpl(it)) } })
+            })
+        }
+
+        private fun decodeSessionImpl(o: JSONObject): GrowingBoardSession? {
+            val mode = runCatching { GrowingBoardMode.valueOf(o.getString("mode")) }.getOrNull() ?: return null
+            val rObj = o.getJSONObject("ruleset")
+            val langs = buildList {
+                val a = rObj.optJSONArray("langs")
+                if (a != null) for (i in 0 until a.length()) add(a.getString(i))
+            }.ifEmpty { listOf("en") }
+            val lexIds = rObj.optJSONArray("lexIds")
+            val lexLangs = rObj.optJSONArray("lexLangs")
+            val lexNames = rObj.optJSONArray("lexNames")
+            val lexRefs = buildList {
+                if (lexIds != null) {
+                    for (i in 0 until lexIds.length()) {
+                        add(
+                            LexiconRef(
+                                id = lexIds.getString(i),
+                                languageCode = lexLangs?.optString(i, "en") ?: "en",
+                                displayName = lexNames?.optString(i, "English") ?: "English",
+                                sha256 = ""
+                            )
+                        )
+                    }
+                }
+            }
+            val baseRuleset = Ruleset.classic().copy(
+                id = rObj.optString("id", "growing_board"),
+                name = rObj.optString("name", "Growing Board"),
+                rackSize = rObj.optInt("rackSize", 7),
+                fullRackBonus = rObj.optInt("fullRackBonus", 50),
+                languageCodes = langs,
+                lexiconRefs = lexRefs.ifEmpty { Ruleset.classic().lexiconRefs },
+                splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true),
+                autoScaleTileBag = false,
+                minBagSizeForSwap = 1,
+                allowStealBlank = true,
+                matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+            )
+
+            val seats = buildList {
+                val sa = o.getJSONArray("seats")
+                for (i in 0 until sa.length()) {
+                    val so = sa.getJSONObject(i)
+                    add(
+                        PlayerSeat(
+                            seatIndex = so.getInt("idx"),
+                            playerId = so.getString("pid"),
+                            displayName = so.getString("name"),
+                            kind = runCatching { PlayerKind.valueOf(so.getString("kind")) }.getOrDefault(PlayerKind.HUMAN),
+                            aiTier = if (so.has("aiTier")) so.getInt("aiTier") else null,
+                            aiStyle = runCatching { AiStyle.valueOf(so.optString("aiStyle", "BALANCED")) }
+                                .getOrDefault(AiStyle.BALANCED)
+                        )
+                    )
+                }
+            }
+            if (seats.isEmpty()) return null
+
+            val scores = LinkedHashMap<Int, Int>()
+            val scObj = o.getJSONObject("scores")
+            scObj.keys().forEach { k -> scores[k.toInt()] = scObj.getInt(k) }
+
+            val stages = LinkedHashMap<Int, Int>()
+            val stObj = o.getJSONObject("playerStages")
+            stObj.keys().forEach { k -> stages[k.toInt()] = stObj.getInt(k) }
+
+            val racks = LinkedHashMap<Int, List<Tile>>()
+            val rkObj = o.getJSONObject("racks")
+            rkObj.keys().forEach { k ->
+                val arr = rkObj.getJSONArray(k)
+                racks[k.toInt()] = (0 until arr.length()).map { decodeTileImpl(arr.getJSONObject(it)) }
+            }
+
+            val slObj = o.getJSONObject("slot")
+            val bagArr = slObj.getJSONArray("bag")
+            val bag = (0 until bagArr.length()).map { decodeTileImpl(bagArr.getJSONObject(it)) }
+            val board = decodeBoardImpl(slObj.getJSONObject("board"))
+            val histArr = slObj.optJSONArray("history") ?: JSONArray()
+            val history = (0 until histArr.length()).mapNotNull { decodeTurnRecordImpl(histArr.getJSONObject(it)) }
+
+            val decayedTilesArr = slObj.optJSONArray("decayedTiles") ?: JSONArray()
+            val decayedTiles = LinkedHashSet<Coord>(decayedTilesArr.length())
+            for (i in 0 until decayedTilesArr.length()) {
+                val pair = decayedTilesArr.optJSONArray(i) ?: continue
+                if (pair.length() >= 2) {
+                    decayedTiles += Coord(pair.getInt(0), pair.getInt(1))
+                }
+            }
+
+            val seatSwapsMap = LinkedHashMap<Int, Int>()
+            slObj.optJSONObject("seatConsecSwaps")?.let { sso ->
+                sso.keys().forEach { k ->
+                    k.toIntOrNull()?.let { seatIdx -> seatSwapsMap[seatIdx] = sso.optInt(k, 0).coerceAtLeast(0) }
+                }
+            }
+
+            val slot = BoardSlotState(
+                board = board,
+                stageIndex = slObj.getInt("stageIndex"),
+                tileBag = bag,
+                nextTileId = slObj.getInt("nextTileId"),
+                turnHistory = history,
+                consecutiveSwaps = slObj.optInt("consecSwaps", 0),
+                seatConsecutiveSwaps = seatSwapsMap,
+                isFinished = slObj.optBoolean("isFinished", false),
+                decayedRingInset = slObj.optInt("decayedInset", 0).coerceAtLeast(0),
+                decayedTileCoords = decayedTiles
+            )
+
+            val seatDecaySecMap = LinkedHashMap<Int, Int>()
+            o.optJSONObject("seatDecaySec")?.let { obj ->
+                obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecaySecMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+            }
+            val seatDecayGraceMap = LinkedHashMap<Int, Int>()
+            o.optJSONObject("seatDecayGraceSec")?.let { obj ->
+                obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayGraceMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+            }
+            val seatDecayLostMap = LinkedHashMap<Int, Int>()
+            o.optJSONObject("seatDecayLost")?.let { obj ->
+                obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayLostMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+            }
+            val endgamePenaltiesMap = LinkedHashMap<Int, Int>()
+            o.optJSONObject("endgamePenalties")?.let { obj ->
+                obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> endgamePenaltiesMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+            }
+            val hardMode = o.optBoolean("hardModeDecay", false)
+            val sharedDecaySec = o.optInt("decaySec", 0)
+            val resolvedSeatDecay = if (hardMode && seatDecaySecMap.isEmpty()) {
+                seats.associate { it.seatIndex to sharedDecaySec }
+            } else {
+                seatDecaySecMap
+            }
+            val resolvedSeatGrace = if (hardMode && seatDecayGraceMap.isEmpty()) {
+                seats.associate { it.seatIndex to o.optInt("decayGraceSec", 0).coerceAtLeast(0) }
+            } else {
+                seatDecayGraceMap
+            }
+            val langScale = o.optDouble("langScale", 1.0)
+                .takeIf { it.isFinite() && it > 0.0 }
+                ?.coerceIn(GrowingBoardEngine.LANGUAGE_SCALE_MIN, GrowingBoardEngine.LANGUAGE_SCALE_MAX)
+                ?: 1.0
+
+            return GrowingBoardSession(
+                sessionId = o.getString("sessionId"),
+                mode = mode,
+                ruleset = baseRuleset.copy(boardWidth = board.width, boardHeight = board.height),
+                seats = seats,
+                showAllRacks = o.optBoolean("showAllRacks", false),
+                racks = racks,
+                scores = scores,
+                activeSeatIndex = o.getInt("activeSeat"),
+                turnNumber = o.getInt("turnNumber"),
+                slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to slot),
+                playerStages = stages,
+                lastExpansionEvent = null,
+                activePlayerHasWordPlay = o.optBoolean("activeHasPlay", true),
+                isFinished = o.optBoolean("isFinished", false),
+                hardModeDecay = hardMode,
+                decaySecondsRemaining = sharedDecaySec,
+                decayGraceSecondsRemaining = o.optInt("decayGraceSec", 0).coerceAtLeast(0),
+                seatDecaySeconds = resolvedSeatDecay,
+                seatDecayGraceSeconds = resolvedSeatGrace,
+                seatDecayRingsLost = seatDecayLostMap,
+                decayRingsLost = o.optInt("decayLost", 0),
+                voidedTilesCount = o.optInt("voidedTiles", 0),
+                lastDecayEvent = null,
+                peakBoardSize = o.optInt("peakSize", board.width),
+                languageThresholdScale = langScale,
+                endgameRackPenalties = endgamePenaltiesMap
+            )
+        }
+
+        private fun encodeTileImpl(t: Tile): JSONObject = JSONObject().apply {
+            put("id", t.id)
+            put("s", t.symbol)
+            put("p", t.points)
+            if (t.isBlank) put("b", true)
+            t.assignedBlankSymbol?.let { put("a", it) }
+        }
+
+        private fun decodeTileImpl(o: JSONObject): Tile = Tile(
+            id = o.getInt("id"),
+            symbol = o.getString("s"),
+            points = o.getInt("p"),
+            isBlank = o.optBoolean("b", false),
+            assignedBlankSymbol = o.optString("a", "").takeIf { it.isNotEmpty() }
+        )
+
+        private fun encodeBoardImpl(b: Board): JSONObject = JSONObject().apply {
+            put("w", b.width)
+            put("h", b.height)
+            put("bonuses", JSONArray().apply {
+                b.bonusSquares.forEach { (c, type) ->
+                    if (type != BonusSquareType.NONE) {
+                        put(JSONObject().apply {
+                            put("x", c.x); put("y", c.y); put("t", type.name)
+                        })
+                    }
+                }
+            })
+            put("tiles", JSONArray().apply {
+                b.placedTiles.forEach { (c, pt) ->
+                    put(JSONObject().apply {
+                        put("x", c.x); put("y", c.y)
+                        put("turn", pt.placedOnTurn)
+                        put("tile", encodeTileImpl(pt.tile))
+                    })
+                }
+            })
+        }
+
+        private fun decodeBoardImpl(o: JSONObject): Board {
+            val w = o.getInt("w")
+            val h = o.getInt("h")
+            val bonuses = LinkedHashMap<Coord, BonusSquareType>()
+            val ba = o.optJSONArray("bonuses") ?: JSONArray()
+            for (i in 0 until ba.length()) {
+                val bo = ba.getJSONObject(i)
+                val t = runCatching { BonusSquareType.valueOf(bo.getString("t")) }.getOrDefault(BonusSquareType.NONE)
+                bonuses[Coord(bo.getInt("x"), bo.getInt("y"))] = t
+            }
+            val placed = LinkedHashMap<Coord, PlacedTile>()
+            val ta = o.optJSONArray("tiles") ?: JSONArray()
+            for (i in 0 until ta.length()) {
+                val to = ta.getJSONObject(i)
+                val c = Coord(to.getInt("x"), to.getInt("y"))
+                placed[c] = PlacedTile(c, decodeTileImpl(to.getJSONObject("tile")), to.getInt("turn"))
+            }
+            return Board(
+                width = w,
+                height = h,
+                topology = BoardTopology(),
+                startZone = StartZone.forDimensions(w, h),
+                bonusSquares = bonuses,
+                placedTiles = placed
+            )
+        }
+
+        private fun encodeTurnRecordImpl(r: TurnRecord): JSONObject = JSONObject().apply {
+            put("t", r.turnNumber)
+            put("s", r.seatIndex)
+            put("p", r.playerId)
+            put("d", r.scoreDelta)
+            put("ts", r.timestampEpochMs)
+            when (val a = r.action) {
+                is TurnAction.PlayWords -> {
+                    put("k", "PLAY")
+                    put("pl", JSONArray().apply {
+                        a.placements.forEach { p ->
+                            put(JSONObject().apply {
+                                put("x", p.coord.x); put("y", p.coord.y); put("id", p.tileId)
+                                p.assignedBlankSymbol?.let { put("b", it) }
+                            })
+                        }
+                    })
+                }
+                is TurnAction.TileSwap -> {
+                    put("k", "SWAP")
+                    put("ids", JSONArray(a.tileIds))
+                }
+                is TurnAction.Pass -> put("k", "PASS")
+                is TurnAction.Resign -> put("k", "RESIGN")
+            }
+            put("w", JSONArray().apply {
+                r.formedWords.forEach { fw ->
+                    put(JSONObject().apply {
+                        put("word", fw.word)
+                        put("score", fw.score)
+                        put("coords", JSONArray().apply {
+                            fw.coords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
+                        })
+                        if (fw.isReversed) put("rev", true)
+                    })
+                }
+            })
+        }
+
+        private fun decodeTurnRecordImpl(o: JSONObject): TurnRecord? {
+            val action: TurnAction = when (o.optString("k", "PASS")) {
+                "PLAY" -> {
+                    val arr = o.optJSONArray("pl") ?: JSONArray()
+                    val pl = (0 until arr.length()).map { i ->
+                        val po = arr.getJSONObject(i)
+                        TilePlacementInput(
+                            coord = Coord(po.getInt("x"), po.getInt("y")),
+                            tileId = po.getInt("id"),
+                            assignedBlankSymbol = po.optString("b", "").takeIf { it.isNotEmpty() }
+                        )
+                    }
+                    TurnAction.PlayWords(pl)
+                }
+                "SWAP" -> {
+                    val arr = o.optJSONArray("ids") ?: JSONArray()
+                    TurnAction.TileSwap((0 until arr.length()).map { arr.getInt(it) })
+                }
+                "RESIGN" -> TurnAction.Resign
+                else -> TurnAction.Pass
+            }
+            val wordsArr = o.optJSONArray("w") ?: JSONArray()
+            val words = (0 until wordsArr.length()).map { i ->
+                val wo = wordsArr.getJSONObject(i)
+                val ca = wo.optJSONArray("coords") ?: JSONArray()
+                val coords = (0 until ca.length()).map { j ->
+                    val pair = ca.getJSONArray(j)
+                    Coord(pair.getInt(0), pair.getInt(1))
+                }
+                val axis = if (coords.size >= 2 && coords[0].x == coords[1].x) Axis.VERTICAL else Axis.HORIZONTAL
+                FormedWord(
+                    word = wo.getString("word"),
+                    coords = coords,
+                    axis = axis,
+                    score = wo.getInt("score"),
+                    isReversed = wo.optBoolean("rev", false)
+                )
+            }
+            return TurnRecord(
+                turnNumber = o.getInt("t"),
+                seatIndex = o.getInt("s"),
+                playerId = o.getString("p"),
+                action = action,
+                formedWords = words,
+                scoreDelta = o.getInt("d"),
+                timestampEpochMs = o.optLong("ts", 0L)
+            )
+        }
     }
 
     private val slotsDir = File(rootDir, "growing_board_slots").apply { mkdirs() }
@@ -64,7 +475,7 @@ class GrowingBoardStorage(rootDir: File) {
         }
         val file = safeSlotFile(session.slotKey) ?: return
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return
-        val json = encodeSession(session, System.currentTimeMillis())
+        val json = encodeSessionJson(session, System.currentTimeMillis())
         tmp.writeText(json.toString())
         restrictToOwner(tmp)
         if (!tmp.renameTo(file)) {
@@ -88,7 +499,7 @@ class GrowingBoardStorage(rootDir: File) {
         val file = safeSlotFile(slotKey) ?: return null
         if (!file.exists() || !file.isFile || file.length() > MAX_SLOT_FILE_BYTES) return null
         return runCatching {
-            decodeSession(JSONObject(file.readText()))
+            decodeSessionJson(JSONObject(file.readText()))
         }.getOrNull()
     }
 
@@ -99,7 +510,7 @@ class GrowingBoardStorage(rootDir: File) {
         return files.mapNotNull { file ->
             runCatching {
                 val o = JSONObject(file.readText())
-                val session = decodeSession(o) ?: return@mapNotNull null
+                val session = decodeSessionJson(o) ?: return@mapNotNull null
                 if (session.isFinished) return@mapNotNull null
                 val score = when (session.mode) {
                     GrowingBoardMode.COOPERATIVE -> session.teamScore()
@@ -119,408 +530,5 @@ class GrowingBoardStorage(rootDir: File) {
                 )
             }.getOrNull()
         }.sortedByDescending { it.savedEpochMs }
-    }
-
-    private fun encodeSession(s: GrowingBoardSession, savedAt: Long): JSONObject = JSONObject().apply {
-        put("v", 1)
-        put("savedAt", savedAt)
-        put("sessionId", s.sessionId)
-        put("mode", s.mode.name)
-        put("showAllRacks", s.showAllRacks)
-        put("activeSeat", s.activeSeatIndex)
-        put("turnNumber", s.turnNumber)
-        put("activeHasPlay", s.activePlayerHasWordPlay)
-        put("isFinished", s.isFinished)
-        put("hardModeDecay", s.hardModeDecay)
-        put("decaySec", s.decaySecondsRemaining)
-        put("decayGraceSec", s.decayGraceSecondsRemaining)
-        put("seatDecaySec", JSONObject().apply { s.seatDecaySeconds.forEach { (k, v) -> put(k.toString(), v) } })
-        put("seatDecayGraceSec", JSONObject().apply { s.seatDecayGraceSeconds.forEach { (k, v) -> put(k.toString(), v) } })
-        put("seatDecayLost", JSONObject().apply { s.seatDecayRingsLost.forEach { (k, v) -> put(k.toString(), v) } })
-        put("decayLost", s.decayRingsLost)
-        put("voidedTiles", s.voidedTilesCount)
-        put("peakSize", s.peakBoardSize)
-        put("langScale", s.languageThresholdScale)
-        put("endgamePenalties", JSONObject().apply { s.endgameRackPenalties.forEach { (k, v) -> put(k.toString(), v) } })
-
-        // Ruleset essentials
-        put("ruleset", JSONObject().apply {
-            put("id", s.ruleset.id)
-            put("name", s.ruleset.name)
-            put("rackSize", s.ruleset.rackSize)
-            put("fullRackBonus", s.ruleset.fullRackBonus)
-            put("langs", JSONArray(s.ruleset.languageCodes))
-            put("lexIds", JSONArray(s.ruleset.lexiconRefs.map { it.id }))
-            put("lexLangs", JSONArray(s.ruleset.lexiconRefs.map { it.languageCode }))
-            put("lexNames", JSONArray(s.ruleset.lexiconRefs.map { it.displayName }))
-            put("splitDigraphs", s.ruleset.splitDigraphsInMixedLanguage)
-        })
-
-        // Seats
-        put("seats", JSONArray().apply {
-            s.seats.forEach { seat ->
-                put(JSONObject().apply {
-                    put("idx", seat.seatIndex)
-                    put("pid", seat.playerId)
-                    put("name", seat.displayName)
-                    put("kind", seat.kind.name)
-                    seat.aiTier?.let { put("aiTier", it) }
-                    put("aiStyle", seat.aiStyle.name)
-                })
-            }
-        })
-
-        // Scores, stages, racks
-        put("scores", JSONObject().apply { s.scores.forEach { (k, v) -> put(k.toString(), v) } })
-        put("playerStages", JSONObject().apply { s.playerStages.forEach { (k, v) -> put(k.toString(), v) } })
-        put("racks", JSONObject().apply {
-            s.racks.forEach { (k, tiles) ->
-                put(k.toString(), JSONArray().apply { tiles.forEach { put(encodeTile(it)) } })
-            }
-        })
-
-        // Shared board slot
-        val slot = s.sharedSlot()
-        put("slot", JSONObject().apply {
-            put("stageIndex", slot.stageIndex)
-            put("nextTileId", slot.nextTileId)
-            put("consecSwaps", slot.consecutiveSwaps)
-            put("seatConsecSwaps", JSONObject().apply {
-                slot.seatConsecutiveSwaps.forEach { (k, v) -> put(k.toString(), v) }
-            })
-            put("isFinished", slot.isFinished)
-            put("decayedInset", slot.decayedRingInset)
-            put("decayedTiles", JSONArray().apply {
-                slot.decayedTileCoords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
-            })
-            put("bag", JSONArray().apply { slot.tileBag.forEach { put(encodeTile(it)) } })
-            put("board", encodeBoard(slot.board))
-            put("history", JSONArray().apply { slot.turnHistory.forEach { put(encodeTurnRecord(it)) } })
-        })
-    }
-
-    private fun decodeSession(o: JSONObject): GrowingBoardSession? {
-        val mode = runCatching { GrowingBoardMode.valueOf(o.getString("mode")) }.getOrNull() ?: return null
-        val rObj = o.getJSONObject("ruleset")
-        val langs = buildList {
-            val a = rObj.optJSONArray("langs")
-            if (a != null) for (i in 0 until a.length()) add(a.getString(i))
-        }.ifEmpty { listOf("en") }
-        val lexIds = rObj.optJSONArray("lexIds")
-        val lexLangs = rObj.optJSONArray("lexLangs")
-        val lexNames = rObj.optJSONArray("lexNames")
-        val lexRefs = buildList {
-            if (lexIds != null) {
-                for (i in 0 until lexIds.length()) {
-                    add(
-                        LexiconRef(
-                            id = lexIds.getString(i),
-                            languageCode = lexLangs?.optString(i, "en") ?: "en",
-                            displayName = lexNames?.optString(i, "English") ?: "English",
-                            sha256 = ""
-                        )
-                    )
-                }
-            }
-        }
-        val baseRuleset = Ruleset.classic().copy(
-            id = rObj.optString("id", "growing_board"),
-            name = rObj.optString("name", "Growing Board"),
-            rackSize = rObj.optInt("rackSize", 7),
-            fullRackBonus = rObj.optInt("fullRackBonus", 50),
-            languageCodes = langs,
-            lexiconRefs = lexRefs.ifEmpty { Ruleset.classic().lexiconRefs },
-            splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true),
-            autoScaleTileBag = false,
-            minBagSizeForSwap = 1,
-            allowStealBlank = true,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
-        )
-
-        val seats = buildList {
-            val sa = o.getJSONArray("seats")
-            for (i in 0 until sa.length()) {
-                val so = sa.getJSONObject(i)
-                add(
-                    PlayerSeat(
-                        seatIndex = so.getInt("idx"),
-                        playerId = so.getString("pid"),
-                        displayName = so.getString("name"),
-                        kind = runCatching { PlayerKind.valueOf(so.getString("kind")) }.getOrDefault(PlayerKind.HUMAN),
-                        aiTier = if (so.has("aiTier")) so.getInt("aiTier") else null,
-                        aiStyle = runCatching { AiStyle.valueOf(so.optString("aiStyle", "BALANCED")) }
-                            .getOrDefault(AiStyle.BALANCED)
-                    )
-                )
-            }
-        }
-        if (seats.isEmpty()) return null
-
-        val scores = LinkedHashMap<Int, Int>()
-        val scObj = o.getJSONObject("scores")
-        scObj.keys().forEach { k -> scores[k.toInt()] = scObj.getInt(k) }
-
-        val stages = LinkedHashMap<Int, Int>()
-        val stObj = o.getJSONObject("playerStages")
-        stObj.keys().forEach { k -> stages[k.toInt()] = stObj.getInt(k) }
-
-        val racks = LinkedHashMap<Int, List<Tile>>()
-        val rkObj = o.getJSONObject("racks")
-        rkObj.keys().forEach { k ->
-            val arr = rkObj.getJSONArray(k)
-            racks[k.toInt()] = (0 until arr.length()).map { decodeTile(arr.getJSONObject(it)) }
-        }
-
-        val slObj = o.getJSONObject("slot")
-        val bagArr = slObj.getJSONArray("bag")
-        val bag = (0 until bagArr.length()).map { decodeTile(bagArr.getJSONObject(it)) }
-        val board = decodeBoard(slObj.getJSONObject("board"))
-        val histArr = slObj.optJSONArray("history") ?: JSONArray()
-        val history = (0 until histArr.length()).mapNotNull { decodeTurnRecord(histArr.getJSONObject(it)) }
-
-        val decayedTilesArr = slObj.optJSONArray("decayedTiles") ?: JSONArray()
-        val decayedTiles = LinkedHashSet<Coord>(decayedTilesArr.length())
-        for (i in 0 until decayedTilesArr.length()) {
-            val pair = decayedTilesArr.optJSONArray(i) ?: continue
-            if (pair.length() >= 2) {
-                decayedTiles += Coord(pair.getInt(0), pair.getInt(1))
-            }
-        }
-
-        val seatSwapsMap = LinkedHashMap<Int, Int>()
-        slObj.optJSONObject("seatConsecSwaps")?.let { sso ->
-            sso.keys().forEach { k ->
-                k.toIntOrNull()?.let { seatIdx -> seatSwapsMap[seatIdx] = sso.optInt(k, 0).coerceAtLeast(0) }
-            }
-        }
-
-        val slot = BoardSlotState(
-            board = board,
-            stageIndex = slObj.getInt("stageIndex"),
-            tileBag = bag,
-            nextTileId = slObj.getInt("nextTileId"),
-            turnHistory = history,
-            consecutiveSwaps = slObj.optInt("consecSwaps", 0),
-            seatConsecutiveSwaps = seatSwapsMap,
-            isFinished = slObj.optBoolean("isFinished", false),
-            decayedRingInset = slObj.optInt("decayedInset", 0).coerceAtLeast(0),
-            decayedTileCoords = decayedTiles
-        )
-
-        val seatDecaySecMap = LinkedHashMap<Int, Int>()
-        o.optJSONObject("seatDecaySec")?.let { obj ->
-            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecaySecMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
-        }
-        val seatDecayGraceMap = LinkedHashMap<Int, Int>()
-        o.optJSONObject("seatDecayGraceSec")?.let { obj ->
-            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayGraceMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
-        }
-        val seatDecayLostMap = LinkedHashMap<Int, Int>()
-        o.optJSONObject("seatDecayLost")?.let { obj ->
-            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayLostMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
-        }
-        val endgamePenaltiesMap = LinkedHashMap<Int, Int>()
-        o.optJSONObject("endgamePenalties")?.let { obj ->
-            obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> endgamePenaltiesMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
-        }
-        val hardMode = o.optBoolean("hardModeDecay", false)
-        val sharedDecaySec = o.optInt("decaySec", 0)
-        val resolvedSeatDecay = if (hardMode && seatDecaySecMap.isEmpty()) {
-            seats.associate { it.seatIndex to sharedDecaySec }
-        } else {
-            seatDecaySecMap
-        }
-        val resolvedSeatGrace = if (hardMode && seatDecayGraceMap.isEmpty()) {
-            seats.associate { it.seatIndex to o.optInt("decayGraceSec", 0).coerceAtLeast(0) }
-        } else {
-            seatDecayGraceMap
-        }
-        val langScale = o.optDouble("langScale", 1.0)
-            .takeIf { it.isFinite() && it > 0.0 }
-            ?.coerceIn(GrowingBoardEngine.LANGUAGE_SCALE_MIN, GrowingBoardEngine.LANGUAGE_SCALE_MAX)
-            ?: 1.0
-
-        return GrowingBoardSession(
-            sessionId = o.getString("sessionId"),
-            mode = mode,
-            ruleset = baseRuleset.copy(boardWidth = board.width, boardHeight = board.height),
-            seats = seats,
-            showAllRacks = o.optBoolean("showAllRacks", false),
-            racks = racks,
-            scores = scores,
-            activeSeatIndex = o.getInt("activeSeat"),
-            turnNumber = o.getInt("turnNumber"),
-            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to slot),
-            playerStages = stages,
-            lastExpansionEvent = null,
-            activePlayerHasWordPlay = o.optBoolean("activeHasPlay", true),
-            isFinished = o.optBoolean("isFinished", false),
-            hardModeDecay = hardMode,
-            decaySecondsRemaining = sharedDecaySec,
-            decayGraceSecondsRemaining = o.optInt("decayGraceSec", 0).coerceAtLeast(0),
-            seatDecaySeconds = resolvedSeatDecay,
-            seatDecayGraceSeconds = resolvedSeatGrace,
-            seatDecayRingsLost = seatDecayLostMap,
-            decayRingsLost = o.optInt("decayLost", 0),
-            voidedTilesCount = o.optInt("voidedTiles", 0),
-            lastDecayEvent = null,
-            peakBoardSize = o.optInt("peakSize", board.width),
-            languageThresholdScale = langScale,
-            endgameRackPenalties = endgamePenaltiesMap
-        )
-    }
-
-    private fun encodeTile(t: Tile): JSONObject = JSONObject().apply {
-        put("id", t.id)
-        put("s", t.symbol)
-        put("p", t.points)
-        if (t.isBlank) put("b", true)
-        t.assignedBlankSymbol?.let { put("a", it) }
-    }
-
-    private fun decodeTile(o: JSONObject): Tile = Tile(
-        id = o.getInt("id"),
-        symbol = o.getString("s"),
-        points = o.getInt("p"),
-        isBlank = o.optBoolean("b", false),
-        assignedBlankSymbol = o.optString("a", "").takeIf { it.isNotEmpty() }
-    )
-
-    private fun encodeBoard(b: Board): JSONObject = JSONObject().apply {
-        put("w", b.width)
-        put("h", b.height)
-        put("bonuses", JSONArray().apply {
-            b.bonusSquares.forEach { (c, type) ->
-                if (type != BonusSquareType.NONE) {
-                    put(JSONObject().apply {
-                        put("x", c.x); put("y", c.y); put("t", type.name)
-                    })
-                }
-            }
-        })
-        put("tiles", JSONArray().apply {
-            b.placedTiles.forEach { (c, pt) ->
-                put(JSONObject().apply {
-                    put("x", c.x); put("y", c.y)
-                    put("turn", pt.placedOnTurn)
-                    put("tile", encodeTile(pt.tile))
-                })
-            }
-        })
-    }
-
-    private fun decodeBoard(o: JSONObject): Board {
-        val w = o.getInt("w")
-        val h = o.getInt("h")
-        val bonuses = LinkedHashMap<Coord, BonusSquareType>()
-        val ba = o.optJSONArray("bonuses") ?: JSONArray()
-        for (i in 0 until ba.length()) {
-            val bo = ba.getJSONObject(i)
-            val t = runCatching { BonusSquareType.valueOf(bo.getString("t")) }.getOrDefault(BonusSquareType.NONE)
-            bonuses[Coord(bo.getInt("x"), bo.getInt("y"))] = t
-        }
-        val placed = LinkedHashMap<Coord, PlacedTile>()
-        val ta = o.optJSONArray("tiles") ?: JSONArray()
-        for (i in 0 until ta.length()) {
-            val to = ta.getJSONObject(i)
-            val c = Coord(to.getInt("x"), to.getInt("y"))
-            placed[c] = PlacedTile(c, decodeTile(to.getJSONObject("tile")), to.getInt("turn"))
-        }
-        return Board(
-            width = w,
-            height = h,
-            topology = BoardTopology(),
-            startZone = StartZone.forDimensions(w, h),
-            bonusSquares = bonuses,
-            placedTiles = placed
-        )
-    }
-
-    private fun encodeTurnRecord(r: TurnRecord): JSONObject = JSONObject().apply {
-        put("t", r.turnNumber)
-        put("s", r.seatIndex)
-        put("p", r.playerId)
-        put("d", r.scoreDelta)
-        put("ts", r.timestampEpochMs)
-        when (val a = r.action) {
-            is TurnAction.PlayWords -> {
-                put("k", "PLAY")
-                put("pl", JSONArray().apply {
-                    a.placements.forEach { p ->
-                        put(JSONObject().apply {
-                            put("x", p.coord.x); put("y", p.coord.y); put("id", p.tileId)
-                            p.assignedBlankSymbol?.let { put("b", it) }
-                        })
-                    }
-                })
-            }
-            is TurnAction.TileSwap -> {
-                put("k", "SWAP")
-                put("ids", JSONArray(a.tileIds))
-            }
-            is TurnAction.Pass -> put("k", "PASS")
-            is TurnAction.Resign -> put("k", "RESIGN")
-        }
-        put("w", JSONArray().apply {
-            r.formedWords.forEach { fw ->
-                put(JSONObject().apply {
-                    put("word", fw.word)
-                    put("score", fw.score)
-                    put("coords", JSONArray().apply {
-                        fw.coords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
-                    })
-                    if (fw.isReversed) put("rev", true)
-                })
-            }
-        })
-    }
-
-    private fun decodeTurnRecord(o: JSONObject): TurnRecord? {
-        val action: TurnAction = when (o.optString("k", "PASS")) {
-            "PLAY" -> {
-                val arr = o.optJSONArray("pl") ?: JSONArray()
-                val pl = (0 until arr.length()).map { i ->
-                    val po = arr.getJSONObject(i)
-                    TilePlacementInput(
-                        coord = Coord(po.getInt("x"), po.getInt("y")),
-                        tileId = po.getInt("id"),
-                        assignedBlankSymbol = po.optString("b", "").takeIf { it.isNotEmpty() }
-                    )
-                }
-                TurnAction.PlayWords(pl)
-            }
-            "SWAP" -> {
-                val arr = o.optJSONArray("ids") ?: JSONArray()
-                TurnAction.TileSwap((0 until arr.length()).map { arr.getInt(it) })
-            }
-            "RESIGN" -> TurnAction.Resign
-            else -> TurnAction.Pass
-        }
-        val wordsArr = o.optJSONArray("w") ?: JSONArray()
-        val words = (0 until wordsArr.length()).map { i ->
-            val wo = wordsArr.getJSONObject(i)
-            val ca = wo.optJSONArray("coords") ?: JSONArray()
-            val coords = (0 until ca.length()).map { j ->
-                val pair = ca.getJSONArray(j)
-                Coord(pair.getInt(0), pair.getInt(1))
-            }
-            val axis = if (coords.size >= 2 && coords[0].x == coords[1].x) Axis.VERTICAL else Axis.HORIZONTAL
-            FormedWord(
-                word = wo.getString("word"),
-                coords = coords,
-                axis = axis,
-                score = wo.getInt("score"),
-                isReversed = wo.optBoolean("rev", false)
-            )
-        }
-        return TurnRecord(
-            turnNumber = o.getInt("t"),
-            seatIndex = o.getInt("s"),
-            playerId = o.getString("p"),
-            action = action,
-            formedWords = words,
-            scoreDelta = o.getInt("d"),
-            timestampEpochMs = o.optLong("ts", 0L)
-        )
     }
 }

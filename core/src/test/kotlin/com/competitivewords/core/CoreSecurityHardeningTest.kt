@@ -15,6 +15,11 @@ import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
 import com.competitivewords.core.protocol.ReliablePeerTransport
 import com.competitivewords.core.util.CompactCompression
+import com.competitivewords.core.util.JoinInviteCodec
+import com.competitivewords.core.util.ProtoWire
+import com.competitivewords.core.util.ReplayCodec
+import com.competitivewords.core.util.ReplayHtmlExporter
+import com.competitivewords.core.util.SeededTurnCodec
 import com.competitivewords.core.util.UhfAcousticModem
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,6 +28,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -426,6 +433,228 @@ class CoreSecurityHardeningTest {
         )
         assertEquals("Bag-drain PlayWords with inflated drawnCount must be rejected", 3, sBob.state!!.turnNumber)
         assertEquals("Bag count must remain untouched", bagBefore, sBob.state!!.remainingBagCount)
+    }
+
+    @Test
+    fun lexiconLoaderRejectsInflatedBinaryCountInvalidPrefixAndOversizedWords() {
+        // 1. Crafted 20-byte .cwlx claiming 0x40000000 words must fail cleanly instead of causing OOM
+        val bombBytes = ByteArrayOutputStream().apply {
+            DataOutputStream(this).use { dos ->
+                dos.writeInt(0x43574C58) // "CWLX"
+                dos.writeShort(1)
+                dos.writeUTF("en")
+                dos.writeInt(0x40000000)
+            }
+        }.toByteArray()
+        try {
+            LexiconLoader.loadFromStream("bomb", "en", "Bomb", bombBytes.inputStream())
+            fail("Expected inflated binary lexicon count to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 2. Crafted .cwlx with prefixLen > prev.length must fail cleanly with IllegalArgumentException
+        val badPrefixBytes = ByteArrayOutputStream().apply {
+            DataOutputStream(this).use { dos ->
+                dos.writeInt(0x43574C58)
+                dos.writeShort(1)
+                dos.writeUTF("en")
+                dos.writeInt(1)
+                dos.writeByte(50) // prev is "" (len 0)
+                dos.writeUTF("CAT")
+                dos.writeInt(1)
+            }
+        }.toByteArray()
+        try {
+            LexiconLoader.loadFromStream("badprefix", "en", "BadPrefix", badPrefixBytes.inputStream())
+            fail("Expected invalid binary lexicon prefixLen to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 3. Plaintext loader ignores oversized lines/words cleanly while loading valid entries
+        val longWord = "A".repeat(200)
+        val loaded = LexiconLoader.loadFromText("clean", "en", "Clean", "$longWord\nCAT\nDOG\n")
+        assertTrue(loaded.contains("CAT"))
+        assertTrue(loaded.contains("DOG"))
+        assertFalse(loaded.contains(longWord))
+    }
+
+    @Test
+    fun seededTurnCodecRejectsUnboundedOverridesTurnFloodAndIntOverflow() {
+        fun wrapRaw(raw: ByteArray): ByteArray = byteArrayOf(CompactCompression.ALGO_RAW) + raw
+
+        // 1. Crafted CWT3 with FLAG_HAS_OVERRIDES and addCount = 10_000_000
+        val overrideFlood = ByteArrayOutputStream().apply {
+            write(6) // FORMAT_VERSION
+            write((1 shl 0) or (1 shl 2)) // PRESET_RULESET | HAS_OVERRIDES
+            write(1) // bagSeed = 1
+            write(1); write('m'.code) // matchId = "m"
+            write(0) // preset 0
+            write(2) // seatCount = 2
+            repeat(2) {
+                write(0) // human seat
+                write(1); write(('a'.code + it)) // playerId
+                write(1); write(('A'.code + it)) // name
+            }
+            // varint for 10_000_000 (0x989680 -> 0x80 0xAD 0xE2 0x04)
+            write(0x80); write(0xAD); write(0xE2); write(0x04)
+        }.toByteArray()
+        try {
+            SeededTurnCodec.decodeCompressedBytes(wrapRaw(overrideFlood))
+            fail("Expected unbounded CWT3 override count to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 2. Crafted CWT3 claiming 50_000 turns (exceeds MAX_TURNS = 2_000)
+        val turnFlood = ByteArrayOutputStream().apply {
+            write(6)
+            write(1 shl 0) // PRESET_RULESET
+            write(1) // bagSeed
+            write(1); write('m'.code) // matchId
+            write(0) // preset 0
+            write(2) // seatCount = 2
+            repeat(2) {
+                write(0)
+                write(1); write(('a'.code + it))
+                write(1); write(('A'.code + it))
+            }
+            // varint for 50_000 (0xC350 -> 0xD0 0x86 0x03)
+            write(0xD0); write(0x86); write(0x03)
+            write(ByteArray(16))
+        }.toByteArray()
+        try {
+            SeededTurnCodec.decodeCompressedBytes(wrapRaw(turnFlood))
+            fail("Expected excessive CWT3 turnCount to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 3. Crafted CWT3 with custom ruleset length = Int.MAX_VALUE (integer overflow guard)
+        val rulesetOverflow = ByteArrayOutputStream().apply {
+            write(6)
+            write(0) // custom ruleset
+            write(1) // bagSeed
+            write(1); write('m'.code) // matchId
+            // varint for Int.MAX_VALUE (0x7FFFFFFF -> 0xFF 0xFF 0xFF 0xFF 0x07)
+            write(0xFF); write(0xFF); write(0xFF); write(0xFF); write(0x07)
+        }.toByteArray()
+        try {
+            SeededTurnCodec.decodeCompressedBytes(wrapRaw(rulesetOverflow))
+            fail("Expected Int.MAX_VALUE ruleset length to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+    }
+
+    @Test
+    fun protoWireRejectsLengthOverflow64BitTruncationAndDeepNesting() {
+        // 1. 64-bit length varint 0x1_0000_0001L must not truncate to 1 byte
+        val truncatedLenPayload = ProtoWire.encode {
+            writeTag(1, ProtoWire.WIRE_LENGTH_DELIMITED)
+            writeRawVarint64(0x1_0000_0001L)
+            writeBool(2, true)
+        }
+        val r1 = ProtoWire.ProtoReader(truncatedLenPayload)
+        r1.readTag()
+        try {
+            r1.readBytes()
+            fail("Expected 64-to-32 truncated length-delimited field to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 2. Signed 32-bit overflow length = Int.MAX_VALUE at pos > 0 must be rejected
+        val overflowPayload = ProtoWire.encode {
+            writeTag(1, ProtoWire.WIRE_LENGTH_DELIMITED)
+            writeRawVarint64(Int.MAX_VALUE.toLong())
+            writeBool(2, true)
+        }
+        val r2 = ProtoWire.ProtoReader(overflowPayload)
+        r2.readTag()
+        try {
+            r2.readBytes()
+            fail("Expected Int.MAX_VALUE length-delimited field to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // 3. Nested submessages deeper than 32 levels must be rejected
+        var nested = byteArrayOf()
+        repeat(40) {
+            val inner = nested
+            nested = ProtoWire.encode {
+                writeBytes(1, inner, omitIfDefault = false)
+            }
+        }
+        try {
+            var cur = ProtoWire.ProtoReader(nested)
+            repeat(40) {
+                cur.readTag()
+                cur = cur.readSubMessage()
+            }
+            fail("Expected deeply nested protobuf message (> 32) to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+    }
+
+    @Test
+    fun joinInviteCodecSanitizesUrlsControlCharsAndRejectsOversizedInputs() {
+        // 1. Unsafe javascript: and external phishing webUrls are stripped; local LAN URL is preserved
+        assertEquals("", JoinInviteCodec.sanitizeLocalWebUrl("javascript:alert(1)"))
+        assertEquals("", JoinInviteCodec.sanitizeLocalWebUrl("https://evil.example.com/login"))
+        assertEquals("", JoinInviteCodec.sanitizeLocalWebUrl("http://user:pass@192.168.1.5:8080"))
+        assertEquals("http://192.168.1.5:8080", JoinInviteCodec.sanitizeLocalWebUrl("http://192.168.1.5:8080"))
+
+        val dirty = JoinInviteCodec.JoinInvite(
+            channel = JoinInviteCodec.JoinChannel.LOCAL_WEB_HOST,
+            hostName = "Alice\r\nSpoof",
+            roomCode = "AB\u0000C12",
+            webUrl = "javascript:alert(1)",
+            lanPort = 999999
+        )
+        val decoded = JoinInviteCodec.decode(JoinInviteCodec.encode(dirty))
+        assertEquals("AliceSpoof", decoded.hostName)
+        assertEquals("ABC12", decoded.roomCode)
+        assertEquals("", decoded.webUrl)
+        assertEquals(0, decoded.lanPort)
+
+        // 2. Oversized join invite string rejected before Base64 decoding
+        try {
+            JoinInviteCodec.decode("CWJ2:" + "A".repeat(40_000))
+            fail("Expected oversized CWJ2 token to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+    }
+
+    @Test
+    fun replayHtmlExporterIncludesStrictCspNoReferrerAndEscapesLineSeparators() {
+        val replay = ReplayCodec.PortableReplay(
+            rulesetName = "Classic\u2028Line\u2029Sep",
+            boardWidth = 7,
+            boardHeight = 7,
+            topology = BoardTopology(),
+            bonusSquares = emptyMap(),
+            placedTiles = emptyList(),
+            playerNamesBySeat = mapOf(0 to "Alice\u2028", 1 to "Bob\u2029"),
+            finalScores = mapOf(0 to 10, 1 to 5),
+            highestWord = "CAT",
+            highestWordScore = 10,
+            totalTurns = 1,
+            endReason = "Done",
+            playTurnRecords = emptyList(),
+            completedEpochMs = 1L
+        )
+        val html = ReplayHtmlExporter.exportHtml(replay, shareCode = null)
+        assertTrue(html.contains("Content-Security-Policy"))
+        assertTrue(html.contains("default-src 'none'"))
+        assertTrue(html.contains("connect-src 'none'"))
+        assertTrue(html.contains("name=\"referrer\" content=\"no-referrer\""))
+        assertFalse("Raw U+2028 must be escaped in script JSON", html.contains('\u2028'))
+        assertFalse("Raw U+2029 must be escaped in script JSON", html.contains('\u2029'))
     }
 
     private class TestPeerTransport(

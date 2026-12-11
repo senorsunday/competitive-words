@@ -52,7 +52,26 @@ object PlayGamesConfig {
         AchievementId.FOUR_WAY_THINKER to "achievement_four_way_thinker",
         AchievementId.MIRROR_MASTER to "achievement_mirror_master",
         AchievementId.PALINDROME_WIZARD to "achievement_palindrome_wizard",
-        AchievementId.HINT_FREE_STREAK_5 to "achievement_hint_free_streak_5"
+        AchievementId.HINT_FREE_STREAK_5 to "achievement_hint_free_streak_5",
+        AchievementId.ITEM_DROP_HUNTER to "achievement_item_drop_hunter",
+        AchievementId.DOUBLE_LETTER_PLAY to "achievement_double_letter_play",
+        AchievementId.TILE_STACK_PLAY to "achievement_tile_stack_play",
+        AchievementId.DOUBLE_CROSS_PLAY to "achievement_double_cross_play",
+        AchievementId.SOLID_WORD_18 to "achievement_solid_word_18",
+        AchievementId.RARE_TILE_STRIKE to "achievement_rare_tile_strike",
+        AchievementId.FIVE_LETTER_WORD to "achievement_five_letter_word",
+        AchievementId.EDGE_EXPLORER to "achievement_edge_explorer",
+        AchievementId.GRID_2X2_BUILDER to "achievement_grid_2x2_builder",
+        AchievementId.CORNER_CONQUEROR to "achievement_corner_conqueror",
+        AchievementId.TARGET_CELESTIAL to "achievement_target_celestial",
+        AchievementId.TARGET_TREASURE to "achievement_target_treasure",
+        AchievementId.SIX_LETTER_WORD to "achievement_six_letter_word",
+        AchievementId.TARGET_ZAP to "achievement_target_zap",
+        AchievementId.HOT_WORD_30 to "achievement_hot_word_30",
+        AchievementId.PALINDROME_PLAY to "achievement_palindrome_play",
+        AchievementId.TARGET_ECHO to "achievement_target_echo",
+        AchievementId.OCTO_WORDSMITH to "achievement_octo_wordsmith",
+        AchievementId.GRID_3X3_MASTER to "achievement_grid_3x3_master"
     )
 
     fun isProjectIdConfigured(rawProjectId: String?): Boolean {
@@ -96,6 +115,25 @@ object PlayGamesConfig {
             AchievementId.MIRROR_MASTER -> R.string.achievement_mirror_master
             AchievementId.PALINDROME_WIZARD -> R.string.achievement_palindrome_wizard
             AchievementId.HINT_FREE_STREAK_5 -> R.string.achievement_hint_free_streak_5
+            AchievementId.ITEM_DROP_HUNTER -> R.string.achievement_item_drop_hunter
+            AchievementId.DOUBLE_LETTER_PLAY -> R.string.achievement_double_letter_play
+            AchievementId.TILE_STACK_PLAY -> R.string.achievement_tile_stack_play
+            AchievementId.DOUBLE_CROSS_PLAY -> R.string.achievement_double_cross_play
+            AchievementId.SOLID_WORD_18 -> R.string.achievement_solid_word_18
+            AchievementId.RARE_TILE_STRIKE -> R.string.achievement_rare_tile_strike
+            AchievementId.FIVE_LETTER_WORD -> R.string.achievement_five_letter_word
+            AchievementId.EDGE_EXPLORER -> R.string.achievement_edge_explorer
+            AchievementId.GRID_2X2_BUILDER -> R.string.achievement_grid_2x2_builder
+            AchievementId.CORNER_CONQUEROR -> R.string.achievement_corner_conqueror
+            AchievementId.TARGET_CELESTIAL -> R.string.achievement_target_celestial
+            AchievementId.TARGET_TREASURE -> R.string.achievement_target_treasure
+            AchievementId.SIX_LETTER_WORD -> R.string.achievement_six_letter_word
+            AchievementId.TARGET_ZAP -> R.string.achievement_target_zap
+            AchievementId.HOT_WORD_30 -> R.string.achievement_hot_word_30
+            AchievementId.PALINDROME_PLAY -> R.string.achievement_palindrome_play
+            AchievementId.TARGET_ECHO -> R.string.achievement_target_echo
+            AchievementId.OCTO_WORDSMITH -> R.string.achievement_octo_wordsmith
+            AchievementId.GRID_3X3_MASTER -> R.string.achievement_grid_3x3_master
         }
         return context.getString(resId).takeIf { isValidPlayResourceId(it) }
     }

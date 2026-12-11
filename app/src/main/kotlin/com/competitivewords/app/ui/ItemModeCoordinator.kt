@@ -3,12 +3,15 @@ package com.competitivewords.app.ui
 import com.competitivewords.app.data.LexiconPackRepository
 import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.core.engine.AchievementProgress
 import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.ItemModeEngine.ItemModeSession
 import com.competitivewords.core.engine.ItemModeEngine.ItemTarget
 import com.competitivewords.core.engine.ItemType
+import com.competitivewords.core.engine.ItemUnlockFeatDetector
 import com.competitivewords.core.engine.ItemUnlockProgress
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.PlayUnlockObservation
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import java.util.UUID
@@ -16,7 +19,7 @@ import java.util.UUID
 /**
  * Coordinates **Item Mode** sessions outside [AppViewModel]:
  * manages lexicon caching, item activation, real-time Blitz Frenzy ticks, AI turns,
- * gameplay-based item unlock persistence, and Match History saving for Replay & GIF export.
+ * gameplay-based item unlock & achievement persistence, and Match History saving for Replay & GIF export.
  */
 internal class ItemModeCoordinator(
     private val storage: LocalStorageRepository,
@@ -29,6 +32,8 @@ internal class ItemModeCoordinator(
         val session: ItemModeSession,
         val updatedProgress: ItemUnlockProgress? = null,
         val newlyUnlocked: List<ItemType> = emptyList(),
+        val updatedAchievements: List<AchievementProgress>? = null,
+        val newlyUnlockedAchievements: List<AchievementProgress> = emptyList(),
         val savedHistory: List<MatchHistoryEntry>? = null,
         val finishedEntry: MatchHistoryEntry? = null
     )
@@ -76,17 +81,35 @@ internal class ItemModeCoordinator(
         return StepOutcome(session = session)
     }
 
+    fun startMultiplayerSession(
+        baseRuleset: Ruleset,
+        seats: List<PlayerSeat>,
+        progress: ItemUnlockProgress,
+        sessionId: String = "item-${UUID.randomUUID().toString().take(8)}"
+    ): StepOutcome {
+        ensureLexicon(baseRuleset)
+        val session = ItemModeEngine.startMultiplayerSession(
+            sessionId = sessionId,
+            baseRuleset = baseRuleset,
+            seats = seats,
+            unlockedPool = progress.unlockedItems(),
+            playerItemUsageCounts = progress.itemUsageCounts
+        )
+        return StepOutcome(session = session)
+    }
+
     fun evaluatePreview(
         session: ItemModeSession,
         drafts: List<DraftPlacement>,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        seatIndex: Int = session.humanSeatIndex()
     ): MatchEngine.MovePreviewResult? {
         if (drafts.isEmpty() || session.isFinished) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         return ItemModeEngine.previewPlay(
             session = session,
-            seatIndex = session.humanSeatIndex(),
+            seatIndex = seatIndex,
             placements = placements,
             lexicon = lex,
             blankExchanges = blankExchanges
@@ -99,32 +122,36 @@ internal class ItemModeCoordinator(
         currentBlankExchanges: List<BlankExchange>,
         coord: Coord,
         tile: Tile,
-        blankSymbol: String?
+        blankSymbol: String?,
+        seatIndex: Int = session.humanSeatIndex()
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord || it.tile.id == tile.id } +
             DraftPlacement(coord, tile, blankSymbol)
-        return next to evaluatePreview(session, next, currentBlankExchanges)
+        return next to evaluatePreview(session, next, currentBlankExchanges, seatIndex)
     }
 
     fun removeDraftAt(
         session: ItemModeSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange>,
-        coord: Coord
+        coord: Coord,
+        seatIndex: Int = session.humanSeatIndex()
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?> {
         val next = currentDrafts.filterNot { it.coord == coord }
-        return next to evaluatePreview(session, next, currentBlankExchanges)
+        return next to evaluatePreview(session, next, currentBlankExchanges, seatIndex)
     }
 
     fun submitHumanPlay(
         session: ItemModeSession,
         drafts: List<DraftPlacement>,
         blankExchanges: List<BlankExchange> = emptyList(),
-        currentProgress: ItemUnlockProgress
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = "",
+        seatIndex: Int = session.humanSeatIndex()
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
-        val humanSeat = session.humanSeatIndex()
+        val humanSeat = seatIndex
         val prevScore = session.scores[humanSeat] ?: 0
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         val next = ItemModeEngine.applyPlay(
@@ -136,44 +163,63 @@ internal class ItemModeCoordinator(
         ) ?: return null
         val scoreDelta = ((next.scores[humanSeat] ?: prevScore) - prevScore).coerceAtLeast(0)
         val lastRecord = next.turnHistory.lastOrNull()
-        val bestWordScoreObserved = lastRecord?.scoreDelta ?: scoreDelta
-        val longestWordLengthObserved = lastRecord?.formedWords?.maxOfOrNull { it.word.length } ?: 0
+        val placedCoords = placements.map { it.coord }.toSet()
+        val featObservation = ItemUnlockFeatDetector.inspectPlay(
+            boardAfterPlay = next.board,
+            turnRecord = lastRecord,
+            placedCoords = placedCoords,
+            fallbackScoreDelta = scoreDelta
+        )
+        val isFullRackBingo = next.ruleset.fullRackBonus > 0 && placements.size >= next.ruleset.rackSize
         val itemDropsClaimedDelta = (session.itemDropCoords.size - next.itemDropCoords.size).coerceAtLeast(0)
         val stackedTilesPlayedDelta = (next.stackedCoords.size - session.stackedCoords.size).coerceAtLeast(0)
         return recordActivityAndFinalize(
             session = next,
             currentProgress = currentProgress,
-            wordsDelta = 1,
+            localPlayerId = localPlayerId,
+            wordsDelta = maxOf(1, featObservation.wordsFormedInTurn),
             pointsDelta = scoreDelta,
             itemsUsedDelta = 0,
-            bestWordScoreObserved = bestWordScoreObserved,
-            longestWordLengthObserved = longestWordLengthObserved,
+            bestWordScoreObserved = featObservation.bestWordScore,
+            longestWordLengthObserved = featObservation.longestWordLength,
             itemDropsClaimedDelta = itemDropsClaimedDelta,
-            stackedTilesPlayedDelta = stackedTilesPlayedDelta
+            stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+            fullRackBingosDelta = if (isFullRackBingo) 1 else 0,
+            playObservation = featObservation
         )
     }
 
     fun submitHumanSwap(
         session: ItemModeSession,
-        tileIds: List<Int>
+        tileIds: List<Int>,
+        seatIndex: Int = session.humanSeatIndex()
     ): StepOutcome? {
         if (session.isFinished || tileIds.isEmpty()) return null
-        val next = ItemModeEngine.applySwap(session, session.humanSeatIndex(), tileIds) ?: return null
+        val next = ItemModeEngine.applySwap(session, seatIndex, tileIds) ?: return null
         return StepOutcome(session = next)
     }
 
-    fun freeExchangeBannedTiles(session: ItemModeSession): StepOutcome? {
+    fun freeExchangeBannedTiles(
+        session: ItemModeSession,
+        seatIndex: Int = session.humanSeatIndex()
+    ): StepOutcome? {
         if (session.isFinished) return null
-        val next = ItemModeEngine.freeExchangeBannedTiles(session, session.humanSeatIndex()) ?: return null
+        val next = ItemModeEngine.freeExchangeBannedTiles(session, seatIndex) ?: return null
         return StepOutcome(session = next)
     }
 
-    fun applyPass(session: ItemModeSession, currentProgress: ItemUnlockProgress): StepOutcome? {
+    fun applyPass(
+        session: ItemModeSession,
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = "",
+        seatIndex: Int = session.humanSeatIndex()
+    ): StepOutcome? {
         if (session.isFinished) return null
-        val next = ItemModeEngine.applyPass(session, session.humanSeatIndex()) ?: return null
+        val next = ItemModeEngine.applyPass(session, seatIndex) ?: return null
         return recordActivityAndFinalize(
             session = next,
             currentProgress = currentProgress,
+            localPlayerId = localPlayerId,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -184,20 +230,22 @@ internal class ItemModeCoordinator(
         session: ItemModeSession,
         instanceId: Int,
         target: ItemTarget,
-        currentProgress: ItemUnlockProgress
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = "",
+        seatIndex: Int = session.humanSeatIndex()
     ): StepOutcome? {
         if (session.isFinished) return null
-        val humanSeat = session.humanSeatIndex()
-        val usedType = session.heldItems(humanSeat).firstOrNull { it.instanceId == instanceId }?.type
+        val usedType = session.heldItems(seatIndex).firstOrNull { it.instanceId == instanceId }?.type
         val next = ItemModeEngine.useItem(
             session = session,
-            seatIndex = humanSeat,
+            seatIndex = seatIndex,
             itemInstanceId = instanceId,
             target = target
         ) ?: return null
         return recordActivityAndFinalize(
             session = next,
             currentProgress = currentProgress,
+            localPlayerId = localPlayerId,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 1,
@@ -207,7 +255,8 @@ internal class ItemModeCoordinator(
 
     fun runAiTurn(
         session: ItemModeSession,
-        currentProgress: ItemUnlockProgress
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = ""
     ): StepOutcome {
         if (session.isFinished || session.isFrenzyActive) return StepOutcome(session)
         val active = session.activeSeat()
@@ -217,6 +266,7 @@ internal class ItemModeCoordinator(
         return recordActivityAndFinalize(
             session = next,
             currentProgress = currentProgress,
+            localPlayerId = localPlayerId,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -228,7 +278,8 @@ internal class ItemModeCoordinator(
         deltaMs: Long,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange>,
-        currentProgress: ItemUnlockProgress
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = ""
     ): Pair<StepOutcome, FrenzyDraftUpdate> {
         if (!session.isFrenzyActive) {
             return StepOutcome(session) to FrenzyDraftUpdate(currentDrafts, currentBlankExchanges, null)
@@ -237,7 +288,14 @@ internal class ItemModeCoordinator(
         val tickRes = ItemModeEngine.tickFrenzy(session, deltaMs, lex)
         val next = tickRes.session
         if (next.isFinished) {
-            val outcome = recordActivityAndFinalize(next, currentProgress, 0, 0, 0)
+            val outcome = recordActivityAndFinalize(
+                session = next,
+                currentProgress = currentProgress,
+                localPlayerId = localPlayerId,
+                wordsDelta = 0,
+                pointsDelta = 0,
+                itemsUsedDelta = 0
+            )
             return outcome to FrenzyDraftUpdate(emptyList(), emptyList(), null, tickRes.frenzyJustEnded)
         }
 
@@ -291,9 +349,21 @@ internal class ItemModeCoordinator(
         )
     }
 
-    fun finishSession(session: ItemModeSession, currentProgress: ItemUnlockProgress): StepOutcome {
+    fun finishSession(
+        session: ItemModeSession,
+        currentProgress: ItemUnlockProgress,
+        localPlayerId: String = ""
+    ): StepOutcome {
         val finished = ItemModeEngine.finishSession(session, "Match ended by player")
-        return recordActivityAndFinalize(finished, currentProgress, 0, 0, 0)
+        return recordActivityAndFinalize(
+            session = finished,
+            currentProgress = currentProgress,
+            localPlayerId = localPlayerId,
+            wordsDelta = 0,
+            pointsDelta = 0,
+            itemsUsedDelta = 0,
+            endedEarlyByPlayer = true
+        )
     }
 
     fun buildHistoryEntry(session: ItemModeSession): MatchHistoryEntry {
@@ -337,6 +407,7 @@ internal class ItemModeCoordinator(
     private fun recordActivityAndFinalize(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
+        localPlayerId: String = "",
         wordsDelta: Int,
         pointsDelta: Int,
         itemsUsedDelta: Int,
@@ -344,24 +415,45 @@ internal class ItemModeCoordinator(
         longestWordLengthObserved: Int = 0,
         itemDropsClaimedDelta: Int = 0,
         stackedTilesPlayedDelta: Int = 0,
-        usedItemType: ItemType? = null
+        fullRackBingosDelta: Int = 0,
+        playObservation: PlayUnlockObservation? = null,
+        usedItemType: ItemType? = null,
+        endedEarlyByPlayer: Boolean = false
     ): StepOutcome {
-        val matchesPlayedDelta = if (session.isFinished) 1 else 0
+        // Prevent 1-word quit-farming of match/win unlock milestones while crediting genuine games.
+        val meetsEarlyFinishThreshold = !endedEarlyByPlayer ||
+            (session.turnHistory.size >= MIN_TURNS_FOR_EARLY_MATCH_CREDIT &&
+                session.totalWordsPlayedByHuman >= MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT)
+        val matchesPlayedDelta = if (session.isFinished && meetsEarlyFinishThreshold) 1 else 0
         val humanSeat = session.humanSeatIndex()
         val humanScore = session.scores[humanSeat] ?: 0
-        val topScore = session.scores.values.maxOrNull() ?: 0
-        val humanWon = session.isFinished && humanScore >= topScore && humanScore > 0
+        val bestOpponentScore = session.scores.filterKeys { it != humanSeat }.values.maxOrNull() ?: 0
+        val humanWon = session.isFinished &&
+            meetsEarlyFinishThreshold &&
+            humanScore > 0 &&
+            if (endedEarlyByPlayer) humanScore > bestOpponentScore else humanScore >= bestOpponentScore
         val matchesWonDelta = if (humanWon) 1 else 0
+        val highestAiTierBeaten = if (humanWon) {
+            session.seats
+                .filter { it.seatIndex != humanSeat && it.kind == PlayerKind.AI }
+                .mapNotNull { it.aiTier }
+                .maxOrNull() ?: 0
+        } else {
+            0
+        }
 
         val hasDelta = wordsDelta > 0 || pointsDelta > 0 || itemsUsedDelta > 0 || matchesPlayedDelta > 0 ||
             bestWordScoreObserved > 0 || longestWordLengthObserved > 0 ||
-            itemDropsClaimedDelta > 0 || stackedTilesPlayedDelta > 0 || usedItemType != null
+            itemDropsClaimedDelta > 0 || stackedTilesPlayedDelta > 0 ||
+            fullRackBingosDelta > 0 || playObservation != null || usedItemType != null
         var updatedProgress: ItemUnlockProgress? = null
         var newlyUnlocked: List<ItemType> = emptyList()
+        var updatedAchievements: List<AchievementProgress>? = null
+        var newlyUnlockedAchievements: List<AchievementProgress> = emptyList()
         var finalSession = session
 
         if (hasDelta) {
-            val (nextProg, unlocked) = currentProgress.withRecordedActivity(
+            val (baseNextProg, directUnlocked) = currentProgress.withRecordedActivity(
                 matchesPlayedDelta = matchesPlayedDelta,
                 matchesWonDelta = matchesWonDelta,
                 pointsDelta = pointsDelta,
@@ -371,13 +463,48 @@ internal class ItemModeCoordinator(
                 longestWordLengthObserved = longestWordLengthObserved,
                 itemDropsClaimedDelta = itemDropsClaimedDelta,
                 stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+                wordsFormedInTurnObserved = playObservation?.wordsFormedInTurn ?: 0,
+                palindromesPlayedDelta = playObservation?.palindromesPlayed ?: 0,
+                grid2x2Delta = if (playObservation?.grid2x2Formed == true) 1 else 0,
+                grid3x3Delta = if (playObservation?.grid3x3Formed == true) 1 else 0,
+                doubleLetterWordsDelta = if (playObservation?.doubleLetterWordPlayed == true) 1 else 0,
+                highValueTileWordsDelta = if (playObservation?.highValueTilePlayed == true) 1 else 0,
+                blankTileWordsDelta = if (playObservation?.blankTilePlayed == true) 1 else 0,
+                edgeTilesDelta = if (playObservation?.edgeTilePlayed == true) 1 else 0,
+                cornerTilesDelta = if (playObservation?.cornerTilePlayed == true) 1 else 0,
+                playedWordsUpper = playObservation?.playedWordsUpper ?: emptySet(),
                 usedItemType = usedItemType
             )
+            var nextProg = baseNextProg
+            var allNewlyUnlocked = directUnlocked
+
+            if (localPlayerId.isNotBlank()) {
+                val achEval = storage.recordItemModeActivityForAchievements(
+                    localPlayerId = localPlayerId,
+                    observation = playObservation,
+                    wordsPlayedDelta = wordsDelta,
+                    pointsDelta = pointsDelta,
+                    fullRackBingosDelta = fullRackBingosDelta,
+                    itemDropsClaimedDelta = itemDropsClaimedDelta,
+                    stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+                    matchesPlayedDelta = matchesPlayedDelta,
+                    matchesWonDelta = matchesWonDelta,
+                    highestAiTierBeaten = highestAiTierBeaten
+                )
+                updatedAchievements = achEval.items
+                newlyUnlockedAchievements = achEval.newlyUnlocked
+                val (syncedProg, achUnlockedItems) = nextProg.withSyncedAchievements(achEval.updatedUnlockMap.keys)
+                nextProg = syncedProg
+                if (achUnlockedItems.isNotEmpty()) {
+                    allNewlyUnlocked = (allNewlyUnlocked + achUnlockedItems).distinct()
+                }
+            }
+
             storage.saveItemUnlockProgress(nextProg)
             updatedProgress = nextProg
-            newlyUnlocked = unlocked
+            newlyUnlocked = allNewlyUnlocked
             finalSession = session.copy(
-                availablePool = if (unlocked.isNotEmpty()) nextProg.unlockedItems() else session.availablePool,
+                availablePool = if (allNewlyUnlocked.isNotEmpty()) nextProg.unlockedItems() else session.availablePool,
                 playerItemUsageCounts = nextProg.itemUsageCounts
             )
         }
@@ -386,7 +513,9 @@ internal class ItemModeCoordinator(
             return StepOutcome(
                 session = finalSession,
                 updatedProgress = updatedProgress,
-                newlyUnlocked = newlyUnlocked
+                newlyUnlocked = newlyUnlocked,
+                updatedAchievements = updatedAchievements,
+                newlyUnlockedAchievements = newlyUnlockedAchievements
             )
         }
         val entry = buildHistoryEntry(finalSession)
@@ -395,8 +524,15 @@ internal class ItemModeCoordinator(
             session = finalSession,
             updatedProgress = updatedProgress,
             newlyUnlocked = newlyUnlocked,
+            updatedAchievements = updatedAchievements,
+            newlyUnlockedAchievements = newlyUnlockedAchievements,
             savedHistory = updatedHistory,
             finishedEntry = entry
         )
+    }
+
+    companion object {
+        const val MIN_TURNS_FOR_EARLY_MATCH_CREDIT: Int = 6
+        const val MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT: Int = 3
     }
 }

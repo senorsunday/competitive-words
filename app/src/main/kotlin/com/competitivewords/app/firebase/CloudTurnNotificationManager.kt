@@ -36,6 +36,9 @@ class CloudTurnNotificationManager(private val context: Context) {
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         }
+
+        internal fun sanitizeNotificationText(raw: String, maxLen: Int): String =
+            raw.filterNot { it.isISOControl() }.trim().take(maxLen)
     }
 
     private val prefs by lazy {
@@ -115,6 +118,7 @@ class CloudTurnNotificationManager(private val context: Context) {
                 ?: if (prefs.contains(membersKey)) prefs.getInt(membersKey, -1) else null
 
             // 1. Notify when it becomes the local player's turn in an active Cloud Game not currently open
+            val safeRoomCode = sanitizeNotificationText(room.roomCode, 16)
             if (room.status == RoomStatus.IN_PROGRESS &&
                 room.activeTurnUid == myUid &&
                 room.matchId != activeViewingMatchId &&
@@ -122,12 +126,15 @@ class CloudTurnNotificationManager(private val context: Context) {
             ) {
                 val opponentNames = room.members
                     .filter { it.uid != myUid }
-                    .joinToString(", ") { it.displayName }
-                    .ifBlank { room.rulesetName }
+                    .map { sanitizeNotificationText(it.displayName, 40) }
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                    .ifBlank { sanitizeNotificationText(room.rulesetName, 60) }
+                    .take(100)
                 postNotification(
                     notificationId = TURN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
                     title = context.getString(R.string.notif_cloud_turn_title),
-                    body = context.getString(R.string.notif_cloud_turn_body, opponentNames, room.roomCode)
+                    body = context.getString(R.string.notif_cloud_turn_body, opponentNames, safeRoomCode)
                 )
             }
 
@@ -139,11 +146,12 @@ class CloudTurnNotificationManager(private val context: Context) {
                 room.members.size > prevMembers
             ) {
                 val newestMember = room.members.lastOrNull { it.uid != myUid }?.displayName
+                    ?.let { sanitizeNotificationText(it, 40) }
                 if (!newestMember.isNullOrBlank()) {
                     postNotification(
                         notificationId = JOIN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
                         title = context.getString(R.string.notif_cloud_join_title),
-                        body = context.getString(R.string.notif_cloud_join_body, newestMember, room.roomCode)
+                        body = context.getString(R.string.notif_cloud_join_body, newestMember, safeRoomCode)
                     )
                 }
             }

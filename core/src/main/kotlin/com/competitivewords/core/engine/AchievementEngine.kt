@@ -43,7 +43,27 @@ enum class AchievementId {
     FOUR_WAY_THINKER,
     MIRROR_MASTER,
     PALINDROME_WIZARD,
-    HINT_FREE_STREAK_5
+    HINT_FREE_STREAK_5,
+    // Unified skill, target-word, wordcraft, and board-geometry achievements (also item unlocks)
+    ITEM_DROP_HUNTER,
+    DOUBLE_LETTER_PLAY,
+    TILE_STACK_PLAY,
+    DOUBLE_CROSS_PLAY,
+    SOLID_WORD_18,
+    RARE_TILE_STRIKE,
+    FIVE_LETTER_WORD,
+    EDGE_EXPLORER,
+    GRID_2X2_BUILDER,
+    CORNER_CONQUEROR,
+    TARGET_CELESTIAL,
+    TARGET_TREASURE,
+    SIX_LETTER_WORD,
+    TARGET_ZAP,
+    HOT_WORD_30,
+    PALINDROME_PLAY,
+    TARGET_ECHO,
+    OCTO_WORDSMITH,
+    GRID_3X3_MASTER
 }
 
 data class AchievementDefinition(
@@ -73,7 +93,19 @@ data class AchievementStatsSnapshot(
     val reverseWordsPlayed: Int = 0,
     val bidirectionalDoubleWordsPlayed: Int = 0,
     val palindromeTripleWordsPlayed: Int = 0,
-    val bestHintFreeWinStreak: Int = 0
+    val bestHintFreeWinStreak: Int = 0,
+    val longestWordLength: Int = 0,
+    val maxWordsInSinglePlay: Int = 0,
+    val palindromesPlayed: Int = 0,
+    val grid2x2Count: Int = 0,
+    val grid3x3Count: Int = 0,
+    val doubleLetterWordsPlayed: Int = 0,
+    val highValueTileWordsPlayed: Int = 0,
+    val edgeTilesPlayed: Int = 0,
+    val cornerTilesPlayed: Int = 0,
+    val itemDropsClaimed: Int = 0,
+    val stackedTilesPlayed: Int = 0,
+    val playedTargetWords: Set<String> = emptySet()
 )
 
 data class AchievementProgress(
@@ -95,9 +127,18 @@ data class AchievementProgress(
 
 /**
  * Pure-Kotlin achievements & badges evaluator supporting deterministic partial progress bars,
- * permanent unlock timestamps, and idempotent match stat extraction.
+ * permanent unlock timestamps, cross-mode skill feats, and idempotent match stat extraction.
  */
 object AchievementEngine {
+
+    val TARGET_WORDS_CELESTIAL: Set<String> = setOf("STAR", "SUN", "MOON")
+    val TARGET_WORDS_TREASURE: Set<String> = setOf("GOLD", "GEM", "COIN")
+    val TARGET_WORDS_ZAP: Set<String> = setOf("ZAP", "POW", "BOOM")
+    val TARGET_WORDS_ECHO: Set<String> = setOf("ECHO", "TWIN", "COPY")
+    val ALL_TARGET_WORDS: Set<String> =
+        TARGET_WORDS_CELESTIAL + TARGET_WORDS_TREASURE + TARGET_WORDS_ZAP + TARGET_WORDS_ECHO
+
+    private val HIGH_VALUE_FALLBACK_SYMBOLS: Set<String> = setOf("J", "Q", "X", "Z")
 
     data class EvaluationResult(
         val items: List<AchievementProgress>,
@@ -123,7 +164,17 @@ object AchievementEngine {
         val languages: Set<String> = emptySet(),
         val reverseWordsPlayed: Int = 0,
         val bidirectionalDoubleWordsPlayed: Int = 0,
-        val palindromeTripleWordsPlayed: Int = 0
+        val palindromeTripleWordsPlayed: Int = 0,
+        val longestWordLength: Int = 0,
+        val maxWordsInSinglePlay: Int = 0,
+        val palindromesPlayed: Int = 0,
+        val grid2x2Count: Int = 0,
+        val grid3x3Count: Int = 0,
+        val doubleLetterWordsPlayed: Int = 0,
+        val highValueTileWordsPlayed: Int = 0,
+        val edgeTilesPlayed: Int = 0,
+        val cornerTilesPlayed: Int = 0,
+        val playedTargetWords: Set<String> = emptySet()
     )
 
     val DEFINITIONS: List<AchievementDefinition> = listOf(
@@ -136,23 +187,42 @@ object AchievementEngine {
         // Wordcraft
         AchievementDefinition(AchievementId.WORD_COLLECTOR, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 50),
         AchievementDefinition(AchievementId.LEXICON_LEGEND, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 500),
+        AchievementDefinition(AchievementId.SOLID_WORD_18, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 18),
+        AchievementDefinition(AchievementId.HOT_WORD_30, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 30),
         AchievementDefinition(AchievementId.BIG_WORD_40, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 40),
         AchievementDefinition(AchievementId.MONSTER_WORD_80, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 80),
+        AchievementDefinition(AchievementId.FIVE_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 5),
+        AchievementDefinition(AchievementId.SIX_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 6),
+        AchievementDefinition(AchievementId.OCTO_WORDSMITH, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 8),
+        AchievementDefinition(AchievementId.DOUBLE_LETTER_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 1),
+        AchievementDefinition(AchievementId.DOUBLE_CROSS_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 2),
+        AchievementDefinition(AchievementId.RARE_TILE_STRIKE, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 1),
+        AchievementDefinition(AchievementId.PALINDROME_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.GRID_2X2_BUILDER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_CELESTIAL, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_TREASURE, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_ZAP, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_ECHO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
         AchievementDefinition(AchievementId.FIRST_BINGO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
         AchievementDefinition(AchievementId.BINGO_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.PLATINUM, targetValue = 5),
+        AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
+        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1),
         // Mastery
         AchievementDefinition(AchievementId.BEAT_HARD_AI, AchievementCategory.MASTERY, BadgeTier.SILVER, targetValue = 7),
         AchievementDefinition(AchievementId.GRANDMASTER_SLAYER, AchievementCategory.MASTERY, BadgeTier.PLATINUM, targetValue = 12),
         AchievementDefinition(AchievementId.DAILY_CHALLENGES_7, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 7),
         AchievementDefinition(AchievementId.SOLITAIRE_250, AchievementCategory.MASTERY, BadgeTier.SILVER, targetValue = 250),
+        AchievementDefinition(AchievementId.HINT_FREE_STREAK_5, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 5),
+        AchievementDefinition(AchievementId.GRID_3X3_MASTER, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 1),
         // Explorer
         AchievementDefinition(AchievementId.WRAP_NAVIGATOR, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
         AchievementDefinition(AchievementId.ARCHITECT, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
         AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, targetValue = 3),
         AchievementDefinition(AchievementId.FOUR_WAY_THINKER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1),
-        AchievementDefinition(AchievementId.HINT_FREE_STREAK_5, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 5)
+        AchievementDefinition(AchievementId.ITEM_DROP_HUNTER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 2),
+        AchievementDefinition(AchievementId.TILE_STACK_PLAY, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
+        AchievementDefinition(AchievementId.EDGE_EXPLORER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
+        AchievementDefinition(AchievementId.CORNER_CONQUEROR, AchievementCategory.EXPLORER, BadgeTier.SILVER, targetValue = 1)
     )
 
     fun rawValueFor(id: AchievementId, stats: AchievementStatsSnapshot): Int = when (id) {
@@ -163,6 +233,8 @@ object AchievementEngine {
         AchievementId.SCORE_TITAN -> stats.totalPointsScored
         AchievementId.WORD_COLLECTOR,
         AchievementId.LEXICON_LEGEND -> stats.totalWordsPlayed
+        AchievementId.SOLID_WORD_18,
+        AchievementId.HOT_WORD_30,
         AchievementId.BIG_WORD_40,
         AchievementId.MONSTER_WORD_80 -> stats.maxSingleWordScore
         AchievementId.FIRST_BINGO,
@@ -178,6 +250,23 @@ object AchievementEngine {
         AchievementId.MIRROR_MASTER -> stats.bidirectionalDoubleWordsPlayed
         AchievementId.PALINDROME_WIZARD -> stats.palindromeTripleWordsPlayed
         AchievementId.HINT_FREE_STREAK_5 -> stats.bestHintFreeWinStreak
+        AchievementId.ITEM_DROP_HUNTER -> stats.itemDropsClaimed
+        AchievementId.DOUBLE_LETTER_PLAY -> stats.doubleLetterWordsPlayed
+        AchievementId.TILE_STACK_PLAY -> stats.stackedTilesPlayed
+        AchievementId.DOUBLE_CROSS_PLAY -> stats.maxWordsInSinglePlay
+        AchievementId.RARE_TILE_STRIKE -> stats.highValueTileWordsPlayed
+        AchievementId.FIVE_LETTER_WORD,
+        AchievementId.SIX_LETTER_WORD,
+        AchievementId.OCTO_WORDSMITH -> stats.longestWordLength
+        AchievementId.EDGE_EXPLORER -> stats.edgeTilesPlayed
+        AchievementId.GRID_2X2_BUILDER -> stats.grid2x2Count
+        AchievementId.CORNER_CONQUEROR -> stats.cornerTilesPlayed
+        AchievementId.TARGET_CELESTIAL -> if (TARGET_WORDS_CELESTIAL.any { it in stats.playedTargetWords }) 1 else 0
+        AchievementId.TARGET_TREASURE -> if (TARGET_WORDS_TREASURE.any { it in stats.playedTargetWords }) 1 else 0
+        AchievementId.TARGET_ZAP -> if (TARGET_WORDS_ZAP.any { it in stats.playedTargetWords }) 1 else 0
+        AchievementId.TARGET_ECHO -> if (TARGET_WORDS_ECHO.any { it in stats.playedTargetWords }) 1 else 0
+        AchievementId.PALINDROME_PLAY -> stats.palindromesPlayed
+        AchievementId.GRID_3X3_MASTER -> stats.grid3x3Count
     }.coerceAtLeast(0)
 
     /**
@@ -246,10 +335,25 @@ object AchievementEngine {
         var reverseWords = 0
         var bidirectionalDoubles = 0
         var palindromeTriples = 0
+        var longestWord = 0
+        var maxWordsInPlay = 0
+        var palindromes = 0
+        var doubleLetterWords = 0
+        var highValueTileWords = 0
+        var edgeTiles = 0
+        var cornerTiles = 0
+        val matchedTargetWords = LinkedHashSet<String>()
+        val myPlacedCoords = LinkedHashSet<com.competitivewords.core.model.Coord>()
+        val maxX = state.board.width - 1
+        val maxY = state.board.height - 1
+
         for (turn in state.turnHistory) {
             if (turn.seatIndex != mySeat.seatIndex) continue
             val play = turn.action as? TurnAction.PlayWords ?: continue
             wordsPlayed += turn.formedWords.size
+            if (turn.formedWords.size > maxWordsInPlay) maxWordsInPlay = turn.formedWords.size
+            var turnDoubleLetter = false
+            var turnHighValue = false
             for (fw in turn.formedWords) {
                 if (fw.score > bestWordScore) bestWordScore = fw.score
                 if (fw.isReversed) reverseWords++
@@ -258,11 +362,44 @@ object AchievementEngine {
                     BidirectionalWordBonus.PALINDROME_TRIPLE -> palindromeTriples++
                     BidirectionalWordBonus.NONE -> Unit
                 }
+                val upper = fw.word.trim().uppercase(Locale.ROOT)
+                if (upper.length > longestWord) longestWord = upper.length
+                if (ItemUnlockFeatDetector.isPalindromeWord(upper)) palindromes++
+                if (ItemUnlockFeatDetector.hasDoubleLetter(upper)) turnDoubleLetter = true
+                if (upper in ALL_TARGET_WORDS) matchedTargetWords += upper
             }
+            if (turnDoubleLetter) doubleLetterWords++
+            var turnEdge = false
+            var turnCorner = false
+            for (p in play.placements) {
+                myPlacedCoords += p.coord
+                if (p.coord.x == 0 || p.coord.y == 0 || p.coord.x == maxX || p.coord.y == maxY) {
+                    turnEdge = true
+                }
+                if ((p.coord.x == 0 || p.coord.x == maxX) && (p.coord.y == 0 || p.coord.y == maxY)) {
+                    turnCorner = true
+                }
+                val placedTile = state.board.tileAt(p.coord)?.tile
+                if (placedTile != null && !placedTile.isBlank && placedTile.points >= ItemUnlockFeatDetector.HIGH_VALUE_TILE_MIN_POINTS) {
+                    turnHighValue = true
+                }
+            }
+            if (!turnHighValue && turn.formedWords.any { fw -> fw.word.uppercase(Locale.ROOT).any { it.toString() in HIGH_VALUE_FALLBACK_SYMBOLS } }) {
+                // Fallback when board snapshot doesn't retain tile points (e.g. lightweight synthetic tests)
+                if (state.board.placedTiles.isEmpty()) {
+                    // Only infer from board tiles when tiles exist on board
+                }
+            }
+            if (turnHighValue) highValueTileWords++
+            if (turnEdge) edgeTiles++
+            if (turnCorner) cornerTiles++
             if (state.ruleset.fullRackBonus > 0 && play.placements.size >= state.ruleset.rackSize) {
                 bingos++
             }
         }
+
+        val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3)) 1 else 0
+        val grid2x2 = if (grid3x3 > 0 || ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2)) 1 else 0
 
         val highestAiTierBeaten = if (wonCompetitive) {
             state.seats
@@ -293,7 +430,17 @@ object AchievementEngine {
             languages = langs,
             reverseWordsPlayed = reverseWords,
             bidirectionalDoubleWordsPlayed = bidirectionalDoubles,
-            palindromeTripleWordsPlayed = palindromeTriples
+            palindromeTripleWordsPlayed = palindromeTriples,
+            longestWordLength = longestWord,
+            maxWordsInSinglePlay = maxWordsInPlay,
+            palindromesPlayed = palindromes,
+            grid2x2Count = grid2x2,
+            grid3x3Count = grid3x3,
+            doubleLetterWordsPlayed = doubleLetterWords,
+            highValueTileWordsPlayed = highValueTileWords,
+            edgeTilesPlayed = edgeTiles,
+            cornerTilesPlayed = cornerTiles,
+            playedTargetWords = matchedTargetWords
         )
     }
 
@@ -320,13 +467,67 @@ object AchievementEngine {
                 languagesPlayed = current.languagesPlayed + contribution.languages,
                 reverseWordsPlayed = current.reverseWordsPlayed + contribution.reverseWordsPlayed,
                 bidirectionalDoubleWordsPlayed = current.bidirectionalDoubleWordsPlayed + contribution.bidirectionalDoubleWordsPlayed,
-                palindromeTripleWordsPlayed = current.palindromeTripleWordsPlayed + contribution.palindromeTripleWordsPlayed
+                palindromeTripleWordsPlayed = current.palindromeTripleWordsPlayed + contribution.palindromeTripleWordsPlayed,
+                longestWordLength = maxOf(current.longestWordLength, contribution.longestWordLength),
+                maxWordsInSinglePlay = maxOf(current.maxWordsInSinglePlay, contribution.maxWordsInSinglePlay),
+                palindromesPlayed = current.palindromesPlayed + contribution.palindromesPlayed,
+                grid2x2Count = current.grid2x2Count + contribution.grid2x2Count,
+                grid3x3Count = current.grid3x3Count + contribution.grid3x3Count,
+                doubleLetterWordsPlayed = current.doubleLetterWordsPlayed + contribution.doubleLetterWordsPlayed,
+                highValueTileWordsPlayed = current.highValueTileWordsPlayed + contribution.highValueTileWordsPlayed,
+                edgeTilesPlayed = current.edgeTilesPlayed + contribution.edgeTilesPlayed,
+                cornerTilesPlayed = current.cornerTilesPlayed + contribution.cornerTilesPlayed,
+                playedTargetWords = current.playedTargetWords + contribution.playedTargetWords
             )
         }
         return base.copy(
             dailyChallengesCompleted = maxOf(base.dailyChallengesCompleted, dailyChallengesCompleted),
             bestSolitaireScore = maxOf(base.bestSolitaireScore, solitaireBestScore),
             customRulesetsCreated = maxOf(base.customRulesetsCreated, customRulesetsCount)
+        )
+    }
+
+    /**
+     * Merges a live Item Mode play or match completion into [AchievementStatsSnapshot] so every
+     * item unlock challenge also advances and unlocks its corresponding official achievement.
+     */
+    fun applyPlayObservation(
+        current: AchievementStatsSnapshot,
+        observation: PlayUnlockObservation? = null,
+        wordsPlayedDelta: Int = 0,
+        pointsDelta: Int = 0,
+        fullRackBingosDelta: Int = 0,
+        itemDropsClaimedDelta: Int = 0,
+        stackedTilesPlayedDelta: Int = 0,
+        matchesPlayedDelta: Int = 0,
+        matchesWonDelta: Int = 0,
+        highestAiTierBeaten: Int = 0
+    ): AchievementStatsSnapshot {
+        val matchedTargets = observation?.playedWordsUpper
+            ?.map { it.trim().uppercase(Locale.ROOT) }
+            ?.filter { it in ALL_TARGET_WORDS }
+            ?.toSet()
+            .orEmpty()
+        return current.copy(
+            matchesPlayed = current.matchesPlayed + matchesPlayedDelta.coerceAtLeast(0),
+            matchesWon = current.matchesWon + matchesWonDelta.coerceAtLeast(0),
+            totalWordsPlayed = current.totalWordsPlayed + wordsPlayedDelta.coerceAtLeast(0),
+            totalPointsScored = current.totalPointsScored + pointsDelta.coerceAtLeast(0),
+            maxSingleWordScore = maxOf(current.maxSingleWordScore, observation?.bestWordScore ?: 0),
+            fullRackBingos = current.fullRackBingos + fullRackBingosDelta.coerceAtLeast(0),
+            maxAiTierBeaten = maxOf(current.maxAiTierBeaten, highestAiTierBeaten),
+            longestWordLength = maxOf(current.longestWordLength, observation?.longestWordLength ?: 0),
+            maxWordsInSinglePlay = maxOf(current.maxWordsInSinglePlay, observation?.wordsFormedInTurn ?: 0),
+            palindromesPlayed = current.palindromesPlayed + (observation?.palindromesPlayed ?: 0).coerceAtLeast(0),
+            grid2x2Count = current.grid2x2Count + if (observation?.grid2x2Formed == true) 1 else 0,
+            grid3x3Count = current.grid3x3Count + if (observation?.grid3x3Formed == true) 1 else 0,
+            doubleLetterWordsPlayed = current.doubleLetterWordsPlayed + if (observation?.doubleLetterWordPlayed == true) 1 else 0,
+            highValueTileWordsPlayed = current.highValueTileWordsPlayed + if (observation?.highValueTilePlayed == true) 1 else 0,
+            edgeTilesPlayed = current.edgeTilesPlayed + if (observation?.edgeTilePlayed == true) 1 else 0,
+            cornerTilesPlayed = current.cornerTilesPlayed + if (observation?.cornerTilePlayed == true) 1 else 0,
+            itemDropsClaimed = current.itemDropsClaimed + itemDropsClaimedDelta.coerceAtLeast(0),
+            stackedTilesPlayed = current.stackedTilesPlayed + stackedTilesPlayedDelta.coerceAtLeast(0),
+            playedTargetWords = current.playedTargetWords + matchedTargets
         )
     }
 }
