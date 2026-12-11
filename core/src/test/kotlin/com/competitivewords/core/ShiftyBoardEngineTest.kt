@@ -3,6 +3,7 @@ package com.competitivewords.core
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.engine.ShiftyBoardEngine
+import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
@@ -528,5 +529,136 @@ class ShiftyBoardEngineTest {
         assertEquals(lastRing.ringMinY, decoded.state.lastBoardShift?.ringMinY)
         assertEquals(lastRing.ringSize, decoded.state.lastBoardShift?.ringSize)
         assertEquals(lastRing.direction, decoded.state.lastBoardShift?.direction)
+    }
+
+    @Test
+    fun tileInspectionPreservesExactLettersAndOrderAfterColumnShiftAndRingRotation() {
+        val lex = testLexicon(listOf("WAX", "VOW"))
+        val ruleset = shiftyPreset().copy(shiftyIntervalTurns = 10)
+        // Turn 1: Alice plays WAX across (5,5), (6,5), (7,5)
+        val rack0 = listOf(
+            Tile(10, "W", 4),
+            Tile(11, "A", 1),
+            Tile(12, "X", 8)
+        )
+        // Turn 2: Bob plays VOW down col 5 using W at (5,5): V(5,3), O(5,4), W(5,5)
+        val rack1 = listOf(
+            Tile(20, "V", 4),
+            Tile(21, "O", 1)
+        )
+        var state = MatchEngine.createInitialState(
+            matchId = "inspect-shift-wax-vow",
+            ruleset = ruleset,
+            seats = twoSeats(),
+            initialRacks = mapOf(0 to rack0, 1 to rack1),
+            initialRackCounts = mapOf(0 to 3, 1 to 2),
+            remainingBagCount = 20
+        )
+        state = MatchEngine.applyPlayWords(
+            state = state,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(5, 5), 10),
+                    TilePlacementInput(Coord(6, 5), 11),
+                    TilePlacementInput(Coord(7, 5), 12)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        state = MatchEngine.applyPlayWords(
+            state = state,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(5, 3), 20),
+                    TilePlacementInput(Coord(5, 4), 21)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+
+        // Shift column 5 UP by 1: V(5,3)->(5,2), O(5,4)->(5,3), W(5,5)->(5,4); (5,5) is now EMPTY!
+        val colShift = ScheduledBoardShift(Axis.VERTICAL, 5, ShiftDirection.UP, triggerAfterTurnNumber = 2)
+        val (shiftedBoard, _) = ShiftyBoardEngine.applyShift(state.board, colShift, executedAfterTurnNumber = 2)
+        assertNull(shiftedBoard.tileAt(Coord(5, 5)))
+        assertEquals("V", shiftedBoard.tileAt(Coord(5, 2))?.tile?.symbol)
+        assertEquals("O", shiftedBoard.tileAt(Coord(5, 3))?.tile?.symbol)
+        assertEquals("W", shiftedBoard.tileAt(Coord(5, 4))?.tile?.symbol)
+        val shiftedState = state.copy(board = shiftedBoard)
+
+        fun assertInspectionClean(testState: MatchState) {
+            // Tap A in WAX at (6,5): W must be "W" (4 pts), NOT "?"!
+            val tapA = TileInspector.inspectPlayedTile(testState, Coord(6, 5))!!
+            assertEquals("A", tapA.symbol)
+            assertEquals(1, tapA.words.size)
+            val wax = tapA.words.first()
+            assertEquals("WAX", wax.rawWord)
+            assertEquals(listOf("W", "A", "X"), wax.letterParts.map { it.symbol })
+            assertEquals(listOf(4, 1, 8), wax.letterParts.map { it.basePoints })
+            assertFalse(wax.letterParts.any { it.symbol == "?" })
+
+            // Tap W (now shifted to (5,4)): must show BOTH WAX and VOW with exact letters in exact order!
+            val tapW = TileInspector.inspectPlayedTile(testState, Coord(5, 4))!!
+            assertEquals("W", tapW.symbol)
+            assertEquals(10, tapW.tileId)
+            assertEquals("Alice", tapW.placedByName)
+            assertEquals(1, tapW.placedOnTurn)
+            assertEquals(listOf("WAX", "VOW"), tapW.words.map { it.rawWord })
+            val vowFromW = tapW.words.first { it.rawWord == "VOW" }
+            assertEquals(listOf("V", "O", "W"), vowFromW.letterParts.map { it.symbol })
+            assertEquals(listOf(4, 1, 4), vowFromW.letterParts.map { it.basePoints })
+            assertEquals(10, vowFromW.letterParts[2].tileId)
+
+            // Tap V (now shifted to (5,2)): must show Bob on Turn 2 and VOW = [V, O, W] (NO "?" as 3rd letter!)
+            val tapV = TileInspector.inspectPlayedTile(testState, Coord(5, 2))!!
+            assertEquals("V", tapV.symbol)
+            assertEquals(20, tapV.tileId)
+            assertEquals("Bob", tapV.placedByName)
+            assertEquals(2, tapV.placedOnTurn)
+            assertEquals(1, tapV.words.size)
+            val vowFromV = tapV.words.first()
+            assertEquals(listOf("V", "O", "W"), vowFromV.letterParts.map { it.symbol })
+            assertEquals(listOf(4, 1, 4), vowFromV.letterParts.map { it.basePoints })
+            assertEquals(20, vowFromV.letterParts[0].tileId)
+
+            // Tap O (now shifted to (5,3)): must show Bob on Turn 2 and VOW = [V, O, W]
+            val tapO = TileInspector.inspectPlayedTile(testState, Coord(5, 3))!!
+            assertEquals("O", tapO.symbol)
+            assertEquals("Bob", tapO.placedByName)
+            assertEquals(listOf("V", "O", "W"), tapO.words.first().letterParts.map { it.symbol })
+        }
+
+        // 1. Verify with new immutable tileSnapshots
+        assertInspectionClean(shiftedState)
+
+        // 2. Verify legacy fallback when tileSnapshots are stripped (pre-existing saved games!)
+        val legacyHistory = shiftedState.turnHistory.map { rec ->
+            rec.copy(formedWords = rec.formedWords.map { it.copy(tileSnapshots = emptyList()) })
+        }
+        assertInspectionClean(shiftedState.copy(turnHistory = legacyHistory))
+
+        // 3. Verify after an additional 90-degree ring rotation moving tiles further!
+        val ringShift = ScheduledBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 3,
+            direction = ShiftDirection.CLOCKWISE,
+            triggerAfterTurnNumber = 3,
+            kind = ShiftKind.RING,
+            ringMinX = 4,
+            ringMinY = 3,
+            ringSize = 3
+        )
+        val (rotatedBoard, _) = ShiftyBoardEngine.applyShift(shiftedBoard, ringShift, executedAfterTurnNumber = 3)
+        val rotatedState = shiftedState.copy(board = rotatedBoard)
+        // W was at (5,4) -> on ring (4..6, 3..5): local (1,1) is interior -> stays (5,4).
+        // O was at (5,3) -> local (1,0) rotates 90 CW to local (2,1) = (6,4)!
+        assertEquals("O", rotatedBoard.tileAt(Coord(6, 4))?.tile?.symbol)
+        val tapRotatedO = TileInspector.inspectPlayedTile(rotatedState, Coord(6, 4))!!
+        assertEquals("O", tapRotatedO.symbol)
+        assertEquals("Bob", tapRotatedO.placedByName)
+        assertEquals(listOf("V", "O", "W"), tapRotatedO.words.first().letterParts.map { it.symbol })
     }
 }

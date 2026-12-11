@@ -241,6 +241,7 @@ internal fun PlayedTileInspectionDialog(
                         WordBreakdownCard(
                             breakdown = word,
                             tappedCoord = inspection.coord,
+                            tappedTileId = inspection.tileId,
                             highContrast = highContrast,
                             languageCode = languageCode,
                             showDefinition = true,
@@ -351,6 +352,7 @@ private fun WordBreakdownCard(
     breakdown: WordScoreBreakdown,
     tappedCoord: Coord,
     highContrast: Boolean,
+    tappedTileId: Int? = null,
     languageCode: String = "en",
     showDefinition: Boolean = false,
     bookmarked: Boolean = false,
@@ -473,9 +475,14 @@ private fun WordBreakdownCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (part in breakdown.letterParts) {
+                    val isTapped = if (tappedTileId != null && part.tileId != null) {
+                        part.tileId == tappedTileId
+                    } else {
+                        part.coord == tappedCoord
+                    }
                     BreakdownLetterChip(
                         part = part,
-                        isTappedLetter = part.coord == tappedCoord,
+                        isTappedLetter = isTapped,
                         highContrast = highContrast
                     )
                 }

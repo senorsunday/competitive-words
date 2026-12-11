@@ -57,6 +57,7 @@ fun LobbyScreen(
     onMatchStarted: () -> Unit,
     onItemModeMatchStarted: () -> Unit = onMatchStarted,
     onGrowingBoardMatchStarted: () -> Unit = onMatchStarted,
+    onFreeForAllMatchStarted: () -> Unit = onMatchStarted,
     onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
@@ -68,6 +69,18 @@ fun LobbyScreen(
     var navigatedToOnlineMatchId by remember { mutableStateOf<String?>(null) }
     var navigatedToItemSessionId by remember { mutableStateOf(uiState.itemModeSession?.sessionId) }
     var navigatedToGrowingSessionId by remember { mutableStateOf(uiState.growingBoardSession?.sessionId) }
+    var navigatedToFfaSessionId by remember { mutableStateOf(uiState.freeForAllSession?.sessionId) }
+    var ffaBotCount by remember {
+        mutableIntStateOf(uiState.lobbySeats.count { it.kind == PlayerKind.AI }.coerceIn(1, 3))
+    }
+    var ffaAiTier by remember {
+        mutableIntStateOf(
+            uiState.lobbySeats.firstOrNull { it.kind == PlayerKind.AI }?.aiTier
+                ?: uiState.quickPlaySettings.aiTier
+        )
+    }
+    var ffaOnlineMaxPlayers by remember { mutableIntStateOf(4) }
+    var ffaJoinCodeInput by remember { mutableStateOf("") }
     var showNfcJoinDialog by remember { mutableStateOf(false) }
     var showUhfJoinDialog by remember { mutableStateOf(false) }
     var showQrJoinDisplayDialog by remember { mutableStateOf(false) }
@@ -129,6 +142,33 @@ fun LobbyScreen(
         }
     }
 
+    val activeFfaSessionId = uiState.freeForAllSession?.sessionId
+    LaunchedEffect(activeFfaSessionId) {
+        if (activeFfaSessionId == null) {
+            navigatedToFfaSessionId = null
+        } else if (activeFfaSessionId != navigatedToFfaSessionId &&
+            uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL
+        ) {
+            navigatedToFfaSessionId = activeFfaSessionId
+            onFreeForAllMatchStarted()
+        }
+    }
+
+    val shouldObserveFfaOpenRooms =
+        uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL &&
+            uiState.authenticatedUid.isNotBlank() &&
+            uiState.freeForAllSession == null
+    DisposableEffect(shouldObserveFfaOpenRooms) {
+        if (shouldObserveFfaOpenRooms) {
+            viewModel.startObservingFfaOpenRooms()
+        }
+        onDispose {
+            if (shouldObserveFfaOpenRooms) {
+                viewModel.stopObservingFfaOpenRooms()
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -150,6 +190,9 @@ fun LobbyScreen(
                         .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val isFreeForAll = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL
+                    val ffaLockedInRoom = uiState.ffaOnlineRoom != null || uiState.ffaSameRoom.isActive
+
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -158,21 +201,30 @@ fun LobbyScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    uiState.activeRuleset.name,
+                                    text = if (isFreeForAll) tr(R.string.ffa_title) else uiState.activeRuleset.name,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val summarySubtitle = if (isFreeForAll) {
+                                    when (uiState.lobbyFfaBoardChoice) {
+                                        FfaBoardChoice.BLITZ_11 -> tr(R.string.ffa_board_blitz_title)
+                                        FfaBoardChoice.CLASSIC_15 -> tr(R.string.ffa_board_classic_title)
+                                        FfaBoardChoice.GROWING -> tr(R.string.ffa_board_growing_title)
+                                    }
+                                } else {
+                                    tr(R.string.lobby_board_summary, uiState.activeRuleset.boardWidth, uiState.activeRuleset.boardHeight)
+                                }
                                 Text(
-                                    tr(R.string.lobby_board_summary, uiState.activeRuleset.boardWidth, uiState.activeRuleset.boardHeight),
+                                    summarySubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (!uiState.activeRuleset.isBuiltIn) {
+                            if (!isFreeForAll && !uiState.activeRuleset.isBuiltIn) {
                                 TextButton(
                                     onClick = { viewModel.saveRuleset(uiState.activeRuleset) },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
@@ -181,8 +233,9 @@ fun LobbyScreen(
                         }
                     }
 
-                    // Game Mode (Standard / Shifty / Item Mode / Growing)
-                    val canEditVariant = activeFbRoom == null || activeFbRoom.hostUid == uiState.authenticatedUid
+                    // Game Mode (Standard / Shifty / Item Mode / Growing / Free-for-All)
+                    val canEditVariant = (activeFbRoom == null || activeFbRoom.hostUid == uiState.authenticatedUid) &&
+                        !ffaLockedInRoom
                     val currentShiftyInterval = uiState.activeRuleset.shiftyIntervalTurns
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -289,6 +342,25 @@ fun LobbyScreen(
                                             .testTag("lobby_variant_growing")
                                     )
                                 }
+                                FilterChip(
+                                    selected = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL,
+                                    enabled = canEditVariant,
+                                    onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.FREE_FOR_ALL) },
+                                    leadingIcon = {
+                                        Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tr(R.string.ffa_title),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("lobby_variant_ffa")
+                                )
                             }
 
                             when (uiState.lobbyGameVariant) {
@@ -416,10 +488,51 @@ fun LobbyScreen(
                                         }
                                     }
                                 }
+                                LobbyGameVariant.FREE_FOR_ALL -> {
+                                    Text(
+                                        text = tr(R.string.ffa_setup_hero_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = tr(R.string.ffa_board_section_title),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                Triple(FfaBoardChoice.BLITZ_11, R.string.ffa_board_blitz_title, "lobby_ffa_board_blitz"),
+                                                Triple(FfaBoardChoice.CLASSIC_15, R.string.ffa_board_classic_title, "lobby_ffa_board_standard"),
+                                                Triple(FfaBoardChoice.GROWING, R.string.ffa_board_growing_title, "lobby_ffa_board_growing")
+                                            ).forEach { (choice, labelRes, tag) ->
+                                                FilterChip(
+                                                    selected = uiState.lobbyFfaBoardChoice == choice,
+                                                    enabled = !ffaLockedInRoom,
+                                                    onClick = { viewModel.setLobbyFfaBoardChoice(choice) },
+                                                    label = {
+                                                        Text(
+                                                            text = tr(labelRes),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag(tag)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
+                    if (!isFreeForAll) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -487,6 +600,7 @@ fun LobbyScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(tr(R.string.resume_transfer_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    } // end !isFreeForAll turn-based transfer shortcuts
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -512,16 +626,16 @@ fun LobbyScreen(
                             Text(tr(R.string.mp_guide_short_btn))
                         }
                     }
-                    val activeCategory = when (uiState.connectionMode) {
-                        ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
-                        ConnectionMode.LAN_WIFI,
-                        ConnectionMode.LOCAL_WEB_HOST,
-                        ConnectionMode.NEARBY_OFFLINE,
-                        ConnectionMode.USB_DIRECT,
-                        ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
-                        ConnectionMode.FIREBASE_CLOUD,
-                        ConnectionMode.INTERNET_WEBRTC,
-                        ConnectionMode.SMS_MMS_RCS -> LobbyCategory.ONLINE
+                    val activeCategory = when {
+                        isFreeForAll && uiState.ffaOnlineRoom != null -> LobbyCategory.ONLINE
+                        isFreeForAll && uiState.ffaSameRoom.isActive -> LobbyCategory.SAME_ROOM_WIFI
+                        uiState.connectionMode == ConnectionMode.PASS_AND_PLAY -> LobbyCategory.THIS_DEVICE
+                        uiState.connectionMode == ConnectionMode.LAN_WIFI ||
+                            uiState.connectionMode == ConnectionMode.LOCAL_WEB_HOST ||
+                            uiState.connectionMode == ConnectionMode.NEARBY_OFFLINE ||
+                            uiState.connectionMode == ConnectionMode.USB_DIRECT ||
+                            uiState.connectionMode == ConnectionMode.UHF_RADIO -> LobbyCategory.SAME_ROOM_WIFI
+                        else -> LobbyCategory.ONLINE
                     }
 
                     SingleChoiceSegmentedButtonRow(
@@ -538,12 +652,13 @@ fun LobbyScreen(
                             }
                             SegmentedButton(
                                 selected = selected,
+                                enabled = !isFreeForAll || !ffaLockedInRoom || selected,
                                 onClick = {
                                     if (!selected) {
                                         val defaultMode = when (category) {
                                             LobbyCategory.THIS_DEVICE -> ConnectionMode.PASS_AND_PLAY
                                             LobbyCategory.SAME_ROOM_WIFI -> ConnectionMode.LAN_WIFI
-                                            LobbyCategory.ONLINE -> if (uiState.authenticatedUid.isNotBlank()) {
+                                            LobbyCategory.ONLINE -> if (uiState.authenticatedUid.isNotBlank() || isFreeForAll) {
                                                 ConnectionMode.FIREBASE_CLOUD
                                             } else {
                                                 ConnectionMode.INTERNET_WEBRTC
@@ -569,6 +684,109 @@ fun LobbyScreen(
                         }
                     }
 
+                    if (isFreeForAll) {
+                        val isGrowingSelected = uiState.lobbyFfaBoardChoice == FfaBoardChoice.GROWING
+                        val sizeOverrideSelected = when (uiState.lobbyFfaBoardChoice) {
+                            FfaBoardChoice.BLITZ_11 -> 11
+                            FfaBoardChoice.CLASSIC_15 -> 15
+                            FfaBoardChoice.GROWING -> null
+                        }
+                        when (activeCategory) {
+                            LobbyCategory.THIS_DEVICE -> {
+                                FfaBotsSetupPanel(
+                                    botCount = ffaBotCount,
+                                    onSelectBotCount = { ffaBotCount = it },
+                                    aiTier = ffaAiTier,
+                                    onSelectAiTier = { ffaAiTier = it },
+                                    busy = uiState.freeForAllBusy,
+                                    startButtonTag = "lobby_start_game_btn",
+                                    onStart = {
+                                        viewModel.startFreeForAllSession(
+                                            botCount = ffaBotCount,
+                                            aiTier = ffaAiTier,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    }
+                                )
+                            }
+                            LobbyCategory.SAME_ROOM_WIFI -> {
+                                FreeForAllSameRoomPanel(
+                                    sameRoom = uiState.ffaSameRoom,
+                                    maxPlayers = ffaOnlineMaxPlayers,
+                                    onSelectMaxPlayers = { ffaOnlineMaxPlayers = it },
+                                    boardFormatSelector = {},
+                                    showBoardFormatHeading = false,
+                                    onSelectTransport = { viewModel.selectFfaSameRoomTransport(it) },
+                                    onToggleWebPin = { viewModel.setFfaWebHostRequirePin(it) },
+                                    onRegenerateWebPin = { viewModel.regenerateFfaWebHostPin() },
+                                    onStartLanHost = {
+                                        viewModel.startFfaLanHost(
+                                            maxPlayers = ffaOnlineMaxPlayers,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    },
+                                    onStartLanDiscover = { viewModel.startFfaLanDiscovery() },
+                                    onConnectLanHost = { host, port -> viewModel.connectFfaLanHost(host, port) },
+                                    onStartLocalWebHost = {
+                                        viewModel.startFfaLocalWebHost(
+                                            maxPlayers = ffaOnlineMaxPlayers,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    },
+                                    onStartNearbyHost = {
+                                        viewModel.startFfaNearbyHost(
+                                            maxPlayers = ffaOnlineMaxPlayers,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    },
+                                    onStartNearbyDiscover = { viewModel.startFfaNearbyDiscovery() },
+                                    onJoinNearbyEndpoint = { viewModel.joinFfaNearbyEndpoint(it) },
+                                    onStartUsbHost = {
+                                        viewModel.startFfaUsbHost(
+                                            maxPlayers = ffaOnlineMaxPlayers,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    },
+                                    onConnectUsbHost = { viewModel.connectFfaUsbHost(it) },
+                                    onStartMatch = { viewModel.startFfaSameRoomMatch() },
+                                    onLeaveRoom = { viewModel.leaveFfaSameRoom() }
+                                )
+                            }
+                            LobbyCategory.ONLINE -> {
+                                FfaOnlineSetupPanel(
+                                    boardChoice = uiState.lobbyFfaBoardChoice,
+                                    onSelectBoardChoice = { viewModel.setLobbyFfaBoardChoice(it) },
+                                    authenticatedUid = uiState.authenticatedUid,
+                                    onlineRoom = uiState.ffaOnlineRoom,
+                                    openOnlineRooms = uiState.ffaOpenRooms,
+                                    onlineStatus = uiState.ffaOnlineStatus,
+                                    onlineBusy = uiState.ffaOnlineBusy,
+                                    onlineMaxPlayers = ffaOnlineMaxPlayers,
+                                    onSelectOnlineMaxPlayers = { ffaOnlineMaxPlayers = it },
+                                    joinCodeInput = ffaJoinCodeInput,
+                                    onJoinCodeChange = { ffaJoinCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                                    onRequestSignIn = onRequestSignIn,
+                                    onHostOnline = {
+                                        viewModel.hostOnlineFreeForAllRoom(
+                                            maxPlayers = ffaOnlineMaxPlayers,
+                                            growingBoard = isGrowingSelected,
+                                            boardSizeOverride = sizeOverrideSelected
+                                        )
+                                    },
+                                    onJoinByCode = { viewModel.joinOnlineFreeForAllByCode(ffaJoinCodeInput) },
+                                    onJoinOpenRoom = { viewModel.joinOnlineFreeForAllRoom(it) },
+                                    onStartOnlineMatch = { viewModel.startOnlineFreeForAllMatch() },
+                                    onLeaveOnlineRoom = { viewModel.leaveOnlineFreeForAllRoom() },
+                                    showBoardFormatSelector = false
+                                )
+                            }
+                        }
+                    } else {
                     val subModes = when (activeCategory) {
                         LobbyCategory.THIS_DEVICE -> emptyList()
                         LobbyCategory.SAME_ROOM_WIFI -> listOf(
@@ -1605,6 +1823,7 @@ fun LobbyScreen(
                                         onMatchStarted()
                                     }
                                 }
+                                LobbyGameVariant.FREE_FOR_ALL -> Unit
                             }
                         },
                         enabled = uiState.lobbySeats.size in 2..4 && !needsMoreHumans,
@@ -1618,6 +1837,7 @@ fun LobbyScreen(
                         Text(tr(R.string.lobby_start_game))
                     }
                     } // end non-Firebase local lobby controls
+                    } // end else (!isFreeForAll)
                 }
             }
         }
@@ -1643,6 +1863,7 @@ fun LobbyScreen(
                         viewModel.startLocalMatch()
                         onMatchStarted()
                     }
+                    LobbyGameVariant.FREE_FOR_ALL -> Unit
                 }
             },
             onDismiss = { showCapacityWarning = false }

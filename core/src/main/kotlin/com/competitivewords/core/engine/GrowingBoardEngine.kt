@@ -1503,6 +1503,44 @@ object GrowingBoardEngine {
     }
 
     /**
+     * Builds the strictly fair public context for Growing Board AI:
+     * - [AiPlayerEngine.AiTurnContext.dynamicBag] = true (tiles are generated in batches on expansion).
+     * - [AiPlayerEngine.AiTurnContext.cooperative] = true in Cooperative mode.
+     * - [AiPlayerEngine.AiTurnContext.bonusScoreEvaluator] evaluates the exact public Edge Save,
+     *   Underdog, 5×5 Full-Span, and Hard Mode word-length time bonuses shown to human players.
+     */
+    internal fun buildAiContext(
+        session: GrowingBoardSession,
+        seatIndex: Int
+    ): AiPlayerEngine.AiTurnContext {
+        val decayUrgency = if (session.hardModeDecay) {
+            val secLeft = session.decaySecondsForSeat(seatIndex)
+            when {
+                secLeft <= 20 -> 1.1
+                secLeft <= 45 -> 0.6
+                else -> 0.3
+            }
+        } else {
+            0.0
+        }
+        return AiPlayerEngine.AiTurnContext(
+            dynamicBag = true,
+            cooperative = session.mode == GrowingBoardMode.COOPERATIVE,
+            avoidPassOrSwapWhenPlayable = true,
+            bonusScoreEvaluator = { placements, formedWords, _ ->
+                val bonuses = computePlayBonuses(session, seatIndex, placements, formedWords)
+                val pts = bonuses.edgeSaveScore + bonuses.underdogScore + bonuses.fullSpanScore
+                val timeBonus = if (session.hardModeDecay) {
+                    (bonuses.edgeSaveSeconds + bonuses.wordLengthSeconds) * decayUrgency
+                } else {
+                    0.0
+                }
+                pts + timeBonus
+            }
+        )
+    }
+
+    /**
      * Executes an AI player's turn on the shared board within their own unlocked boundary.
      * In Hard Mode Decay, deducts realistic simulated AI think time before playing so bots
      * cannot refill the clock for free.
@@ -1532,6 +1570,7 @@ object GrowingBoardEngine {
             languageCodes = working.ruleset.languageCodes,
             splitDigraphs = working.ruleset.splitDigraphsInMixedLanguage && working.ruleset.languageCodes.size > 1
         ).nonBlankSymbols
+        val aiContext = buildAiContext(working, seatIndex)
 
         val decision = AiPlayerEngine.decide(
             state = synthetic,
@@ -1541,7 +1580,8 @@ object GrowingBoardEngine {
             activeSymbols = activeSymbols,
             budgetMs = budgetMs,
             rng = rng,
-            style = seat.aiStyle
+            style = seat.aiStyle,
+            context = aiContext
         )
 
         when (val action = decision.action) {
@@ -1562,7 +1602,8 @@ object GrowingBoardEngine {
                     budgetMs = budgetMs,
                     rng = rng,
                     style = seat.aiStyle,
-                    coachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
+                    coachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS,
+                    context = aiContext
                 )
                 (fallback.action as? TurnAction.PlayWords)?.let { play ->
                     applyPlay(working, seatIndex, play.placements, lexicon, rng, play.blankExchanges)?.let { return it.first }

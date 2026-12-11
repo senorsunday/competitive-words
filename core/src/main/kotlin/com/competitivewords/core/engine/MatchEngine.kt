@@ -452,6 +452,16 @@ object MatchEngine {
             }
             val baseWordScore = scoreWord(effectiveBoard, newPlacements, chosenCandidate.coords)
             val wordScore = baseWordScore * bidirectionalBonus.multiplier
+            val tileSnapshots = chosenCandidate.coords.mapNotNull { c ->
+                val t = newPlacements[c] ?: effectiveBoard.tileAt(c)?.tile ?: return@mapNotNull null
+                FormedWordTile(
+                    coord = c,
+                    tileId = t.id,
+                    symbol = t.effectiveSymbol,
+                    points = t.points,
+                    isBlank = t.isBlank
+                )
+            }
             formedWords.add(
                 FormedWord(
                     word = chosenCandidate.word,
@@ -461,7 +471,8 @@ object MatchEngine {
                     isClosedLoop = span.isClosedLoop,
                     isReversed = chosenCandidate.isReversed,
                     bidirectionalBonus = bidirectionalBonus,
-                    reverseWord = if (bidirectionalBonus != BidirectionalWordBonus.NONE) oppositeWord else null
+                    reverseWord = if (bidirectionalBonus != BidirectionalWordBonus.NONE) oppositeWord else null,
+                    tileSnapshots = tileSnapshots
                 )
             )
         }

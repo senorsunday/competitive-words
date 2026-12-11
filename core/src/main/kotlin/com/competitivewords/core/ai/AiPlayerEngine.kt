@@ -2,6 +2,7 @@ package com.competitivewords.core.ai
 
 import com.competitivewords.core.board.BoardGeometry
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.TrieNode
 import com.competitivewords.core.model.*
@@ -43,6 +44,8 @@ object AiPlayerEngine {
             internal set
         var endgameValue: Double = 0.0
             internal set
+        var modeBonusValue: Double = 0.0
+            internal set
         var opponentReply: Double = 0.0
             internal set
         var equity: Double = 0.0
@@ -57,6 +60,28 @@ object AiPlayerEngine {
 
     enum class DecisionKind { PLAY, STRATEGIC_SWAP, FORCED_SWAP, PASS, CLOSE_OUT_PASS }
 
+    /**
+     * Explicit, auditable public (or legally revealed-by-game-mechanic) context for mode-specific
+     * AI decisions. Keeps [AiPlayerEngine] strictly fair across Standard, Shifty, Item Mode,
+     * Growing Board, Free-for-All, and Duplicate Mode.
+     */
+    data class AiTurnContext(
+        /** True for Growing Board / Growing FFA where bag tiles are added in batches as the board expands. */
+        val dynamicBag: Boolean = false,
+        /** True in cooperative modes where the AI must not defensively block teammates. */
+        val cooperative: Boolean = false,
+        /** True in Duplicate Mode where both players play simultaneously on the identical pre-move board. */
+        val simultaneousDuplicate: Boolean = false,
+        /** Prevents premature CLOSE_OUT_PASS in modes where legal plays should always be taken. */
+        val avoidPassOrSwapWhenPlayable: Boolean = false,
+        /** Legally revealed opponent rack (e.g., Item Mode PEEK_RACK active for this AI seat). */
+        val knownOpponentRack: Pair<Int, List<Tile>>? = null,
+        /** Legally revealed bag composition (e.g., Item Mode REVEAL_BAG); order is never read. */
+        val revealedBagTiles: List<Tile>? = null,
+        /** Evaluates public mode-specific bonuses/penalties (Item Drops, Word Stealer, Growing bonuses). */
+        val bonusScoreEvaluator: ((List<TilePlacementInput>, List<FormedWord>, Int) -> Double)? = null
+    )
+
     /** Full decision with a plain-English reason (handy for tests, logs and future "why?" UI). */
     data class AiDecision(
         val action: TurnAction,
@@ -66,6 +91,38 @@ object AiPlayerEngine {
         val explanation: String
     )
 
+    /**
+     * Masks every unrevealed empty bonus square (keeping [BonusSquareType.BLOCKED] intact) so
+     * neither AI players nor live previews can inspect hidden Mystery Bonus Square types before
+     * a tile is committed onto the square.
+     */
+    fun maskUnrevealedMysteryBonuses(board: Board): Board {
+        if (board.bonusSquares.isEmpty()) return board
+        val filtered = LinkedHashMap<Coord, BonusSquareType>(board.bonusSquares.size)
+        for ((coord, bonus) in board.bonusSquares) {
+            if (bonus == BonusSquareType.BLOCKED || board.tileAt(coord) != null) {
+                filtered[coord] = bonus
+            }
+        }
+        return board.copy(bonusSquares = filtered)
+    }
+
+    /**
+     * Produces a strictly fair public view of [state] for [seatIndex]:
+     * - Strips all other seats' private racks so opponent rack peeking is structurally impossible.
+     * - Masks unrevealed Mystery Bonus Squares when [Ruleset.mysteryBonusSquares] is enabled.
+     */
+    fun sanitizeStateForSeat(state: MatchState, seatIndex: Int): MatchState {
+        val ownRack = state.racks[seatIndex]
+        val safeRacks = if (ownRack != null) mapOf(seatIndex to ownRack) else emptyMap()
+        val safeBoard = if (state.ruleset.mysteryBonusSquares) {
+            maskUnrevealedMysteryBonuses(state.board)
+        } else {
+            state.board
+        }
+        return state.copy(board = safeBoard, racks = safeRacks)
+    }
+
     fun chooseTurn(
         state: MatchState,
         seatIndex: Int,
@@ -74,8 +131,9 @@ object AiPlayerEngine {
         activeSymbols: List<String>,
         budgetMs: Long = 2_000L,
         rng: Random = Random.Default,
-        style: AiStyle = AiStyle.BALANCED
-    ): TurnAction = decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, rng, style).action
+        style: AiStyle = AiStyle.BALANCED,
+        context: AiTurnContext = AiTurnContext()
+    ): TurnAction = decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, rng, style, context = context).action
 
     /**
      * Fast, deterministic check for whether [seatIndex] has at least one legal word placement
@@ -88,15 +146,16 @@ object AiPlayerEngine {
         activeSymbols: List<String>,
         budgetMs: Long = 900L
     ): Boolean {
-        val rack = state.racks[seatIndex].orEmpty()
+        val publicState = sanitizeStateForSeat(state, seatIndex)
+        val rack = publicState.racks[seatIndex].orEmpty()
         if (rack.isEmpty()) return false
         lexicon.root
-        val allAnchors = BoardGeometry.findAnchorSquares(state.board)
+        val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
         if (allAnchors.isEmpty()) return false
         val deadlineNs = System.nanoTime() + budgetMs * 1_000_000L
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
         val genResult = MoveGenerator(
-            state = state,
+            state = publicState,
             seatIndex = seatIndex,
             rack = rack,
             lexicon = lexicon,
@@ -128,13 +187,16 @@ object AiPlayerEngine {
         budgetMs: Long = 2_000L,
         rng: Random = Random.Default,
         style: AiStyle = AiStyle.BALANCED,
-        coachMode: RackLeaveEvaluator.CoachMode? = null
+        coachMode: RackLeaveEvaluator.CoachMode? = null,
+        context: AiTurnContext = AiTurnContext()
     ): AiDecision {
         require(tier in AiDifficulty.MIN_LEVEL..AiDifficulty.MAX_LEVEL) {
             "AI level must be in ${AiDifficulty.MIN_LEVEL}..${AiDifficulty.MAX_LEVEL}"
         }
         val profile = AiDifficulty.profile(tier)
-        val rack = state.racks[seatIndex].orEmpty()
+        // Strictly isolate the AI to public state + its own rack (never opponent racks or hidden mystery bonuses)
+        val publicState = sanitizeStateForSeat(state, seatIndex)
+        val rack = publicState.racks[seatIndex].orEmpty()
         if (rack.isEmpty()) return AiDecision(TurnAction.Pass, DecisionKind.PASS, null, 0, "Empty rack")
 
         // Ensure lazy prefix trie is built BEFORE starting the move-search clock;
@@ -146,10 +208,14 @@ object AiPlayerEngine {
         val searchShare = if (profile.lookaheadMoves > 0 || profile.endgameSkill >= 3) 0.55 else 0.85
         val searchDeadlineNs = startNs + (budgetMs * searchShare * 1_000_000L).toLong()
 
-        val englishValues = state.ruleset.languageCodes == listOf("en") &&
+        val englishValues = publicState.ruleset.languageCodes == listOf("en") &&
             activeSymbols.isNotEmpty() && activeSymbols.all { it.length == 1 && it[0] in 'A'..'Z' }
-        val situation = Situation.build(state, seatIndex, profile, style)
+        val situation = Situation.build(publicState, seatIndex, profile, style, context)
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
+        // Public telegraphed Shifty Mode shift that will execute immediately after this turn
+        val imminentShift = publicState.pendingBoardShift?.takeIf {
+            publicState.ruleset.isShiftyMode && (it.triggerAfterTurnNumber - publicState.turnNumber + 1) <= 1
+        }
 
         // ---- 1. Move generation (fast inline scoring + authoritative verification of finalists) ----
         val vocabLimit = if (lexicon.hasFamiliarityRanks) profile.vocabularyRankLimit else Int.MAX_VALUE
@@ -159,13 +225,13 @@ object AiPlayerEngine {
             maxTiles = profile.maxTilesPlaced,
             maxWordLength = profile.maxWordLength
         )
-        val allAnchors = BoardGeometry.findAnchorSquares(state.board)
+        val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
         val visibleAnchors = applyBoardVision(allAnchors, profile.boardVision, rng)
         val preferLongerFirst = tier >= 6
-        val flipAxes = state.board.isEmpty() && rng.nextBoolean()
+        val flipAxes = publicState.board.isEmpty() && rng.nextBoolean()
 
         var genResult = MoveGenerator(
-            state = state,
+            state = publicState,
             seatIndex = seatIndex,
             rack = rack,
             lexicon = lexicon,
@@ -192,7 +258,7 @@ object AiPlayerEngine {
             // a legal word instead of needlessly swapping/passing.
             val fallbackDeadlineNs = maxOf(deadlineNs, System.nanoTime() + minOf(budgetMs, 800L) * 1_000_000L)
             genResult = MoveGenerator(
-                state = state,
+                state = publicState,
                 seatIndex = seatIndex,
                 rack = rack,
                 lexicon = lexicon,
@@ -214,15 +280,15 @@ object AiPlayerEngine {
             )
         }
 
-        val stolenCandidates = if (state.ruleset.allowStealBlank && tier >= 3) {
-            val stealable = MatchEngine.findStealableBlanks(state.board, rack)
+        val stolenCandidates = if (publicState.ruleset.allowStealBlank && tier >= 3) {
+            val stealable = MatchEngine.findStealableBlanks(publicState.board, rack)
             if (stealable.isNotEmpty()) {
-                val swapped = MatchEngine.applyBlankExchanges(state.board, rack, stealable)
+                val swapped = MatchEngine.applyBlankExchanges(publicState.board, rack, stealable)
                 if (swapped != null) {
                     val (stolenBoard, stolenRack) = swapped
-                    val stolenState = state.copy(
+                    val stolenState = publicState.copy(
                         board = stolenBoard,
-                        racks = state.racks + (seatIndex to stolenRack)
+                        racks = mapOf(seatIndex to stolenRack)
                     )
                     val stealDeadlineNs = minOf(
                         deadlineNs,
@@ -268,43 +334,50 @@ object AiPlayerEngine {
         val candidates = genResult.candidates + stolenCandidates
         val totalFound = genResult.totalRawFound + stolenCandidates.size
 
-        val canSwap = state.remainingBagCount >= state.ruleset.minBagSizeForSwap && state.remainingBagCount > 0
+        val canSwap = !context.simultaneousDuplicate &&
+            publicState.remainingBagCount >= publicState.ruleset.minBagSizeForSwap &&
+            publicState.remainingBagCount > 0
         if (candidates.isEmpty()) {
             if (canSwap && !situation.scorelessTurnWouldEndGameWhileTrailing) {
-                val keep = bestKeep(rack, englishValues, situation.bingoAffinity, maxSwap = minOf(rack.size, state.remainingBagCount))
+                val keep = bestKeep(rack, englishValues, situation.bingoAffinity, maxSwap = minOf(rack.size, publicState.remainingBagCount))
                 val swap = rack.filter { t -> keep.none { it.id == t.id } }
                 return AiDecision(TurnAction.TileSwap(swap.map { it.id }), DecisionKind.FORCED_SWAP, null, 0, "No playable word; swapped ${swap.size} tiles")
             }
             return AiDecision(TurnAction.Pass, DecisionKind.PASS, null, 0, "No playable word and swapping is not allowed")
         }
 
-        // ---- 2. Static evaluation (points + leave + playstyle + endgame) ----
-        val bag = state.remainingBagCount
+        // ---- 2. Static evaluation (points + leave + playstyle + endgame + public mode bonuses) ----
+        val bag = publicState.remainingBagCount
         val bagFactor = when {
+            context.simultaneousDuplicate -> 0.0
             bag == 0 -> 0.0
             bag <= 7 -> 0.55
             bag <= 20 -> 0.85
             else -> 1.0
         }
+        val bonusEval = context.bonusScoreEvaluator
         for (c in candidates) {
-            var leave = if (bag > 0) RackLeaveEvaluator.evaluate(c.leave, englishValues, situation.bingoAffinity) * bagFactor else 0.0
-            if (bag in 1..7 && profile.endgameSkill >= 1) {
+            var leave = if (bag > 0 && bagFactor > 0.0) RackLeaveEvaluator.evaluate(c.leave, englishValues, situation.bingoAffinity) * bagFactor else 0.0
+            if (bag in 1..7 && bagFactor > 0.0 && profile.endgameSkill >= 1 && !context.dynamicBag) {
                 // Pre-endgame: don't get stuck holding heavy tiles when the bag runs out
                 leave -= c.leave.filter { !it.isBlank && it.points >= 8 }.sumOf { it.points * 0.6 }
             }
             c.leaveValue = leave
-            c.styleValue = styleBonus(c, style, profile, lexicon)
-            c.endgameValue = if (bag == 0 && profile.endgameSkill >= 1) endgameValue(c, situation, profile) else 0.0
+            c.styleValue = if (context.simultaneousDuplicate) 0.0 else styleBonus(c, style, profile, lexicon)
+            c.endgameValue = if (bag == 0 && !context.simultaneousDuplicate && !context.dynamicBag && profile.endgameSkill >= 1) {
+                endgameValue(c, situation, profile)
+            } else 0.0
+            c.modeBonusValue = bonusEval?.invoke(c.action.placements, c.formedWords, c.rawScore) ?: 0.0
             c.equity = when (coachMode) {
-                RackLeaveEvaluator.CoachMode.MAX_POINTS -> c.rawScore.toDouble()
-                RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> c.rawScore + 1.15 * c.leaveValue + c.endgameValue
-                null -> c.rawScore + profile.leaveWeight * c.leaveValue + c.styleValue + c.endgameValue
+                RackLeaveEvaluator.CoachMode.MAX_POINTS -> c.rawScore + c.modeBonusValue
+                RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> c.rawScore + c.modeBonusValue + 1.15 * c.leaveValue + c.endgameValue
+                null -> c.rawScore + c.modeBonusValue + profile.leaveWeight * c.leaveValue + c.styleValue + c.endgameValue
             }
         }
 
         if (coachMode == RackLeaveEvaluator.CoachMode.MAX_POINTS) {
             val bestRaw = candidates.maxWith(
-                compareBy<ScoredCandidate> { it.rawScore }.thenBy { it.leaveValue }
+                compareBy<ScoredCandidate> { it.rawScore + it.modeBonusValue }.thenBy { it.leaveValue }
             )
             return AiDecision(
                 bestRaw.action,
@@ -328,18 +401,20 @@ object AiPlayerEngine {
         }
 
         // ---- 3. Board defense on the most promising moves ----
-        val defenseScale = profile.defenseWeight * situation.defenseMultiplier
-        if (profile.defenseWeight > 0.0) {
+        val defenseScale = if (context.cooperative || context.simultaneousDuplicate) 0.0 else profile.defenseWeight * situation.defenseMultiplier
+        if (defenseScale > 0.0) {
             val pool = candidates.sortedByDescending { it.equity }.take(if (tier >= 7) 100 else 50)
             for (c in pool) {
                 if (System.nanoTime() >= deadlineNs) break
                 c.defenseValue = BoardDefense.evaluate(
-                    before = state.board,
+                    before = publicState.board,
                     placed = c.placedTiles,
                     formedWords = c.formedWords,
                     lexicon = lexicon,
                     hookSymbols = activeSymbols,
-                    hookFactor = if (style == AiStyle.DEFENSIVE) 1.5 else 1.0
+                    hookFactor = if (style == AiStyle.DEFENSIVE) 1.5 else 1.0,
+                    imminentShift = imminentShift,
+                    shiftTurnNumber = publicState.turnNumber
                 )
                 c.defenseEvaluated = true
                 c.equity += defenseScale * c.defenseValue
@@ -351,28 +426,35 @@ object AiPlayerEngine {
         val bestStatic = candidates.maxBy { it.equity }
 
         // ---- 4. Close out a won game: if one more scoreless turn ends the match while we're ahead, pass ----
-        if (profile.endgameSkill >= 2 && situation.scorelessTurnWouldEndGame && situation.projectedFinalLead(rack) > 0) {
+        if (!context.simultaneousDuplicate &&
+            !context.avoidPassOrSwapWhenPlayable &&
+            !context.cooperative &&
+            profile.endgameSkill >= 2 &&
+            situation.scorelessTurnWouldEndGame &&
+            situation.projectedFinalLead(rack) > 0
+        ) {
             return AiDecision(TurnAction.Pass, DecisionKind.CLOSE_OUT_PASS, null, totalFound, "Passing ends the game with a win")
         }
 
         // ---- 5. Strategic tile swap on a poor rack (compared against 1-ply score + leave equity) ----
-        if (profile.swapSkill >= 1 && canSwap && !situation.scorelessTurnWouldEndGameWhileTrailing && bag >= 7) {
+        if (!context.simultaneousDuplicate && profile.swapSkill >= 1 && canSwap && !situation.scorelessTurnWouldEndGameWhileTrailing && bag >= 7) {
             val keep = bestKeep(rack, englishValues, situation.bingoAffinity, maxSwap = minOf(rack.size, bag))
             val keepValue = RackLeaveEvaluator.evaluate(keep, englishValues, situation.bingoAffinity)
             // Swapping forfeits a scoring turn (~7.5 pts tempo cost relative to playing tiles and drawing)
             val swapEquity = profile.leaveWeight * keepValue * bagFactor - 7.5
-            val playCoreEquity = bestStatic.rawScore + profile.leaveWeight * bestStatic.leaveValue
+            val playCoreEquity = bestStatic.rawScore + bestStatic.modeBonusValue + profile.leaveWeight * bestStatic.leaveValue
             val margin = when (style) {
                 AiStyle.AGGRESSIVE -> 0.5
                 AiStyle.DEFENSIVE -> 3.5
                 else -> 2.0
             }
+            val effectiveBestScore = bestStatic.rawScore + bestStatic.modeBonusValue
             val shouldSwap = if (profile.swapSkill == 1) {
                 val fullRackValue = RackLeaveEvaluator.evaluate(rack, englishValues)
-                bestStatic.rawScore < 10 && fullRackValue < -15.0 && swapEquity > playCoreEquity + 2.0
+                effectiveBestScore < 10.0 && fullRackValue < -15.0 && swapEquity > playCoreEquity + 2.0
             } else {
                 // Only swap when our best available play truly loses to keeping the best subset & redrawing
-                bestStatic.rawScore < 20 && swapEquity > playCoreEquity + margin
+                effectiveBestScore < 20.0 && swapEquity > playCoreEquity + margin
             }
             if (shouldSwap) {
                 val swap = rack.filter { t -> keep.none { it.id == t.id } }
@@ -385,24 +467,35 @@ object AiPlayerEngine {
             }
         }
 
-        // ---- 6. Look-ahead: opponent's best reply (sampled mid-game, exact in a 2-player endgame) ----
+        // ---- 6. Look-ahead: opponent's best reply (sampled mid-game, exact in a 2-player endgame or active PEEK_RACK) ----
         var shortlist: List<ScoredCandidate>? = null
         val opponentSeat = situation.nextOpponentSeat
-        if (opponentSeat != null && System.nanoTime() < deadlineNs) {
-            val oppRackCount = state.rackCounts[opponentSeat] ?: state.ruleset.rackSize
+        if (!context.cooperative && !context.simultaneousDuplicate && opponentSeat != null && System.nanoTime() < deadlineNs) {
+            val oppRackCount = publicState.rackCounts[opponentSeat] ?: publicState.ruleset.rackSize
+            val peekedOppRack = context.knownOpponentRack?.takeIf { it.first == opponentSeat }?.second
             val isExact2pEndgame = bag == 0 &&
+                !context.dynamicBag &&
                 profile.endgameSkill >= 3 &&
                 situation.activeOpponents.size == 1 &&
                 situation.unseenMatchesState &&
                 situation.unseen.size == oppRackCount
             if (isExact2pEndgame) {
                 shortlist = simulateReplies(
-                    candidates, 10, 1, 1.0, state, opponentSeat, lexicon, blankChoices, situation, rng, deadlineNs, exactEndgame = true
+                    candidates, 10, 1, 1.0, publicState, opponentSeat, lexicon, blankChoices, situation, rng, deadlineNs,
+                    exactEndgame = true, knownOpponentRack = peekedOppRack, imminentShift = imminentShift
+                )
+            } else if (peekedOppRack != null && peekedOppRack.isNotEmpty() && (profile.lookaheadMoves > 0 || tier >= 4)) {
+                val movesToCheck = maxOf(profile.lookaheadMoves, 6)
+                val replyWeight = if (profile.lookaheadWeight > 0.0) profile.lookaheadWeight else 0.45
+                shortlist = simulateReplies(
+                    candidates, movesToCheck, 1, replyWeight, publicState, opponentSeat, lexicon, blankChoices, situation, rng, deadlineNs,
+                    exactEndgame = false, knownOpponentRack = peekedOppRack, imminentShift = imminentShift
                 )
             } else if (profile.lookaheadMoves > 0 && situation.unseen.isNotEmpty()) {
                 shortlist = simulateReplies(
                     candidates, profile.lookaheadMoves, profile.lookaheadSamples, profile.lookaheadWeight,
-                    state, opponentSeat, lexicon, blankChoices, situation, rng, deadlineNs, exactEndgame = false
+                    publicState, opponentSeat, lexicon, blankChoices, situation, rng, deadlineNs,
+                    exactEndgame = false, knownOpponentRack = null, imminentShift = imminentShift
                 )
             }
         }
@@ -489,15 +582,17 @@ object AiPlayerEngine {
         situation: Situation,
         rng: Random,
         deadlineNs: Long,
-        exactEndgame: Boolean
+        exactEndgame: Boolean,
+        knownOpponentRack: List<Tile>? = null,
+        imminentShift: ScheduledBoardShift? = null
     ): List<ScoredCandidate>? {
         val top = candidates.sortedByDescending { it.equity }.take(moves)
         if (top.size <= 1) return null
         val oppRackSize = (state.rackCounts[opponentSeat] ?: state.ruleset.rackSize).coerceAtLeast(1)
-        val sampledRacks: List<List<Tile>> = if (exactEndgame) {
-            listOf(situation.unseen) // 2-player, empty bag: unseen tiles ARE the opponent's exact rack
-        } else {
-            List(samples) { situation.unseen.shuffled(rng).take(minOf(oppRackSize, situation.unseen.size)) }
+        val sampledRacks: List<List<Tile>> = when {
+            knownOpponentRack != null && knownOpponentRack.isNotEmpty() -> listOf(knownOpponentRack)
+            exactEndgame -> listOf(situation.unseen) // 2-player, empty bag: unseen tiles ARE the opponent's exact rack
+            else -> List(samples) { situation.unseen.shuffled(rng).take(minOf(oppRackSize, situation.unseen.size)) }
         }
         val simulated = ArrayList<ScoredCandidate>(top.size)
         val totalSims = top.size * sampledRacks.size
@@ -512,13 +607,19 @@ object AiPlayerEngine {
             }
             var sum = 0.0
             var count = 0
+            val boardAfterMove = state.board.withPlacements(c.placedTiles)
+            val replyBoard = if (imminentShift != null) {
+                ShiftyBoardEngine.applyShift(boardAfterMove, imminentShift, state.turnNumber).first
+            } else {
+                boardAfterMove
+            }
             for (oppRack in sampledRacks) {
                 val now = System.nanoTime()
                 if (now >= deadlineNs) break
                 val remainingSims = (totalSims - simsDone).coerceAtLeast(1)
                 val sliceNs = (deadlineNs - now) / remainingSims
                 val simState = state.copy(
-                    board = state.board.withPlacements(c.placedTiles),
+                    board = replyBoard,
                     activeSeatIndex = opponentSeat,
                     remainingBagCount = (state.remainingBagCount - c.tilesUsed).coerceAtLeast(0)
                 )
@@ -626,7 +727,13 @@ object AiPlayerEngine {
         }
 
         companion object {
-            fun build(state: MatchState, seatIndex: Int, profile: AiDifficultyProfile, style: AiStyle): Situation {
+            fun build(
+                state: MatchState,
+                seatIndex: Int,
+                profile: AiDifficultyProfile,
+                style: AiStyle,
+                context: AiTurnContext = AiTurnContext()
+            ): Situation {
                 val active = state.seats.map { it.seatIndex }.filter { it !in state.resignedSeats }
                 val opponents = active.filter { it != seatIndex }
                 val myScore = state.scores[seatIndex] ?: 0
@@ -635,38 +742,67 @@ object AiPlayerEngine {
                 val lead = myScore - bestOpp
 
                 val distribution = runCatching { LanguageRegistry.resolveTileDistribution(state.ruleset) }.getOrNull()
-                val totalTiles = distribution?.totalTiles ?: (state.remainingBagCount + state.board.placedTiles.size + 7 * active.size)
+                val totalTiles = if (context.dynamicBag) {
+                    (state.remainingBagCount + state.board.placedTiles.size + state.ruleset.rackSize * active.size).coerceAtLeast(1)
+                } else {
+                    distribution?.totalTiles ?: (state.remainingBagCount + state.board.placedTiles.size + 7 * active.size)
+                }
                 val inPlayAtStart = (totalTiles - state.ruleset.rackSize * state.seats.size).coerceAtLeast(1)
                 val progress = (1.0 - state.remainingBagCount.toDouble() / inPlayAtStart).coerceIn(0.0, 1.0)
 
                 val s = profile.scoreAwareness
-                var defenseMult = 1.0
-                if (lead > 0) {
-                    defenseMult += s * minOf(1.0, lead / 60.0) * (0.4 + progress)
-                } else if (lead < 0) {
-                    defenseMult -= 1.2 * s * minOf(1.0, -lead / 45.0) * (0.4 + progress)
-                }
-                defenseMult += when (style) {
-                    AiStyle.DEFENSIVE -> 0.8
-                    AiStyle.AGGRESSIVE -> -0.7
-                    else -> 0.0
+                var defenseMult = if (context.cooperative || context.simultaneousDuplicate) 0.0 else 1.0
+                if (defenseMult > 0.0) {
+                    if (lead > 0) {
+                        defenseMult += s * minOf(1.0, lead / 60.0) * (0.4 + progress)
+                    } else if (lead < 0) {
+                        defenseMult -= 1.2 * s * minOf(1.0, -lead / 45.0) * (0.4 + progress)
+                    }
+                    defenseMult += when (style) {
+                        AiStyle.DEFENSIVE -> 0.8
+                        AiStyle.AGGRESSIVE -> -0.7
+                        else -> 0.0
+                    }
                 }
 
                 var bingoAffinity = 1.0
                 if (lead < -30) bingoAffinity += 0.6 * s
                 if (style == AiStyle.AGGRESSIVE) bingoAffinity += 0.8
 
-                val needsUnseen = profile.endgameSkill >= 2 || profile.lookaheadMoves > 0
-                val unseen = if (needsUnseen && distribution != null) {
-                    computeUnseen(distribution, state.board, state.racks[seatIndex].orEmpty())
-                } else emptyList()
-                val unseenPoints = unseen.sumOf { it.points }
-
                 val totalOtherRacks = state.seats
                     .filter { it.seatIndex != seatIndex }
                     .sumOf { state.rackCounts[it.seatIndex] ?: 0 }
                 val expectedUnseen = state.remainingBagCount + totalOtherRacks
-                val unseenMatches = unseen.isNotEmpty() && unseen.size == expectedUnseen
+
+                val needsUnseen = profile.endgameSkill >= 2 || profile.lookaheadMoves > 0
+                val unseen = if (needsUnseen && distribution != null) {
+                    when {
+                        context.dynamicBag -> {
+                            // Dynamic-bag modes (Growing Board / Growing FFA) add batches on expansion:
+                            // sample from the public language distribution rather than subtracting >100 board tiles.
+                            distribution.expandToBagTiles().mapIndexed { idx, t -> t.copy(id = -(idx + 1)) }
+                        }
+                        context.revealedBagTiles != null -> {
+                            // REVEAL_BAG publicly shows bag tile counts (unordered multiset); subtracting
+                            // board + ownRack + revealedBag from the distribution deduces opponents' combined tiles.
+                            val deducedOpp = computeUnseen(
+                                distribution = distribution,
+                                board = state.board,
+                                ownRack = state.racks[seatIndex].orEmpty(),
+                                extraKnownPublicTiles = context.revealedBagTiles
+                            )
+                            if (deducedOpp.isNotEmpty() && deducedOpp.size == totalOtherRacks) {
+                                deducedOpp
+                            } else {
+                                computeUnseen(distribution, state.board, state.racks[seatIndex].orEmpty())
+                            }
+                        }
+                        else -> computeUnseen(distribution, state.board, state.racks[seatIndex].orEmpty())
+                    }
+                } else emptyList()
+                val unseenPoints = unseen.sumOf { it.points }
+
+                val unseenMatches = !context.dynamicBag && unseen.isNotEmpty() && unseen.size == expectedUnseen
                 val avgUnseen = if (unseen.isNotEmpty()) unseenPoints.toDouble() / unseen.size else 1.7
                 val estOppPts = if (state.remainingBagCount == 0 && unseenMatches && state.resignedSeats.isEmpty()) {
                     unseenPoints.toDouble()
@@ -701,8 +837,17 @@ object AiPlayerEngine {
                 )
             }
 
-            /** Tiles not visible to this player: full distribution minus the board and their own rack. */
-            fun computeUnseen(distribution: TileDistribution, board: Board, ownRack: List<Tile>): List<Tile> {
+            /**
+             * Tiles not visible to this player: full distribution minus the board, their own rack,
+             * and any publicly revealed tile multiset (such as Item Mode REVEAL_BAG counts).
+             * Strictly order-independent: never inspects bag draw order.
+             */
+            fun computeUnseen(
+                distribution: TileDistribution,
+                board: Board,
+                ownRack: List<Tile>,
+                extraKnownPublicTiles: List<Tile> = emptyList()
+            ): List<Tile> {
                 val remaining = LinkedHashMap<String, Int>()
                 val points = HashMap<String, Int>()
                 for (spec in distribution.specs) {
@@ -718,6 +863,7 @@ object AiPlayerEngine {
                 }
                 for (p in board.placedTiles.values) remove(p.tile)
                 for (t in ownRack) remove(t)
+                for (t in extraKnownPublicTiles) remove(t)
                 var nextId = -1
                 val out = ArrayList<Tile>()
                 for ((key, count) in remaining) {

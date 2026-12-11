@@ -661,6 +661,22 @@ object WireCodec {
                     if (w.isReversed) put("rev", true)
                     if (w.bidirectionalBonus != BidirectionalWordBonus.NONE) put("bb", w.bidirectionalBonus.name)
                     if (!w.reverseWord.isNullOrEmpty()) put("rw", w.reverseWord)
+                    if (w.coords.isNotEmpty()) {
+                        put("cs", JSONArray().apply {
+                            w.coords.forEach { c -> put(JSONObject().apply { put("x", c.x); put("y", c.y) }) }
+                        })
+                    }
+                    if (w.tileSnapshots.isNotEmpty()) {
+                        put("ts", JSONArray().apply {
+                            w.tileSnapshots.forEach { ts ->
+                                put(JSONObject().apply {
+                                    put("x", ts.coord.x); put("y", ts.coord.y)
+                                    put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
+                                    if (ts.isBlank) put("b", true)
+                                })
+                            }
+                        })
+                    }
                 })
             }
         })
@@ -707,18 +723,45 @@ object WireCodec {
             require(wa.length() <= MAX_PLACEMENTS_PER_TURN * 2) { "Too many formed words in turn record" }
             for (i in 0 until wa.length()) {
                 val wo = wa.getJSONObject(i)
+                val coords = buildList {
+                    wo.optJSONArray("cs")?.let { ca ->
+                        require(ca.length() <= 128) { "Too many word coords" }
+                        for (k in 0 until ca.length()) {
+                            val co = ca.getJSONObject(k)
+                            add(Coord(co.getInt("x"), co.getInt("y")))
+                        }
+                    }
+                }
+                val tileSnaps = buildList {
+                    wo.optJSONArray("ts")?.let { ta ->
+                        require(ta.length() <= 128) { "Too many word tile snapshots" }
+                        for (k in 0 until ta.length()) {
+                            val to = ta.getJSONObject(k)
+                            add(
+                                FormedWordTile(
+                                    coord = Coord(to.getInt("x"), to.getInt("y")),
+                                    tileId = to.optInt("id", -1),
+                                    symbol = to.optString("s", "").take(8),
+                                    points = to.optInt("p", 0),
+                                    isBlank = to.optBoolean("b", false)
+                                )
+                            )
+                        }
+                    }
+                }
                 words.add(
                     FormedWord(
                         word = wo.getString("w").take(128),
                         axis = Axis.valueOf(wo.getString("ax")),
-                        coords = emptyList(),
+                        coords = coords,
                         score = wo.getInt("s"),
                         isClosedLoop = wo.optBoolean("loop", false),
                         isReversed = wo.optBoolean("rev", false),
                         bidirectionalBonus = runCatching {
                             BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
                         }.getOrDefault(BidirectionalWordBonus.NONE),
-                        reverseWord = wo.optString("rw").take(128).takeIf { it.isNotEmpty() }
+                        reverseWord = wo.optString("rw").take(128).takeIf { it.isNotEmpty() },
+                        tileSnapshots = tileSnaps
                     )
                 )
             }

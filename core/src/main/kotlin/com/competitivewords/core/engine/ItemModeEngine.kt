@@ -426,31 +426,128 @@ object ItemModeEngine {
             turnNumber = session.turnNumber,
             turnHistory = session.turnHistory,
             consecutiveScorelessTurns = session.consecutiveScorelessTurns,
-            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
+            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS,
+            pendingBoardShift = session.pendingBoardShift,
+            lastBoardShift = session.lastBoardShift
         )
     }
 
     /**
-     * AI-facing synthetic board view that marks empty orthogonal neighbors of [ItemModeSession.cagedCoords]
-     * as temporarily BLOCKED so the bot cleanly searches only valid uncaged anchors.
+     * AI-facing synthetic board view that:
+     * 1. Marks empty orthogonal neighbors of [ItemModeSession.cagedCoords] as temporarily BLOCKED
+     *    so the bot cleanly searches only valid uncaged anchors.
+     * 2. Marks caged blanks on the board as non-stealable so the bot never wastes turns trying to
+     *    exchange a caged blank (forbidden by [previewPlay]).
+     * 3. Filters any currently banned letters out of the AI's playable rack (when the bag is empty
+     *    and free-swap couldn't exchange them) so the AI still finds legal plays with its other tiles.
+     * 4. Exposes ONLY [seatIndex]'s own rack (never other seats' private racks).
      */
     private fun asSyntheticMatchStateForAi(session: ItemModeSession, seatIndex: Int): MatchState {
-        if (session.cagedCoords.isEmpty()) return asSyntheticMatchState(session, seatIndex)
-        val blockedBonuses = session.board.bonusSquares.toMutableMap()
-        val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
-        for (c in session.cagedCoords) {
-            for ((dx, dy) in dirs) {
-                val n = Coord(c.x + dx, c.y + dy)
-                if (n.x in 0 until session.board.width &&
-                    n.y in 0 until session.board.height &&
-                    session.board.tileAt(n) == null
-                ) {
-                    blockedBonuses[n] = BonusSquareType.BLOCKED
+        val aiBoard = if (session.cagedCoords.isEmpty()) {
+            session.board
+        } else {
+            val blockedBonuses = session.board.bonusSquares.toMutableMap()
+            val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+            for (c in session.cagedCoords) {
+                for ((dx, dy) in dirs) {
+                    val n = Coord(c.x + dx, c.y + dy)
+                    if (n.x in 0 until session.board.width &&
+                        n.y in 0 until session.board.height &&
+                        session.board.tileAt(n) == null
+                    ) {
+                        blockedBonuses[n] = BonusSquareType.BLOCKED
+                    }
                 }
             }
+            val updatedTiles = session.board.placedTiles.mapValues { (coord, placed) ->
+                if (coord in session.cagedCoords && placed.tile.isBlank) {
+                    placed.copy(
+                        tile = placed.tile.copy(
+                            symbol = placed.tile.effectiveSymbol,
+                            isBlank = false,
+                            assignedBlankSymbol = null
+                        )
+                    )
+                } else {
+                    placed
+                }
+            }
+            session.board.copy(bonusSquares = blockedBonuses.toMap(), placedTiles = updatedTiles)
         }
-        val aiBoard = session.board.copy(bonusSquares = blockedBonuses.toMap())
-        return asSyntheticMatchState(session, seatIndex, boardOverride = aiBoard)
+        val baseRack = session.racks[seatIndex].orEmpty()
+        val playableRack = if (session.bannedLetters.isEmpty()) {
+            baseRack
+        } else {
+            baseRack.filter { it.isBlank || it.symbol.uppercase() !in session.bannedLetters }
+        }
+        return asSyntheticMatchState(session, seatIndex, boardOverride = aiBoard).copy(
+            racks = mapOf(seatIndex to playableRack)
+        )
+    }
+
+    /**
+     * Builds the strictly fair public (plus legally active item-effect) context for Item Mode AI.
+     * - Only passes [AiPlayerEngine.AiTurnContext.knownOpponentRack] when this AI seat holds an
+     *   active [ItemType.PEEK_RACK] effect.
+     * - Only passes [AiPlayerEngine.AiTurnContext.revealedBagTiles] when [ItemType.REVEAL_BAG] is
+     *   publicly active (unordered multiset; draw order is never inspected).
+     * - Evaluates public Item Drop squares, armed 2× Golden Word, and incoming Word Stealer warnings.
+     */
+    internal fun buildAiContext(
+        session: ItemModeSession,
+        seatIndex: Int,
+        tier: Int
+    ): AiPlayerEngine.AiTurnContext {
+        val peek = session.peekEffectsBySeat[seatIndex]?.takeIf { it.turnsRemaining > 0 }
+        val knownOppRack = peek?.let { effect ->
+            effect.targetSeatIndex to session.racks[effect.targetSeatIndex].orEmpty()
+        }
+        val revealedBag = if (session.isBagRevealed()) session.tileBag else null
+        val heldCount = session.heldItems(seatIndex).size
+        val isWordStealTarget = seatIndex in session.wordStealTargetToThief
+        val isDoubleWordArmed = session.doubleWordArmedSeat == seatIndex
+        val dropCoords = if (session.isFrenzyActive) emptySet() else session.itemDropCoords
+        val dropSlotValue = when {
+            tier <= 2 -> 4.0
+            tier <= 5 -> 6.5
+            else -> 8.5
+        }
+        val hasModeModifier = dropCoords.isNotEmpty() || isWordStealTarget || isDoubleWordArmed
+        val evaluator: ((List<TilePlacementInput>, List<FormedWord>, Int) -> Double)? = if (!hasModeModifier) {
+            null
+        } else {
+            { placements, _, rawScore ->
+                var delta = 0.0
+                val effectiveWordScore = if (isDoubleWordArmed) {
+                    rawScore + minOf(rawScore, MAX_DOUBLE_WORD_BONUS)
+                } else {
+                    rawScore
+                }
+                if (isDoubleWordArmed) {
+                    delta += minOf(rawScore, MAX_DOUBLE_WORD_BONUS).toDouble()
+                }
+                if (isWordStealTarget && tier >= 4) {
+                    // Opponent will steal all word points: net swing is -effectiveWordScore instead of +effectiveWordScore.
+                    // Prefer playing a cheap dump word to waste the thief's Word Stealer, just like a human.
+                    delta -= 2.0 * effectiveWordScore
+                }
+                if (dropCoords.isNotEmpty()) {
+                    val dropsHit = placements.count { it.coord in dropCoords && session.board.tileAt(it.coord) == null }
+                    if (dropsHit > 0) {
+                        val openSlots = (MAX_HELD_ITEMS - heldCount).coerceAtLeast(0)
+                        val asItems = minOf(dropsHit, openSlots)
+                        val asOverflowBonus = (dropsHit - asItems).coerceAtLeast(0)
+                        delta += asItems * dropSlotValue + asOverflowBonus * FULL_INVENTORY_DROP_BONUS_PTS
+                    }
+                }
+                delta
+            }
+        }
+        return AiPlayerEngine.AiTurnContext(
+            knownOpponentRack = knownOppRack,
+            revealedBagTiles = revealedBag,
+            bonusScoreEvaluator = evaluator
+        )
     }
 
     // ---- Move Validation & Execution (supports Overwrite Tile, Banned Letters, 2x Word, Extra Turn, Frenzy!) ----
@@ -1833,7 +1930,8 @@ object ItemModeEngine {
                         activeSymbols = symbols,
                         budgetMs = aiBudgetMs,
                         rng = rng,
-                        style = seat.aiStyle
+                        style = seat.aiStyle,
+                        context = buildAiContext(current, seatIdx, tier)
                     )
                     val action = decision.action
                     val nextBot = if (action is TurnAction.PlayWords) {
@@ -1941,6 +2039,7 @@ object ItemModeEngine {
         }
         val usableHeld = working.heldItems(seatIndex).filter { canUseItem(working, seatIndex, it.type) }
         var aiOverwritePlay: List<TilePlacementInput>? = null
+        var aiIslandPlay: List<TilePlacementInput>? = null
         if (usableHeld.isNotEmpty() && rng.nextDouble() < aiItemChance) {
             val chosenItem = usableHeld[rng.nextInt(usableHeld.size)]
             if (chosenItem.type == ItemType.OVERWRITE_TILE) {
@@ -1952,6 +2051,15 @@ object ItemModeEngine {
                             working = afterArm
                             aiOverwritePlay = candidateOverwrite
                         }
+                    }
+                }
+            } else if (chosenItem.type == ItemType.ISLAND_ANCHOR) {
+                val candidateIsland = findBestAiIslandPlay(working, seatIndex, lexicon, tier, rng)
+                if (candidateIsland != null) {
+                    val afterArm = useItem(working, seatIndex, chosenItem.instanceId, ItemTarget.None, rng)
+                    if (afterArm != null) {
+                        working = afterArm
+                        aiIslandPlay = candidateIsland
                     }
                 }
             } else if (chosenItem.type == ItemType.DOUBLE_WORD_BLESSING || chosenItem.type == ItemType.CAGED_WORDS) {
@@ -1967,7 +2075,8 @@ object ItemModeEngine {
                     activeSymbols = symPre,
                     budgetMs = (budgetMs / 2L).coerceAtLeast(80L),
                     rng = rng,
-                    style = seat.aiStyle
+                    style = seat.aiStyle,
+                    context = buildAiContext(working, seatIndex, tier)
                 )
                 val preAction = preDecision.action
                 val prePreview = if (preAction is TurnAction.PlayWords) {
@@ -1978,7 +2087,7 @@ object ItemModeEngine {
                     chosenItem.type == ItemType.CAGED_WORDS ||
                         tier <= 4 ||
                         prePreview.totalScore >= 10
-                    )
+                    ) && (chosenItem.type != ItemType.DOUBLE_WORD_BLESSING || seatIndex !in working.wordStealTargetToThief)
                 if (worthUsing) {
                     val afterItem = useItem(working, seatIndex, chosenItem.instanceId, ItemTarget.None, rng)
                     if (afterItem != null) {
@@ -1998,9 +2107,13 @@ object ItemModeEngine {
             }
         }
 
-        // 3. Execute Tile Stacker play if armed, otherwise play best legal word
+        // 3. Execute Tile Stacker or Island Anchor play if armed, otherwise play best legal word
         if (aiOverwritePlay != null) {
             val applied = applyPlay(working, seatIndex, aiOverwritePlay, lexicon, emptyList(), rng)
+            if (applied != null) return applied
+        }
+        if (aiIslandPlay != null) {
+            val applied = applyPlay(working, seatIndex, aiIslandPlay, lexicon, emptyList(), rng)
             if (applied != null) return applied
         }
         val syn = asSyntheticMatchStateForAi(working, seatIndex)
@@ -2014,7 +2127,8 @@ object ItemModeEngine {
             activeSymbols = symbols,
             budgetMs = budgetMs,
             rng = rng,
-            style = seat.aiStyle
+            style = seat.aiStyle,
+            context = buildAiContext(working, seatIndex, tier)
         )
         return when (val action = decision.action) {
             is TurnAction.PlayWords -> {
@@ -2521,6 +2635,131 @@ object ItemModeEngine {
                 if (pv is MatchEngine.MovePreviewResult.Valid && pv.totalScore > bestScore) {
                     bestScore = pv.totalScore
                     bestPlay = placements
+                }
+            }
+        }
+        return bestPlay
+    }
+
+    /**
+     * Evaluates disconnected Island Anchor plays on open public hotspot / item-drop / clear squares
+     * using only the bot's own rack and public board state, so bots holding [ItemType.ISLAND_ANCHOR]
+     * can start fresh islands just like human players.
+     */
+    internal fun findBestAiIslandPlay(
+        session: ItemModeSession,
+        seatIndex: Int,
+        lexicon: CompositeLexicon,
+        tier: Int,
+        rng: Random = Random.Default
+    ): List<TilePlacementInput>? {
+        if (session.board.placedTiles.isEmpty()) return null
+        val rack = session.racks[seatIndex].orEmpty()
+            .filter { it.isBlank || it.symbol.uppercase() !in session.bannedLetters }
+        if (rack.size < 2) return null
+
+        val board = session.board
+        val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        fun isIsolatedOpen(c: Coord): Boolean {
+            if (c.x !in 0 until board.width || c.y !in 0 until board.height) return false
+            if (board.tileAt(c) != null || board.isBlocked(c)) return false
+            return dirs.none { (dx, dy) ->
+                val n = Coord(c.x + dx, c.y + dy)
+                n in session.cagedCoords || board.tileAt(n) != null
+            }
+        }
+
+        // Prioritize public Hotspot squares and Item Drop squares, then open board interior squares
+        val priorityAnchors = buildList {
+            if (!session.ruleset.mysteryBonusSquares) {
+                for ((c, b) in board.bonusSquares) {
+                    if (b != BonusSquareType.NONE && b != BonusSquareType.BLOCKED && isIsolatedOpen(c)) {
+                        add(c)
+                    }
+                }
+            }
+            for (c in session.itemDropCoords) {
+                if (isIsolatedOpen(c) && c !in this) add(c)
+            }
+            if (size < 6) {
+                for (y in 1 until (board.height - 1) step 2) {
+                    for (x in 1 until (board.width - 1) step 2) {
+                        val c = Coord(x, y)
+                        if (isIsolatedOpen(c) && c !in this) {
+                            add(c)
+                            if (size >= 10) break
+                        }
+                    }
+                    if (size >= 10) break
+                }
+            }
+        }.take(10)
+        if (priorityAnchors.isEmpty()) return null
+
+        val previewBoard = if (session.ruleset.mysteryBonusSquares) {
+            AiPlayerEngine.maskUnrevealedMysteryBonuses(session.board)
+        } else {
+            session.board
+        }
+        val armedPreviewSession = session.copy(board = previewBoard, islandAnchorArmedSeat = seatIndex)
+        val nonBlankRack = rack.filterNot { it.isBlank }
+        if (nonBlankRack.size < 2) return null
+
+        // Build up to 24 valid 2..5-letter words directly from rack via trie walk
+        val foundWords = ArrayList<List<Tile>>(24)
+        val used = BooleanArray(nonBlankRack.size)
+        val current = ArrayList<Tile>(5)
+        fun walk(node: com.competitivewords.core.lexicon.TrieNode) {
+            if (foundWords.size >= 24) return
+            if (node.isTerminal && current.size >= 2) {
+                foundWords.add(current.toList())
+            }
+            if (current.size >= minOf(5, nonBlankRack.size)) return
+            val tried = HashSet<String>(8)
+            for (i in nonBlankRack.indices) {
+                if (used[i]) continue
+                val tile = nonBlankRack[i]
+                if (!tried.add(tile.symbol)) continue
+                val next = node.children[tile.symbol] ?: continue
+                used[i] = true
+                current.add(tile)
+                walk(next)
+                current.removeAt(current.lastIndex)
+                used[i] = false
+                if (foundWords.size >= 24) return
+            }
+        }
+        walk(lexicon.root)
+        if (foundWords.isEmpty()) return null
+        val orderedWords = foundWords.sortedByDescending { w -> w.sumOf { it.points } + w.size }.take(12)
+
+        var bestScore = 9.0
+        var bestPlay: List<TilePlacementInput>? = null
+        val axes = if (rng.nextBoolean()) listOf(Axis.HORIZONTAL, Axis.VERTICAL) else listOf(Axis.VERTICAL, Axis.HORIZONTAL)
+        for (anchor in priorityAnchors) {
+            for (wordTiles in orderedWords) {
+                for (axis in axes) {
+                    val coords = ArrayList<Coord>(wordTiles.size)
+                    var fits = true
+                    for (idx in wordTiles.indices) {
+                        val c = if (axis == Axis.HORIZONTAL) Coord(anchor.x + idx, anchor.y) else Coord(anchor.x, anchor.y + idx)
+                        if (!isIsolatedOpen(c)) {
+                            fits = false
+                            break
+                        }
+                        coords.add(c)
+                    }
+                    if (!fits) continue
+                    val placements = coords.indices.map { i -> TilePlacementInput(coords[i], wordTiles[i].id) }
+                    val pv = previewPlay(armedPreviewSession, seatIndex, placements, lexicon)
+                    if (pv is MatchEngine.MovePreviewResult.Valid) {
+                        val dropBonus = placements.count { it.coord in session.itemDropCoords } * 7.0
+                        val totalVal = pv.totalScore + dropBonus
+                        if (totalVal > bestScore) {
+                            bestScore = totalVal
+                            bestPlay = placements
+                        }
+                    }
                 }
             }
         }

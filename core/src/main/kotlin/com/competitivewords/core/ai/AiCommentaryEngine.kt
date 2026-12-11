@@ -126,10 +126,11 @@ object AiCommentaryEngine {
                     .filter { it.bidirectionalBonus == BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE }
                     .maxByOrNull { it.score }
 
-                val hookInfo = findPublicPluralOrHookSetup(afterBoard, turnRecord.formedWords, lexicon, lang)
+                val mysteryBonuses = ruleset.mysteryBonusSquares
+                val hookInfo = findPublicPluralOrHookSetup(afterBoard, turnRecord.formedWords, lexicon, lang, mysteryBonuses)
                 val rareLetter = findRarePlayedSymbol(afterBoard, placedCoords)
-                val blockedTw = didBlockOrClaimTripleWord(prevBoard, afterBoard, placedCoords)
-                val openedTw = didOpenUnusedTripleWord(prevBoard, afterBoard, placedCoords)
+                val blockedTw = didBlockOrClaimTripleWord(prevBoard, afterBoard, placedCoords, mysteryBonuses)
+                val openedTw = didOpenUnusedTripleWord(prevBoard, afterBoard, placedCoords, mysteryBonuses)
                 val isBingo = action.placements.size == ruleset.rackSize
                 val isHugeScore = !isBingo && turnRecord.scoreDelta >= 35
                 val usedDoubleWord = turnRecord.turnNumber > 1 &&
@@ -217,11 +218,18 @@ object AiCommentaryEngine {
     /**
      * True when the human either claimed a Triple Word square directly OR placed a tile that
      * blocked an open line right next to a Triple Word square that already had an approach tile.
+     * When [mysteryBonusSquares] is true, unrevealed empty TW squares are never inspected.
      */
-    private fun didBlockOrClaimTripleWord(prevBoard: Board, afterBoard: Board, placedCoords: Set<Coord>): Boolean {
+    private fun didBlockOrClaimTripleWord(
+        prevBoard: Board,
+        afterBoard: Board,
+        placedCoords: Set<Coord>,
+        mysteryBonusSquares: Boolean
+    ): Boolean {
         if (placedCoords.any { prevBoard.bonusAt(it) == BonusSquareType.TRIPLE_WORD }) {
             return true
         }
+        if (mysteryBonusSquares) return false
         // Check if an unused TW square already had an open orthogonal neighbor before the turn,
         // and the human placed another adjacent tile closing off / blocking the easy play onto the TW.
         for ((twCoord, bonus) in prevBoard.bonusSquares) {
@@ -240,8 +248,15 @@ object AiCommentaryEngine {
     /**
      * True when the human placed a tile orthogonally adjacent to a fresh unused Triple Word square
      * (opening up a juicy Triple Word lane for the next turn).
+     * Never fires on unrevealed empty Mystery Bonus Squares.
      */
-    private fun didOpenUnusedTripleWord(prevBoard: Board, afterBoard: Board, placedCoords: Set<Coord>): Boolean {
+    private fun didOpenUnusedTripleWord(
+        prevBoard: Board,
+        afterBoard: Board,
+        placedCoords: Set<Coord>,
+        mysteryBonusSquares: Boolean
+    ): Boolean {
+        if (mysteryBonusSquares) return false
         for ((twCoord, bonus) in prevBoard.bonusSquares) {
             if (bonus != BonusSquareType.TRIPLE_WORD) continue
             if (afterBoard.tileAt(twCoord) != null) continue
@@ -259,12 +274,14 @@ object AiCommentaryEngine {
      * Checks public board geometry + dictionary ONLY to see if a played word left an open
      * adjacent square that accepts an easy plural ('S') or bonus-square 1-letter hook.
      * Returns (baseWord, bonusLabelOrNull) if found.
+     * Never reveals empty Mystery Bonus Squares.
      */
     private fun findPublicPluralOrHookSetup(
         afterBoard: Board,
         formedWords: List<FormedWord>,
         lexicon: CompositeLexicon,
-        lang: String
+        lang: String,
+        mysteryBonusSquares: Boolean
     ): Pair<String, String?>? {
         var bestFallback: Pair<String, String?>? = null
         for (fw in formedWords) {
@@ -278,7 +295,7 @@ object AiCommentaryEngine {
                 // Make sure the square beyond afterSquare is empty (otherwise extending forms a longer unknown word)
                 val beyond = afterBoard.topology.step(afterSquare, fw.axis, 1, afterBoard.width, afterBoard.height)
                 if (beyond == null || afterBoard.tileAt(beyond) == null) {
-                    val bonus = afterBoard.bonusAt(afterSquare)
+                    val bonus = if (mysteryBonusSquares) BonusSquareType.NONE else afterBoard.bonusAt(afterSquare)
                     val bonusLabel = AiCommentaryLocalizations.bonusFriendlyName(bonus, lang)
                     // Plural 'S' hook is the classic easy setup
                     if (lexicon.isValidWord(fw.word + "S")) {
@@ -303,7 +320,7 @@ object AiCommentaryEngine {
             if (beforeSquare != null && afterBoard.tileAt(beforeSquare) == null) {
                 val prior = afterBoard.topology.step(beforeSquare, fw.axis, -1, afterBoard.width, afterBoard.height)
                 if (prior == null || afterBoard.tileAt(prior) == null) {
-                    val bonus = afterBoard.bonusAt(beforeSquare)
+                    val bonus = if (mysteryBonusSquares) BonusSquareType.NONE else afterBoard.bonusAt(beforeSquare)
                     if (bonus != BonusSquareType.NONE && lexicon.isValidWord("S" + fw.word)) {
                         return fw.word to AiCommentaryLocalizations.bonusFriendlyName(bonus, lang)
                     }

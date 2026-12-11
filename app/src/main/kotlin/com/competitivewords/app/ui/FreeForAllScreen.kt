@@ -45,12 +45,6 @@ import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlinx.coroutines.delay
 
-private enum class FfaBoardChoice {
-    BLITZ_11,
-    CLASSIC_15,
-    GROWING
-}
-
 private enum class FfaOpponentMode {
     VS_BOTS,
     SAME_ROOM,
@@ -937,8 +931,6 @@ private fun FreeForAllSetupContent(
     onLeaveSameRoom: () -> Unit,
     onStart: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
-    var copiedCode by remember(onlineRoom?.roomCode) { mutableStateOf(false) }
     val lockedInRoom = onlineRoom != null || sameRoom.isActive
 
     Column(
@@ -1026,267 +1018,26 @@ private fun FreeForAllSetupContent(
         }
 
         if (opponentMode == FfaOpponentMode.ONLINE_HUMANS) {
-            if (onlineStatus != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = onlineStatus,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            if (authenticatedUid.isBlank()) {
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.ffa_online_sign_in_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = tr(R.string.ffa_online_sign_in_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = onRequestSignIn,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("ffa_online_signin_btn")
-                        ) {
-                            Text(tr(R.string.ffa_online_sign_in_btn), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            } else if (onlineRoom != null) {
-                val isHost = onlineRoom.hostUid == authenticatedUid
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("ffa_online_waiting_card")
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr(R.string.ffa_online_waiting_title, onlineRoom.roomCode),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "${onlineRoom.rulesetName} · ${tr(R.string.ffa_online_players_joined, onlineRoom.members.size, onlineRoom.maxPlayers)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(onlineRoom.roomCode))
-                                    copiedCode = true
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_copy_code_btn")
-                            ) {
-                                Text(if (copiedCode) tr(R.string.ffa_online_code_copied) else tr(R.string.ffa_online_copy_code_btn))
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            onlineRoom.members.forEach { member ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = member.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        if (member.uid == onlineRoom.hostUid) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = tr(R.string.ffa_online_host_badge),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!isHost) {
-                            Text(
-                                text = tr(R.string.ffa_online_waiting_for_host),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onLeaveOnlineRoom,
-                                enabled = !onlineBusy,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_leave_room_btn")
-                            ) {
-                                Text(tr(R.string.ffa_online_leave_btn), maxLines = 1)
-                            }
-                            if (isHost) {
-                                Button(
-                                    onClick = onStartOnlineMatch,
-                                    enabled = onlineRoom.members.size >= 2 && !onlineBusy,
-                                    modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp).testTag("ffa_start_online_btn")
-                                ) {
-                                    if (onlineBusy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Text(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Board Format selector for hosting
-                Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                FfaBoardFormatSelector(boardChoice = boardChoice, onSelectBoardChoice = onSelectBoardChoice)
-
-                // Host Real-Time Room Card
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr(R.string.ffa_online_host_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(tr(R.string.ffa_online_max_players_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (cnt in 2..4) {
-                                FilterChip(
-                                    selected = onlineMaxPlayers == cnt,
-                                    onClick = { onSelectOnlineMaxPlayers(cnt) },
-                                    label = { Text(tr(R.string.ffa_online_players_chip, cnt), maxLines = 1) },
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = onHostOnline,
-                            enabled = !onlineBusy,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("ffa_host_online_btn")
-                        ) {
-                            if (onlineBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text(tr(R.string.ffa_online_host_btn), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                // Join by Room Code Card
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr(R.string.ffa_online_join_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = joinCodeInput,
-                                onValueChange = onJoinCodeChange,
-                                label = { Text(tr(R.string.ffa_online_code_label)) },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("ffa_join_code_input")
-                            )
-                            Button(
-                                onClick = onJoinByCode,
-                                enabled = joinCodeInput.length == 6 && !onlineBusy,
-                                modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("ffa_join_code_btn")
-                            ) {
-                                Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                // Open Online Free-for-All Rooms
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr(R.string.ffa_online_open_rooms_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        if (openOnlineRooms.isEmpty()) {
-                            Text(
-                                text = tr(R.string.ffa_online_no_open_rooms),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            openOnlineRooms.forEach { room ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${room.hostName} · ${room.roomCode}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${room.rulesetName} · ${tr(R.string.ffa_online_players_joined, room.members.size, room.maxPlayers)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        FilledTonalButton(
-                                            onClick = { onJoinOpenRoom(room.id) },
-                                            enabled = !onlineBusy,
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                        ) {
-                                            Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            FfaOnlineSetupPanel(
+                boardChoice = boardChoice,
+                onSelectBoardChoice = onSelectBoardChoice,
+                authenticatedUid = authenticatedUid,
+                onlineRoom = onlineRoom,
+                openOnlineRooms = openOnlineRooms,
+                onlineStatus = onlineStatus,
+                onlineBusy = onlineBusy,
+                onlineMaxPlayers = onlineMaxPlayers,
+                onSelectOnlineMaxPlayers = onSelectOnlineMaxPlayers,
+                joinCodeInput = joinCodeInput,
+                onJoinCodeChange = onJoinCodeChange,
+                onRequestSignIn = onRequestSignIn,
+                onHostOnline = onHostOnline,
+                onJoinByCode = onJoinByCode,
+                onJoinOpenRoom = onJoinOpenRoom,
+                onStartOnlineMatch = onStartOnlineMatch,
+                onLeaveOnlineRoom = onLeaveOnlineRoom,
+                showBoardFormatSelector = true
+            )
             return@Column
         }
 
@@ -1294,61 +1045,371 @@ private fun FreeForAllSetupContent(
         Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         FfaBoardFormatSelector(boardChoice = boardChoice, onSelectBoardChoice = onSelectBoardChoice)
 
-        // Bots & AI Skill
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr(R.string.ffa_bots_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (cnt in 1..3) {
-                        FilterChip(
-                            selected = botCount == cnt,
-                            onClick = { onSelectBotCount(cnt) },
-                            label = { Text(tr(R.string.gb_bots_chip, cnt), maxLines = 1) },
-                            modifier = Modifier.weight(1f).testTag("ffa_bot_count_$cnt")
-                        )
-                    }
-                }
+        FfaBotsSetupPanel(
+            botCount = botCount,
+            onSelectBotCount = onSelectBotCount,
+            aiTier = aiTier,
+            onSelectAiTier = onSelectAiTier,
+            busy = busy,
+            startButtonTag = "ffa_start_btn",
+            onStart = onStart
+        )
+    }
+}
 
+@Composable
+internal fun FfaOnlineSetupPanel(
+    boardChoice: FfaBoardChoice,
+    onSelectBoardChoice: (FfaBoardChoice) -> Unit,
+    authenticatedUid: String,
+    onlineRoom: MultiplayerRoomDoc?,
+    openOnlineRooms: List<MultiplayerRoomDoc>,
+    onlineStatus: String?,
+    onlineBusy: Boolean,
+    onlineMaxPlayers: Int,
+    onSelectOnlineMaxPlayers: (Int) -> Unit,
+    joinCodeInput: String,
+    onJoinCodeChange: (String) -> Unit,
+    onRequestSignIn: () -> Unit,
+    onHostOnline: () -> Unit,
+    onJoinByCode: () -> Unit,
+    onJoinOpenRoom: (String) -> Unit,
+    onStartOnlineMatch: () -> Unit,
+    onLeaveOnlineRoom: () -> Unit,
+    showBoardFormatSelector: Boolean = true
+) {
+    val clipboard = LocalClipboardManager.current
+    var copiedCode by remember(onlineRoom?.roomCode) { mutableStateOf(false) }
+
+    if (onlineStatus != null) {
+        Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = onlineStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
+
+    if (authenticatedUid.isBlank()) {
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    tr(R.string.gb_ai_level_label, aiTier),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    text = tr(R.string.ffa_online_sign_in_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                Slider(
-                    value = aiTier.toFloat(),
-                    onValueChange = { onSelectAiTier(it.toInt().coerceIn(1, PlayerSeat.MAX_AI_LEVEL)) },
-                    valueRange = 1f..PlayerSeat.MAX_AI_LEVEL.toFloat(),
-                    steps = PlayerSeat.MAX_AI_LEVEL - 2
-                )
-                val shortSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 3, 2, botCount, applyJitter = false) / 100L) / 10.0
-                val longSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 7, 7, botCount, applyJitter = false) / 100L) / 10.0
                 Text(
-                    tr(R.string.ffa_ai_pacing_note, String.format("%.1f", shortSec), String.format("%.1f", longSec)),
+                    text = tr(R.string.ffa_online_sign_in_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Button(
+                    onClick = onRequestSignIn,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("ffa_online_signin_btn")
+                ) {
+                    Text(tr(R.string.ffa_online_sign_in_btn), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    } else if (onlineRoom != null) {
+        val isHost = onlineRoom.hostUid == authenticatedUid
+        ElevatedCard(
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier.fillMaxWidth().testTag("ffa_online_waiting_card")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr(R.string.ffa_online_waiting_title, onlineRoom.roomCode),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "${onlineRoom.rulesetName} · ${tr(R.string.ffa_online_players_joined, onlineRoom.members.size, onlineRoom.maxPlayers)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(onlineRoom.roomCode))
+                            copiedCode = true
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("ffa_copy_code_btn")
+                    ) {
+                        Text(if (copiedCode) tr(R.string.ffa_online_code_copied) else tr(R.string.ffa_online_copy_code_btn))
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    onlineRoom.members.forEach { member ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = member.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (member.uid == onlineRoom.hostUid) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = tr(R.string.ffa_online_host_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!isHost) {
+                    Text(
+                        text = tr(R.string.ffa_online_waiting_for_host),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onLeaveOnlineRoom,
+                        enabled = !onlineBusy,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_leave_room_btn")
+                    ) {
+                        Text(tr(R.string.ffa_online_leave_btn), maxLines = 1)
+                    }
+                    if (isHost) {
+                        Button(
+                            onClick = onStartOnlineMatch,
+                            enabled = onlineRoom.members.size >= 2 && !onlineBusy,
+                            modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp).testTag("ffa_start_online_btn")
+                        ) {
+                            if (onlineBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if (showBoardFormatSelector) {
+            Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            FfaBoardFormatSelector(boardChoice = boardChoice, onSelectBoardChoice = onSelectBoardChoice)
+        }
+
+        // Host Real-Time Room Card
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr(R.string.ffa_online_host_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(tr(R.string.ffa_online_max_players_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (cnt in 2..4) {
+                        FilterChip(
+                            selected = onlineMaxPlayers == cnt,
+                            onClick = { onSelectOnlineMaxPlayers(cnt) },
+                            label = { Text(tr(R.string.ffa_online_players_chip, cnt), maxLines = 1) },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        )
+                    }
+                }
+                Button(
+                    onClick = onHostOnline,
+                    enabled = !onlineBusy,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("ffa_host_online_btn")
+                ) {
+                    if (onlineBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(tr(R.string.ffa_online_host_btn), fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
-        Button(
-            onClick = onStart,
-            enabled = !busy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .testTag("ffa_start_btn")
-        ) {
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                Text(tr(R.string.ffa_start_btn), fontWeight = FontWeight.Bold)
+        // Join by Room Code Card
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr(R.string.ffa_online_join_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = joinCodeInput,
+                        onValueChange = onJoinCodeChange,
+                        label = { Text(tr(R.string.ffa_online_code_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("ffa_join_code_input")
+                    )
+                    Button(
+                        onClick = onJoinByCode,
+                        enabled = joinCodeInput.length == 6 && !onlineBusy,
+                        modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("ffa_join_code_btn")
+                    ) {
+                        Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Open Online Free-for-All Rooms
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(R.string.ffa_online_open_rooms_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (openOnlineRooms.isEmpty()) {
+                    Text(
+                        text = tr(R.string.ffa_online_no_open_rooms),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    openOnlineRooms.forEach { room ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${room.hostName} · ${room.roomCode}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${room.rulesetName} · ${tr(R.string.ffa_online_players_joined, room.members.size, room.maxPlayers)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { onJoinOpenRoom(room.id) },
+                                    enabled = !onlineBusy,
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun FfaBoardFormatSelector(
+internal fun FfaBotsSetupPanel(
+    botCount: Int,
+    onSelectBotCount: (Int) -> Unit,
+    aiTier: Int,
+    onSelectAiTier: (Int) -> Unit,
+    busy: Boolean,
+    startButtonTag: String = "ffa_start_btn",
+    onStart: () -> Unit
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr(R.string.ffa_bots_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (cnt in 1..3) {
+                    FilterChip(
+                        selected = botCount == cnt,
+                        onClick = { onSelectBotCount(cnt) },
+                        label = { Text(tr(R.string.gb_bots_chip, cnt), maxLines = 1) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_bot_count_$cnt")
+                    )
+                }
+            }
+
+            Text(
+                tr(R.string.gb_ai_level_label, aiTier),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = aiTier.toFloat(),
+                onValueChange = { onSelectAiTier(it.toInt().coerceIn(1, PlayerSeat.MAX_AI_LEVEL)) },
+                valueRange = 1f..PlayerSeat.MAX_AI_LEVEL.toFloat(),
+                steps = PlayerSeat.MAX_AI_LEVEL - 2
+            )
+            val shortSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 3, 2, botCount, applyJitter = false) / 100L) / 10.0
+            val longSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 7, 7, botCount, applyJitter = false) / 100L) / 10.0
+            Text(
+                tr(R.string.ffa_ai_pacing_note, String.format("%.1f", shortSec), String.format("%.1f", longSec)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    Button(
+        onClick = onStart,
+        enabled = !busy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .testTag(startButtonTag)
+    ) {
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(tr(R.string.ffa_start_btn), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+internal fun FfaBoardFormatSelector(
     boardChoice: FfaBoardChoice,
     onSelectBoardChoice: (FfaBoardChoice) -> Unit
 ) {

@@ -147,7 +147,11 @@ object DuplicateMatchEngine {
             tier = session.aiTier,
             activeSymbols = activeSymbols,
             budgetMs = 900L,
-            rng = rng
+            rng = rng,
+            context = AiPlayerEngine.AiTurnContext(
+                simultaneousDuplicate = true,
+                avoidPassOrSwapWhenPlayable = true
+            )
         )
         val aiAction = aiDecision.action
         val aiValid = (aiAction as? TurnAction.PlayWords)?.let { play ->

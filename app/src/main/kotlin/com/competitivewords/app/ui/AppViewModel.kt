@@ -80,7 +80,9 @@ import kotlin.random.Random
 
 enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, USB_DIRECT, INTERNET_WEBRTC, SMS_MMS_RCS, UHF_RADIO }
 
-enum class LobbyGameVariant { STANDARD, SHIFTY, ITEM_MODE, GROWING_BOARD }
+enum class LobbyGameVariant { STANDARD, SHIFTY, ITEM_MODE, GROWING_BOARD, FREE_FOR_ALL }
+
+enum class FfaBoardChoice { BLITZ_11, CLASSIC_15, GROWING }
 
 data class DraftPlacement(
     val coord: Coord,
@@ -185,6 +187,7 @@ data class AppUiState(
     val ffaOnlineBusy: Boolean = false,
     val ffaSameRoom: FfaSameRoomState = FfaSameRoomState(),
     val lobbyGameVariant: LobbyGameVariant = LobbyGameVariant.STANDARD,
+    val lobbyFfaBoardChoice: FfaBoardChoice = FfaBoardChoice.BLITZ_11,
     val lobbyGrowingBoardMode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode =
         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
     val lobbyItemModeEnabled: Boolean = false,
@@ -929,7 +932,7 @@ class AppViewModel(
                 } else {
                     currentRuleset
                 }
-                LobbyGameVariant.ITEM_MODE, LobbyGameVariant.GROWING_BOARD -> currentRuleset
+                LobbyGameVariant.ITEM_MODE, LobbyGameVariant.GROWING_BOARD, LobbyGameVariant.FREE_FOR_ALL -> currentRuleset
             }
             _uiState.value = _uiState.value.copy(
                 activeRuleset = nextRuleset,
@@ -938,6 +941,10 @@ class AppViewModel(
             )
             bumpWebStateVersion()
         }
+    }
+
+    fun setLobbyFfaBoardChoice(choice: FfaBoardChoice) {
+        _uiState.value = _uiState.value.copy(lobbyFfaBoardChoice = choice)
     }
 
     fun setLobbyItemModeEnabled(enabled: Boolean) {
@@ -1241,7 +1248,7 @@ class AppViewModel(
                     s.lobbyGrowingBoardMode,
                     hardModeDecay = false
                 )
-                LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD -> s.activeRuleset.name
+                LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD, LobbyGameVariant.FREE_FOR_ALL -> s.activeRuleset.name
             }
             val bw = if (s.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD) {
                 com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
@@ -1876,7 +1883,7 @@ class AppViewModel(
                     com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
                 }
             )
-            LobbyGameVariant.STANDARD -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
+            LobbyGameVariant.STANDARD, LobbyGameVariant.FREE_FOR_ALL -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
         }
         _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
@@ -4110,7 +4117,12 @@ class AppViewModel(
             chosenLoopStarts = loopChoices,
             blankExchanges = blankExchanges
         )
-        return MatchEngine.previewPlay(match, match.activeSeatIndex, action, lex)
+        val previewState = if (match.ruleset.mysteryBonusSquares) {
+            match.copy(board = AiPlayerEngine.maskUnrevealedMysteryBonuses(match.board))
+        } else {
+            match
+        }
+        return MatchEngine.previewPlay(previewState, match.activeSeatIndex, action, lex)
     }
 
     fun submitDraftPlay(chosenLoopStarts: Map<String, Int> = emptyMap()) {
@@ -4665,7 +4677,7 @@ class AppViewModel(
             val activeSymbols = LanguageRegistry.resolveTileDistribution(match.ruleset).nonBlankSymbols
             val action = withContext(Dispatchers.Default) {
                 AiPlayerEngine.chooseTurn(
-                    state = match,
+                    state = AiPlayerEngine.sanitizeStateForSeat(match, activeSeat.seatIndex),
                     seatIndex = activeSeat.seatIndex,
                     lexicon = lex,
                     tier = activeSeat.aiTier ?: 5,

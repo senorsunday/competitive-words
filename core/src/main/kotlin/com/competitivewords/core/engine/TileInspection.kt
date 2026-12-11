@@ -1,5 +1,6 @@
 package com.competitivewords.core.engine
 
+import com.competitivewords.core.tiles.LanguageRegistry
 import com.competitivewords.core.model.*
 
 /**
@@ -13,7 +14,8 @@ data class LetterScorePart(
     val effectivePoints: Int,
     val isBlank: Boolean,
     val isNewlyPlaced: Boolean,
-    val wordMultiplierOnSquare: Int
+    val wordMultiplierOnSquare: Int,
+    val tileId: Int? = null
 )
 
 /**
@@ -80,12 +82,14 @@ data class PlayedTileInspection(
     val placedOnTurn: Int,
     val placedBySeatIndex: Int?,
     val placedByName: String,
-    val words: List<WordScoreBreakdown>
+    val words: List<WordScoreBreakdown>,
+    val tileId: Int? = null
 )
 
 /**
  * Deterministic score breakdown reconstructor for played tiles.
- * Works on both live [MatchState] instances and archived board + turn history snapshots.
+ * Works on both live [MatchState] instances and archived board + turn history snapshots,
+ * including boards whose tiles shifted, rotated, were zapped, or were overwritten after play.
  */
 object TileInspector {
 
@@ -97,7 +101,8 @@ object TileInspector {
             playerNamesBySeat = namesBySeat,
             rackSize = state.ruleset.rackSize,
             fullRackBonus = state.ruleset.fullRackBonus,
-            coord = coord
+            coord = coord,
+            tileDistribution = LanguageRegistry.resolveTileDistribution(state.ruleset)
         )
     }
 
@@ -133,7 +138,8 @@ object TileInspector {
                 formedWord = fw,
                 newlyPlacedCoords = newlyPlacedCoords,
                 turnFullRackBonus = preview.fullRackBonusAwarded,
-                turnTotalScore = preview.totalScore
+                turnTotalScore = preview.totalScore,
+                tileDistribution = LanguageRegistry.resolveTileDistribution(state.ruleset)
             )
         }
     }
@@ -144,11 +150,24 @@ object TileInspector {
         playerNamesBySeat: Map<Int, String>,
         rackSize: Int,
         fullRackBonus: Int,
-        coord: Coord
+        coord: Coord,
+        tileDistribution: TileDistribution? = null
     ): PlayedTileInspection? {
         val placed = board.tileAt(coord) ?: return null
+        val tappedTileId = placed.tile.id
+        val tappedSymbol = placed.tile.effectiveSymbol
 
-        val placingRecord = turnHistory.firstOrNull { rec ->
+        // Prefer exact tileId match so shifted / rotated tiles still map to their true placement turn & square.
+        val placingRecordById = turnHistory.firstOrNull { rec ->
+            rec.turnNumber == placed.placedOnTurn &&
+                rec.action is TurnAction.PlayWords &&
+                rec.action.placements.any { it.tileId == tappedTileId }
+        } ?: turnHistory.firstOrNull { rec ->
+            rec.action is TurnAction.PlayWords &&
+                rec.action.placements.any { it.tileId == tappedTileId }
+        }
+
+        val placingRecord = placingRecordById ?: turnHistory.firstOrNull { rec ->
             rec.turnNumber == placed.placedOnTurn &&
                 rec.action is TurnAction.PlayWords &&
                 rec.action.placements.any { it.coord == coord }
@@ -157,19 +176,37 @@ object TileInspector {
                 rec.action.placements.any { it.coord == coord }
         }
 
+        val originCoord = (placingRecordById?.action as? TurnAction.PlayWords)
+            ?.placements
+            ?.firstOrNull { it.tileId == tappedTileId }
+            ?.coord
+
         val placedBySeat = placingRecord?.seatIndex
         val placedByName = placedBySeat?.let { playerNamesBySeat[it] ?: "Seat ${it + 1}" } ?: "Unknown player"
 
+        val tileHasShifted = originCoord != null && originCoord != coord
         val matchingBreakdowns = mutableListOf<WordScoreBreakdown>()
 
         for (rec in turnHistory) {
             val playAction = rec.action as? TurnAction.PlayWords ?: continue
+            // A tile placed on turn T cannot belong to a word played strictly before turn T.
+            if (placed.placedOnTurn > 0 && rec.turnNumber < placed.placedOnTurn) continue
             val newlyPlacedCoords = playAction.placements.map { it.coord }.toSet()
             val turnFullRack = if (playAction.placements.size == rackSize) fullRackBonus else 0
             val actorName = playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
 
             for (fw in rec.formedWords) {
-                if (coord !in fw.coords) continue
+                val matched = wordContainsTappedTile(
+                    fw = fw,
+                    rec = rec,
+                    playAction = playAction,
+                    tappedCoord = coord,
+                    originCoord = originCoord,
+                    tileHasShifted = tileHasShifted,
+                    tappedTileId = tappedTileId,
+                    tappedSymbol = tappedSymbol
+                )
+                if (!matched) continue
                 val breakdown = buildWordBreakdown(
                     board = board,
                     turnNumber = rec.turnNumber,
@@ -178,7 +215,10 @@ object TileInspector {
                     formedWord = fw,
                     newlyPlacedCoords = newlyPlacedCoords,
                     turnFullRackBonus = turnFullRack,
-                    turnTotalScore = rec.scoreDelta
+                    turnTotalScore = rec.scoreDelta,
+                    turnHistory = turnHistory,
+                    playAction = playAction,
+                    tileDistribution = tileDistribution
                 )
                 matchingBreakdowns.add(breakdown)
             }
@@ -192,8 +232,57 @@ object TileInspector {
             placedOnTurn = placed.placedOnTurn,
             placedBySeatIndex = placedBySeat,
             placedByName = placedByName,
-            words = matchingBreakdowns.sortedBy { it.turnNumber }
+            words = matchingBreakdowns.sortedBy { it.turnNumber },
+            tileId = tappedTileId
         )
+    }
+
+    private fun wordContainsTappedTile(
+        fw: FormedWord,
+        rec: TurnRecord,
+        playAction: TurnAction.PlayWords,
+        tappedCoord: Coord,
+        originCoord: Coord?,
+        tileHasShifted: Boolean,
+        tappedTileId: Int,
+        tappedSymbol: String
+    ): Boolean {
+        // 1. Exact immutable tile snapshot match (immune to arbitrary shifts, rotations, zaps, overwrites)
+        if (fw.tileSnapshots.isNotEmpty() && fw.tileSnapshots.any { it.tileId >= 0 }) {
+            return fw.tileSnapshots.any { it.tileId == tappedTileId }
+        }
+        // 2. Fallback for legacy / un-snapshotted FormedWords:
+        fun coordMatchesSymbol(c: Coord): Boolean {
+            val idx = fw.coords.indexOf(c)
+            if (idx < 0) return false
+            if (fw.word.length == fw.coords.size && tappedSymbol.length == 1) {
+                return fw.word[idx].toString().equals(tappedSymbol, ignoreCase = true)
+            }
+            return true
+        }
+        // Did this turn directly place our tile (by tileId) inside fw.coords?
+        val placedHereCoord = playAction.placements.firstOrNull { it.tileId == tappedTileId }?.coord
+        if (placedHereCoord != null && placedHereCoord in fw.coords) return true
+
+        if (tileHasShifted && originCoord != null) {
+            // Before shifting away from originCoord, this tile participated at originCoord.
+            if (originCoord in fw.coords && coordMatchesSymbol(originCoord)) {
+                val otherPlacedAtOrigin = playAction.placements.firstOrNull { it.coord == originCoord }
+                if (otherPlacedAtOrigin == null || otherPlacedAtOrigin.tileId == tappedTileId) {
+                    return true
+                }
+            }
+            // After shifting onto tappedCoord, this tile may participate in later words at tappedCoord.
+            if (tappedCoord in fw.coords && coordMatchesSymbol(tappedCoord)) {
+                val otherPlacedAtTapped = playAction.placements.firstOrNull { it.coord == tappedCoord }
+                if (otherPlacedAtTapped == null) {
+                    // Only count if no different tile was originally placed at tappedCoord on or before rec.turnNumber
+                    return rec.turnNumber > 0
+                }
+            }
+            return false
+        }
+        return tappedCoord in fw.coords
     }
 
     fun buildWordBreakdown(
@@ -204,18 +293,68 @@ object TileInspector {
         formedWord: FormedWord,
         newlyPlacedCoords: Set<Coord>,
         turnFullRackBonus: Int,
-        turnTotalScore: Int
+        turnTotalScore: Int,
+        turnHistory: List<TurnRecord> = emptyList(),
+        playAction: TurnAction.PlayWords? = null,
+        tileDistribution: TileDistribution? = null
     ): WordScoreBreakdown {
         val parts = mutableListOf<LetterScorePart>()
         var letterSum = 0
         var wordMultiplier = 1
         val wordMultipliersApplied = mutableListOf<Int>()
 
-        for (c in formedWord.coords) {
-            val placedTile = board.tileAt(c)?.tile
-            val symbol = placedTile?.effectiveSymbol ?: "?"
-            val basePts = placedTile?.points ?: 0
-            val isBlank = placedTile?.isBlank ?: false
+        val hasSnapshots = formedWord.tileSnapshots.size == formedWord.coords.size &&
+            formedWord.tileSnapshots.isNotEmpty()
+        val tilesById: Map<Int, Tile> = if (hasSnapshots) {
+            emptyMap()
+        } else {
+            board.placedTiles.values.associate { it.tile.id to it.tile }
+        }
+        val pointsBySymbol: Map<String, Int> = if (hasSnapshots) {
+            emptyMap()
+        } else {
+            buildMap {
+                tileDistribution?.specs?.filter { !it.isBlank }?.forEach { put(it.symbol.uppercase(), it.points) }
+                board.placedTiles.values.forEach { pt ->
+                    if (!pt.tile.isBlank && pt.tile.symbol.isNotEmpty()) {
+                        putIfAbsent(pt.tile.symbol.uppercase(), pt.tile.points)
+                    }
+                }
+            }
+        }
+        val canIndexWordChars = formedWord.word.length == formedWord.coords.size
+
+        for (idx in formedWord.coords.indices) {
+            val c = formedWord.coords[idx]
+            val symbol: String
+            val basePts: Int
+            val isBlank: Boolean
+            val resolvedTileId: Int?
+
+            if (hasSnapshots && formedWord.tileSnapshots[idx].coord == c) {
+                val snap = formedWord.tileSnapshots[idx]
+                symbol = snap.symbol.ifEmpty { "?" }
+                basePts = snap.points
+                isBlank = snap.isBlank
+                resolvedTileId = snap.tileId
+            } else {
+                val expectedChar = if (canIndexWordChars) formedWord.word[idx].toString() else null
+                val resolved = resolveLegacyTileForCoord(
+                    board = board,
+                    coord = c,
+                    turnNumber = turnNumber,
+                    expectedSymbol = expectedChar,
+                    tilesById = tilesById,
+                    playAction = playAction,
+                    turnHistory = turnHistory,
+                    pointsBySymbol = pointsBySymbol
+                )
+                symbol = resolved.symbol
+                basePts = resolved.points
+                isBlank = resolved.isBlank
+                resolvedTileId = resolved.tileId
+            }
+
             val isNew = c in newlyPlacedCoords
             val bonus = if (isNew) board.bonusAt(c) else BonusSquareType.NONE
             val letterMult = bonus.letterMultiplier
@@ -237,7 +376,8 @@ object TileInspector {
                     effectivePoints = effectivePts,
                     isBlank = isBlank,
                     isNewlyPlaced = isNew,
-                    wordMultiplierOnSquare = wordMult
+                    wordMultiplierOnSquare = wordMult,
+                    tileId = resolvedTileId
                 )
             )
         }
@@ -260,6 +400,113 @@ object TileInspector {
             reverseWord = formedWord.reverseWord,
             rawWord = formedWord.word,
             isReversed = formedWord.isReversed
+        )
+    }
+
+    private data class ResolvedLetter(
+        val symbol: String,
+        val points: Int,
+        val isBlank: Boolean,
+        val tileId: Int?
+    )
+
+    private fun resolveLegacyTileForCoord(
+        board: Board,
+        coord: Coord,
+        turnNumber: Int,
+        expectedSymbol: String?,
+        tilesById: Map<Int, Tile>,
+        playAction: TurnAction.PlayWords?,
+        turnHistory: List<TurnRecord>,
+        pointsBySymbol: Map<String, Int>
+    ): ResolvedLetter {
+        // 1. If this square was newly placed on turnNumber, recover the exact tile by tileId even if it shifted later.
+        val directPlacement = playAction?.placements?.firstOrNull { it.coord == coord }
+        if (directPlacement != null) {
+            val movedTile = tilesById[directPlacement.tileId]
+            if (movedTile != null &&
+                (expectedSymbol == null || movedTile.effectiveSymbol.equals(expectedSymbol, ignoreCase = true))
+            ) {
+                return ResolvedLetter(
+                    symbol = movedTile.effectiveSymbol.ifEmpty { expectedSymbol ?: "?" },
+                    points = movedTile.points,
+                    isBlank = movedTile.isBlank,
+                    tileId = movedTile.id
+                )
+            }
+            if (!directPlacement.assignedBlankSymbol.isNullOrEmpty()) {
+                return ResolvedLetter(
+                    symbol = directPlacement.assignedBlankSymbol,
+                    points = 0,
+                    isBlank = true,
+                    tileId = directPlacement.tileId
+                )
+            }
+        }
+
+        // 2. Check current tile at coord ONLY if it was placed on or before turnNumber AND matches expectedSymbol.
+        val currentPlaced = board.tileAt(coord)
+        if (currentPlaced != null &&
+            (currentPlaced.placedOnTurn <= 0 || currentPlaced.placedOnTurn <= turnNumber) &&
+            (expectedSymbol == null || currentPlaced.tile.effectiveSymbol.equals(expectedSymbol, ignoreCase = true))
+        ) {
+            return ResolvedLetter(
+                symbol = currentPlaced.tile.effectiveSymbol.ifEmpty { expectedSymbol ?: "?" },
+                points = currentPlaced.tile.points,
+                isBlank = currentPlaced.tile.isBlank,
+                tileId = currentPlaced.tile.id
+            )
+        }
+
+        // 3. Look back through earlier turn placements at coord (recovers pre-existing hook tiles that shifted away!).
+        val priorPlacement = turnHistory
+            .asReversed()
+            .firstOrNull { rec ->
+                rec.turnNumber <= turnNumber &&
+                    rec.action is TurnAction.PlayWords &&
+                    rec.action.placements.any { it.coord == coord }
+            }
+            ?.let { (it.action as TurnAction.PlayWords).placements.firstOrNull { p -> p.coord == coord } }
+        if (priorPlacement != null) {
+            val movedTile = tilesById[priorPlacement.tileId]
+            if (movedTile != null &&
+                (expectedSymbol == null || movedTile.effectiveSymbol.equals(expectedSymbol, ignoreCase = true))
+            ) {
+                return ResolvedLetter(
+                    symbol = movedTile.effectiveSymbol.ifEmpty { expectedSymbol ?: "?" },
+                    points = movedTile.points,
+                    isBlank = movedTile.isBlank,
+                    tileId = movedTile.id
+                )
+            }
+            if (!priorPlacement.assignedBlankSymbol.isNullOrEmpty() &&
+                (expectedSymbol == null || priorPlacement.assignedBlankSymbol.equals(expectedSymbol, ignoreCase = true))
+            ) {
+                return ResolvedLetter(
+                    symbol = priorPlacement.assignedBlankSymbol,
+                    points = 0,
+                    isBlank = true,
+                    tileId = priorPlacement.tileId
+                )
+            }
+        }
+
+        // 4. Final fallback: never show "?" when the word string itself tells us the exact letter!
+        if (!expectedSymbol.isNullOrEmpty()) {
+            val fallbackPts = pointsBySymbol[expectedSymbol.uppercase()] ?: 0
+            return ResolvedLetter(
+                symbol = expectedSymbol,
+                points = fallbackPts,
+                isBlank = false,
+                tileId = null
+            )
+        }
+        val fallbackTile = currentPlaced?.tile
+        return ResolvedLetter(
+            symbol = fallbackTile?.effectiveSymbol?.ifEmpty { "?" } ?: "?",
+            points = fallbackTile?.points ?: 0,
+            isBlank = fallbackTile?.isBlank ?: false,
+            tileId = fallbackTile?.id
         )
     }
 }

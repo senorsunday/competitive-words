@@ -504,6 +504,14 @@ enum class BidirectionalWordBonus(val multiplier: Int) {
     PALINDROME_TRIPLE(3)
 }
 
+data class FormedWordTile(
+    val coord: Coord,
+    val tileId: Int,
+    val symbol: String,
+    val points: Int,
+    val isBlank: Boolean = false
+)
+
 data class FormedWord(
     val word: String,
     val axis: Axis,
@@ -512,7 +520,8 @@ data class FormedWord(
     val isClosedLoop: Boolean = false,
     val isReversed: Boolean = false,
     val bidirectionalBonus: BidirectionalWordBonus = BidirectionalWordBonus.NONE,
-    val reverseWord: String? = null
+    val reverseWord: String? = null,
+    val tileSnapshots: List<FormedWordTile> = emptyList()
 ) {
     val directionArrow: String
         get() = when {

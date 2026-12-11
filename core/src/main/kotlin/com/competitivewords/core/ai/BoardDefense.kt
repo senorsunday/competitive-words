@@ -1,6 +1,7 @@
 package com.competitivewords.core.ai
 
 import com.competitivewords.core.board.BoardGeometry
+import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Board
@@ -8,6 +9,7 @@ import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.FormedWord
 import com.competitivewords.core.model.PlacedTile
+import com.competitivewords.core.model.ScheduledBoardShift
 
 /**
  * Public-board analysis used by stronger AI levels to judge what a move gives away.
@@ -21,6 +23,9 @@ internal object BoardDefense {
      * Returns a defense score for a move: negative when it opens bonus squares, sets up easy
      * hooks onto Triple/Double Word squares or puts vowels beside letter bonuses; positive when
      * it closes/claims previously reachable hot spots.
+     *
+     * When [imminentShift] is non-null (a telegraphed Shifty Mode shift fires immediately after
+     * this turn), defense is evaluated on the post-shift board the opponent will actually face.
      */
     fun evaluate(
         before: Board,
@@ -28,25 +33,42 @@ internal object BoardDefense {
         formedWords: List<FormedWord>,
         lexicon: CompositeLexicon,
         hookSymbols: List<String>,
-        hookFactor: Double
+        hookFactor: Double,
+        imminentShift: ScheduledBoardShift? = null,
+        shiftTurnNumber: Int = 0
     ): Double {
         if (placed.isEmpty()) return 0.0
-        val after = before.withPlacements(placed)
+        val rawAfter = before.withPlacements(placed)
+        val evalBefore: Board
+        val after: Board
+        val evalPlaced: List<PlacedTile>
+        if (imminentShift != null) {
+            evalBefore = ShiftyBoardEngine.applyShift(before, imminentShift, shiftTurnNumber).first
+            after = ShiftyBoardEngine.applyShift(rawAfter, imminentShift, shiftTurnNumber).first
+            evalPlaced = placed.map { pt ->
+                val dst = ShiftyBoardEngine.previewDestination(rawAfter, pt.coord, imminentShift) ?: pt.coord
+                if (dst == pt.coord) pt else pt.copy(coord = dst)
+            }
+        } else {
+            evalBefore = before
+            after = rawAfter
+            evalPlaced = placed
+        }
         var value = 0.0
 
         // 1) Hot-spot openness: how much more (or less) reachable are nearby bonus squares now?
         val touched = HashSet<Coord>()
-        for (p in placed) {
-            if (before.bonusAt(p.coord) != BonusSquareType.NONE) touched.add(p.coord)
+        for (p in evalPlaced) {
+            if (evalBefore.bonusAt(p.coord) != BonusSquareType.NONE) touched.add(p.coord)
             collectNearbyPremiumSquares(after, p.coord, touched)
         }
-        val isOpeningTurn = before.isEmpty()
+        val isOpeningTurn = evalBefore.isEmpty()
         var opennessDelta = 0.0
         for (sq in touched) {
             val type = after.bonusAt(sq)
             val weight = premiumWeight(type)
             if (weight == 0.0) continue
-            val wBefore = if (before.tileAt(sq) != null) 0.0 else reachWeight(type, reach(before, sq))
+            val wBefore = if (evalBefore.tileAt(sq) != null) 0.0 else reachWeight(type, reach(evalBefore, sq))
             val wAfter = if (after.tileAt(sq) != null) 0.0 else reachWeight(type, reach(after, sq))
             // On Turn 1, ignore normal center-distance 2L/3L openings; only care about 3W/2W exposure
             if (isOpeningTurn && type != BonusSquareType.TRIPLE_WORD && type != BonusSquareType.DOUBLE_WORD) continue
@@ -55,7 +77,7 @@ internal object BoardDefense {
         value -= opennessDelta
 
         // 2) Vowels beside empty letter-bonus squares invite two-way high-value plays (like XI or ZA)
-        for (p in placed) {
+        for (p in evalPlaced) {
             if (p.tile.isBlank || !RackLeaveEvaluator.isVowel(p.tile.effectiveSymbol)) continue
             for (n in BoardGeometry.orthogonalNeighbors(after, p.coord)) {
                 if (after.tileAt(n) != null) continue
@@ -71,20 +93,31 @@ internal object BoardDefense {
         // 3) Easy front/back hooks (plurals, -ED, RE-…) that reach a Triple or Double Word square
         val mainWord = formedWords.maxByOrNull { it.coords.size }
         if (mainWord != null && !mainWord.isClosedLoop && mainWord.coords.size >= 2) {
-            val first = mainWord.coords.first()
-            val last = mainWord.coords.last()
-            val beforeStart = after.topology.step(first, mainWord.axis, -1, after.width, after.height)
-            val afterEnd = after.topology.step(last, mainWord.axis, 1, after.width, after.height)
-            if (afterEnd != null && after.tileAt(afterEnd) == null) {
-                val penalty = hookPenalty(after.bonusAt(afterEnd))
-                if (penalty > 0.0 && hookSymbols.any { lexicon.isValidWord(mainWord.word + it) }) {
-                    value -= penalty * hookFactor
-                }
+            val shiftedCoords = if (imminentShift != null) {
+                mainWord.coords.map { c -> ShiftyBoardEngine.previewDestination(rawAfter, c, imminentShift) ?: c }
+            } else {
+                mainWord.coords
             }
-            if (beforeStart != null && after.tileAt(beforeStart) == null) {
-                val penalty = hookPenalty(after.bonusAt(beforeStart))
-                if (penalty > 0.0 && hookSymbols.any { lexicon.isValidWord(it + mainWord.word) }) {
-                    value -= penalty * hookFactor
+            // Only evaluate linear hook geometry if the word stayed intact after any shift
+            val intact = imminentShift == null || shiftedCoords.zipWithNext().all { (a, b) ->
+                after.topology.step(a, mainWord.axis, 1, after.width, after.height) == b
+            }
+            if (intact) {
+                val first = shiftedCoords.first()
+                val last = shiftedCoords.last()
+                val beforeStart = after.topology.step(first, mainWord.axis, -1, after.width, after.height)
+                val afterEnd = after.topology.step(last, mainWord.axis, 1, after.width, after.height)
+                if (afterEnd != null && after.tileAt(afterEnd) == null) {
+                    val penalty = hookPenalty(after.bonusAt(afterEnd))
+                    if (penalty > 0.0 && hookSymbols.any { lexicon.isValidWord(mainWord.word + it) }) {
+                        value -= penalty * hookFactor
+                    }
+                }
+                if (beforeStart != null && after.tileAt(beforeStart) == null) {
+                    val penalty = hookPenalty(after.bonusAt(beforeStart))
+                    if (penalty > 0.0 && hookSymbols.any { lexicon.isValidWord(it + mainWord.word) }) {
+                        value -= penalty * hookFactor
+                    }
                 }
             }
         }

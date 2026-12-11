@@ -729,7 +729,8 @@ object FreeForAllEngine {
             activeSymbols = symbols,
             budgetMs = budgetMs,
             rng = rng,
-            style = style
+            style = style,
+            context = AiPlayerEngine.AiTurnContext(dynamicBag = session.growingBoard)
         )
         return when (val action = decision.action) {
             is TurnAction.PlayWords -> {

@@ -948,6 +948,17 @@ class LocalStorageRepository(
                                     put(JSONObject().apply { put("x", c.x); put("y", c.y) })
                                 }
                             })
+                            if (fw.tileSnapshots.isNotEmpty()) {
+                                put("tiles", JSONArray().apply {
+                                    for (ts in fw.tileSnapshots) {
+                                        put(JSONObject().apply {
+                                            put("x", ts.coord.x); put("y", ts.coord.y)
+                                            put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
+                                            if (ts.isBlank) put("b", true)
+                                        })
+                                    }
+                                })
+                            }
                         })
                     }
                 })
@@ -983,6 +994,22 @@ class LocalStorageRepository(
                                 add(Coord(co.getInt("x"), co.getInt("y")))
                             }
                         }
+                        val tileSnaps = buildList {
+                            wo.optJSONArray("tiles")?.let { ta ->
+                                for (k in 0 until ta.length()) {
+                                    val to = ta.getJSONObject(k)
+                                    add(
+                                        FormedWordTile(
+                                            coord = Coord(to.getInt("x"), to.getInt("y")),
+                                            tileId = to.optInt("id", -1),
+                                            symbol = to.optString("s", ""),
+                                            points = to.optInt("p", 0),
+                                            isBlank = to.optBoolean("b", false)
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         add(
                             FormedWord(
                                 word = wo.getString("w"),
@@ -994,7 +1021,8 @@ class LocalStorageRepository(
                                 bidirectionalBonus = runCatching {
                                     BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
                                 }.getOrDefault(BidirectionalWordBonus.NONE),
-                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
+                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() },
+                                tileSnapshots = tileSnaps
                             )
                         )
                     }
@@ -2653,6 +2681,17 @@ class LocalStorageRepository(
                                     put("coords", JSONArray().apply {
                                         for (c in fw.coords) put(JSONObject().apply { put("x", c.x); put("y", c.y) })
                                     })
+                                    if (fw.tileSnapshots.isNotEmpty()) {
+                                        put("tiles", JSONArray().apply {
+                                            for (ts in fw.tileSnapshots) {
+                                                put(JSONObject().apply {
+                                                    put("x", ts.coord.x); put("y", ts.coord.y)
+                                                    put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
+                                                    if (ts.isBlank) put("b", true)
+                                                })
+                                            }
+                                        })
+                                    }
                                 })
                             }
                         })
@@ -2705,6 +2744,22 @@ class LocalStorageRepository(
                                 add(Coord(co.getInt("x"), co.getInt("y")))
                             }
                         }
+                        val tileSnaps = buildList {
+                            wo.optJSONArray("tiles")?.let { ta ->
+                                for (k in 0 until ta.length()) {
+                                    val to = ta.getJSONObject(k)
+                                    add(
+                                        FormedWordTile(
+                                            coord = Coord(to.getInt("x"), to.getInt("y")),
+                                            tileId = to.optInt("id", -1),
+                                            symbol = to.optString("s", ""),
+                                            points = to.optInt("p", 0),
+                                            isBlank = to.optBoolean("b", false)
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         add(
                             FormedWord(
                                 word = wo.getString("w"),
@@ -2716,7 +2771,8 @@ class LocalStorageRepository(
                                 bidirectionalBonus = runCatching {
                                     BidirectionalWordBonus.valueOf(wo.optString("bb", BidirectionalWordBonus.NONE.name))
                                 }.getOrDefault(BidirectionalWordBonus.NONE),
-                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() }
+                                reverseWord = wo.optString("rw").takeIf { it.isNotEmpty() },
+                                tileSnapshots = tileSnaps
                             )
                         )
                     }

@@ -652,6 +652,7 @@ private fun AppContent(
                         onMatchStarted = { nav.navigate("match") },
                         onItemModeMatchStarted = { nav.navigate("item_mode") },
                         onGrowingBoardMatchStarted = { nav.navigate("growing_board") },
+                        onFreeForAllMatchStarted = { nav.navigate("free_for_all") },
                         onRequestSignIn = onRequestSignIn
                     )
                 }
