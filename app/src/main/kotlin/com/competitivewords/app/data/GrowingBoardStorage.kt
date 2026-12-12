@@ -394,6 +394,18 @@ class GrowingBoardStorage(rootDir: File) {
                         put("coords", JSONArray().apply {
                             fw.coords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
                         })
+                        if (fw.tileSnapshots.isNotEmpty()) {
+                            put("tiles", JSONArray().apply {
+                                fw.tileSnapshots.forEach { ts ->
+                                    put(JSONObject().apply {
+                                        put("x", ts.coord.x); put("y", ts.coord.y)
+                                        put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
+                                        if (ts.isBlank) put("b", true)
+                                        ts.bonusApplied?.let { put("bn", it.name) }
+                                    })
+                                }
+                            })
+                        }
                         if (fw.isReversed) put("rev", true)
                     })
                 }
@@ -429,13 +441,32 @@ class GrowingBoardStorage(rootDir: File) {
                     val pair = ca.getJSONArray(j)
                     Coord(pair.getInt(0), pair.getInt(1))
                 }
+                val tileSnaps = buildList {
+                    wo.optJSONArray("tiles")?.let { ta ->
+                        for (j in 0 until ta.length()) {
+                            val to = ta.getJSONObject(j)
+                            add(
+                                FormedWordTile(
+                                    coord = Coord(to.getInt("x"), to.getInt("y")),
+                                    tileId = to.optInt("id", -1),
+                                    symbol = to.optString("s", ""),
+                                    points = to.optInt("p", 0),
+                                    isBlank = to.optBoolean("b", false),
+                                    bonusApplied = to.optString("bn", "").takeIf { it.isNotEmpty() }
+                                        ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
+                                )
+                            )
+                        }
+                    }
+                }
                 val axis = if (coords.size >= 2 && coords[0].x == coords[1].x) Axis.VERTICAL else Axis.HORIZONTAL
                 FormedWord(
                     word = wo.getString("word"),
                     coords = coords,
                     axis = axis,
                     score = wo.getInt("score"),
-                    isReversed = wo.optBoolean("rev", false)
+                    isReversed = wo.optBoolean("rev", false),
+                    tileSnapshots = tileSnaps
                 )
             }
             return TurnRecord(

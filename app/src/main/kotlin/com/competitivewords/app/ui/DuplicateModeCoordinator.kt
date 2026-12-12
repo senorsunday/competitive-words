@@ -50,6 +50,30 @@ class DuplicateModeCoordinator(
         return StartResult(session = session, lexiconToWarm = lex)
     }
 
+    fun startSessionFromBoard(
+        ruleset: Ruleset,
+        initialBoard: com.competitivewords.core.model.Board,
+        aiTier: Int,
+        initialTurnHistory: List<com.competitivewords.core.model.TurnRecord> = emptyList(),
+        startingRoundNumber: Int = 1
+    ): StartResult? {
+        val lex = lexiconRepo.buildCompositeLexicon(
+            lexiconIds = ruleset.lexiconRefs.map { it.id },
+            splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
+            overrides = ruleset.wordOverrides
+        )
+        val session = DuplicateMatchEngine.startSessionFromBoard(
+            sessionId = "dup-branch-${UUID.randomUUID().toString().take(8)}",
+            ruleset = ruleset,
+            initialBoard = initialBoard,
+            aiTier = aiTier,
+            initialTurnHistory = initialTurnHistory,
+            startingRoundNumber = startingRoundNumber
+        ) ?: return null
+        lexicon = lex
+        return StartResult(session = session, lexiconToWarm = lex)
+    }
+
     fun placeDraft(
         session: DuplicateMatchEngine.DuplicateSession,
         currentDrafts: List<DraftPlacement>,
@@ -58,7 +82,7 @@ class DuplicateModeCoordinator(
         assignedBlankSymbol: String?
     ): Pair<List<DraftPlacement>, MatchEngine.MovePreviewResult?>? {
         val lex = lexicon ?: return null
-        if (session.board.tileAt(coord) != null) return null
+        if (session.board.tileAt(coord) != null || session.board.isBlocked(coord)) return null
         val nextDrafts = currentDrafts
             .filterNot { it.coord == coord || it.tile.id == tile.id } +
             DraftPlacement(coord, tile, assignedBlankSymbol)
@@ -105,7 +129,7 @@ class DuplicateModeCoordinator(
         val (nextSession, outcome) = withContext(Dispatchers.Default) {
             DuplicateMatchEngine.resolveRound(session, action, lex)
         }
-        val stats = if (nextSession.isFinished && !session.isFinished) {
+        val stats = if (nextSession.isFinished && !session.isFinished && !nextSession.isSandboxBranch) {
             storage.recordDuplicateFinished(nextSession)
         } else {
             null

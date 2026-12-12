@@ -112,7 +112,8 @@ internal class ItemModeCoordinator(
             seatIndex = seatIndex,
             placements = placements,
             lexicon = lex,
-            blankExchanges = blankExchanges
+            blankExchanges = blankExchanges,
+            maskMysteryBonuses = true
         )
     }
 

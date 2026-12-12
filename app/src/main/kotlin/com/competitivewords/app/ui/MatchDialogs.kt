@@ -273,6 +273,7 @@ internal fun DraftScoreBreakdownDialog(
     fullRackBonus: Int,
     totalScore: Int,
     highContrast: Boolean,
+    mysteryBonusSquares: Boolean = false,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -329,6 +330,23 @@ internal fun DraftScoreBreakdownDialog(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                if (mysteryBonusSquares) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("draft_breakdown_mystery_note")
+                    ) {
+                        Text(
+                            text = tr(R.string.match_draft_breakdown_mystery_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
@@ -1621,7 +1639,8 @@ internal fun MatchSummaryDialog(
                 finalBoard = match.board,
                 playTurnRecords = playRecords,
                 rackSize = match.ruleset.rackSize,
-                fullRackBonus = match.ruleset.fullRackBonus
+                fullRackBonus = match.ruleset.fullRackBonus,
+                shiftHistory = match.shiftHistory
             )
         }
         ReplayExportDialog(

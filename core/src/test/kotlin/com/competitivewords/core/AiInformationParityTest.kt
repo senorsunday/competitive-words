@@ -12,6 +12,7 @@ import com.competitivewords.core.engine.ItemInstance
 import com.competitivewords.core.engine.ItemModeEngine
 import com.competitivewords.core.engine.ItemType
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
@@ -296,7 +297,7 @@ class AiInformationParityTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun itemMode_preservesShiftyPendingShiftAndRespectsBannedLettersAndWordStealer() {
+    fun itemMode_stripsShiftyRulesAndRespectsBannedLettersAndWordStealer() {
         val lex = testLexicon()
         val shiftyRules = Ruleset.classic().copy(shiftyIntervalTurns = 3)
         val session0 = ItemModeEngine.startSession(
@@ -308,9 +309,11 @@ class AiInformationParityTest {
             boardSize = 9,
             rng = Random(7)
         )
-        // Verify pendingBoardShift is preserved into synthetic MatchState!
+        // Item Mode is a standalone mode and must strip Shifty rules!
+        assertEquals(0, session0.ruleset.shiftyIntervalTurns)
+        assertFalse(session0.ruleset.isShiftyMode)
         val syn0 = ItemModeEngine.asSyntheticMatchState(session0, 1)
-        assertEquals(session0.pendingBoardShift, syn0.pendingBoardShift)
+        assertNull(syn0.pendingBoardShift)
 
         // Set up board with "AT" in center, empty tile bag, and bot holding a BANNED 'Z' + playable 'C','A','R','S'.
         val centerBoard = session0.board.withPlacements(
@@ -619,4 +622,923 @@ class AiInformationParityTest {
             outcome.aiScore > 0 && outcome.aiWords.isNotEmpty()
         )
     }
+
+    // -------------------------------------------------------------------------
+    // 8. Mystery Bonus Squares Live Preview Masking Across ALL Game Modes
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun mysteryBonusSquares_maskedLivePreviewDoesNotLeakAcrossAllModes() {
+        val lex = testLexicon()
+        val mysteryRules = Ruleset.classic().copy(mysteryBonusSquares = true)
+        val catRack = listOf(
+            Tile(901, "C", 3), Tile(902, "A", 1), Tile(903, "T", 1),
+            Tile(904, "E", 1), Tile(905, "R", 1), Tile(906, "S", 1), Tile(907, "N", 1)
+        )
+
+        // 1. Duplicate Mode: default previewHumanPlay masks mystery bonuses, resolveRound awards real bonus!
+        val dupBase = DuplicateMatchEngine.startSession(
+            sessionId = "dup-myst",
+            ruleset = mysteryRules,
+            aiTier = 1,
+            rng = Random(10)
+        ).copy(sharedRack = catRack)
+        val dupCenter = Coord(dupBase.board.width / 2, dupBase.board.height / 2)
+        val dupNoneBoard = dupBase.board.copy(bonusSquares = emptyMap())
+        val dupTripleBoard = dupBase.board.copy(bonusSquares = mapOf(dupCenter to BonusSquareType.TRIPLE_WORD))
+        val dupPlacements = listOf(
+            TilePlacementInput(dupCenter, 901),
+            TilePlacementInput(Coord(dupCenter.x + 1, dupCenter.y), 902),
+            TilePlacementInput(Coord(dupCenter.x + 2, dupCenter.y), 903)
+        )
+        val dupPvNone = DuplicateMatchEngine.previewHumanPlay(dupBase.copy(board = dupNoneBoard), dupPlacements, lex)
+            as MatchEngine.MovePreviewResult.Valid
+        val dupPvTriple = DuplicateMatchEngine.previewHumanPlay(dupBase.copy(board = dupTripleBoard), dupPlacements, lex)
+            as MatchEngine.MovePreviewResult.Valid
+        assertEquals("Duplicate masked preview must not leak hidden 3W", 5, dupPvNone.totalScore)
+        assertEquals("Duplicate masked preview must match unboosted base score", dupPvNone.totalScore, dupPvTriple.totalScore)
+        val (_, dupOutcome) = DuplicateMatchEngine.resolveRound(
+            dupBase.copy(board = dupTripleBoard),
+            TurnAction.PlayWords(dupPlacements),
+            lex,
+            rng = Random(11)
+        )
+        assertEquals("Duplicate committed round must award true 3W bonus (5 * 3 = 15)", 15, dupOutcome.humanScore)
+
+        // 2. Free-for-All: maskMysteryBonuses = true hides 3W; applyPlayForSeat awards real 3W!
+        val ffaBase = FreeForAllEngine.startSession(
+            sessionId = "ffa-myst",
+            baseRuleset = mysteryRules,
+            humanName = "Human",
+            botCount = 1,
+            aiTier = 1,
+            rng = Random(12)
+        )
+        val ffaCenter = Coord(ffaBase.board.width / 2, ffaBase.board.height / 2)
+        val ffaTripleSession = ffaBase.copy(
+            board = ffaBase.board.copy(bonusSquares = mapOf(ffaCenter to BonusSquareType.TRIPLE_WORD)),
+            racks = ffaBase.racks + (0 to catRack)
+        )
+        val ffaPlacements = listOf(
+            TilePlacementInput(ffaCenter, 901),
+            TilePlacementInput(Coord(ffaCenter.x + 1, ffaCenter.y), 902),
+            TilePlacementInput(Coord(ffaCenter.x + 2, ffaCenter.y), 903)
+        )
+        val ffaMasked = FreeForAllEngine.previewPlayForSeat(
+            ffaTripleSession, 0, ffaPlacements, lex, maskMysteryBonuses = true
+        ) as MatchEngine.MovePreviewResult.Valid
+        assertEquals("FFA masked preview must not leak hidden 3W", 5, ffaMasked.totalScore)
+        val ffaCommitted = FreeForAllEngine.applyPlayForSeat(ffaTripleSession, 0, ffaPlacements, lex, rng = Random(13))
+        assertEquals("FFA committed play must award true 3W bonus", 15, ffaCommitted?.session?.scores?.get(0))
+
+        // 3. Growing Board: maskMysteryBonuses = true hides 3W; applyPlay awards real 3W!
+        val gbBase = GrowingBoardEngine.startSession(
+            sessionId = "gb-myst",
+            mode = GrowingBoardEngine.GrowingBoardMode.SOLO,
+            baseRuleset = mysteryRules,
+            seats = listOf(PlayerSeat(0, "p0", "Human", PlayerKind.HUMAN)),
+            lexicon = lex,
+            rng = Random(14)
+        )
+        val gbSlot = gbBase.sharedSlot()
+        val gbCenter = Coord(gbSlot.board.width / 2, gbSlot.board.height / 2)
+        val gbTripleSession = gbBase.copy(
+            slots = mapOf(0 to gbSlot.copy(board = gbSlot.board.copy(bonusSquares = mapOf(gbCenter to BonusSquareType.TRIPLE_WORD)))),
+            racks = mapOf(0 to catRack)
+        )
+        val gbPlacements = listOf(
+            TilePlacementInput(gbCenter, 901),
+            TilePlacementInput(Coord(gbCenter.x + 1, gbCenter.y), 902),
+            TilePlacementInput(Coord(gbCenter.x + 2, gbCenter.y), 903)
+        )
+        val gbMasked = GrowingBoardEngine.previewPlay(
+            gbTripleSession, 0, gbPlacements, lex, maskMysteryBonuses = true
+        ) as MatchEngine.MovePreviewResult.Valid
+        val gbUnmasked = GrowingBoardEngine.previewPlay(
+            gbTripleSession, 0, gbPlacements, lex, maskMysteryBonuses = false
+        ) as MatchEngine.MovePreviewResult.Valid
+        assertTrue(
+            "Growing Board masked preview (${gbMasked.totalScore}) must be strictly lower than unmasked 3W preview (${gbUnmasked.totalScore})",
+            gbMasked.totalScore + 10 == gbUnmasked.totalScore
+        )
+        val gbCommitted = GrowingBoardEngine.applyPlay(gbTripleSession, 0, gbPlacements, lex, rng = Random(15))
+        assertEquals("Growing Board committed play must award true 3W bonus", gbUnmasked.totalScore, gbCommitted?.first?.scores?.get(0))
+
+        // 4. Item Mode: maskMysteryBonuses = true hides 3W; applyPlay awards real 3W!
+        val itemBase = ItemModeEngine.startSession(
+            sessionId = "item-myst",
+            baseRuleset = mysteryRules,
+            humanName = "Human",
+            botCount = 1,
+            aiTier = 1,
+            boardSize = 9,
+            rng = Random(16)
+        )
+        val itemCenter = Coord(itemBase.board.width / 2, itemBase.board.height / 2)
+        val itemTripleSession = itemBase.copy(
+            board = itemBase.board.copy(bonusSquares = mapOf(itemCenter to BonusSquareType.TRIPLE_WORD)),
+            racks = itemBase.racks + (0 to catRack),
+            itemDropCoords = emptySet()
+        )
+        val itemPlacements = listOf(
+            TilePlacementInput(itemCenter, 901),
+            TilePlacementInput(Coord(itemCenter.x + 1, itemCenter.y), 902),
+            TilePlacementInput(Coord(itemCenter.x + 2, itemCenter.y), 903)
+        )
+        val itemMasked = ItemModeEngine.previewPlay(
+            itemTripleSession, 0, itemPlacements, lex, maskMysteryBonuses = true
+        ) as MatchEngine.MovePreviewResult.Valid
+        assertEquals("Item Mode masked preview must not leak hidden 3W", 5, itemMasked.totalScore)
+        val itemCommitted = ItemModeEngine.applyPlay(itemTripleSession, 0, itemPlacements, lex, rng = Random(17))
+        assertEquals("Item Mode committed play must award true 3W bonus", 15, itemCommitted?.scores?.get(0))
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Word Inspection Preserves Original Bonus Multipliers Across Board Transforms & Consumed Hotspots
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun tileInspection_preservesOriginalBonusMultipliersAcrossTransformsAndConsumedHotspots() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.AI, aiTier = 3)
+        )
+        val rawBoard = MatchEngine.createBoard(ruleset)
+        val center = Coord(rawBoard.width / 2, rawBoard.height / 2)
+        // Put 2L on 'C' (center) and 3W on 'T' (center.x + 2):
+        // Base points: C=3 (*2L = 6), A=1, T=1 -> letterSum = 8, *3W = 24
+        val bonusBoard = rawBoard.copy(
+            bonusSquares = mapOf(
+                center to BonusSquareType.DOUBLE_LETTER,
+                Coord(center.x + 2, center.y) to BonusSquareType.TRIPLE_WORD
+            )
+        )
+        val rack0 = listOf(
+            Tile(501, "C", 3), Tile(502, "A", 1), Tile(503, "T", 1),
+            Tile(504, "E", 1), Tile(505, "R", 1), Tile(506, "S", 1), Tile(507, "N", 1)
+        )
+        val state0 = MatchState(
+            matchId = "inspect-bonus",
+            ruleset = ruleset,
+            board = bonusBoard,
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(0 to rack0, 1 to emptyList()),
+            rackCounts = mapOf(0 to rack0.size, 1 to 0),
+            remainingBagCount = 80,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS
+        )
+        val placements = listOf(
+            TilePlacementInput(center, 501),
+            TilePlacementInput(Coord(center.x + 1, center.y), 502),
+            TilePlacementInput(Coord(center.x + 2, center.y), 503)
+        )
+        val afterPlay = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(placements),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        val formed = afterPlay.turnHistory.last().formedWords.single()
+        assertEquals("CAT", formed.word)
+        assertEquals(24, formed.score)
+        assertEquals(
+            listOf(BonusSquareType.DOUBLE_LETTER, BonusSquareType.NONE, BonusSquareType.TRIPLE_WORD),
+            formed.tileSnapshots.map { it.bonusApplied }
+        )
+
+        // Scenario A: Consumed Item Mode Hotspot + 90-degree CW rotation (original bonus squares completely wiped/moved!)
+        val w = afterPlay.board.width
+        val h = afterPlay.board.height
+        val rotatedTiles = afterPlay.board.placedTiles.values.associate { pt ->
+            val nc = Coord(h - 1 - pt.coord.y, pt.coord.x)
+            nc to pt.copy(coord = nc)
+        }
+        val rotatedWipedBoard = afterPlay.board.copy(
+            placedTiles = rotatedTiles,
+            bonusSquares = emptyMap() // simulates consumed hotspots + wiped squares!
+        )
+        val rotatedCoordOfC = Coord(h - 1 - center.y, center.x)
+        val rotatedInspection = TileInspector.inspectPlayedTile(
+            state = afterPlay.copy(board = rotatedWipedBoard),
+            coord = rotatedCoordOfC
+        )
+        assertNotNull("Rotated tile must remain inspectable", rotatedInspection)
+        val rotBreakdown = rotatedInspection!!.words.single()
+        assertEquals("CAT", rotBreakdown.word)
+        assertEquals(8, rotBreakdown.letterSum)
+        assertEquals(3, rotBreakdown.wordMultiplier)
+        assertEquals(24, rotBreakdown.totalWordScore)
+        assertEquals(2, rotBreakdown.letterParts[0].letterMultiplier)
+        assertEquals(6, rotBreakdown.letterParts[0].effectivePoints)
+        assertEquals(3, rotBreakdown.letterParts[2].wordMultiplierOnSquare)
+
+        // Scenario B: Growing Board +1 ring expansion (tiles shift +1,+1 AND old center coord now has a bogus 3L!)
+        val expandedTiles = afterPlay.board.placedTiles.values.associate { pt ->
+            val nc = Coord(pt.coord.x + 1, pt.coord.y + 1)
+            nc to pt.copy(coord = nc)
+        }
+        val expandedBoard = afterPlay.board.copy(
+            width = w + 2,
+            height = h + 2,
+            placedTiles = expandedTiles,
+            bonusSquares = mapOf(center to BonusSquareType.TRIPLE_LETTER) // completely unrelated bonus at old coord!
+        )
+        val expandedCoordOfC = Coord(center.x + 1, center.y + 1)
+        val expandedInspection = TileInspector.inspectPlayedTile(
+            state = afterPlay.copy(board = expandedBoard),
+            coord = expandedCoordOfC
+        )
+        assertNotNull("Expanded-board tile must remain inspectable", expandedInspection)
+        val expBreakdown = expandedInspection!!.words.single()
+        assertEquals(8, expBreakdown.letterSum)
+        assertEquals(3, expBreakdown.wordMultiplier)
+        assertEquals(24, expBreakdown.totalWordScore)
+        assertEquals(2, expBreakdown.letterParts[0].letterMultiplier)
+
+        // Scenario C: Legacy snapshot with bonusApplied == null still falls back to board.bonusAt(c)
+        val legacyHistory = afterPlay.turnHistory.map { rec ->
+            rec.copy(
+                formedWords = rec.formedWords.map { fw ->
+                    fw.copy(tileSnapshots = fw.tileSnapshots.map { it.copy(bonusApplied = null) })
+                }
+            )
+        }
+        val legacyInspection = TileInspector.inspectPlayedTile(
+            state = afterPlay.copy(turnHistory = legacyHistory),
+            coord = center
+        )
+        assertNotNull(legacyInspection)
+        assertEquals(8, legacyInspection!!.words.single().letterSum)
+        assertEquals(3, legacyInspection.words.single().wordMultiplier)
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Non-Shifty Modes Strip Stale shiftyIntervalTurns Configuration
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun nonShiftyModes_stripStaleShiftyIntervalTurns() {
+        val lex = testLexicon()
+        val staleShiftyRules = Ruleset.classic().copy(shiftyIntervalTurns = 3)
+        assertTrue(staleShiftyRules.isShiftyMode)
+
+        val gbSession = GrowingBoardEngine.startSession(
+            sessionId = "gb-no-shifty",
+            mode = GrowingBoardEngine.GrowingBoardMode.SOLO,
+            baseRuleset = staleShiftyRules,
+            seats = listOf(PlayerSeat(0, "p0", "Human", PlayerKind.HUMAN)),
+            lexicon = lex,
+            rng = Random(21)
+        )
+        assertEquals(0, gbSession.ruleset.shiftyIntervalTurns)
+        assertFalse(gbSession.ruleset.isShiftyMode)
+
+        val ffaBotSession = FreeForAllEngine.startSession(
+            sessionId = "ffa-bot-no-shifty",
+            baseRuleset = staleShiftyRules,
+            humanName = "Human",
+            botCount = 1,
+            aiTier = 5,
+            rng = Random(22)
+        )
+        assertEquals(0, ffaBotSession.ruleset.shiftyIntervalTurns)
+        assertFalse(ffaBotSession.ruleset.isShiftyMode)
+
+        val ffaMpSession = FreeForAllEngine.startMultiplayerSession(
+            sessionId = "ffa-mp-no-shifty",
+            baseRuleset = staleShiftyRules,
+            humanPlayers = listOf("u0" to "Alice", "u1" to "Bob"),
+            rng = Random(23)
+        )
+        assertEquals(0, ffaMpSession.ruleset.shiftyIntervalTurns)
+        assertFalse(ffaMpSession.ruleset.isShiftyMode)
+
+        val dupSession = DuplicateMatchEngine.startSession(
+            sessionId = "dup-no-shifty",
+            ruleset = staleShiftyRules,
+            aiTier = 5,
+            rng = Random(24)
+        )
+        assertEquals(0, dupSession.ruleset.shiftyIntervalTurns)
+        assertFalse(dupSession.ruleset.isShiftyMode)
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Duplicate Mode Word Inspection & Shifty Mode Replay Reconstruction
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun duplicateMode_recordsMasterTurnHistoryForTileInspection() {
+        val lex = testLexicon()
+        val rack = listOf(
+            Tile(901, "C", 3), Tile(902, "A", 1), Tile(903, "T", 1),
+            Tile(904, "U", 1), Tile(905, "U", 1), Tile(906, "I", 1), Tile(907, "I", 1)
+        )
+        val session0 = DuplicateMatchEngine.startSession(
+            sessionId = "dup-inspect",
+            ruleset = Ruleset.classic(),
+            aiTier = 1,
+            rng = Random(31)
+        ).copy(sharedRack = rack)
+        val center = Coord(session0.board.width / 2, session0.board.height / 2)
+        val play = TurnAction.PlayWords(
+            listOf(
+                TilePlacementInput(center, 901),
+                TilePlacementInput(Coord(center.x + 1, center.y), 902),
+                TilePlacementInput(Coord(center.x + 2, center.y), 903)
+            )
+        )
+        val (session1, _) = DuplicateMatchEngine.resolveRound(session0, play, lex, rng = Random(32))
+        assertEquals(1, session1.turnHistory.size)
+        val placedCoord = session1.board.placedTiles.keys.first()
+        val inspection = TileInspector.inspectPlayedTile(
+            DuplicateMatchEngine.asSyntheticMatchState(session1),
+            placedCoord
+        )
+        assertNotNull("Placed tile in Duplicate Mode should be inspectable", inspection)
+        assertTrue(
+            "Inspection should report at least one formed word with score > 0",
+            inspection!!.words.isNotEmpty() && inspection.words.first().totalWordScore > 0
+        )
+    }
+
+    @Test
+    fun shiftyReplay_reconstructsPreShiftAndPostShiftFramesChronologically() {
+        val lex = testLexicon()
+        val shiftyRules = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9, shiftyIntervalTurns = 2)
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val rack0 = listOf(Tile(101, "C", 3), Tile(102, "A", 1), Tile(103, "T", 1))
+        val rack1 = listOf(Tile(201, "S", 1), Tile(202, "E", 1))
+        val center = Coord(4, 4)
+        // Schedule a deterministic RIGHT shift on row 4 right after turn 2!
+        val scheduledShift = ScheduledBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 4,
+            direction = ShiftDirection.RIGHT,
+            triggerAfterTurnNumber = 2,
+            kind = ShiftKind.LINE
+        )
+        val state0 = MatchState(
+            matchId = "shifty-replay-test",
+            ruleset = shiftyRules,
+            board = MatchEngine.createBoard(shiftyRules),
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(0 to rack0, 1 to rack1),
+            rackCounts = mapOf(0 to rack0.size, 1 to rack1.size),
+            remainingBagCount = 50,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            pendingBoardShift = scheduledShift
+        )
+        // Turn 1: Alice plays CAT on (4,4),(5,4),(6,4) — shift does NOT fire yet!
+        val state1 = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(center, 101),
+                    TilePlacementInput(Coord(5, 4), 102),
+                    TilePlacementInput(Coord(6, 4), 103)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        assertTrue("Shift must not fire after Turn 1", state1.shiftHistory.isEmpty())
+        assertEquals("C", state1.board.tileAt(Coord(4, 4))?.tile?.symbol)
+
+        // Turn 2: Bob plays S at (7,4) forming CATS — triggers RIGHT shift on row 4!
+        val state2 = MatchEngine.applyPlayWords(
+            state = state1,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 4), 201))),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        assertEquals("Exactly 1 shift should be recorded in shiftHistory", 1, state2.shiftHistory.size)
+        assertEquals(2, state2.shiftHistory.single().executedAfterTurnNumber)
+        // On final board, C shifted RIGHT from (4,4) to (5,4)
+        assertNull(state2.board.tileAt(Coord(4, 4)))
+        assertEquals("C", state2.board.tileAt(Coord(5, 4))?.tile?.symbol)
+
+        // Build replay frames with shiftHistory:
+        val frames = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = state2.board,
+            playRecords = state2.turnHistory.filter { it.action is TurnAction.PlayWords },
+            seatIndices = listOf(0, 1),
+            shiftHistory = state2.shiftHistory
+        )
+        assertEquals(3, frames.size)
+        // Frame 1 (after Turn 1, BEFORE Turn 2 shift): C must be at its TRUE original (4,4), NOT shifted (5,4)!
+        assertEquals("C", frames[1].board.tileAt(Coord(4, 4))?.tile?.symbol)
+        assertEquals("A", frames[1].board.tileAt(Coord(5, 4))?.tile?.symbol)
+        assertEquals("T", frames[1].board.tileAt(Coord(6, 4))?.tile?.symbol)
+        assertNull(frames[1].board.tileAt(Coord(7, 4)))
+        // Frame 2 (after Turn 2 + shift): must match final shifted board identically!
+        assertEquals(state2.board.placedTiles.keys, frames[2].board.placedTiles.keys)
+        assertNull(frames[2].board.tileAt(Coord(4, 4)))
+        assertEquals("C", frames[2].board.tileAt(Coord(5, 4))?.tile?.symbol)
+        assertEquals("S", frames[2].board.tileAt(Coord(8, 4))?.tile?.symbol)
+    }
+
+    @Test
+    fun duplicateMode_startSessionFromBoardContinuesMidGameWithValidBagAndHistory() {
+        val lex = testLexicon()
+        val shiftyRules = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9, shiftyIntervalTurns = 3)
+        val center = Coord(4, 4)
+        val board0 = MatchEngine.createBoard(shiftyRules).withPlacements(
+            listOf(
+                PlacedTile(center, Tile(1, "C", 3), placedOnTurn = 1),
+                PlacedTile(Coord(5, 4), Tile(2, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(6, 4), Tile(3, "T", 1), placedOnTurn = 1)
+            )
+        )
+        val priorRecord = TurnRecord(
+            turnNumber = 1,
+            seatIndex = 0,
+            playerId = "human",
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(center, 1),
+                    TilePlacementInput(Coord(5, 4), 2),
+                    TilePlacementInput(Coord(6, 4), 3)
+                )
+            ),
+            formedWords = listOf(FormedWord("CAT", Axis.HORIZONTAL, listOf(center, Coord(5, 4), Coord(6, 4)), 10)),
+            scoreDelta = 10,
+            timestampEpochMs = 1L
+        )
+
+        val branched = DuplicateMatchEngine.startSessionFromBoard(
+            sessionId = "dup-mid-branch",
+            ruleset = shiftyRules,
+            initialBoard = board0,
+            aiTier = 5,
+            initialTurnHistory = listOf(priorRecord),
+            startingRoundNumber = 2,
+            rng = Random(42)
+        )
+        assertNotNull("Mid-game Duplicate branch should succeed while tiles remain in bag", branched)
+        val session0 = branched!!
+        assertTrue("Mid-game Duplicate branch must be flagged as an unrated sandbox branch", session0.isSandboxBranch)
+        assertFalse("Fresh Duplicate match should not be a sandbox branch", DuplicateMatchEngine.startSession("fresh-dup", shiftyRules, 5, Random(1)).isSandboxBranch)
+        assertFalse("Duplicate branch must strip Shifty board shifting", session0.ruleset.isShiftyMode)
+        assertEquals(2, session0.roundNumber)
+        assertEquals(3, session0.board.placedTiles.size)
+
+        val fullBagCount = com.competitivewords.core.tiles.LanguageRegistry.resolveTileDistribution(session0.ruleset)
+            .expandToBagTiles().size
+        assertEquals(
+            "Remaining bag + shared rack must equal full bag minus already-placed board tiles",
+            fullBagCount - 3,
+            session0.sharedRack.size + session0.remainingBag.size
+        )
+
+        val boardIds = session0.board.placedTiles.values.map { it.tile.id }.toSet()
+        val poolIds = (session0.sharedRack + session0.remainingBag).map { it.id }.toSet()
+        assertTrue("No dealt/bag tile ID may collide with existing board tile IDs", (boardIds intersect poolIds).isEmpty())
+
+        // Pre-existing board tile from turn 1 remains inspectable via TileInspector
+        val preExistingInspection = TileInspector.inspectPlayedTile(
+            DuplicateMatchEngine.asSyntheticMatchState(session0),
+            center
+        )
+        assertNotNull("Pre-existing branched board tile should remain inspectable", preExistingInspection)
+        assertEquals("CAT", preExistingInspection!!.words.first().word)
+
+        // Playing a follow-up round from the mid-game board advances roundNumber and appends history
+        val seededSession = session0.copy(
+            sharedRack = listOf(Tile(5001, "S", 1), Tile(5002, "E", 1), Tile(5003, "R", 1))
+        )
+        val (session1, outcome) = DuplicateMatchEngine.resolveRound(
+            session = seededSession,
+            humanAction = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 4), 5001))),
+            lexicon = lex,
+            rng = Random(43)
+        )
+        assertEquals(3, session1.roundNumber)
+        assertTrue("isSandboxBranch flag must persist across resolved rounds", session1.isSandboxBranch)
+        assertTrue("Human should score for extending CAT -> CATS", outcome.humanScore > 0)
+        assertEquals(2, session1.turnHistory.size)
+        assertTrue(
+            "Winning Duplicate round-2 play should add new tiles onto the branched board",
+            session1.board.placedTiles.size > 3
+        )
+        val newCoord = session1.board.placedTiles.entries.first { it.value.placedOnTurn == 2 }.key
+        assertNotNull(
+            "Newly placed round-2 tile on branched board should be inspectable",
+            TileInspector.inspectPlayedTile(DuplicateMatchEngine.asSyntheticMatchState(session1), newCoord)
+        )
+    }
+
+    @Test
+    fun shiftyReplay_codecAndHtmlExportPreserveShiftHistory() {
+        val lex = testLexicon()
+        val shiftyRules = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9, shiftyIntervalTurns = 2)
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val scheduledShift = ScheduledBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 4,
+            direction = ShiftDirection.RIGHT,
+            triggerAfterTurnNumber = 2,
+            kind = ShiftKind.LINE
+        )
+        val state0 = MatchState(
+            matchId = "shifty-export-test",
+            ruleset = shiftyRules,
+            board = MatchEngine.createBoard(shiftyRules),
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(
+                0 to listOf(Tile(101, "C", 3), Tile(102, "A", 1), Tile(103, "T", 1)),
+                1 to listOf(Tile(201, "S", 1))
+            ),
+            rackCounts = mapOf(0 to 3, 1 to 1),
+            remainingBagCount = 20,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            pendingBoardShift = scheduledShift
+        )
+        val state1 = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(4, 4), 101),
+                    TilePlacementInput(Coord(5, 4), 102),
+                    TilePlacementInput(Coord(6, 4), 103)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        val state2 = MatchEngine.applyPlayWords(
+            state = state1,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 4), 201))),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        val portable = com.competitivewords.core.util.ReplayCodec.PortableReplay(
+            rulesetName = shiftyRules.name,
+            boardWidth = state2.board.width,
+            boardHeight = state2.board.height,
+            topology = state2.board.topology,
+            bonusSquares = state2.board.bonusSquares,
+            placedTiles = state2.board.placedTiles.values.toList(),
+            playerNamesBySeat = mapOf(0 to "Alice", 1 to "Bob"),
+            finalScores = state2.scores,
+            highestWord = "CATS",
+            highestWordScore = 12,
+            totalTurns = 2,
+            endReason = "Finished",
+            playTurnRecords = state2.turnHistory.filter { it.action is TurnAction.PlayWords },
+            completedEpochMs = 123456L,
+            shiftHistory = state2.shiftHistory
+        )
+
+        val encoded = com.competitivewords.core.util.ReplayCodec.encode(portable)
+        val decoded = com.competitivewords.core.util.ReplayCodec.decode(encoded)
+        assertEquals("ReplayCodec must round-trip shiftHistory", portable.shiftHistory, decoded.shiftHistory)
+
+        val html = com.competitivewords.core.util.ReplayHtmlExporter.exportHtml(decoded, shareCode = encoded)
+        // Frame 1 (pre-shift) must contain C at x=4,y=4; Frame 2 (post-shift) must contain C at x=5,y=4
+        assertTrue("Shifty HTML export should emit per-frame tiles arrays", html.contains("\"tiles\":["))
+        assertTrue("Pre-shift HTML frame should place C at (4,4)", html.contains("{\"x\":4,\"y\":4,\"sym\":\"C\""))
+        assertTrue("Post-shift HTML frame should place C at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"C\""))
+    }
+
+    @Test
+    fun duplicateMode_stripsStealBlankAndHandlesBlankExchangesDefensively() {
+        val lex = testLexicon()
+        val stealRules = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9, allowStealBlank = true)
+
+        val fresh = DuplicateMatchEngine.startSession(
+            sessionId = "dup-strip-1",
+            ruleset = stealRules,
+            aiTier = 5,
+            rng = Random(11)
+        )
+        assertFalse("startSession must disable allowStealBlank in Duplicate Mode", fresh.ruleset.allowStealBlank)
+
+        val baseBoard = MatchEngine.createBoard(stealRules).withPlacements(
+            listOf(
+                PlacedTile(Coord(3, 4), Tile(801, "C", 3), placedOnTurn = 1),
+                PlacedTile(Coord(4, 4), Tile(901, "", 0, isBlank = true, assignedBlankSymbol = "A"), placedOnTurn = 1),
+                PlacedTile(Coord(5, 4), Tile(802, "T", 1), placedOnTurn = 1)
+            )
+        )
+        val branched = DuplicateMatchEngine.startSessionFromBoard(
+            sessionId = "dup-strip-2",
+            ruleset = stealRules,
+            initialBoard = baseBoard,
+            aiTier = 5,
+            rng = Random(13)
+        )
+        assertNotNull(branched)
+        assertFalse(
+            "startSessionFromBoard must disable allowStealBlank in Duplicate Mode",
+            branched!!.ruleset.allowStealBlank
+        )
+
+        // Even if a pre-existing DuplicateSession somehow carries allowStealBlank = true,
+        // resolveRound must apply blankExchanges cleanly without throwing NoSuchElementException.
+        val legacySession = DuplicateMatchEngine.DuplicateSession(
+            sessionId = "dup-defensive-blank-steal",
+            ruleset = stealRules,
+            aiTier = 4,
+            board = baseBoard,
+            sharedRack = listOf(Tile(101, "A", 1)),
+            remainingBag = listOf(Tile(102, "E", 1), Tile(103, "R", 1)),
+            roundNumber = 2
+        )
+        val humanStealMove = TurnAction.PlayWords(
+            placements = listOf(TilePlacementInput(Coord(6, 4), 901, assignedBlankSymbol = "S")),
+            blankExchanges = listOf(BlankExchange(Coord(4, 4), 101))
+        )
+        val (nextSession, outcome) = DuplicateMatchEngine.resolveRound(
+            session = legacySession,
+            humanAction = humanStealMove,
+            lexicon = lex,
+            rng = Random(17)
+        )
+        assertTrue("Human blank-steal play CATS should score points", outcome.humanScore > 0)
+        assertTrue("Human formed words should include CATS", outcome.humanWords.contains("CATS"))
+        assertEquals("HUMAN", outcome.masterWinner)
+        assertEquals(
+            "Swapped non-blank A should replace the stolen blank at (4,4)",
+            101,
+            nextSession.board.tileAt(Coord(4, 4))?.tile?.id
+        )
+        assertEquals(
+            "Stolen blank should be placed at (6,4) assigned as S",
+            901,
+            nextSession.board.tileAt(Coord(6, 4))?.tile?.id
+        )
+        assertEquals("S", nextSession.board.tileAt(Coord(6, 4))?.tile?.effectiveSymbol)
+        assertTrue(
+            "Swapped-out rack tile 101 must not remain in sharedRack",
+            nextSession.sharedRack.none { it.id == 101 }
+        )
+    }
+
+    @Test
+    fun upheldChallenge_revertsShiftyBoardShiftAndStealBlankAtomically() {
+        val lex = testLexicon()
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+
+        // 1. Shifty Mode + DOUBLE_CHALLENGE: invalid play triggers line shift; upheld challenge restores full pre-play state.
+        val shiftyRules = Ruleset.classic().copy(
+            boardWidth = 9,
+            boardHeight = 9,
+            shiftyIntervalTurns = 2,
+            challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE
+        )
+        val scheduledShift = ScheduledBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 4,
+            direction = ShiftDirection.RIGHT,
+            triggerAfterTurnNumber = 2,
+            kind = ShiftKind.LINE
+        )
+        val state0 = MatchState(
+            matchId = "challenge-shifty-rollback",
+            ruleset = shiftyRules,
+            board = MatchEngine.createBoard(shiftyRules),
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(
+                0 to listOf(Tile(101, "C", 3), Tile(102, "A", 1), Tile(103, "T", 1)),
+                1 to listOf(Tile(201, "Z", 10), Tile(202, "E", 1))
+            ),
+            rackCounts = mapOf(0 to 3, 1 to 2),
+            remainingBagCount = 15,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            pendingBoardShift = scheduledShift
+        )
+        val state1 = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(4, 4), 101),
+                    TilePlacementInput(Coord(5, 4), 102),
+                    TilePlacementInput(Coord(6, 4), 103)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        val drawnReplacement = listOf(Tile(301, "R", 1))
+        val state2 = MatchEngine.applyPlayWords(
+            state = state1,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 4), 201))),
+            lexicon = lex,
+            drawnReplacementTiles = drawnReplacement
+        )
+        assertEquals(
+            "Shifty shift should stay deferred while pendingChallenge is open",
+            0,
+            state2.shiftHistory.size
+        )
+        assertEquals("Z should be at (7,4) pending challenge", 201, state2.board.tileAt(Coord(7, 4))?.tile?.id)
+
+        // Also simulate a post-play board shift already applied on state2 to prove PendingChallenge
+        // snapshot fields roll back shifted board + shiftHistory atomically as well.
+        val (shiftedBoard, executedShift) = com.competitivewords.core.engine.ShiftyBoardEngine.applyShift(
+            board = state2.board,
+            shift = scheduledShift,
+            executedAfterTurnNumber = 2
+        )
+        val state2WithShift = state2.copy(
+            board = shiftedBoard,
+            lastBoardShift = executedShift,
+            shiftHistory = listOf(executedShift),
+            pendingBoardShift = scheduledShift.copy(triggerAfterTurnNumber = 4)
+        )
+        assertEquals("Z should have shifted right to (8,4)", 201, state2WithShift.board.tileAt(Coord(8, 4))?.tile?.id)
+
+        val shiftyOutcome = MatchEngine.applyChallenge(
+            state = state2WithShift,
+            challengerSeatIndex = 0,
+            lexicon = lex
+        )
+        assertTrue("Challenge against CATZ must be upheld", shiftyOutcome.upheld)
+        assertEquals(listOf("CATZ"), shiftyOutcome.invalidWords)
+        assertEquals("Board must revert completely to pre-turn-2 snapshot", state1.board, shiftyOutcome.newState.board)
+        assertTrue("Shifty shiftHistory must revert to empty", shiftyOutcome.newState.shiftHistory.isEmpty())
+        assertEquals("pendingBoardShift must revert", scheduledShift, shiftyOutcome.newState.pendingBoardShift)
+        assertNull("lastBoardShift must revert to null", shiftyOutcome.newState.lastBoardShift)
+        assertEquals("Mover rack must revert to pre-play rack", state1.racks[1], shiftyOutcome.newState.racks[1])
+        assertEquals("Mover score must revert to 0", 0, shiftyOutcome.newState.scores[1])
+        assertEquals("Bag count must include returned drawn tile", state1.remainingBagCount, shiftyOutcome.newState.remainingBagCount)
+
+        // 2. Steal-the-Blank + DOUBLE_CHALLENGE: invalid play steals board blank; upheld challenge restores blank on board & tile in rack.
+        val stealRules = Ruleset.classic().copy(
+            boardWidth = 9,
+            boardHeight = 9,
+            allowStealBlank = true,
+            challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE
+        )
+        val preStealBoard = MatchEngine.createBoard(stealRules).withPlacements(
+            listOf(
+                PlacedTile(Coord(3, 4), Tile(801, "C", 3), placedOnTurn = 1),
+                PlacedTile(Coord(4, 4), Tile(901, "", 0, isBlank = true, assignedBlankSymbol = "A"), placedOnTurn = 1),
+                PlacedTile(Coord(5, 4), Tile(802, "T", 1), placedOnTurn = 1)
+            )
+        )
+        val preStealState = MatchState(
+            matchId = "challenge-steal-blank-rollback",
+            ruleset = stealRules,
+            board = preStealBoard,
+            seats = seats,
+            scores = mapOf(0 to 10, 1 to 0),
+            racks = mapOf(
+                0 to listOf(Tile(104, "E", 1)),
+                1 to listOf(Tile(201, "A", 1), Tile(202, "E", 1))
+            ),
+            rackCounts = mapOf(0 to 1, 1 to 2),
+            remainingBagCount = 12,
+            activeSeatIndex = 1,
+            turnNumber = 2,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS
+        )
+        val afterSteal = MatchEngine.applyPlayWords(
+            state = preStealState,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(
+                placements = listOf(TilePlacementInput(Coord(6, 4), 901, assignedBlankSymbol = "Z")),
+                blankExchanges = listOf(BlankExchange(Coord(4, 4), 201))
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = listOf(Tile(302, "R", 1))
+        )
+        assertEquals("Pre-challenge board should have swapped A at (4,4)", 201, afterSteal.board.tileAt(Coord(4, 4))?.tile?.id)
+        assertEquals("Pre-challenge board should have stolen blank at (6,4)", 901, afterSteal.board.tileAt(Coord(6, 4))?.tile?.id)
+
+        val stealOutcome = MatchEngine.applyChallenge(
+            state = afterSteal,
+            challengerSeatIndex = 0,
+            lexicon = lex
+        )
+        assertTrue("Challenge against blank-steal CATZ must be upheld", stealOutcome.upheld)
+        assertEquals("Board must restore stolen blank at (4,4) and clear (6,4)", preStealBoard, stealOutcome.newState.board)
+        assertEquals("Mover rack must restore swapped A tile and drop drawn tile", preStealState.racks[1], stealOutcome.newState.racks[1])
+        assertEquals("Mover rack count must revert", 2, stealOutcome.newState.rackCounts[1])
+        assertEquals("Mover score must revert to 0", 0, stealOutcome.newState.scores[1])
+    }
+
+    @Test
+    fun messageTurnCodec_unseededSnapshotRoundTripsShiftHistory() {
+        val shiftyRules = Ruleset.classic().copy(
+            boardWidth = 9,
+            boardHeight = 9,
+            shiftyIntervalTurns = 2,
+            shiftyRingRotationEnabled = true
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val shift1 = ExecutedBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 4,
+            direction = ShiftDirection.RIGHT,
+            executedAfterTurnNumber = 2,
+            kind = ShiftKind.LINE
+        )
+        val shift2 = ExecutedBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 0,
+            direction = ShiftDirection.CLOCKWISE,
+            executedAfterTurnNumber = 4,
+            kind = ShiftKind.RING,
+            ringMinX = 2,
+            ringMinY = 2,
+            ringSize = 5
+        )
+        val state = MatchState(
+            matchId = "unseeded-shifty-msg-test",
+            ruleset = shiftyRules,
+            board = MatchEngine.createBoard(shiftyRules).withPlacements(
+                listOf(
+                    PlacedTile(Coord(4, 4), Tile(101, "C", 3), placedOnTurn = 1),
+                    PlacedTile(Coord(5, 4), Tile(102, "A", 1), placedOnTurn = 1),
+                    PlacedTile(Coord(6, 4), Tile(103, "T", 1), placedOnTurn = 1)
+                )
+            ),
+            seats = seats,
+            scores = mapOf(0 to 12, 1 to 8),
+            racks = mapOf(
+                0 to listOf(Tile(104, "E", 1)),
+                1 to listOf(Tile(105, "S", 1))
+            ),
+            rackCounts = mapOf(0 to 1, 1 to 1),
+            remainingBagCount = 2,
+            activeSeatIndex = 0,
+            turnNumber = 5,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            bagSeed = null,
+            pendingBoardShift = ScheduledBoardShift(
+                axis = Axis.VERTICAL,
+                index = 3,
+                direction = ShiftDirection.DOWN,
+                triggerAfterTurnNumber = 6,
+                kind = ShiftKind.LINE
+            ),
+            lastBoardShift = shift2,
+            shiftHistory = listOf(shift1, shift2)
+        )
+        val bag = listOf(Tile(201, "R", 1), Tile(202, "N", 1))
+
+        val encodedV3 = com.competitivewords.core.util.MessageTurnCodec.encode(state, bag)
+        val decodedV3 = com.competitivewords.core.util.MessageTurnCodec.decode(encodedV3)
+        assertEquals(
+            "CWT3 unseeded snapshot must preserve full shiftHistory",
+            state.shiftHistory,
+            decodedV3.state.shiftHistory
+        )
+        assertEquals(
+            "CWT3 unseeded snapshot must preserve lastBoardShift",
+            state.lastBoardShift,
+            decodedV3.state.lastBoardShift
+        )
+
+        val encodedV2 = com.competitivewords.core.util.MessageTurnCodec.encodeV2(state, bag)
+        val decodedV2 = com.competitivewords.core.util.MessageTurnCodec.decode(encodedV2)
+        assertEquals(
+            "CWT2 snapshot must preserve full shiftHistory",
+            state.shiftHistory,
+            decodedV2.state.shiftHistory
+        )
+    }
 }
+
+

@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -161,6 +162,20 @@ fun FreeForAllScreen(
                 delay(250L)
                 viewModel.tickFreeForAll(250L)
             }
+        }
+    }
+
+    BackHandler(
+        enabled = (session != null && !session.isFinished) ||
+            sameRoom.isActive ||
+            onlineRoom != null
+    ) {
+        if (session != null && !session.isFinished) {
+            viewModel.clearFreeForAllSession()
+        } else if (sameRoom.isActive) {
+            viewModel.leaveFfaSameRoom()
+        } else if (onlineRoom != null) {
+            viewModel.leaveOnlineFreeForAllRoom()
         }
     }
 
@@ -490,6 +505,7 @@ fun FreeForAllScreen(
                         lastPlayTurn = session.turnHistory.lastOrNull()?.turnNumber,
                         emphasizeLastMove = a11y.emphasizeLastMoveTiles,
                         stealableBlankCoords = stealableBlankCoords,
+                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

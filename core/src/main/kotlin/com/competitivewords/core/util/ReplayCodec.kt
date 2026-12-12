@@ -42,7 +42,8 @@ object ReplayCodec {
         val totalTurns: Int,
         val endReason: String,
         val playTurnRecords: List<TurnRecord>,
-        val completedEpochMs: Long = 0L
+        val completedEpochMs: Long = 0L,
+        val shiftHistory: List<ExecutedBoardShift> = emptyList()
     ) {
         fun toFinalBoard(): Board = Board(
             width = boardWidth,
@@ -163,6 +164,26 @@ object ReplayCodec {
                 }
             }
         }
+        for (sh in replay.shiftHistory.sortedBy { it.executedAfterTurnNumber }) {
+            writeMessage(14) {
+                writeUInt32(1, sh.axis.ordinal)
+                writeUInt32(2, sh.index)
+                writeUInt32(3, sh.direction.ordinal)
+                writeUInt32(4, sh.executedAfterTurnNumber)
+                writeUInt32(5, sh.kind.ordinal)
+                writeUInt32(6, sh.ringMinX)
+                writeUInt32(7, sh.ringMinY)
+                writeUInt32(8, sh.ringSize)
+                if (sh.movedTileCoords.isNotEmpty()) {
+                    val flat = ArrayList<Int>(sh.movedTileCoords.size * 2)
+                    for (c in sh.movedTileCoords.sortedWith(compareBy<Coord> { it.y }.thenBy { it.x })) {
+                        flat += c.x
+                        flat += c.y
+                    }
+                    writePackedUInt32(9, flat)
+                }
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray): PortableReplay {
@@ -181,10 +202,13 @@ object ReplayCodec {
         val bonuses = LinkedHashMap<Coord, BonusSquareType>()
         val placedTiles = ArrayList<PlacedTile>()
         val records = ArrayList<TurnRecord>()
+        val shifts = ArrayList<ExecutedBoardShift>()
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
         val biBonuses = BidirectionalWordBonus.entries
+        val shiftDirs = ShiftDirection.entries
+        val shiftKinds = ShiftKind.entries
 
         while (reader.hasRemaining()) {
             val tag = reader.readTag()
@@ -350,6 +374,54 @@ object ReplayCodec {
                         timestampEpochMs = completedEpochMs
                     )
                 }
+                14 -> {
+                    val sub = reader.readSubMessage()
+                    var axis = Axis.HORIZONTAL
+                    var index = 0
+                    var dir = ShiftDirection.RIGHT
+                    var afterTurn = 0
+                    var kind = ShiftKind.LINE
+                    var ringMinX = 0
+                    var ringMinY = 0
+                    var ringSize = 0
+                    val flatMoved = ArrayList<Int>()
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        val sw = sub.wireType(st)
+                        when (sub.fieldNumber(st)) {
+                            1 -> axis = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
+                            2 -> index = sub.readUInt32()
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            4 -> afterTurn = sub.readUInt32()
+                            5 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
+                            6 -> ringMinX = sub.readUInt32()
+                            7 -> ringMinY = sub.readUInt32()
+                            8 -> ringSize = sub.readUInt32()
+                            9 -> {
+                                if (sw == ProtoWire.WIRE_LENGTH_DELIMITED) sub.readPackedUInt32(flatMoved)
+                                else flatMoved += sub.readUInt32()
+                            }
+                            else -> sub.skipField(sw)
+                        }
+                    }
+                    val moved = LinkedHashSet<Coord>(flatMoved.size / 2)
+                    var mi = 0
+                    while (mi + 1 < flatMoved.size) {
+                        moved += Coord(flatMoved[mi], flatMoved[mi + 1])
+                        mi += 2
+                    }
+                    shifts += ExecutedBoardShift(
+                        axis = axis,
+                        index = index,
+                        direction = dir,
+                        executedAfterTurnNumber = afterTurn,
+                        movedTileCoords = moved,
+                        kind = kind,
+                        ringMinX = ringMinX,
+                        ringMinY = ringMinY,
+                        ringSize = ringSize
+                    )
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -372,7 +444,8 @@ object ReplayCodec {
             totalTurns = totalTurns,
             endReason = endReason,
             playTurnRecords = records,
-            completedEpochMs = completedEpochMs
+            completedEpochMs = completedEpochMs,
+            shiftHistory = shifts
         )
     }
 

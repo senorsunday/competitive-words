@@ -50,7 +50,9 @@ object DuplicateMatchEngine {
         val roundNumber: Int = 1,
         val consecutiveNoPlayRounds: Int = 0,
         val history: List<RoundOutcome> = emptyList(),
-        val isFinished: Boolean = false
+        val turnHistory: List<TurnRecord> = emptyList(),
+        val isFinished: Boolean = false,
+        val isSandboxBranch: Boolean = false
     ) {
         val efficiencyPercent: Int
             get() = if (aiTotalScore <= 0) 100 else ((humanTotalScore * 100.0) / aiTotalScore).toInt().coerceIn(0, 999)
@@ -62,17 +64,77 @@ object DuplicateMatchEngine {
         aiTier: Int = 6,
         rng: Random = Random.Default
     ): DuplicateSession {
-        val dist = LanguageRegistry.resolveTileDistribution(ruleset)
+        val cleanRuleset = ruleset.copy(
+            shiftyIntervalTurns = 0,
+            allowStealBlank = false
+        )
+        val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)
         val bag = dist.expandToBagTiles().shuffled(rng)
-        val initialRack = bag.take(ruleset.rackSize)
-        val restBag = bag.drop(ruleset.rackSize)
+        val initialRack = bag.take(cleanRuleset.rackSize)
+        val restBag = bag.drop(cleanRuleset.rackSize)
         return DuplicateSession(
             sessionId = sessionId,
-            ruleset = ruleset,
+            ruleset = cleanRuleset,
             aiTier = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL),
-            board = MatchEngine.createBoard(ruleset),
+            board = MatchEngine.createBoard(cleanRuleset),
             sharedRack = initialRack,
             remainingBag = restBag
+        )
+    }
+
+    /**
+     * Starts a Duplicate Mode session from an existing mid-game [initialBoard] (e.g. branched
+     * from Game Review). Subtracts tiles already on [initialBoard] from the ruleset's tile bag,
+     * guarantees non-colliding tile IDs, and deals the first shared rack. Returns `null` if no
+     * tiles remain to deal.
+     */
+    fun startSessionFromBoard(
+        sessionId: String,
+        ruleset: Ruleset,
+        initialBoard: Board,
+        aiTier: Int = 6,
+        initialTurnHistory: List<TurnRecord> = emptyList(),
+        startingRoundNumber: Int = 1,
+        rng: Random = Random.Default
+    ): DuplicateSession? {
+        val cleanRuleset = ruleset.copy(
+            boardWidth = initialBoard.width,
+            boardHeight = initialBoard.height,
+            topology = initialBoard.topology,
+            shiftyIntervalTurns = 0,
+            allowStealBlank = false
+        )
+        val fullBag = LanguageRegistry.resolveTileDistribution(cleanRuleset)
+            .expandToBagTiles()
+            .toMutableList()
+        var nextFreshId = (fullBag.maxOfOrNull { it.id } ?: 1000) + 1000
+        for (placed in initialBoard.placedTiles.values) {
+            val idx = if (placed.tile.isBlank) {
+                fullBag.indexOfFirst { it.isBlank }
+            } else {
+                fullBag.indexOfFirst { !it.isBlank && it.symbol.equals(placed.tile.symbol, ignoreCase = true) }
+            }
+            if (idx >= 0) fullBag.removeAt(idx)
+        }
+        val usedBoardIds = initialBoard.placedTiles.values.map { it.tile.id }.toSet()
+        val cleanPool = fullBag.map { tile ->
+            if (tile.id in usedBoardIds) tile.copy(id = nextFreshId++) else tile
+        }.shuffled(rng)
+        val initialRack = cleanPool.take(cleanRuleset.rackSize)
+        if (initialRack.isEmpty()) return null
+        val restBag = cleanPool.drop(initialRack.size)
+        val maxExistingTurn = initialBoard.placedTiles.values.maxOfOrNull { it.placedOnTurn } ?: 0
+        val effectiveRound = maxOf(startingRoundNumber, maxExistingTurn + 1).coerceAtLeast(1)
+        return DuplicateSession(
+            sessionId = sessionId,
+            ruleset = cleanRuleset,
+            aiTier = aiTier.coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL),
+            board = initialBoard,
+            sharedRack = initialRack,
+            remainingBag = restBag,
+            roundNumber = effectiveRound,
+            turnHistory = initialTurnHistory,
+            isSandboxBranch = true
         )
     }
 
@@ -97,14 +159,16 @@ object DuplicateMatchEngine {
             activeSeatIndex = 0,
             turnNumber = session.roundNumber,
             consecutiveScorelessTurns = session.consecutiveNoPlayRounds,
-            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
+            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS,
+            turnHistory = session.turnHistory
         )
     }
 
     fun previewHumanPlay(
         session: DuplicateSession,
         placements: List<TilePlacementInput>,
-        lexicon: CompositeLexicon
+        lexicon: CompositeLexicon,
+        maskMysteryBonuses: Boolean = true
     ): MatchEngine.MovePreviewResult {
         if (session.isFinished) {
             return MatchEngine.MovePreviewResult.Invalid(
@@ -113,7 +177,12 @@ object DuplicateMatchEngine {
             )
         }
         val synthetic = asSyntheticMatchState(session)
-        return MatchEngine.previewPlay(synthetic, 0, TurnAction.PlayWords(placements), lexicon)
+        val previewState = if (maskMysteryBonuses && session.ruleset.mysteryBonusSquares) {
+            synthetic.copy(board = AiPlayerEngine.maskUnrevealedMysteryBonuses(synthetic.board))
+        } else {
+            synthetic
+        }
+        return MatchEngine.previewPlay(previewState, 0, TurnAction.PlayWords(placements), lexicon)
     }
 
     /**
@@ -178,6 +247,10 @@ object DuplicateMatchEngine {
             !useHumanOnMaster && aiValid != null -> aiAction
             else -> null
         }
+        val chosenValid: MatchEngine.MovePreviewResult.Valid? = when {
+            useHumanOnMaster -> humanValid
+            else -> aiValid
+        }
 
         val outcome = RoundOutcome(
             roundNumber = session.roundNumber,
@@ -208,22 +281,37 @@ object DuplicateMatchEngine {
             ) to outcome
         }
 
-        // Apply chosenPlay to the shared board
-        val rackById = session.sharedRack.associateBy { it.id }
+        // Apply chosenPlay (including any blank exchanges defensively) to the shared board
+        val (boardBeforePlay, effectiveRack) = if (chosenPlay.blankExchanges.isNotEmpty()) {
+            MatchEngine.applyBlankExchanges(session.board, session.sharedRack, chosenPlay.blankExchanges)
+                ?: (session.board to session.sharedRack)
+        } else {
+            session.board to session.sharedRack
+        }
+        val rackById = effectiveRack.associateBy { it.id }
         val placedTiles = chosenPlay.placements.map { inp ->
             val orig = rackById.getValue(inp.tileId)
             val placedTile = if (orig.isBlank) orig.copy(assignedBlankSymbol = inp.assignedBlankSymbol) else orig
             PlacedTile(inp.coord, placedTile, placedOnTurn = session.roundNumber)
         }
         val usedIds = chosenPlay.placements.map { it.tileId }.toSet()
-        val keptRack = session.sharedRack.filterNot { it.id in usedIds }
+        val keptRack = effectiveRack.filterNot { it.id in usedIds }
         val drawCount = minOf(session.ruleset.rackSize - keptRack.size, session.remainingBag.size)
         val drawn = session.remainingBag.take(drawCount)
         val nextBag = session.remainingBag.drop(drawCount)
         val nextRack = keptRack + drawn
-        val nextBoard = session.board.withPlacements(placedTiles)
+        val nextBoard = boardBeforePlay.withPlacements(placedTiles)
         val finished = nextRack.isEmpty()
 
+        val masterTurnRecord = TurnRecord(
+            turnNumber = session.roundNumber,
+            seatIndex = if (useHumanOnMaster) 0 else 1,
+            playerId = if (useHumanOnMaster) "dup-human" else "dup-ai",
+            action = chosenPlay,
+            formedWords = chosenValid?.formedWords.orEmpty(),
+            scoreDelta = chosenValid?.totalScore ?: 0,
+            timestampEpochMs = System.currentTimeMillis()
+        )
         return session.copy(
             board = nextBoard,
             sharedRack = nextRack,
@@ -233,6 +321,7 @@ object DuplicateMatchEngine {
             roundNumber = session.roundNumber + 1,
             consecutiveNoPlayRounds = 0,
             history = session.history + outcome,
+            turnHistory = session.turnHistory + masterTurnRecord,
             isFinished = finished
         ) to outcome
     }

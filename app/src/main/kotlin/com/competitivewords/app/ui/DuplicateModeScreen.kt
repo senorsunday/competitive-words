@@ -1,6 +1,7 @@
 package com.competitivewords.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,8 +26,11 @@ import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.ThemePreference
+import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.MatchShareCardFormatter
+import com.competitivewords.core.engine.PlayedTileInspection
+import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.Tile
@@ -60,6 +65,31 @@ fun DuplicateModeScreen(
     var pan by remember(session?.sessionId) { mutableStateOf(Offset.Zero) }
     var pendingBlank by remember { mutableStateOf<Pair<Coord, Tile>?>(null) }
     var showRoundLog by remember(session?.sessionId) { mutableStateOf(false) }
+    var showLeaveConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    var inspectedTile by remember(session?.sessionId) { mutableStateOf<PlayedTileInspection?>(null) }
+    val hasActiveProgress = session != null && !session.isFinished && (session.history.isNotEmpty() || drafts.isNotEmpty())
+
+    fun advanceCursorFrom(
+        board: com.competitivewords.core.model.Board,
+        occupiedDraftCoords: Set<Coord>,
+        start: Coord
+    ) {
+        var nextProbe: Coord? = start
+        var advSteps = 0
+        while (advSteps < board.width + board.height) {
+            val curr = nextProbe ?: break
+            val nx = if (axis == Axis.HORIZONTAL) curr.x + stepDir else curr.x
+            val ny = if (axis == Axis.VERTICAL) curr.y + stepDir else curr.y
+            val candidate = board.topology.normalize(nx, ny, board.width, board.height) ?: break
+            if (board.isBlocked(candidate)) break
+            nextProbe = candidate
+            if (board.tileAt(candidate) == null && candidate !in occupiedDraftCoords) {
+                cursor = candidate
+                break
+            }
+            advSteps++
+        }
+    }
 
     fun shareDuplicateCard() {
         val s = session ?: return
@@ -81,6 +111,14 @@ fun DuplicateModeScreen(
         }
     }
 
+    BackHandler(enabled = showRoundLog || hasActiveProgress) {
+        if (showRoundLog) {
+            showRoundLog = false
+        } else if (hasActiveProgress) {
+            showLeaveConfirm = true
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -93,7 +131,16 @@ fun DuplicateModeScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            if (hasActiveProgress) {
+                                showLeaveConfirm = true
+                            } else {
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
                     }
                 },
@@ -182,7 +229,17 @@ fun DuplicateModeScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     }
-                    if (dupStats.matchesCompleted > 0) {
+                    if (session.isSandboxBranch) {
+                        Text(
+                            tr(R.string.dup_sandbox_branch_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("dup_sandbox_branch_badge")
+                        )
+                    } else if (dupStats.matchesCompleted > 0) {
                         Text(
                             tr(R.string.dup_stats_line, dupStats.matchesCompleted, dupStats.bestEfficiencyPercent, dupStats.bestHumanScore),
                             style = MaterialTheme.typography.labelSmall,
@@ -234,14 +291,19 @@ fun DuplicateModeScreen(
                     scale = scale,
                     pan = pan,
                     lastPlayTurn = (session.roundNumber - 1).takeIf { it > 0 },
+                    mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
                     onTransform = { z, d ->
                         scale = (scale * z).coerceIn(1f, 5f)
                         pan = if (scale <= 1.01f) Offset.Zero else pan + d
                     },
                     onTapSquare = { coord ->
+                        if (session.board.isBlocked(coord)) return@InteractiveBoardCanvas
                         if (draftMap.containsKey(coord)) {
                             viewModel.removeDuplicateDraftAt(coord)
                             cursor = coord
+                        } else if (session.board.tileAt(coord) != null) {
+                            val synthetic = DuplicateMatchEngine.asSyntheticMatchState(session)
+                            TileInspector.inspectPlayedTile(synthetic, coord)?.let { inspectedTile = it }
                         } else if (cursor == coord) {
                             val allowed = buildList {
                                 add(Axis.HORIZONTAL to 1)
@@ -309,6 +371,15 @@ fun DuplicateModeScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (session.ruleset.mysteryBonusSquares && preview is MatchEngine.MovePreviewResult.Valid) {
+                        Text(
+                            tr(R.string.dup_mystery_preview_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 // Shared Rack Tiles
@@ -326,20 +397,22 @@ fun DuplicateModeScreen(
                                 .clickable {
                                     var target: Coord? = cursor
                                     var steps = 0
-                                    while (target != null && (session.board.tileAt(target) != null || draftMap.containsKey(target)) && steps < session.board.width + session.board.height) {
+                                    while (
+                                        target != null &&
+                                        (session.board.tileAt(target) != null || session.board.isBlocked(target) || draftMap.containsKey(target)) &&
+                                        steps < session.board.width + session.board.height
+                                    ) {
                                         val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
                                         val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
                                         target = session.board.topology.normalize(nx, ny, session.board.width, session.board.height)
                                         steps++
                                     }
-                                    if (target != null) {
+                                    if (target != null && session.board.tileAt(target) == null && !session.board.isBlocked(target) && !draftMap.containsKey(target)) {
                                         if (tile.isBlank) {
                                             pendingBlank = target to tile
                                         } else {
                                             viewModel.placeDuplicateDraft(target, tile, null)
-                                            val nx = if (axis == Axis.HORIZONTAL) target.x + stepDir else target.x
-                                            val ny = if (axis == Axis.VERTICAL) target.y + stepDir else target.y
-                                            session.board.topology.normalize(nx, ny, session.board.width, session.board.height)?.let { cursor = it }
+                                            advanceCursorFrom(session.board, draftMap.keys + target, target)
                                         }
                                     }
                                 }
@@ -416,6 +489,9 @@ fun DuplicateModeScreen(
                         FilledTonalButton(
                             onClick = {
                                 viewModel.placeDuplicateDraft(coord, tile, sym)
+                                session?.let { s ->
+                                    advanceCursorFrom(s.board, drafts.map { it.coord }.toSet() + coord, coord)
+                                }
                                 pendingBlank = null
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -426,6 +502,47 @@ fun DuplicateModeScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { pendingBlank = null }) { Text(tr(R.string.action_cancel)) }
+            }
+        )
+    }
+
+    inspectedTile?.let { inspection ->
+        PlayedTileInspectionDialog(
+            inspection = inspection,
+            highContrast = a11y.highContrast,
+            languageCode = session?.ruleset?.languageCodes?.firstOrNull() ?: "en",
+            onDismiss = { inspectedTile = null }
+        )
+    }
+
+    if (showLeaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLeaveConfirm = false },
+            modifier = Modifier.testTag("dup_leave_confirm_dialog"),
+            title = { Text(tr(R.string.dup_leave_dialog_title)) },
+            text = { Text(tr(R.string.dup_leave_dialog_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLeaveConfirm = false
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("dup_leave_confirm_btn")
+                ) {
+                    Text(tr(R.string.dup_leave_confirm_btn))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showLeaveConfirm = false },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("dup_leave_stay_btn")
+                ) {
+                    Text(tr(R.string.dup_leave_stay_btn))
+                }
             }
         )
     }

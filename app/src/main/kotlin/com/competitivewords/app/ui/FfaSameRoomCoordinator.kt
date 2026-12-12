@@ -833,7 +833,13 @@ internal class FfaSameRoomCoordinator(
                 ?: return MatchEngine.MovePreviewResult.Invalid("Dictionary not loaded")
             val seat = resolveSeatForToken(token)?.first
                 ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
-            return FreeForAllEngine.previewPlayForSeat(session, seat, placements, lex)
+            return FreeForAllEngine.previewPlayForSeat(
+                session = session,
+                seatIndex = seat,
+                placements = placements,
+                lexicon = lex,
+                maskMysteryBonuses = true
+            )
         }
 
         override fun submitBrowserPlay(

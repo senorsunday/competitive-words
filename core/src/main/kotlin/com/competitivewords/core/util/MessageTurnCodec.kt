@@ -309,6 +309,28 @@ object MessageTurnCodec {
                 }
             }
         }
+        for (sh in state.shiftHistory.sortedBy { it.executedAfterTurnNumber }) {
+            writeMessage(28) {
+                writeUInt32(1, sh.axis.ordinal)
+                writeUInt32(2, sh.index)
+                writeUInt32(3, sh.direction.ordinal)
+                writeUInt32(4, sh.executedAfterTurnNumber)
+                if (sh.movedTileCoords.isNotEmpty()) {
+                    writePackedUInt32(
+                        5,
+                        sh.movedTileCoords
+                            .sortedWith(compareBy<Coord> { it.y }.thenBy { it.x })
+                            .map { ((it.y and 0xFFFF) shl 16) or (it.x and 0xFFFF) }
+                    )
+                }
+                if (sh.kind != ShiftKind.LINE) writeUInt32(6, sh.kind.ordinal)
+                if (sh.isRing) {
+                    writeUInt32(7, sh.ringMinX)
+                    writeUInt32(8, sh.ringMinY)
+                    writeUInt32(9, sh.ringSize)
+                }
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray): DecodedTurn {
@@ -342,6 +364,7 @@ object MessageTurnCodec {
         var shiftyIntervalTurns = 0
         var pendingBoardShift: ScheduledBoardShift? = null
         var lastBoardShift: ExecutedBoardShift? = null
+        val shiftHistory = ArrayList<ExecutedBoardShift>()
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
@@ -593,6 +616,41 @@ object MessageTurnCodec {
                     }
                     lastBoardShift = ExecutedBoardShift(ax, idx, dir, execTurn, moved, kind, rx, ry, rs)
                 }
+                28 -> {
+                    val sub = reader.readSubMessage()
+                    var ax = Axis.HORIZONTAL
+                    var idx = 0
+                    var dir = ShiftDirection.RIGHT
+                    var execTurn = 0
+                    val moved = LinkedHashSet<Coord>()
+                    var kind = ShiftKind.LINE
+                    var rx = 0
+                    var ry = 0
+                    var rs = 0
+                    val shiftKinds = ShiftKind.entries
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        when (sub.fieldNumber(st)) {
+                            1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
+                            2 -> idx = sub.readUInt32()
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            4 -> execTurn = sub.readUInt32()
+                            5 -> {
+                                val packedList = ArrayList<Int>()
+                                sub.readPackedUInt32(packedList)
+                                for (packed in packedList) {
+                                    moved += Coord(packed and 0xFFFF, (packed ushr 16) and 0xFFFF)
+                                }
+                            }
+                            6 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
+                            7 -> rx = sub.readUInt32()
+                            8 -> ry = sub.readUInt32()
+                            9 -> rs = sub.readUInt32()
+                            else -> sub.skipField(sub.wireType(st))
+                        }
+                    }
+                    shiftHistory += ExecutedBoardShift(ax, idx, dir, execTurn, moved, kind, rx, ry, rs)
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -657,7 +715,8 @@ object MessageTurnCodec {
             endReason = endReason,
             endCode = endCodeOrd.takeIf { it >= 0 }?.let { MatchEndCode.entries.getOrNull(it) },
             pendingBoardShift = pendingBoardShift,
-            lastBoardShift = lastBoardShift
+            lastBoardShift = lastBoardShift,
+            shiftHistory = if (shiftHistory.isNotEmpty()) shiftHistory else listOfNotNull(lastBoardShift)
         )
         return DecodedTurn(state = state, remainingBagTiles = remainingBag)
     }

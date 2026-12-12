@@ -196,6 +196,20 @@ object FreeForAllSessionCodec {
                                     val cArr = JSONArray()
                                     fw.coords.forEach { c -> cArr.put(JSONArray().put(c.x).put(c.y)) }
                                     put("cs", cArr)
+                                    if (fw.tileSnapshots.isNotEmpty()) {
+                                        val tsArr = JSONArray()
+                                        fw.tileSnapshots.forEach { ts ->
+                                            tsArr.put(
+                                                JSONObject().apply {
+                                                    put("x", ts.coord.x); put("y", ts.coord.y)
+                                                    put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
+                                                    if (ts.isBlank) put("b", true)
+                                                    ts.bonusApplied?.let { put("bn", it.name) }
+                                                }
+                                            )
+                                        }
+                                        put("ts", tsArr)
+                                    }
                                 }
                             )
                         }
@@ -442,13 +456,33 @@ object FreeForAllSessionCodec {
                                             cs.add(Coord(pair.getInt(0), pair.getInt(1)))
                                         }
                                     }
+                                    val tileSnaps = mutableListOf<FormedWordTile>()
+                                    val tsArr = fwo.optJSONArray("ts")
+                                    if (tsArr != null) {
+                                        if (tsArr.length() > 64) return null
+                                        for (k in 0 until tsArr.length()) {
+                                            val to = tsArr.getJSONObject(k)
+                                            tileSnaps.add(
+                                                FormedWordTile(
+                                                    coord = Coord(to.getInt("x"), to.getInt("y")),
+                                                    tileId = to.optInt("id", -1),
+                                                    symbol = to.optString("s", "").take(8),
+                                                    points = to.optInt("p", 0),
+                                                    isBlank = to.optBoolean("b", false),
+                                                    bonusApplied = to.optString("bn", "").take(24).takeIf { it.isNotEmpty() }
+                                                        ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
+                                                )
+                                            )
+                                        }
+                                    }
                                     formed.add(
                                         FormedWord(
                                             word = fwo.optString("w", "").take(64),
                                             axis = runCatching { Axis.valueOf(fwo.optString("ax", Axis.HORIZONTAL.name)) }
                                                 .getOrDefault(Axis.HORIZONTAL),
                                             coords = cs,
-                                            score = fwo.optInt("sc", 0)
+                                            score = fwo.optInt("sc", 0),
+                                            tileSnapshots = tileSnaps
                                         )
                                     )
                                 }

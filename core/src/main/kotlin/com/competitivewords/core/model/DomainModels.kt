@@ -509,7 +509,8 @@ data class FormedWordTile(
     val tileId: Int,
     val symbol: String,
     val points: Int,
-    val isBlank: Boolean = false
+    val isBlank: Boolean = false,
+    val bonusApplied: BonusSquareType? = null
 )
 
 data class FormedWord(
@@ -575,7 +576,13 @@ data class PendingChallenge(
     val drawnReplacementTiles: List<Tile>,
     val scoreDelta: Int,
     val formedWords: List<String>,
-    val unverifiedWords: List<String>
+    val unverifiedWords: List<String>,
+    val boardBeforePlay: Board? = null,
+    val moverRackBeforePlay: List<Tile>? = null,
+    val moverRackCountBeforePlay: Int? = null,
+    val pendingBoardShiftBeforePlay: ScheduledBoardShift? = null,
+    val lastBoardShiftBeforePlay: ExecutedBoardShift? = null,
+    val shiftHistorySizeBeforePlay: Int? = null
 )
 
 data class MatchState(
@@ -606,7 +613,8 @@ data class MatchState(
     val handicapLastTriggeredTurnBySeat: Map<Int, Int> = emptyMap(),
     val nextHandicapTileId: Int = 100_000,
     val pendingBoardShift: ScheduledBoardShift? = null,
-    val lastBoardShift: ExecutedBoardShift? = null
+    val lastBoardShift: ExecutedBoardShift? = null,
+    val shiftHistory: List<ExecutedBoardShift> = emptyList()
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 }

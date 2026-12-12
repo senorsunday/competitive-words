@@ -459,7 +459,8 @@ object MatchEngine {
                     tileId = t.id,
                     symbol = t.effectiveSymbol,
                     points = t.points,
-                    isBlank = t.isBlank
+                    isBlank = t.isBlank,
+                    bonusApplied = if (c in newPlacements) effectiveBoard.bonusAt(c) else BonusSquareType.NONE
                 )
             }
             formedWords.add(
@@ -601,7 +602,13 @@ object MatchEngine {
                 drawnReplacementTiles = drawnReplacementTiles,
                 scoreDelta = preview.totalScore,
                 formedWords = preview.formedWords.map { it.word },
-                unverifiedWords = preview.unverifiedWords
+                unverifiedWords = preview.unverifiedWords,
+                boardBeforePlay = state.board,
+                moverRackBeforePlay = state.racks[seatIndex],
+                moverRackCountBeforePlay = state.rackCounts[seatIndex],
+                pendingBoardShiftBeforePlay = state.pendingBoardShift,
+                lastBoardShiftBeforePlay = state.lastBoardShift,
+                shiftHistorySizeBeforePlay = state.shiftHistory.size
             )
         } else {
             null
@@ -658,27 +665,51 @@ object MatchEngine {
 
         val invalidWords = pending.formedWords.filter { !lexicon.isValidWord(it) }
         if (invalidWords.isNotEmpty()) {
-            // Challenge upheld: retract tiles, restore mover rack, revert score, drop voided play
-            val revertedBoard = state.board.withoutPlacements(pending.placedCoords)
+            // Challenge upheld: retract tiles (and any post-turn Shifty shift / Steal-the-Blank swap),
+            // restore mover rack, revert score, and drop the voided play.
+            val revertedBoard = pending.boardBeforePlay ?: state.board.withoutPlacements(pending.placedCoords)
             val revertedScores = state.scores.toMutableMap().apply {
                 put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) - pending.scoreDelta)
             }
             val drawnIds = pending.drawnReplacementTiles.map { it.id }.toSet()
             val revertedRacks = state.racks.toMutableMap()
-            val moverRack = state.racks[pending.moverSeatIndex]
-            if (moverRack != null) {
-                revertedRacks[pending.moverSeatIndex] =
-                    moverRack.filterNot { it.id in drawnIds } + pending.playedTiles
+            val prePlayRack = pending.moverRackBeforePlay
+            if (prePlayRack != null) {
+                revertedRacks[pending.moverSeatIndex] = prePlayRack
+            } else {
+                val moverRack = state.racks[pending.moverSeatIndex]
+                if (moverRack != null) {
+                    revertedRacks[pending.moverSeatIndex] =
+                        moverRack.filterNot { it.id in drawnIds } + pending.playedTiles
+                }
             }
             val revertedCounts = state.rackCounts.toMutableMap().apply {
-                val cur = get(pending.moverSeatIndex) ?: 0
-                put(
-                    pending.moverSeatIndex,
-                    (cur - pending.drawnReplacementTiles.size + pending.playedTiles.size).coerceAtLeast(0)
-                )
+                val preCount = pending.moverRackCountBeforePlay
+                if (preCount != null) {
+                    put(pending.moverSeatIndex, preCount)
+                } else {
+                    val cur = get(pending.moverSeatIndex) ?: 0
+                    put(
+                        pending.moverSeatIndex,
+                        (cur - pending.drawnReplacementTiles.size + pending.playedTiles.size).coerceAtLeast(0)
+                    )
+                }
             }
             val revertedBagCount = state.remainingBagCount + pending.drawnReplacementTiles.size
             val revertedHistory = state.turnHistory.filterNot { it.turnNumber == pending.turnNumber }
+            val revertedPendingShift = if (pending.shiftHistorySizeBeforePlay != null) {
+                pending.pendingBoardShiftBeforePlay
+            } else {
+                state.pendingBoardShift
+            }
+            val revertedLastShift = if (pending.shiftHistorySizeBeforePlay != null) {
+                pending.lastBoardShiftBeforePlay
+            } else {
+                state.lastBoardShift
+            }
+            val revertedShiftHistory = pending.shiftHistorySizeBeforePlay?.let { size ->
+                state.shiftHistory.take(size.coerceAtLeast(0))
+            } ?: state.shiftHistory
             val nextState = state.copy(
                 board = revertedBoard,
                 scores = revertedScores,
@@ -687,7 +718,10 @@ object MatchEngine {
                 remainingBagCount = revertedBagCount,
                 turnHistory = revertedHistory,
                 consecutiveScorelessTurns = state.consecutiveScorelessTurns + 1,
-                pendingChallenge = null
+                pendingChallenge = null,
+                pendingBoardShift = revertedPendingShift,
+                lastBoardShift = revertedLastShift,
+                shiftHistory = revertedShiftHistory
             )
             return ChallengeOutcome(
                 newState = nextState,

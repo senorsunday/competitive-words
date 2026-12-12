@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -190,6 +191,18 @@ fun MatchScreen(
     var scorePopup by remember(match.matchId) { mutableStateOf<ScoreCelebrationPopup?>(null) }
     var lastPopupTurnNumber by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
     var previewingShift by remember(match.matchId, match.turnNumber) { mutableStateOf(false) }
+    BackHandler {
+        when {
+            swapMode -> {
+                swapMode = false
+                selectedSwapIds = emptySet()
+            }
+            previewingShift -> {
+                previewingShift = false
+            }
+            else -> onExitToHome()
+        }
+    }
     val pendingBoardShift = if (match.ruleset.isShiftyMode && match.status == MatchStatus.IN_PROGRESS) {
         match.pendingBoardShift
     } else null
@@ -582,7 +595,7 @@ fun MatchScreen(
                 hintAnchorCoord = if (previewingShift) null else hintAnchorCoord,
                 hintDirectionGlyph = hintDirectionGlyph,
                 stealableBlankCoords = if (previewingShift) emptySet() else stealableBlankCoords,
-                mysteryBonusSquares = match.ruleset.mysteryBonusSquares,
+                mysteryBonusSquares = match.ruleset.mysteryBonusSquares && match.status != MatchStatus.FINISHED,
                 pendingBoardShift = pendingBoardShift,
                 turnsUntilShift = turnsUntilShift,
                 lastBoardShift = match.lastBoardShift,
@@ -2288,6 +2301,7 @@ fun MatchScreen(
                 fullRackBonus = validPreview.fullRackBonusAwarded,
                 totalScore = validPreview.totalScore,
                 highContrast = highContrast,
+                mysteryBonusSquares = match.ruleset.mysteryBonusSquares,
                 onDismiss = { showDraftBreakdownDialog = false }
             )
         } else {

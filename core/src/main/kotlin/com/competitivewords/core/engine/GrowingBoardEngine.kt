@@ -582,7 +582,8 @@ object GrowingBoardEngine {
             targetTileBagSize = null,
             allowStealBlank = true,
             minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            shiftyIntervalTurns = 0
         )
 
         val baseDist = LanguageRegistry.mergeLanguages(
@@ -679,7 +680,8 @@ object GrowingBoardEngine {
         seatIndex: Int,
         placements: List<TilePlacementInput>,
         lexicon: CompositeLexicon,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        maskMysteryBonuses: Boolean = false
     ): MatchEngine.MovePreviewResult {
         if (session.isFinished) {
             return MatchEngine.MovePreviewResult.Invalid(
@@ -694,8 +696,13 @@ object GrowingBoardEngine {
             )
         }
         val synthetic = asSyntheticMatchState(session, seatIndex)
+        val previewState = if (maskMysteryBonuses && session.ruleset.mysteryBonusSquares) {
+            synthetic.copy(board = AiPlayerEngine.maskUnrevealedMysteryBonuses(synthetic.board))
+        } else {
+            synthetic
+        }
         val raw = MatchEngine.previewPlay(
-            synthetic,
+            previewState,
             seatIndex,
             TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             lexicon

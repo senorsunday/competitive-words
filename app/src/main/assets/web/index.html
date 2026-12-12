@@ -245,6 +245,18 @@
     .cell.dw { background: var(--dw); color: #fff; }
     .cell.tl { background: var(--tl); color: #fff; }
     .cell.dl { background: var(--dl); color: #fff; }
+    .cell.mystery { background: #6a4c93; color: #fff; }
+    .cell.blocked {
+      background: repeating-linear-gradient(
+        -45deg,
+        #1f2937,
+        #1f2937 5px,
+        #111827 5px,
+        #111827 10px
+      );
+      color: rgba(255, 255, 255, 0.35);
+      cursor: not-allowed;
+    }
     .cell.start::after {
       content: "✦"; font-size: 1.05em; opacity: 0.9;
     }
@@ -3354,6 +3366,8 @@ function renderBoard() {
       else if (bcode === "2W") cell.classList.add("dw");
       else if (bcode === "3L") cell.classList.add("tl");
       else if (bcode === "2L") cell.classList.add("dl");
+      else if (bcode === "?") cell.classList.add("mystery");
+      else if (bcode === "X") cell.classList.add("blocked");
 
       const ps = m.status === "IN_PROGRESS" ? m.pendingBoardShift : null;
       const inShiftCell = ps && (
@@ -3370,7 +3384,7 @@ function renderBoard() {
 
       const placed = placedMap.get(key);
       const draft = draftMap.get(key);
-      if (!placed && !draft) {
+      if (!placed && !draft && bcode !== "X") {
         if (startSet.has(key)) cell.classList.add("start");
         else if (bcode) cell.innerHTML = `<span class="bcode">${escapeHtml(bcode)}</span>`;
       }
@@ -3448,7 +3462,7 @@ function renderMinimap() {
   ctx.fillStyle = "#1c2633";
   ctx.fillRect(ox, oy, drawW, drawH);
 
-  const bonusColors = { "3W": "#c63b4b", "2W": "#b85a82", "3L": "#2e75b6", "2L": "#3b8e85" };
+  const bonusColors = { "3W": "#c63b4b", "2W": "#b85a82", "3L": "#2e75b6", "2L": "#3b8e85", "?": "#6a4c93", "X": "#0d1117" };
   for (const b of (m.bonusSquares || [])) {
     ctx.fillStyle = bonusColors[b.code] || "#2c3847";
     ctx.fillRect(ox + b.x * cell, oy + b.y * cell, Math.max(1.2, cell), Math.max(1.2, cell));
@@ -3735,9 +3749,15 @@ function isCollinear(x, y) {
   return sameRow ? y === drafts[0].y : x === drafts[0].x;
 }
 
+function isBlockedCell(m, x, y) {
+  return !!m && Array.isArray(m.bonusSquares) &&
+    m.bonusSquares.some(b => b.x === x && b.y === y && b.code === "X");
+}
+
 function canDropAt(x, y) {
   const m = state && state.match;
   if (!m || !state.you || !state.you.isYourTurn) return false;
+  if (isBlockedCell(m, x, y)) return false;
   if (m.placedTiles.some(p => p.x === x && p.y === y)) return false;
   if (drafts.some(d => d.x === x && d.y === y)) return false;
   return isCollinear(x, y);
@@ -3757,6 +3777,10 @@ async function onTapSquare(x, y) {
   // 2. Inspect played tile
   if (m.placedTiles.some(p => p.x === x && p.y === y)) {
     await inspectTile(x, y);
+    return;
+  }
+  // 2b. Ignore blocked squares
+  if (isBlockedCell(m, x, y)) {
     return;
   }
   // 3. Select empty square / cycle direction
@@ -3830,7 +3854,9 @@ function nextEmptyCursor(x, y, axis, dir = 1) {
   for (let i = 0; i < maxSteps; i++) {
     cur = stepCoord(cur.x, cur.y, axis, delta);
     if (!cur) return { x, y };
-    const occ = m.placedTiles.some(p => p.x === cur.x && p.y === cur.y) || drafts.some(d => d.x === cur.x && d.y === cur.y);
+    const occ = m.placedTiles.some(p => p.x === cur.x && p.y === cur.y) ||
+      drafts.some(d => d.x === cur.x && d.y === cur.y) ||
+      isBlockedCell(m, cur.x, cur.y);
     if (!occ) return cur;
   }
   return { x, y };

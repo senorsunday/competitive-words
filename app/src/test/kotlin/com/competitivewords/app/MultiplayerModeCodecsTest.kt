@@ -35,7 +35,7 @@ class MultiplayerModeCodecsTest {
     )
 
     @Test
-    fun itemModeCodecRoundTripsShiftyAndItemState() {
+    fun itemModeCodecRoundTripsItemStateAndDisablesShifty() {
         val shiftyRuleset = Ruleset.classic().copy(shiftyIntervalTurns = 2)
         val base = ItemModeEngine.startMultiplayerSession(
             sessionId = "im-mp-1",
@@ -48,25 +48,13 @@ class MultiplayerModeCodecsTest {
             ),
             rng = Random(42)
         )
+        assertEquals(0, base.ruleset.shiftyIntervalTurns)
         val enriched = base.copy(
             scores = mapOf(0 to 44, 1 to 31),
             turnNumber = 4,
             activeSeatIndex = 1,
             wordStealTargetToThief = mapOf(1 to 0),
-            cagedCoords = setOf(Coord(7, 7), Coord(8, 7)),
-            pendingBoardShift = ScheduledBoardShift(
-                axis = Axis.HORIZONTAL,
-                index = 7,
-                direction = ShiftDirection.RIGHT,
-                triggerAfterTurnNumber = 4
-            ),
-            lastBoardShift = ExecutedBoardShift(
-                axis = Axis.VERTICAL,
-                index = 6,
-                direction = ShiftDirection.UP,
-                executedAfterTurnNumber = 2,
-                movedTileCoords = setOf(Coord(6, 5))
-            )
+            cagedCoords = setOf(Coord(7, 7), Coord(8, 7))
         )
 
         val json = ItemModeSessionCodec.encode(enriched)
@@ -77,14 +65,12 @@ class MultiplayerModeCodecsTest {
         assertNotNull(decoded)
         decoded!!
         assertEquals("im-mp-1", decoded.sessionId)
-        assertEquals(2, decoded.ruleset.shiftyIntervalTurns)
+        assertEquals(0, decoded.ruleset.shiftyIntervalTurns)
         assertEquals(4, decoded.turnNumber)
         assertEquals(1, decoded.activeSeatIndex)
         assertEquals(mapOf(0 to 44, 1 to 31), decoded.scores)
         assertEquals(mapOf(1 to 0), decoded.wordStealTargetToThief)
         assertEquals(setOf(Coord(7, 7), Coord(8, 7)), decoded.cagedCoords)
-        assertEquals(enriched.pendingBoardShift, decoded.pendingBoardShift)
-        assertEquals(enriched.lastBoardShift, decoded.lastBoardShift)
         assertEquals(enriched.inventories[0]?.map { it.type }, decoded.inventories[0]?.map { it.type })
         assertEquals(enriched.racks[0]?.map { it.symbol }, decoded.racks[0]?.map { it.symbol })
     }
@@ -130,7 +116,7 @@ class MultiplayerModeCodecsTest {
         val decodedFromMsg = ItemModeSessionCodec.decodeCompactTurnCode(shareMsg)
         assertNotNull(decodedFromMsg)
         assertEquals(session.sessionId, decodedFromMsg!!.sessionId)
-        assertEquals(3, decodedFromMsg.ruleset.shiftyIntervalTurns)
+        assertEquals(0, decodedFromMsg.ruleset.shiftyIntervalTurns)
 
         val uhfBytes = ItemModeSessionCodec.encodeCompactBytes(session)
         val decodedUhf = ItemModeSessionCodec.decodeCompactBytes(uhfBytes)
@@ -315,7 +301,7 @@ class MultiplayerModeCodecsTest {
     }
 
     @Test
-    fun itemModeAndWireCodecsRoundTripShiftyRingRotationState() {
+    fun wireCodecRoundTripsShiftyRingRotationStateAndItemModeStripsShifty() {
         val ringRules = Ruleset.classic().copy(
             shiftyIntervalTurns = 3,
             shiftyLineShiftsEnabled = false,
@@ -333,35 +319,12 @@ class MultiplayerModeCodecsTest {
             baseRuleset = ringRules,
             seats = twoHumanSeats(),
             rng = Random(123)
-        ).copy(
-            pendingBoardShift = ScheduledBoardShift(
-                axis = Axis.HORIZONTAL,
-                index = 5,
-                direction = ShiftDirection.CLOCKWISE,
-                triggerAfterTurnNumber = 6,
-                kind = ShiftKind.RING,
-                ringMinX = 5,
-                ringMinY = 5,
-                ringSize = 5
-            ),
-            lastBoardShift = ExecutedBoardShift(
-                axis = Axis.HORIZONTAL,
-                index = 6,
-                direction = ShiftDirection.COUNTER_CLOCKWISE,
-                executedAfterTurnNumber = 3,
-                movedTileCoords = setOf(Coord(6, 6), Coord(8, 6)),
-                kind = ShiftKind.RING,
-                ringMinX = 6,
-                ringMinY = 6,
-                ringSize = 3
-            )
         )
+        assertEquals(0, base.ruleset.shiftyIntervalTurns)
+        assertFalse(base.ruleset.isShiftyMode)
 
         val decoded = ItemModeSessionCodec.decode(ItemModeSessionCodec.encode(base))!!
-        assertFalse(decoded.ruleset.shiftyLineShiftsEnabled)
-        assertTrue(decoded.ruleset.shiftyRingRotationEnabled)
-        assertTrue(decoded.ruleset.shiftyRingCenterOnly)
-        assertEquals(base.pendingBoardShift, decoded.pendingBoardShift)
-        assertEquals(base.lastBoardShift, decoded.lastBoardShift)
+        assertEquals(0, decoded.ruleset.shiftyIntervalTurns)
+        assertFalse(decoded.ruleset.isShiftyMode)
     }
 }

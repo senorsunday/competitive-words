@@ -1,6 +1,10 @@
 package com.competitivewords.core.engine
 
 import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.ExecutedBoardShift
+import com.competitivewords.core.model.PlacedTile
+import com.competitivewords.core.model.ScheduledBoardShift
+import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.model.TurnRecord
 
@@ -24,11 +28,16 @@ object MatchReplay {
      * Frame 0 is the empty starting board (all scores 0).
      * Frame k (1..N) contains all tiles placed on or before `playRecords[k - 1].turnNumber`
      * with cumulative per-seat scores and `highlightedTurnNumber` set to that turn's number.
+     *
+     * When [shiftHistory] is non-empty (Shifty Mode), frames are reconstructed forward turn-by-turn
+     * by placing each turn's tiles at their original coordinates and replaying each historical shift
+     * after its trigger turn so earlier turns show tiles in their true pre-shift positions.
      */
     fun buildFrames(
         finalBoard: Board,
         playRecords: List<TurnRecord>,
-        seatIndices: Collection<Int>
+        seatIndices: Collection<Int>,
+        shiftHistory: List<ExecutedBoardShift> = emptyList()
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
         val baseScores = LinkedHashMap<Int, Int>().apply {
@@ -37,11 +46,12 @@ object MatchReplay {
         }
 
         val frames = ArrayList<ReplayFrame>(sortedRecords.size + 1)
+        val emptyBoard = finalBoard.copy(placedTiles = emptyMap())
         frames.add(
             ReplayFrame(
                 stepIndex = 0,
                 turnNumber = 0,
-                board = finalBoard.copy(placedTiles = emptyMap()),
+                board = emptyBoard,
                 scoresBySeat = baseScores.toMap(),
                 highlightedTurnNumber = null,
                 activeRecord = null
@@ -49,14 +59,106 @@ object MatchReplay {
         )
 
         val runningScores = LinkedHashMap(baseScores)
+        if (shiftHistory.isEmpty()) {
+            for ((idx, rec) in sortedRecords.withIndex()) {
+                runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
+                val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
+                frames.add(
+                    ReplayFrame(
+                        stepIndex = idx + 1,
+                        turnNumber = rec.turnNumber,
+                        board = finalBoard.copy(placedTiles = tilesUpToTurn),
+                        scoresBySeat = runningScores.toMap(),
+                        highlightedTurnNumber = rec.turnNumber,
+                        activeRecord = rec
+                    )
+                )
+            }
+            return frames
+        }
+
+        // Forward reconstruction for Shifty matches: apply historical placements and shifts in order.
+        val sortedShifts = shiftHistory.sortedBy { it.executedAfterTurnNumber }
+        val finalTilesById = finalBoard.placedTiles.values.associateBy { it.tile.id }
+        var currentBoard = emptyBoard
+        var shiftCursor = 0
+
+        fun applyShiftsUpTo(maxExecutedAfterTurn: Int) {
+            while (shiftCursor < sortedShifts.size &&
+                sortedShifts[shiftCursor].executedAfterTurnNumber <= maxExecutedAfterTurn
+            ) {
+                val ex = sortedShifts[shiftCursor++]
+                val scheduled = ScheduledBoardShift(
+                    axis = ex.axis,
+                    index = ex.index,
+                    direction = ex.direction,
+                    triggerAfterTurnNumber = ex.executedAfterTurnNumber,
+                    kind = ex.kind,
+                    ringMinX = ex.ringMinX,
+                    ringMinY = ex.ringMinY,
+                    ringSize = ex.ringSize
+                )
+                currentBoard = ShiftyBoardEngine.applyShift(
+                    board = currentBoard,
+                    shift = scheduled,
+                    executedAfterTurnNumber = ex.executedAfterTurnNumber
+                ).first
+            }
+        }
+
         for ((idx, rec) in sortedRecords.withIndex()) {
+            // Apply any shifts triggered after non-play turns strictly before this turn.
+            applyShiftsUpTo(rec.turnNumber - 1)
             runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
-            val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
+
+            val play = rec.action as? TurnAction.PlayWords
+            if (play != null) {
+                // Handle blank exchanges before placing tiles
+                if (play.blankExchanges.isNotEmpty()) {
+                    val updatedTiles = LinkedHashMap(currentBoard.placedTiles)
+                    for (ex in play.blankExchanges) {
+                        val existing = updatedTiles[ex.boardCoord]
+                        val replacement = finalTilesById[ex.rackTileId]?.tile
+                        if (existing != null && replacement != null) {
+                            updatedTiles[ex.boardCoord] = existing.copy(tile = replacement)
+                        }
+                    }
+                    currentBoard = currentBoard.copy(placedTiles = updatedTiles)
+                }
+
+                val snapshotByCoord = rec.formedWords
+                    .flatMap { it.tileSnapshots }
+                    .associateBy { it.coord }
+                val placedForTurn = play.placements.mapNotNull { inp ->
+                    val resolvedTile = finalTilesById[inp.tileId]?.tile ?: snapshotByCoord[inp.coord]?.let { snap ->
+                        Tile(
+                            id = inp.tileId,
+                            symbol = if (snap.isBlank) "?" else snap.symbol,
+                            points = snap.points,
+                            isBlank = snap.isBlank,
+                            assignedBlankSymbol = inp.assignedBlankSymbol ?: if (snap.isBlank) snap.symbol else null
+                        )
+                    }
+                    resolvedTile?.let { PlacedTile(inp.coord, it, placedOnTurn = rec.turnNumber) }
+                }
+                if (placedForTurn.isNotEmpty()) {
+                    currentBoard = currentBoard.withPlacements(placedForTurn)
+                }
+            }
+
+            // Apply any shift that fired at the end of this turn (or trailing shifts on the final frame).
+            val isLast = idx == sortedRecords.lastIndex
+            if (isLast) {
+                applyShiftsUpTo(Int.MAX_VALUE)
+            } else {
+                applyShiftsUpTo(rec.turnNumber)
+            }
+
             frames.add(
                 ReplayFrame(
                     stepIndex = idx + 1,
                     turnNumber = rec.turnNumber,
-                    board = finalBoard.copy(placedTiles = tilesUpToTurn),
+                    board = currentBoard,
                     scoresBySeat = runningScores.toMap(),
                     highlightedTurnNumber = rec.turnNumber,
                     activeRecord = rec

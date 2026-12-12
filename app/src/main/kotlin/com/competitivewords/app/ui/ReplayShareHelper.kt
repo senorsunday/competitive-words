@@ -55,7 +55,8 @@ object ReplayShareHelper {
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
             playTurnRecords = entry.playTurnRecords,
-            completedEpochMs = entry.completedEpochMs
+            completedEpochMs = entry.completedEpochMs,
+            shiftHistory = entry.shiftHistory
         )
     }
 
@@ -85,7 +86,8 @@ object ReplayShareHelper {
             finalBoard = finalBoard,
             turnSummaries = summaries,
             playTurnRecords = replay.playTurnRecords,
-            isReplay = true
+            isReplay = true,
+            shiftHistory = replay.shiftHistory
         )
     }
 

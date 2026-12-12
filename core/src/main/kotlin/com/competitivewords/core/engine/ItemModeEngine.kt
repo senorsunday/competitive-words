@@ -161,20 +161,13 @@ object ItemModeEngine {
         val totalItemsUsedByHuman: Int = 0,
         val totalWordsPlayedByHuman: Int = 0,
         val playerItemUsageCounts: Map<String, Int> = emptyMap(),
-        val lastAwardedItem: ItemType? = null,
-        val pendingBoardShift: ScheduledBoardShift? = null,
-        val lastBoardShift: ExecutedBoardShift? = null
+        val lastAwardedItem: ItemType? = null
     ) {
         val bannedLetters: Set<String> get() = bannedLetterTurnsLeft.keys
         val isFrenzyActive: Boolean get() = frenzyRemainingMs > 0L && !isFinished
         fun isMultiHuman(): Boolean = seats.count { it.kind == PlayerKind.HUMAN } > 1
         fun humanSeatIndex(): Int = seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex ?: 0
         fun activeSeat(): PlayerSeat = seats.firstOrNull { it.seatIndex == activeSeatIndex } ?: seats.first()
-        fun turnsUntilShift(): Int? {
-            if (!ruleset.isShiftyMode || isFinished) return null
-            val pending = pendingBoardShift ?: return null
-            return (pending.triggerAfterTurnNumber - turnNumber + 1).coerceAtLeast(1)
-        }
         fun effectiveRackLimit(seatIndex: Int): Int =
             ruleset.rackSize + (extraRackSlotsBySeat[seatIndex] ?: 0)
         fun isBagRevealed(): Boolean = bagRevealedTurnsLeft > 0
@@ -238,7 +231,8 @@ object ItemModeEngine {
             boardHeight = clampedSize,
             allowStealBlank = true,
             minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            shiftyIntervalTurns = 0
         )
 
         val rawBoard = MatchEngine.createBoard(cleanRuleset)
@@ -262,7 +256,6 @@ object ItemModeEngine {
             inventories[seat.seatIndex] = startingTypes.map { ItemInstance(itemId++, it) }
         }
 
-        val initialShift = ShiftyBoardEngine.pickInitialShift(board, sessionId, cleanRuleset)
         return ItemModeSession(
             sessionId = sessionId,
             ruleset = cleanRuleset,
@@ -278,15 +271,14 @@ object ItemModeEngine {
             inventories = inventories,
             nextItemInstanceId = itemId,
             itemDropCoords = itemDrops,
-            playerItemUsageCounts = playerItemUsageCounts,
-            pendingBoardShift = initialShift
+            playerItemUsageCounts = playerItemUsageCounts
         )
     }
 
     /**
      * Starts an Item Mode match with an explicit 2–4 player seat roster (Pass & Play, LAN,
      * Local Web Host, Nearby Offline, USB Direct, UHF Radio, Firebase Cloud, WebRTC, or SMS).
-     * Supports any mix of human and AI seats, plus optional Shifty Board rules.
+     * Supports any mix of human and AI seats.
      */
     fun startMultiplayerSession(
         sessionId: String,
@@ -308,7 +300,8 @@ object ItemModeEngine {
             boardHeight = clampedH,
             allowStealBlank = true,
             minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            shiftyIntervalTurns = 0
         )
 
         val rawBoard = MatchEngine.createBoard(cleanRuleset)
@@ -331,7 +324,6 @@ object ItemModeEngine {
             inventories[seat.seatIndex] = startingTypes.map { ItemInstance(itemId++, it) }
         }
 
-        val initialShift = ShiftyBoardEngine.pickInitialShift(board, sessionId, cleanRuleset)
         return ItemModeSession(
             sessionId = sessionId,
             ruleset = cleanRuleset,
@@ -347,8 +339,7 @@ object ItemModeEngine {
             inventories = inventories,
             nextItemInstanceId = itemId,
             itemDropCoords = itemDrops,
-            playerItemUsageCounts = playerItemUsageCounts,
-            pendingBoardShift = initialShift
+            playerItemUsageCounts = playerItemUsageCounts
         )
     }
 
@@ -426,9 +417,7 @@ object ItemModeEngine {
             turnNumber = session.turnNumber,
             turnHistory = session.turnHistory,
             consecutiveScorelessTurns = session.consecutiveScorelessTurns,
-            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS,
-            pendingBoardShift = session.pendingBoardShift,
-            lastBoardShift = session.lastBoardShift
+            status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
         )
     }
 
@@ -557,7 +546,8 @@ object ItemModeEngine {
         seatIndex: Int,
         placements: List<TilePlacementInput>,
         lexicon: CompositeLexicon,
-        blankExchanges: List<BlankExchange> = emptyList()
+        blankExchanges: List<BlankExchange> = emptyList(),
+        maskMysteryBonuses: Boolean = false
     ): MatchEngine.MovePreviewResult {
         if (session.isFinished) {
             return MatchEngine.MovePreviewResult.Invalid("Match is finished", code = MatchEngine.InvalidMoveCode.MATCH_NOT_IN_PROGRESS)
@@ -653,7 +643,12 @@ object ItemModeEngine {
             session.board
         }
 
-        val synthetic = asSyntheticMatchState(session, seatIndex, boardOverride = syntheticBoard)
+        val effectivePreviewBoard = if (maskMysteryBonuses && session.ruleset.mysteryBonusSquares) {
+            AiPlayerEngine.maskUnrevealedMysteryBonuses(syntheticBoard)
+        } else {
+            syntheticBoard
+        }
+        val synthetic = asSyntheticMatchState(session, seatIndex, boardOverride = effectivePreviewBoard)
         val allowDisconnected = session.islandAnchorArmedSeat == seatIndex && occupiedTargets.isEmpty()
         val basePreview = MatchEngine.previewPlay(
             synthetic,
@@ -2295,63 +2290,7 @@ object ItemModeEngine {
             enteringBonusTurn = false
         }
 
-        var updatedBoard = session.board
-        var updatedStacked = session.stackedCoords
-        var updatedCaged = session.cagedCoords
-        var nextPendingShift = session.pendingBoardShift
-        var nextLastShift = session.lastBoardShift
-        val updatedEvents = session.recentEvents.toMutableList()
-
-        if (session.ruleset.isShiftyMode && !session.isFinished) {
-            val completedTurn = (session.turnNumber - 1).coerceAtLeast(1)
-            val scheduled = nextPendingShift ?: ShiftyBoardEngine.pickInitialShift(
-                board = updatedBoard,
-                matchId = session.sessionId,
-                ruleset = session.ruleset
-            )
-            if (scheduled != null && completedTurn >= scheduled.triggerAfterTurnNumber) {
-                val prevBoard = updatedBoard
-                val (shiftedBoard, executed) = ShiftyBoardEngine.applyShift(
-                    board = prevBoard,
-                    shift = scheduled,
-                    executedAfterTurnNumber = completedTurn
-                )
-                updatedBoard = shiftedBoard
-                updatedStacked = updatedStacked.map { c ->
-                    ShiftyBoardEngine.previewDestination(prevBoard, c, scheduled) ?: c
-                }.toSet()
-                updatedCaged = updatedCaged.map { c ->
-                    ShiftyBoardEngine.previewDestination(prevBoard, c, scheduled) ?: c
-                }.toSet()
-                nextLastShift = executed
-                nextPendingShift = ShiftyBoardEngine.pickNextShift(
-                    board = shiftedBoard,
-                    matchId = session.sessionId,
-                    ruleset = session.ruleset,
-                    triggerAfterTurnNumber = completedTurn + session.ruleset.shiftyIntervalTurns,
-                    previousShift = executed
-                )
-                val eventMsg = if (executed.isRing) {
-                    "${executed.ringSize}×${executed.ringSize} ring rotated 90° ${executed.direction.arrowGlyph}!"
-                } else {
-                    val lineText = if (executed.axis == Axis.HORIZONTAL) "Row ${executed.index + 1}" else "Col ${('A'.code + executed.index).toChar()}"
-                    "$lineText shifted ${executed.direction.arrowGlyph}!"
-                }
-                updatedEvents += ItemEvent(
-                    sequenceNumber = (updatedEvents.lastOrNull()?.sequenceNumber ?: 0) + 1,
-                    seatIndex = finishingSeat,
-                    actorName = "Board",
-                    message = eventMsg
-                )
-            } else if (nextPendingShift == null && scheduled != null) {
-                nextPendingShift = scheduled
-            }
-        }
-
         return session.copy(
-            board = updatedBoard,
-            stackedCoords = updatedStacked,
-            cagedCoords = updatedCaged,
             activeSeatIndex = nextSeat,
             itemsUsedThisTurn = 0,
             isOnBonusTurn = enteringBonusTurn,
@@ -2362,10 +2301,7 @@ object ItemModeEngine {
             extraTurnsQueuedBySeat = nextQueuedMap,
             scrambleImmunityTurnsBySeat = nextImmunity,
             bagRevealedTurnsLeft = nextBagRevealed,
-            frenzyCooldownTurns = nextFrenzyCooldown,
-            recentEvents = updatedEvents.takeLast(MAX_RECENT_EVENTS),
-            pendingBoardShift = nextPendingShift,
-            lastBoardShift = nextLastShift
+            frenzyCooldownTurns = nextFrenzyCooldown
         )
     }
 

@@ -1,6 +1,7 @@
 package com.competitivewords.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -253,6 +254,20 @@ fun GrowingBoardScreen(
                     viewModel.tickGrowingBoardDecay()
                 }
             }
+        }
+    }
+
+    BackHandler(
+        enabled = (session != null && !session.isFinished) ||
+            hardSameRoom.isActive ||
+            hardOnlineRoom != null
+    ) {
+        if (session != null && !session.isFinished) {
+            viewModel.clearGrowingBoardSession()
+        } else if (hardSameRoom.isActive) {
+            viewModel.leaveGrowingHardSameRoom()
+        } else if (hardOnlineRoom != null) {
+            viewModel.leaveOnlineGrowingHardRoom()
         }
     }
 
@@ -919,6 +934,7 @@ fun GrowingBoardScreen(
                         decayDangerRingCoords = decayDangerRingCoords,
                         decayedBlockedCoords = decayedBlockedCoords,
                         decayPulse = decayPulse,
+                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

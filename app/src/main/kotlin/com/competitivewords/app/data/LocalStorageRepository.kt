@@ -49,7 +49,8 @@ data class MatchHistoryEntry(
     val missedPlays: List<MatchCoach.MissedPlayHighlight> = emptyList(),
     val isFavorite: Boolean = false,
     val cloudRoomId: String? = null,
-    val eloFrozen: Boolean = false
+    val eloFrozen: Boolean = false,
+    val shiftHistory: List<ExecutedBoardShift> = emptyList()
 ) {
     val canReplaySameTiles: Boolean
         get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
@@ -755,7 +756,12 @@ class LocalStorageRepository(
                     }.orEmpty(),
                     isFavorite = o.optBoolean("isFavorite", false),
                     cloudRoomId = o.optString("cloudRoomId", "").takeIf { it.isNotBlank() },
-                    eloFrozen = o.optBoolean("eloFrozen", false)
+                    eloFrozen = o.optBoolean("eloFrozen", false),
+                    shiftHistory = o.optJSONArray("shiftHistory")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { idx ->
+                            arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
+                        }
+                    }.orEmpty()
                 )
             }
         }.getOrDefault(emptyList())
@@ -810,7 +816,8 @@ class LocalStorageRepository(
             usedHints = usedHints,
             isFavorite = prevFav,
             cloudRoomId = cloudRoomId,
-            eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0
+            eloFrozen = state.eloFrozen || state.ruleset.handicapBlankDeficit > 0,
+            shiftHistory = state.shiftHistory
         )
         val updated = listOf(entry) + existingHistory.filterNot { it.matchId == entry.matchId }
         writeHistoryEntries(updated)
@@ -877,6 +884,11 @@ class LocalStorageRepository(
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
+                    if (e.shiftHistory.isNotEmpty()) {
+                        put("shiftHistory", JSONArray().apply {
+                            e.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
+                        })
+                    }
                 })
             }
         }
@@ -955,6 +967,7 @@ class LocalStorageRepository(
                                             put("x", ts.coord.x); put("y", ts.coord.y)
                                             put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
                                             if (ts.isBlank) put("b", true)
+                                            ts.bonusApplied?.let { put("bn", it.name) }
                                         })
                                     }
                                 })
@@ -1004,7 +1017,9 @@ class LocalStorageRepository(
                                             tileId = to.optInt("id", -1),
                                             symbol = to.optString("s", ""),
                                             points = to.optInt("p", 0),
-                                            isBlank = to.optBoolean("b", false)
+                                            isBlank = to.optBoolean("b", false),
+                                            bonusApplied = to.optString("bn", "").takeIf { it.isNotEmpty() }
+                                                ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
                                         )
                                     )
                                 }
@@ -2688,6 +2703,7 @@ class LocalStorageRepository(
                                                     put("x", ts.coord.x); put("y", ts.coord.y)
                                                     put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
                                                     if (ts.isBlank) put("b", true)
+                                                    ts.bonusApplied?.let { put("bn", it.name) }
                                                 })
                                             }
                                         })
@@ -2754,7 +2770,9 @@ class LocalStorageRepository(
                                             tileId = to.optInt("id", -1),
                                             symbol = to.optString("s", ""),
                                             points = to.optInt("p", 0),
-                                            isBlank = to.optBoolean("b", false)
+                                            isBlank = to.optBoolean("b", false),
+                                            bonusApplied = to.optString("bn", "").takeIf { it.isNotEmpty() }
+                                                ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
                                         )
                                     )
                                 }
@@ -2869,27 +2887,60 @@ class LocalStorageRepository(
                     })
                 }
                 s.lastBoardShift?.let { ls ->
-                    put("lastShift", JSONObject().apply {
-                        put("axis", ls.axis.name)
-                        put("idx", ls.index)
-                        put("dir", ls.direction.name)
-                        put("exec", ls.executedAfterTurnNumber)
-                        if (ls.kind != ShiftKind.LINE) put("kind", ls.kind.name)
-                        if (ls.isRing) {
-                            put("rx", ls.ringMinX)
-                            put("ry", ls.ringMinY)
-                            put("rs", ls.ringSize)
-                        }
-                        if (ls.movedTileCoords.isNotEmpty()) {
-                            put("moved", JSONArray().apply {
-                                ls.movedTileCoords.forEach { c ->
-                                    put(JSONObject().put("x", c.x).put("y", c.y))
-                                }
-                            })
-                        }
+                    put("lastShift", encodeExecutedBoardShift(ls))
+                }
+                if (s.shiftHistory.isNotEmpty()) {
+                    put("shiftHistory", JSONArray().apply {
+                        s.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
                     })
                 }
             }
+        }
+
+        private fun encodeExecutedBoardShift(ls: ExecutedBoardShift): JSONObject = JSONObject().apply {
+            put("axis", ls.axis.name)
+            put("idx", ls.index)
+            put("dir", ls.direction.name)
+            put("exec", ls.executedAfterTurnNumber)
+            if (ls.kind != ShiftKind.LINE) put("kind", ls.kind.name)
+            if (ls.isRing) {
+                put("rx", ls.ringMinX)
+                put("ry", ls.ringMinY)
+                put("rs", ls.ringSize)
+            }
+            if (ls.movedTileCoords.isNotEmpty()) {
+                put("moved", JSONArray().apply {
+                    ls.movedTileCoords.forEach { c ->
+                        put(JSONObject().put("x", c.x).put("y", c.y))
+                    }
+                })
+            }
+        }
+
+        private fun decodeExecutedBoardShift(ls: JSONObject): ExecutedBoardShift? {
+            val axis = runCatching { Axis.valueOf(ls.getString("axis")) }.getOrNull() ?: return null
+            val dir = runCatching { ShiftDirection.valueOf(ls.getString("dir")) }.getOrNull() ?: return null
+            val kind = runCatching { ShiftKind.valueOf(ls.optString("kind", ShiftKind.LINE.name)) }
+                .getOrDefault(ShiftKind.LINE)
+            val moved = buildSet {
+                ls.optJSONArray("moved")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val co = arr.getJSONObject(i)
+                        add(Coord(co.getInt("x"), co.getInt("y")))
+                    }
+                }
+            }
+            return ExecutedBoardShift(
+                axis = axis,
+                index = ls.getInt("idx"),
+                direction = dir,
+                executedAfterTurnNumber = ls.getInt("exec"),
+                movedTileCoords = moved,
+                kind = kind,
+                ringMinX = ls.optInt("rx", 0),
+                ringMinY = ls.optInt("ry", 0),
+                ringSize = ls.optInt("rs", 0)
+            )
         }
 
         fun decodeActiveMatchSnapshot(o: JSONObject, allowFinished: Boolean = false): ActiveMatchSnapshot? = runCatching {
@@ -2993,32 +3044,12 @@ class LocalStorageRepository(
                         previousShift = null
                     )
                 } else null,
-                lastBoardShift = o.optJSONObject("lastShift")?.let { ls ->
-                    val axis = runCatching { Axis.valueOf(ls.getString("axis")) }.getOrNull()
-                    val dir = runCatching { ShiftDirection.valueOf(ls.getString("dir")) }.getOrNull()
-                    val kind = runCatching { ShiftKind.valueOf(ls.optString("kind", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
-                    if (axis != null && dir != null) {
-                        val moved = buildSet {
-                            ls.optJSONArray("moved")?.let { arr ->
-                                for (i in 0 until arr.length()) {
-                                    val co = arr.getJSONObject(i)
-                                    add(Coord(co.getInt("x"), co.getInt("y")))
-                                }
-                            }
-                        }
-                        ExecutedBoardShift(
-                            axis = axis,
-                            index = ls.getInt("idx"),
-                            direction = dir,
-                            executedAfterTurnNumber = ls.getInt("exec"),
-                            movedTileCoords = moved,
-                            kind = kind,
-                            ringMinX = ls.optInt("rx", 0),
-                            ringMinY = ls.optInt("ry", 0),
-                            ringSize = ls.optInt("rs", 0)
-                        )
-                    } else null
-                }
+                lastBoardShift = o.optJSONObject("lastShift")?.let { decodeExecutedBoardShift(it) },
+                shiftHistory = o.optJSONArray("shiftHistory")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx ->
+                        arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
+                    }
+                }.orEmpty()
             )
             ActiveMatchSnapshot(
                 state = state,

@@ -673,6 +673,7 @@ object WireCodec {
                                     put("x", ts.coord.x); put("y", ts.coord.y)
                                     put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
                                     if (ts.isBlank) put("b", true)
+                                    ts.bonusApplied?.let { put("bn", it.name) }
                                 })
                             }
                         })
@@ -743,7 +744,9 @@ object WireCodec {
                                     tileId = to.optInt("id", -1),
                                     symbol = to.optString("s", "").take(8),
                                     points = to.optInt("p", 0),
-                                    isBlank = to.optBoolean("b", false)
+                                    isBlank = to.optBoolean("b", false),
+                                    bonusApplied = to.optString("bn", "").take(24).takeIf { it.isNotEmpty() }
+                                        ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
                                 )
                             )
                         }

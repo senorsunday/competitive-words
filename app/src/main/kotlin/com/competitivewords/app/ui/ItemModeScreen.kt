@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -44,7 +45,6 @@ import kotlin.math.roundToInt
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import com.competitivewords.app.firebase.ItemModeSessionCodec
-import com.competitivewords.core.engine.ShiftyBoardEngine
 
 /**
  * **Item Mode** game screen with 14 unlockable, single-use tactical items:
@@ -105,7 +105,6 @@ fun ItemModeScreen(
     var pendingTurnRecap by remember(session?.sessionId) { mutableStateOf<TurnRecapInfo?>(null) }
     var lastClarityTurnCount by remember(session?.sessionId) { mutableIntStateOf(session?.turnHistory?.size ?: 0) }
     var lastSpokenSplashSeq by remember(session?.sessionId) { mutableIntStateOf(0) }
-    var previewingShift by remember(session?.sessionId, session?.turnHistory?.size) { mutableStateOf(false) }
     var showItemImportTurnDialog by remember { mutableStateOf(false) }
     var showItemQrDisplayDialog by remember { mutableStateOf(false) }
     var showItemQrScanDialog by remember { mutableStateOf(false) }
@@ -164,6 +163,14 @@ fun ItemModeScreen(
                 delay(250L)
                 viewModel.tickItemModeFrenzy(250L)
             }
+        }
+    }
+
+    BackHandler(enabled = pendingBoardTarget != null || (session != null && !session.isFinished)) {
+        if (pendingBoardTarget != null) {
+            pendingBoardTarget = null
+        } else {
+            viewModel.exitItemModeSession()
         }
     }
 
@@ -465,115 +472,6 @@ fun ItemModeScreen(
                     }
                 }
 
-                // Shifty Mode Live Telegraph Countdown & Post-Shift Preview Bar (when Shifty + Item Mode combined)
-                val itemPendingShift = if (session.ruleset.isShiftyMode && !session.isFinished) session.pendingBoardShift else null
-                val itemTurnsUntilShift = session.turnsUntilShift()
-                if (itemPendingShift != null && itemTurnsUntilShift != null) {
-                    val isImminent = itemTurnsUntilShift == 1
-                    val lineLabel = when {
-                        itemPendingShift.isRing -> tr(
-                            R.string.shifty_ring_label,
-                            itemPendingShift.ringSize,
-                            itemPendingShift.ringSize
-                        )
-                        itemPendingShift.axis == Axis.HORIZONTAL ->
-                            tr(R.string.shifty_row_label, itemPendingShift.index + 1)
-                        else -> {
-                            val colName = buildString {
-                                var n = itemPendingShift.index
-                                do {
-                                    insert(0, ('A' + (n % 26)))
-                                    n = (n / 26) - 1
-                                } while (n >= 0)
-                            }
-                            tr(R.string.shifty_col_label, colName)
-                        }
-                    }
-                    val bannerBg = when {
-                        previewingShift -> MaterialTheme.colorScheme.primaryContainer
-                        isImminent -> MaterialTheme.colorScheme.tertiaryContainer
-                        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                    }
-                    val bannerFg = when {
-                        previewingShift -> MaterialTheme.colorScheme.onPrimaryContainer
-                        isImminent -> MaterialTheme.colorScheme.onTertiaryContainer
-                        else -> MaterialTheme.colorScheme.onSecondaryContainer
-                    }
-                    Surface(
-                        color = bannerBg,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("item_shifty_telegraph_bar")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                color = if (previewingShift) MaterialTheme.colorScheme.primary
-                                else if (isImminent) MaterialTheme.colorScheme.tertiary
-                                else MaterialTheme.colorScheme.secondary,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = itemPendingShift.direction.arrowGlyph,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (previewingShift) MaterialTheme.colorScheme.onPrimary
-                                    else if (isImminent) MaterialTheme.colorScheme.onTertiary
-                                    else MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = if (previewingShift) {
-                                        tr(R.string.shifty_previewing_banner, lineLabel, itemPendingShift.direction.arrowGlyph)
-                                    } else {
-                                        tr(R.string.shifty_telegraph_banner, lineLabel, itemPendingShift.direction.arrowGlyph)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = bannerFg,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isImminent) {
-                                        tr(R.string.shifty_countdown_imminent)
-                                    } else {
-                                        tr(R.string.shifty_countdown_turns, itemTurnsUntilShift)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isImminent) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = bannerFg.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { previewingShift = !previewingShift },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .testTag("item_shifty_preview_btn")
-                            ) {
-                                Icon(AppIcons.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = tr(if (previewingShift) R.string.shifty_preview_exit_btn else R.string.shifty_preview_btn),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-
                 if (a11y.showTurnSummaryBanner && lastTurnRecap != null) {
                     LastTurnClarityBanner(recap = lastTurnRecap)
                 }
@@ -704,25 +602,11 @@ fun ItemModeScreen(
                         }
                     }
                 }
-                val activePendingShift = if (session.ruleset.isShiftyMode && !session.isFinished) session.pendingBoardShift else null
-                val displayBoard = remember(effectiveBoard, draftMap, previewingShift, activePendingShift, session.turnHistory.size) {
-                    if (previewingShift && activePendingShift != null) {
-                        val nextTurn = session.turnHistory.size + 1
-                        val withDrafts = effectiveBoard.copy(
-                            placedTiles = effectiveBoard.placedTiles + draftMap.mapValues { (c, d) ->
-                                PlacedTile(coord = c, tile = d.tile, placedOnTurn = nextTurn)
-                            }
-                        )
-                        ShiftyBoardEngine.applyShift(withDrafts, activePendingShift, nextTurn).first
-                    } else {
-                        effectiveBoard
-                    }
-                }
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     InteractiveBoardCanvas(
-                        board = displayBoard,
-                        draftMap = if (previewingShift) emptyMap() else draftMap,
-                        selectedCursor = if (isHumanTurn && activeBoardTarget == null && !previewingShift) cursor else null,
+                        board = effectiveBoard,
+                        draftMap = draftMap,
+                        selectedCursor = if (isHumanTurn && activeBoardTarget == null) cursor else null,
                         cursorAxis = axis,
                         cursorStepDir = stepDir,
                         isDark = isDark,
@@ -730,14 +614,12 @@ fun ItemModeScreen(
                         scale = scale,
                         pan = pan,
                         lastPlayTurn = session.turnHistory.lastOrNull()?.turnNumber,
-                        stealableBlankCoords = if (previewingShift) emptySet() else stealableBlankCoords,
+                        stealableBlankCoords = stealableBlankCoords,
                         itemDropCoords = session.itemDropCoords,
                         cagedCoords = session.cagedCoords,
                         itemTargetHighlightCoords = highlightedTargetCoords,
-                        pendingBoardShift = activePendingShift,
-                        previewingShift = previewingShift,
-                        lastBoardShift = session.lastBoardShift,
                         emphasizeLastMove = a11y.emphasizeLastMoveTiles,
+                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

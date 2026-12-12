@@ -98,7 +98,14 @@ internal class FreeForAllCoordinator(
         if (drafts.isEmpty() || session.isFinished) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        return FreeForAllEngine.previewPlayForSeat(session, seatIndex, placements, lex, blankExchanges)
+        return FreeForAllEngine.previewPlayForSeat(
+            session = session,
+            seatIndex = seatIndex,
+            placements = placements,
+            lexicon = lex,
+            blankExchanges = blankExchanges,
+            maskMysteryBonuses = true
+        )
     }
 
     fun placeDraft(

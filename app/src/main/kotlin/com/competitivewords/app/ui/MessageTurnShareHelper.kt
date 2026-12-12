@@ -157,7 +157,9 @@ object MessageTurnShareHelper {
             top = 112f,
             size = 680f,
             boardTheme = boardTheme,
-            tileTheme = tileTheme
+            tileTheme = tileTheme,
+            hideMystery = match.ruleset.mysteryBonusSquares &&
+                match.status != com.competitivewords.core.model.MatchStatus.FINISHED
         )
         return bmp
     }
@@ -170,7 +172,8 @@ object MessageTurnShareHelper {
         top: Float,
         size: Float,
         boardTheme: BoardTheme,
-        tileTheme: TileTheme
+        tileTheme: TileTheme,
+        hideMystery: Boolean = false
     ) {
         val cols = board.width.coerceAtLeast(1)
         val rows = board.height.coerceAtLeast(1)
@@ -197,6 +200,13 @@ object MessageTurnShareHelper {
             textSize = (cell * 0.56f).coerceIn(10f, 34f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
+        val mysteryColor = BoardPalette.mysteryBonusColor(highContrast = false).toArgb()
+        val mysteryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textAlign = Paint.Align.CENTER
+            textSize = (cell * 0.48f).coerceIn(9f, 28f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
         for (y in 0 until rows) {
             for (x in 0 until cols) {
                 val c = Coord(x, y)
@@ -214,13 +224,20 @@ object MessageTurnShareHelper {
                     canvas.drawText(placed.tile.effectiveSymbol, rx + cell * 0.5f, base, letterPaint)
                 } else {
                     val bonus = board.bonusAt(c)
-                    fillPaint.color = if (bonus == BonusSquareType.BLOCKED) {
-                        0xFF1F2937.toInt()
-                    } else {
-                        BoardPalette.bonusColor(bonus, dark = true, highContrast = false, boardTheme = boardTheme).toArgb()
+                    val isHiddenMystery = hideMystery &&
+                        bonus != BonusSquareType.NONE &&
+                        bonus != BonusSquareType.BLOCKED
+                    fillPaint.color = when {
+                        bonus == BonusSquareType.BLOCKED -> 0xFF1F2937.toInt()
+                        isHiddenMystery -> mysteryColor
+                        else -> BoardPalette.bonusColor(bonus, dark = true, highContrast = false, boardTheme = boardTheme).toArgb()
                     }
                     canvas.drawRect(rect, fillPaint)
                     canvas.drawRect(rect, borderPaint)
+                    if (isHiddenMystery && cell >= 12f) {
+                        val base = ry + cell * 0.5f - (mysteryPaint.descent() + mysteryPaint.ascent()) / 2f
+                        canvas.drawText("?", rx + cell * 0.5f, base, mysteryPaint)
+                    }
                 }
             }
         }

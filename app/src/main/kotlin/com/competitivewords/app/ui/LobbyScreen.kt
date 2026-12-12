@@ -406,46 +406,6 @@ fun LobbyScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = tr(R.string.lobby_shifty_label),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            FilterChip(
-                                                selected = currentShiftyInterval <= 0,
-                                                enabled = canEditVariant,
-                                                onClick = { viewModel.setLobbyShiftyInterval(0) },
-                                                label = { Text(tr(R.string.lobby_shifty_off)) },
-                                                modifier = Modifier.testTag("lobby_shifty_0")
-                                            )
-                                            for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
-                                                FilterChip(
-                                                    selected = currentShiftyInterval == interval,
-                                                    enabled = canEditVariant,
-                                                    onClick = { viewModel.setLobbyShiftyInterval(interval) },
-                                                    label = { Text(tr(R.string.shifty_interval_chip, interval)) },
-                                                    modifier = Modifier.testTag("lobby_shifty_$interval")
-                                                )
-                                            }
-                                        }
-                                        if (currentShiftyInterval > 0) {
-                                            ShiftyShiftOptionsPanel(
-                                                lineShiftsEnabled = uiState.activeRuleset.shiftyLineShiftsEnabled,
-                                                ringRotationEnabled = uiState.activeRuleset.shiftyRingRotationEnabled,
-                                                ringCenterOnly = uiState.activeRuleset.shiftyRingCenterOnly,
-                                                enabled = canEditVariant,
-                                                tagPrefix = "lobby_item_shifty",
-                                                onChange = { lines, rings, centerOnly ->
-                                                    viewModel.setLobbyShiftyShiftOptions(lines, rings, centerOnly)
-                                                }
-                                            )
-                                        }
-                                    }
                                 }
                                 LobbyGameVariant.GROWING_BOARD -> {
                                     Text(

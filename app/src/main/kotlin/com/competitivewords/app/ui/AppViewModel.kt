@@ -920,11 +920,6 @@ class AppViewModel(
         synchronized(hostStateLock) {
             val currentRuleset = _uiState.value.activeRuleset
             val nextRuleset = when (variant) {
-                LobbyGameVariant.STANDARD -> if (currentRuleset.shiftyIntervalTurns != 0) {
-                    currentRuleset.copy(shiftyIntervalTurns = 0)
-                } else {
-                    currentRuleset
-                }
                 LobbyGameVariant.SHIFTY -> if (currentRuleset.shiftyIntervalTurns <= 0) {
                     currentRuleset.copy(
                         shiftyIntervalTurns = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
@@ -932,7 +927,14 @@ class AppViewModel(
                 } else {
                     currentRuleset
                 }
-                LobbyGameVariant.ITEM_MODE, LobbyGameVariant.GROWING_BOARD, LobbyGameVariant.FREE_FOR_ALL -> currentRuleset
+                LobbyGameVariant.STANDARD,
+                LobbyGameVariant.ITEM_MODE,
+                LobbyGameVariant.GROWING_BOARD,
+                LobbyGameVariant.FREE_FOR_ALL -> if (currentRuleset.shiftyIntervalTurns != 0) {
+                    currentRuleset.copy(shiftyIntervalTurns = 0)
+                } else {
+                    currentRuleset
+                }
             }
             _uiState.value = _uiState.value.copy(
                 activeRuleset = nextRuleset,
@@ -1218,9 +1220,7 @@ class AppViewModel(
             consecutiveScorelessTurns = session.consecutiveScorelessTurns,
             status = if (session.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS,
             turnHistory = session.turnHistory,
-            activeOverrides = session.ruleset.wordOverrides,
-            pendingBoardShift = session.pendingBoardShift,
-            lastBoardShift = session.lastBoardShift
+            activeOverrides = session.ruleset.wordOverrides
         )
     }
 
@@ -1286,6 +1286,9 @@ class AppViewModel(
             }
             return _uiState.value.activeMatch
         }
+
+        override fun isSimultaneousTurnlessMode(): Boolean =
+            isWebHostRunningItemMode() && (_uiState.value.itemModeSession?.isFrenzyActive == true)
 
         override fun currentAiCommentary(): AiCommentaryMessage? = latestWebCommentary
 
@@ -1427,8 +1430,13 @@ class AppViewModel(
                     ?: return MatchEngine.MovePreviewResult.Invalid("Dictionary not loaded")
                 val seat = resolveSeatForToken(token)?.first
                     ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
+                val previewState = if (match.ruleset.mysteryBonusSquares) {
+                    match.copy(board = AiPlayerEngine.maskUnrevealedMysteryBonuses(match.board))
+                } else {
+                    match
+                }
                 return MatchEngine.previewPlay(
-                    state = match,
+                    state = previewState,
                     seatIndex = seat,
                     action = TurnAction.PlayWords(placements, chosenLoopStarts),
                     lexicon = lex
@@ -1474,10 +1482,12 @@ class AppViewModel(
                     ) ?: return WebActionResult(false, error = "Could not apply move")
                     applyItemModeOutcome(outcome, clearDrafts = false, playChime = true)
                     schedulePendingItemModeAiTurnsIfNeeded()
+                    val lastRec = outcome.session.turnHistory.lastOrNull()
                     return WebActionResult(
                         ok = true,
-                        scoreDelta = preview.totalScore,
-                        formedWords = preview.formedWords.map { it.word }
+                        scoreDelta = lastRec?.scoreDelta ?: preview.totalScore,
+                        formedWords = lastRec?.formedWords?.map { it.word }?.ifEmpty { null }
+                            ?: preview.formedWords.map { it.word }
                     )
                 }
                 if (isWebHostRunningGrowingBoard()) {
@@ -1591,6 +1601,29 @@ class AppViewModel(
                     applyItemModeOutcome(outcome, clearDrafts = true)
                     return WebActionResult(ok = true)
                 }
+                if (isWebHostRunningGrowingBoard()) {
+                    val gbSession = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
+                    if (gbSession.isFinished) return WebActionResult(false, error = "Match is already finished")
+                    val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
+                    val outcome = growingBoardCoordinator.finishSession(
+                        session = gbSession,
+                        resigningSeatIndex = seat,
+                        persistLocally = false
+                    )
+                    synchronized(gbStateLock) {
+                        _uiState.value = _uiState.value.copy(
+                            growingBoardSession = outcome.session,
+                            growingBoardDrafts = emptyList(),
+                            growingBoardBlankExchanges = emptyList(),
+                            growingBoardPreview = null,
+                            growingBoardBusy = false,
+                            matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                            growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                        )
+                    }
+                    propagateGrowingBoardUpdate(outcome.session)
+                    return WebActionResult(ok = true)
+                }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 if (match.status != MatchStatus.IN_PROGRESS) return WebActionResult(false, error = "Match is already finished")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
@@ -1637,6 +1670,10 @@ class AppViewModel(
         }
 
         override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? {
+            if (isWebHostRunningItemMode()) {
+                val item = _uiState.value.itemModeSession ?: return null
+                return TileInspector.inspectPlayedTile(projectItemModeToWebMatchState(item), coord)
+            }
             if (isWebHostRunningGrowingBoard()) {
                 val gb = _uiState.value.growingBoardSession ?: return null
                 return TileInspector.inspectPlayedTile(projectGrowingBoardSessionToMatchState(gb), coord)
@@ -1865,7 +1902,8 @@ class AppViewModel(
         val state = _uiState.value
         val roomRuleset = when (state.lobbyGameVariant) {
             LobbyGameVariant.ITEM_MODE -> state.activeRuleset.copy(
-                name = ItemModeSessionCodec.tagRoomRulesetName(state.activeRuleset.name)
+                name = ItemModeSessionCodec.tagRoomRulesetName(state.activeRuleset.name),
+                shiftyIntervalTurns = 0
             )
             LobbyGameVariant.GROWING_BOARD -> state.activeRuleset.copy(
                 name = GrowingBoardSessionCodec.tagRoomRulesetName(
@@ -1874,7 +1912,8 @@ class AppViewModel(
                     hardModeDecay = false
                 ),
                 boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
-                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
+                shiftyIntervalTurns = 0
             )
             LobbyGameVariant.SHIFTY -> state.activeRuleset.copy(
                 shiftyIntervalTurns = if (state.activeRuleset.shiftyIntervalTurns > 0) {
@@ -5807,10 +5846,12 @@ class AppViewModel(
             )
         }
         propagateGrowingBoardUpdate(outcome.session)
+        val lastRec = outcome.session.sharedSlot().turnHistory.lastOrNull()
         return WebActionResult(
             ok = true,
-            scoreDelta = preview.totalScore,
-            formedWords = preview.formedWords.map { it.word }
+            scoreDelta = lastRec?.scoreDelta ?: preview.totalScore,
+            formedWords = lastRec?.formedWords?.map { it.word }?.ifEmpty { null }
+                ?: preview.formedWords.map { it.word }
         )
     }
 
@@ -8015,7 +8056,7 @@ class AppViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             val state = _uiState.value
             val outcome = itemModeCoordinator.startSession(
-                baseRuleset = state.activeRuleset,
+                baseRuleset = state.activeRuleset.copy(shiftyIntervalTurns = 0),
                 humanName = state.profile.displayName,
                 botCount = botCount,
                 aiTier = aiTier,
@@ -8905,7 +8946,12 @@ class AppViewModel(
         val bagQueue = ArrayDeque(cleanPool)
         val humanRack = buildList { repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) } }
         val aiRack = buildList { repeat(minOf(ruleset.rackSize, bagQueue.size)) { add(bagQueue.removeFirst()) } }
-        if (humanRack.isEmpty()) return false
+        if (humanRack.isEmpty()) {
+            _uiState.value = _uiState.value.copy(
+                statusMessage = res().getString(R.string.replay_branch_no_tiles_left)
+            )
+            return false
+        }
 
         val myOrigSeat = entry.playerIdsBySeat.entries.firstOrNull { it.value == profile.publicKeyHex }?.key ?: 0
         val oppOrigSeat = entry.playerIdsBySeat.keys.firstOrNull { it != myOrigSeat } ?: 1
@@ -8928,8 +8974,21 @@ class AppViewModel(
             localBagTiles = bagQueue
             currentMatchInitialBag = emptyList()
 
+            val branchMatchId = "branch-${UUID.randomUUID().toString().take(12)}"
+            val nextTurnNumber = (turnNumberAtFrame + 1).coerceAtLeast(1)
+            val branchPendingShift = if (ruleset.isShiftyMode) {
+                com.competitivewords.core.engine.ShiftyBoardEngine.pickNextShift(
+                    board = boardAtFrame,
+                    matchId = branchMatchId,
+                    ruleset = ruleset,
+                    triggerAfterTurnNumber = nextTurnNumber + ruleset.shiftyIntervalTurns - 1,
+                    previousShift = null
+                )
+            } else {
+                null
+            }
             val state = MatchState(
-                matchId = "branch-${UUID.randomUUID().toString().take(12)}",
+                matchId = branchMatchId,
                 ruleset = ruleset,
                 board = boardAtFrame,
                 seats = seats,
@@ -8938,9 +8997,10 @@ class AppViewModel(
                 rackCounts = mapOf(0 to humanRack.size, 1 to aiRack.size),
                 remainingBagCount = bagQueue.size,
                 activeSeatIndex = 0,
-                turnNumber = (turnNumberAtFrame + 1).coerceAtLeast(1),
+                turnNumber = nextTurnNumber,
                 consecutiveScorelessTurns = 0,
-                status = MatchStatus.IN_PROGRESS
+                status = MatchStatus.IN_PROGRESS,
+                pendingBoardShift = branchPendingShift
             )
 
             _uiState.value = _uiState.value.copy(
@@ -8972,6 +9032,57 @@ class AppViewModel(
             persistCurrentMatch(state)
             bumpWebStateVersion()
         }
+        return true
+    }
+
+    fun branchDuplicateFromReplayFrame(
+        entry: MatchHistoryEntry,
+        boardAtFrame: Board,
+        turnNumberAtFrame: Int
+    ): Boolean {
+        val installed = _uiState.value.installedLexicons
+        val baseRuleset = entry.rulesetSnapshot ?: Ruleset.classic().copy(
+            boardWidth = boardAtFrame.width,
+            boardHeight = boardAtFrame.height,
+            topology = boardAtFrame.topology,
+            rackSize = entry.rackSize,
+            fullRackBonus = entry.fullRackBonus
+        )
+        val resolvedLexRefs = baseRuleset.lexiconRefs.ifEmpty {
+            baseRuleset.languageCodes.mapNotNull { lang ->
+                installed.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+            }.ifEmpty { installed.take(1) }
+        }
+        // Duplicate mode never mixes with Shifty board shifting.
+        val ruleset = baseRuleset.copy(
+            lexiconRefs = resolvedLexRefs,
+            shiftyIntervalTurns = 0
+        )
+        val originalAiTier = entry.seatsSnapshot
+            .firstOrNull { it.kind == PlayerKind.AI }?.aiTier
+            ?: _uiState.value.quickPlaySettings.aiTier
+        val priorTurns = entry.playTurnRecords.filter { it.turnNumber <= turnNumberAtFrame }
+        val started = duplicateCoordinator.startSessionFromBoard(
+            ruleset = ruleset,
+            initialBoard = boardAtFrame,
+            aiTier = originalAiTier,
+            initialTurnHistory = priorTurns,
+            startingRoundNumber = (turnNumberAtFrame + 1).coerceAtLeast(1)
+        )
+        if (started == null) {
+            _uiState.value = _uiState.value.copy(
+                statusMessage = res().getString(R.string.replay_branch_no_tiles_left)
+            )
+            return false
+        }
+        _uiState.value = _uiState.value.copy(
+            duplicateSession = started.session,
+            duplicateDrafts = emptyList(),
+            duplicatePreview = null,
+            duplicateLoading = false,
+            statusMessage = res().getString(R.string.replay_branch_started)
+        )
+        viewModelScope.launch(Dispatchers.Default) { started.lexiconToWarm.root }
         return true
     }
 

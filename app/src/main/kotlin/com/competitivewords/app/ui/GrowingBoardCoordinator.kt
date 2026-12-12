@@ -336,7 +336,12 @@ internal class GrowingBoardCoordinator(
                 is TurnAction.Resign -> "#${rec.turnNumber} $actor: Resigned"
             }
         }
+        val lastResign = slot.turnHistory.lastOrNull { it.action is TurnAction.Resign }
         val endReasonText = when {
+            lastResign != null -> {
+                val actor = session.seats.getOrNull(lastResign.seatIndex)?.displayName ?: "Player ${lastResign.seatIndex + 1}"
+                "$actor resigned"
+            }
             session.lastDecayEvent?.collapsed == true -> "Board collapsed from decay (${session.voidedTilesCount} tiles lost)"
             session.hardModeDecay && session.decayRingsLost > 0 -> "No legal moves (${session.decayRingsLost} rings decayed, ${session.voidedTilesCount} tiles lost)"
             else -> "No legal moves remaining"
@@ -361,6 +366,37 @@ internal class GrowingBoardCoordinator(
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false
         )
+    }
+
+    fun finishSession(
+        session: GrowingBoardSession,
+        resigningSeatIndex: Int? = null,
+        persistLocally: Boolean = true
+    ): StepOutcome {
+        if (session.isFinished) {
+            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+        }
+        val slot = session.sharedSlot()
+        val updatedHistory = if (resigningSeatIndex != null) {
+            val resignerId = session.seats.getOrNull(resigningSeatIndex)?.playerId ?: "seat-$resigningSeatIndex"
+            slot.turnHistory + TurnRecord(
+                turnNumber = session.turnNumber,
+                seatIndex = resigningSeatIndex,
+                playerId = resignerId,
+                action = TurnAction.Resign,
+                formedWords = emptyList(),
+                scoreDelta = 0,
+                timestampEpochMs = System.currentTimeMillis()
+            )
+        } else {
+            slot.turnHistory
+        }
+        val finishedSlot = slot.copy(turnHistory = updatedHistory, isFinished = true)
+        val finishedSession = session.copy(
+            slots = session.slots + (GrowingBoardEngine.SHARED_SLOT_KEY to finishedSlot),
+            isFinished = true
+        )
+        return finalizeIfNeeded(finishedSession, persistEveryTick = persistLocally)
     }
 
     private fun finalizeIfNeeded(session: GrowingBoardSession, persistEveryTick: Boolean = true): StepOutcome {
@@ -404,6 +440,13 @@ internal class GrowingBoardCoordinator(
         if (drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-        return GrowingBoardEngine.previewPlay(session, seatIndex, placements, lex, blankExchanges)
+        return GrowingBoardEngine.previewPlay(
+            session = session,
+            seatIndex = seatIndex,
+            placements = placements,
+            lexicon = lex,
+            blankExchanges = blankExchanges,
+            maskMysteryBonuses = true
+        )
     }
 }

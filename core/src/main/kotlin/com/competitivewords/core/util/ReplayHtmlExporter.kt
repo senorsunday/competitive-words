@@ -17,7 +17,12 @@ object ReplayHtmlExporter {
     ): String {
         val finalBoard = replay.toFinalBoard()
         val seatKeys = (replay.playerNamesBySeat.keys + replay.finalScores.keys).distinct().sorted()
-        val frames = MatchReplay.buildFrames(finalBoard, replay.playTurnRecords, seatKeys)
+        val frames = MatchReplay.buildFrames(
+            finalBoard = finalBoard,
+            playRecords = replay.playTurnRecords,
+            seatIndices = seatKeys,
+            shiftHistory = replay.shiftHistory
+        )
         val payloadJson = buildPayloadJson(replay, frames, seatKeys, shareCode)
         val safeTitle = htmlEscape("Competitive Words Replay — ${replay.rulesetName}")
         val safeRuleset = htmlEscape(replay.rulesetName)
@@ -157,8 +162,14 @@ function render() {
   }
 
   const tileMap = new Map();
-  for (const t of DATA.tiles) {
-    if (t.turn <= f.turn) tileMap.set(t.x + "," + t.y, t);
+  if (Array.isArray(f.tiles)) {
+    for (const t of f.tiles) {
+      tileMap.set(t.x + "," + t.y, t);
+    }
+  } else {
+    for (const t of DATA.tiles) {
+      if (t.turn <= f.turn) tileMap.set(t.x + "," + t.y, t);
+    }
   }
 
   boardEl.innerHTML = "";
@@ -311,6 +322,7 @@ render();
         sb.append("],")
 
         // Frames
+        val includePerFrameTiles = replay.shiftHistory.isNotEmpty()
         sb.append("\"frames\":[")
         sb.append(
             frames.joinToString(",") { frame ->
@@ -332,7 +344,16 @@ render();
                 val scoresJson = frame.scoresBySeat.entries.joinToString(",") { (k, v) -> "\"$k\":$v" }
                 val hi = frame.highlightedTurnNumber ?: -1
                 val delta = rec?.scoreDelta ?: 0
-                "{\"turn\":${frame.turnNumber},\"hiTurn\":$hi,\"delta\":$delta,\"caption\":${jsonString(caption)},\"scores\":{$scoresJson}}"
+                val frameTilesField = if (includePerFrameTiles) {
+                    val tilesJson = frame.board.placedTiles.values.joinToString(",") { pt ->
+                        val sym = pt.tile.effectiveSymbol
+                        "{\"x\":${pt.coord.x},\"y\":${pt.coord.y},\"sym\":${jsonString(sym)},\"pts\":${pt.tile.points},\"blank\":${pt.tile.isBlank},\"turn\":${pt.placedOnTurn}}"
+                    }
+                    ",\"tiles\":[$tilesJson]"
+                } else {
+                    ""
+                }
+                "{\"turn\":${frame.turnNumber},\"hiTurn\":$hi,\"delta\":$delta,\"caption\":${jsonString(caption)},\"scores\":{$scoresJson}$frameTilesField}"
             }
         )
         sb.append("]}")

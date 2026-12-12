@@ -92,7 +92,8 @@ object ReplayGifExporter {
         val allFrames = MatchReplay.buildFrames(
             finalBoard = finalBoard,
             playRecords = entry.playTurnRecords,
-            seatIndices = entry.playerNamesBySeat.keys
+            seatIndices = entry.playerNamesBySeat.keys,
+            shiftHistory = entry.shiftHistory
         )
         if (allFrames.isEmpty()) return null
 

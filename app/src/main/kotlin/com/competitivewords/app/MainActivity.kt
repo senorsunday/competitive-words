@@ -622,6 +622,11 @@ private fun AppContent(
                                 nav.navigate("match")
                             }
                         },
+                        onBranchDuplicateFromHere = { target, boardAtFrame, turnNum ->
+                            if (vm.branchDuplicateFromReplayFrame(target, boardAtFrame, turnNum)) {
+                                nav.navigate("duplicate")
+                            }
+                        },
                         onCloudRematch = if (entry?.cloudRoomId != null && uiState.authenticatedUid.isNotBlank() && entry.rulesetSnapshot != null) {
                             { target ->
                                 val roomId = target.cloudRoomId

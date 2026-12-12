@@ -330,6 +330,7 @@ object TileInspector {
             val basePts: Int
             val isBlank: Boolean
             val resolvedTileId: Int?
+            val snapshotBonus: BonusSquareType?
 
             if (hasSnapshots && formedWord.tileSnapshots[idx].coord == c) {
                 val snap = formedWord.tileSnapshots[idx]
@@ -337,6 +338,7 @@ object TileInspector {
                 basePts = snap.points
                 isBlank = snap.isBlank
                 resolvedTileId = snap.tileId
+                snapshotBonus = snap.bonusApplied
             } else {
                 val expectedChar = if (canIndexWordChars) formedWord.word[idx].toString() else null
                 val resolved = resolveLegacyTileForCoord(
@@ -353,10 +355,11 @@ object TileInspector {
                 basePts = resolved.points
                 isBlank = resolved.isBlank
                 resolvedTileId = resolved.tileId
+                snapshotBonus = null
             }
 
             val isNew = c in newlyPlacedCoords
-            val bonus = if (isNew) board.bonusAt(c) else BonusSquareType.NONE
+            val bonus = snapshotBonus ?: if (isNew) board.bonusAt(c) else BonusSquareType.NONE
             val letterMult = bonus.letterMultiplier
             val wordMult = bonus.wordMultiplier
             val effectivePts = basePts * letterMult

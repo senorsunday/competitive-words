@@ -727,7 +727,8 @@ object ShiftyBoardEngine {
         return state.copy(
             board = shiftedBoard,
             pendingBoardShift = nextScheduled,
-            lastBoardShift = executed
+            lastBoardShift = executed,
+            shiftHistory = state.shiftHistory + executed
         )
     }
 

@@ -295,37 +295,6 @@ object ItemModeSessionCodec {
         root.put("frenzyCd", session.frenzyCooldownTurns)
         root.put("frenzyMs", session.frenzyRemainingMs)
 
-        // Shifty fields
-        session.pendingBoardShift?.let { ps ->
-            root.put("pendingShift", JSONObject().apply {
-                put("ax", ps.axis.name)
-                put("i", ps.index)
-                put("d", ps.direction.name)
-                put("t", ps.triggerAfterTurnNumber)
-                if (ps.kind != ShiftKind.LINE) put("k", ps.kind.name)
-                if (ps.isRing) {
-                    put("rx", ps.ringMinX)
-                    put("ry", ps.ringMinY)
-                    put("rs", ps.ringSize)
-                }
-            })
-        }
-        session.lastBoardShift?.let { ls ->
-            root.put("lastShift", JSONObject().apply {
-                put("ax", ls.axis.name)
-                put("i", ls.index)
-                put("d", ls.direction.name)
-                put("t", ls.executedAfterTurnNumber)
-                put("m", encodeCoords(ls.movedTileCoords))
-                if (ls.kind != ShiftKind.LINE) put("k", ls.kind.name)
-                if (ls.isRing) {
-                    put("rx", ls.ringMinX)
-                    put("ry", ls.ringMinY)
-                    put("rs", ls.ringSize)
-                }
-            })
-        }
-
         // Recent events & activations
         root.put("events", JSONArray().apply {
             session.recentEvents.takeLast(ItemModeEngine.MAX_RECENT_EVENTS).forEach { ev ->
@@ -509,19 +478,6 @@ object ItemModeSessionCodec {
             }
         }
 
-        val pendingShift = root.optJSONObject("pendingShift")?.let { po ->
-            val ax = runCatching { Axis.valueOf(po.getString("ax")) }.getOrNull() ?: return@let null
-            val dir = runCatching { ShiftDirection.valueOf(po.getString("d")) }.getOrNull() ?: return@let null
-            val kind = runCatching { ShiftKind.valueOf(po.optString("k", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
-            ScheduledBoardShift(ax, po.getInt("i"), dir, po.getInt("t"), kind, po.optInt("rx", 0), po.optInt("ry", 0), po.optInt("rs", 0))
-        }
-        val lastShift = root.optJSONObject("lastShift")?.let { lo ->
-            val ax = runCatching { Axis.valueOf(lo.getString("ax")) }.getOrNull() ?: return@let null
-            val dir = runCatching { ShiftDirection.valueOf(lo.getString("d")) }.getOrNull() ?: return@let null
-            val kind = runCatching { ShiftKind.valueOf(lo.optString("k", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
-            ExecutedBoardShift(ax, lo.getInt("i"), dir, lo.getInt("t"), decodeCoords(lo.optJSONArray("m")), kind, lo.optInt("rx", 0), lo.optInt("ry", 0), lo.optInt("rs", 0))
-        }
-
         val events = mutableListOf<ItemEvent>()
         root.optJSONArray("events")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -581,7 +537,7 @@ object ItemModeSessionCodec {
 
         ItemModeSession(
             sessionId = root.getString("sessionId"),
-            ruleset = ruleset,
+            ruleset = ruleset.copy(shiftyIntervalTurns = 0),
             board = board,
             seats = seats,
             racks = racks,
@@ -619,9 +575,7 @@ object ItemModeSessionCodec {
             frenzyRemainingMs = root.optLong("frenzyMs", 0L),
             recentEvents = events,
             recentActivatedItems = recentAct,
-            scoreEntries = scoreEntries,
-            pendingBoardShift = pendingShift,
-            lastBoardShift = lastShift
+            scoreEntries = scoreEntries
         )
     }.getOrNull()
 
@@ -719,6 +673,7 @@ object ItemModeSessionCodec {
                                         put("x", ts.coord.x); put("y", ts.coord.y)
                                         put("id", ts.tileId); put("s", ts.symbol); put("p", ts.points)
                                         if (ts.isBlank) put("b", true)
+                                        ts.bonusApplied?.let { put("bn", it.name) }
                                     })
                                 }
                             })
@@ -781,7 +736,9 @@ object ItemModeSessionCodec {
                                     tileId = to.optInt("id", -1),
                                     symbol = to.optString("s", ""),
                                     points = to.optInt("p", 0),
-                                    isBlank = to.optBoolean("b", false)
+                                    isBlank = to.optBoolean("b", false),
+                                    bonusApplied = to.optString("bn", "").takeIf { it.isNotEmpty() }
+                                        ?.let { runCatching { BonusSquareType.valueOf(it) }.getOrNull() }
                                 )
                             )
                         }

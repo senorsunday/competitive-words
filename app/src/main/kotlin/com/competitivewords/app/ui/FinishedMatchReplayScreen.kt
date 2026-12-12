@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -96,6 +97,7 @@ fun FinishedMatchBoardScreen(
     accessibility: AccessibilitySettings,
     onReplaySameTiles: ((MatchHistoryEntry) -> Unit)? = null,
     onBranchFromHere: ((entry: MatchHistoryEntry, board: Board, scores: Map<Int, Int>, turnNumber: Int) -> Unit)? = null,
+    onBranchDuplicateFromHere: ((entry: MatchHistoryEntry, board: Board, turnNumber: Int) -> Unit)? = null,
     onCloudRematch: ((MatchHistoryEntry) -> Unit)? = null,
     onBack: () -> Unit
 ) {
@@ -123,9 +125,14 @@ fun FinishedMatchBoardScreen(
     val isDark = resolveDarkTheme(accessibility)
     val highContrast = accessibility.highContrast
     val finalBoard = entry.finalBoard
-    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords) {
+    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords, entry.shiftHistory) {
         if (finalBoard != null && entry.playTurnRecords.isNotEmpty()) {
-            MatchReplay.buildFrames(finalBoard, entry.playTurnRecords, entry.playerNamesBySeat.keys)
+            MatchReplay.buildFrames(
+                finalBoard = finalBoard,
+                playRecords = entry.playTurnRecords,
+                seatIndices = entry.playerNamesBySeat.keys,
+                shiftHistory = entry.shiftHistory
+            )
         } else {
             emptyList()
         }
@@ -162,8 +169,17 @@ fun FinishedMatchBoardScreen(
     var showTurnLog by remember { mutableStateOf(false) }
     var showMissedPlaysSheet by remember { mutableStateOf(false) }
     var showExportDialog by remember(entry.matchId) { mutableStateOf(false) }
+    var showBranchModeDialog by remember(entry.matchId) { mutableStateOf(false) }
     var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
+    BackHandler(enabled = activeCoachGhost != null || showMissedPlaysSheet || showMomentumSheet || showTurnLog) {
+        when {
+            activeCoachGhost != null -> activeCoachGhost = null
+            showMissedPlaysSheet -> showMissedPlaysSheet = false
+            showMomentumSheet -> showMomentumSheet = false
+            showTurnLog -> showTurnLog = false
+        }
+    }
     val topScore = displayedScores.values.maxOrNull() ?: 0
     val coachGhostTiles: Map<Coord, Tile> = remember(activeCoachGhost) {
         activeCoachGhost?.suggestedPlacements?.mapIndexed { idx, sp ->
@@ -303,16 +319,30 @@ fun FinishedMatchBoardScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                     )
-                    if (board != null && onBranchFromHere != null) {
+                    if (board != null && (onBranchFromHere != null || onBranchDuplicateFromHere != null)) {
                         FilledTonalButton(
                             onClick = {
                                 isAutoPlaying = false
-                                onBranchFromHere(
-                                    entry,
-                                    board,
-                                    displayedScores,
-                                    rec?.turnNumber ?: 0
-                                )
+                                when {
+                                    onBranchFromHere != null && onBranchDuplicateFromHere != null -> {
+                                        showBranchModeDialog = true
+                                    }
+                                    onBranchFromHere != null -> {
+                                        onBranchFromHere(
+                                            entry,
+                                            board,
+                                            displayedScores,
+                                            rec?.turnNumber ?: 0
+                                        )
+                                    }
+                                    onBranchDuplicateFromHere != null -> {
+                                        onBranchDuplicateFromHere(
+                                            entry,
+                                            board,
+                                            rec?.turnNumber ?: 0
+                                        )
+                                    }
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
@@ -745,6 +775,105 @@ fun FinishedMatchBoardScreen(
                 )
             },
             onShareTextSummary = { shareMatchSummary() }
+        )
+    }
+
+    if (showBranchModeDialog && board != null) {
+        val frameTurnNumber = activeFrame?.activeRecord?.turnNumber ?: 0
+        AlertDialog(
+            onDismissRequest = { showBranchModeDialog = false },
+            modifier = Modifier.testTag("replay_branch_mode_dialog"),
+            title = { Text(tr(R.string.replay_branch_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = tr(R.string.replay_branch_dialog_desc, frameTurnNumber),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (onBranchFromHere != null) {
+                        OutlinedCard(
+                            onClick = {
+                                showBranchModeDialog = false
+                                onBranchFromHere(entry, board, displayedScores, frameTurnNumber)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .testTag("replay_branch_standard_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = tr(R.string.replay_branch_standard_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = tr(R.string.replay_branch_standard_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (onBranchDuplicateFromHere != null) {
+                        OutlinedCard(
+                            onClick = {
+                                showBranchModeDialog = false
+                                onBranchDuplicateFromHere(entry, board, frameTurnNumber)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .testTag("replay_branch_duplicate_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = tr(R.string.replay_branch_duplicate_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = tr(R.string.replay_branch_duplicate_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showBranchModeDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
         )
     }
 }
