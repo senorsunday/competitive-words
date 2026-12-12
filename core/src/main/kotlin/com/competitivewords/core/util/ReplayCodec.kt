@@ -154,6 +154,13 @@ object ReplayCodec {
                                 writeString(4, p.assignedBlankSymbol.orEmpty())
                             }
                         }
+                        for (ex in a.blankExchanges) {
+                            writeMessage(8) {
+                                writeUInt32(1, ex.boardCoord.x)
+                                writeUInt32(2, ex.boardCoord.y)
+                                writeUInt32(3, ex.rackTileId)
+                            }
+                        }
                     }
                     is TurnAction.TileSwap -> {
                         if (a.tileIds.isNotEmpty()) {
@@ -285,6 +292,7 @@ object ReplayCodec {
                     var delta = 0
                     val words = ArrayList<FormedWord>()
                     val placements = ArrayList<TilePlacementInput>()
+                    val blankExchanges = ArrayList<BlankExchange>()
                     val swappedIds = ArrayList<Int>()
                     while (sub.hasRemaining()) {
                         val st = sub.readTag()
@@ -355,11 +363,27 @@ object ReplayCodec {
                                 if (sw == ProtoWire.WIRE_LENGTH_DELIMITED) sub.readPackedUInt32(swappedIds)
                                 else swappedIds += sub.readUInt32()
                             }
+                            8 -> {
+                                val bs = sub.readSubMessage()
+                                var bx = 0
+                                var by = 0
+                                var rid = 0
+                                while (bs.hasRemaining()) {
+                                    val bt = bs.readTag()
+                                    when (bs.fieldNumber(bt)) {
+                                        1 -> bx = bs.readUInt32()
+                                        2 -> by = bs.readUInt32()
+                                        3 -> rid = bs.readUInt32()
+                                        else -> bs.skipField(bs.wireType(bt))
+                                    }
+                                }
+                                blankExchanges += BlankExchange(Coord(bx, by), rid)
+                            }
                             else -> sub.skipField(sw)
                         }
                     }
                     val action: TurnAction = when (actionKind) {
-                        0 -> TurnAction.PlayWords(placements)
+                        0 -> TurnAction.PlayWords(placements, blankExchanges = blankExchanges)
                         1 -> TurnAction.TileSwap(swappedIds)
                         3 -> TurnAction.Resign
                         else -> TurnAction.Pass

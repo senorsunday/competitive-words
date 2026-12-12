@@ -260,12 +260,21 @@ object MessageTurnCodec {
                         writeUInt32(5, fw.bidirectionalBonus.ordinal)
                     }
                 }
-                (rec.action as? TurnAction.PlayWords)?.placements?.forEach { pl ->
-                    writeMessage(6) {
-                        writeUInt32(1, pl.coord.x)
-                        writeUInt32(2, pl.coord.y)
-                        writeUInt32(3, pl.tileId)
-                        writeString(4, pl.assignedBlankSymbol.orEmpty())
+                (rec.action as? TurnAction.PlayWords)?.let { play ->
+                    for (pl in play.placements) {
+                        writeMessage(6) {
+                            writeUInt32(1, pl.coord.x)
+                            writeUInt32(2, pl.coord.y)
+                            writeUInt32(3, pl.tileId)
+                            writeString(4, pl.assignedBlankSymbol.orEmpty())
+                        }
+                    }
+                    for (ex in play.blankExchanges) {
+                        writeMessage(7) {
+                            writeUInt32(1, ex.boardCoord.x)
+                            writeUInt32(2, ex.boardCoord.y)
+                            writeUInt32(3, ex.rackTileId)
+                        }
                     }
                 }
             }
@@ -331,6 +340,80 @@ object MessageTurnCodec {
                 }
             }
         }
+        state.pendingChallenge?.let { pc ->
+            writeMessage(29) {
+                writeUInt32(1, pc.turnNumber)
+                writeUInt32(2, pc.moverSeatIndex)
+                if (pc.placedCoords.isNotEmpty()) {
+                    val flat = ArrayList<Int>(pc.placedCoords.size * 2)
+                    for (c in pc.placedCoords) {
+                        flat += c.x
+                        flat += c.y
+                    }
+                    writePackedUInt32(3, flat)
+                }
+                for (t in pc.playedTiles) writeMessage(4) { writeTileProto(t) }
+                for (t in pc.drawnReplacementTiles) writeMessage(5) { writeTileProto(t) }
+                writeSInt32(6, pc.scoreDelta)
+                for (w in pc.formedWords) writeString(7, w)
+                for (w in pc.unverifiedWords) writeString(8, w)
+                pc.boardBeforePlay?.let { bbp ->
+                    writeBool(9, true)
+                    for (p in bbp.placedTiles.values
+                        .sortedWith(compareBy<PlacedTile> { it.placedOnTurn }.thenBy { it.coord.y }.thenBy { it.coord.x })
+                    ) {
+                        writeMessage(10) {
+                            writeUInt32(1, p.coord.x)
+                            writeUInt32(2, p.coord.y)
+                            writeUInt32(3, p.placedOnTurn)
+                            writeMessage(4) { writeTileProto(p.tile) }
+                        }
+                    }
+                }
+                pc.moverRackBeforePlay?.let { mrbp ->
+                    writeBool(11, true)
+                    for (t in mrbp) writeMessage(12) { writeTileProto(t) }
+                }
+                writeSInt32(13, pc.moverRackCountBeforePlay ?: -1, omitIfDefault = false)
+                pc.pendingBoardShiftBeforePlay?.let { ps ->
+                    writeMessage(14) {
+                        writeUInt32(1, ps.axis.ordinal)
+                        writeUInt32(2, ps.index)
+                        writeUInt32(3, ps.direction.ordinal)
+                        writeUInt32(4, ps.triggerAfterTurnNumber)
+                        if (ps.kind != ShiftKind.LINE) writeUInt32(6, ps.kind.ordinal)
+                        if (ps.isRing) {
+                            writeUInt32(7, ps.ringMinX)
+                            writeUInt32(8, ps.ringMinY)
+                            writeUInt32(9, ps.ringSize)
+                        }
+                    }
+                }
+                pc.lastBoardShiftBeforePlay?.let { ls ->
+                    writeMessage(15) {
+                        writeUInt32(1, ls.axis.ordinal)
+                        writeUInt32(2, ls.index)
+                        writeUInt32(3, ls.direction.ordinal)
+                        writeUInt32(4, ls.executedAfterTurnNumber)
+                        if (ls.movedTileCoords.isNotEmpty()) {
+                            writePackedUInt32(
+                                5,
+                                ls.movedTileCoords
+                                    .sortedWith(compareBy<Coord> { it.y }.thenBy { it.x })
+                                    .map { ((it.y and 0xFFFF) shl 16) or (it.x and 0xFFFF) }
+                            )
+                        }
+                        if (ls.kind != ShiftKind.LINE) writeUInt32(6, ls.kind.ordinal)
+                        if (ls.isRing) {
+                            writeUInt32(7, ls.ringMinX)
+                            writeUInt32(8, ls.ringMinY)
+                            writeUInt32(9, ls.ringSize)
+                        }
+                    }
+                }
+                writeSInt32(16, pc.shiftHistorySizeBeforePlay ?: -1, omitIfDefault = false)
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray): DecodedTurn {
@@ -365,6 +448,8 @@ object MessageTurnCodec {
         var pendingBoardShift: ScheduledBoardShift? = null
         var lastBoardShift: ExecutedBoardShift? = null
         val shiftHistory = ArrayList<ExecutedBoardShift>()
+        var rawPendingChallenge: PendingChallenge? = null
+        var rawPendingChallengeBoardTiles: Map<Coord, PlacedTile>? = null
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
@@ -479,6 +564,7 @@ object MessageTurnCodec {
                     var delta = 0
                     val words = ArrayList<FormedWord>()
                     val placements = ArrayList<TilePlacementInput>()
+                    val blankExchanges = ArrayList<BlankExchange>()
                     while (sub.hasRemaining()) {
                         val st = sub.readTag()
                         when (sub.fieldNumber(st)) {
@@ -531,11 +617,27 @@ object MessageTurnCodec {
                                 }
                                 placements += TilePlacementInput(Coord(px, py), pid, assigned)
                             }
+                            7 -> {
+                                val bs = sub.readSubMessage()
+                                var bx = 0
+                                var by = 0
+                                var rid = 0
+                                while (bs.hasRemaining()) {
+                                    val bt = bs.readTag()
+                                    when (bs.fieldNumber(bt)) {
+                                        1 -> bx = bs.readUInt32()
+                                        2 -> by = bs.readUInt32()
+                                        3 -> rid = bs.readUInt32()
+                                        else -> bs.skipField(bs.wireType(bt))
+                                    }
+                                }
+                                blankExchanges += BlankExchange(Coord(bx, by), rid)
+                            }
                             else -> sub.skipField(sub.wireType(st))
                         }
                     }
                     val action: TurnAction = when (actionKind) {
-                        0 -> TurnAction.PlayWords(placements)
+                        0 -> TurnAction.PlayWords(placements, blankExchanges = blankExchanges)
                         1 -> TurnAction.TileSwap(emptyList())
                         3 -> TurnAction.Resign
                         else -> TurnAction.Pass
@@ -651,6 +753,156 @@ object MessageTurnCodec {
                     }
                     shiftHistory += ExecutedBoardShift(ax, idx, dir, execTurn, moved, kind, rx, ry, rs)
                 }
+                29 -> {
+                    val sub = reader.readSubMessage()
+                    var pcTurn = 0
+                    var pcMover = 0
+                    val pcFlatCoords = ArrayList<Int>()
+                    val pcPlayedTiles = ArrayList<Tile>()
+                    val pcDrawnTiles = ArrayList<Tile>()
+                    var pcScoreDelta = 0
+                    val pcFormedWords = ArrayList<String>()
+                    val pcUnverifiedWords = ArrayList<String>()
+                    var hasBoardBefore = false
+                    val boardBeforePlaced = LinkedHashMap<Coord, PlacedTile>()
+                    var hasRackBefore = false
+                    val rackBefore = ArrayList<Tile>()
+                    var rackCountBefore: Int? = null
+                    var pendingShiftBefore: ScheduledBoardShift? = null
+                    var lastShiftBefore: ExecutedBoardShift? = null
+                    var shiftHistSizeBefore: Int? = null
+                    val shiftKinds = ShiftKind.entries
+                    while (sub.hasRemaining()) {
+                        val st = sub.readTag()
+                        val sw = sub.wireType(st)
+                        when (sub.fieldNumber(st)) {
+                            1 -> pcTurn = sub.readUInt32()
+                            2 -> pcMover = sub.readUInt32()
+                            3 -> {
+                                if (sw == ProtoWire.WIRE_LENGTH_DELIMITED) sub.readPackedUInt32(pcFlatCoords)
+                                else pcFlatCoords += sub.readUInt32()
+                            }
+                            4 -> pcPlayedTiles += readTileProto(sub.readSubMessage())
+                            5 -> pcDrawnTiles += readTileProto(sub.readSubMessage())
+                            6 -> pcScoreDelta = sub.readSInt32()
+                            7 -> pcFormedWords += sub.readString()
+                            8 -> pcUnverifiedWords += sub.readString()
+                            9 -> hasBoardBefore = sub.readBool()
+                            10 -> {
+                                val ps = sub.readSubMessage()
+                                var cx = 0
+                                var cy = 0
+                                var turn = 1
+                                var tile = Tile(0, "A", 1)
+                                while (ps.hasRemaining()) {
+                                    val pt = ps.readTag()
+                                    when (ps.fieldNumber(pt)) {
+                                        1 -> cx = ps.readUInt32()
+                                        2 -> cy = ps.readUInt32()
+                                        3 -> turn = ps.readUInt32()
+                                        4 -> tile = readTileProto(ps.readSubMessage())
+                                        else -> ps.skipField(ps.wireType(pt))
+                                    }
+                                }
+                                val coord = Coord(cx, cy)
+                                boardBeforePlaced[coord] = PlacedTile(coord, tile, turn)
+                            }
+                            11 -> hasRackBefore = sub.readBool()
+                            12 -> rackBefore += readTileProto(sub.readSubMessage())
+                            13 -> {
+                                val v = sub.readSInt32()
+                                rackCountBefore = if (v >= 0) v else null
+                            }
+                            14 -> {
+                                val ps = sub.readSubMessage()
+                                var ax = Axis.HORIZONTAL
+                                var idx = 0
+                                var dir = ShiftDirection.RIGHT
+                                var trig = 3
+                                var kind = ShiftKind.LINE
+                                var rx = 0
+                                var ry = 0
+                                var rs = 0
+                                while (ps.hasRemaining()) {
+                                    val pt = ps.readTag()
+                                    when (ps.fieldNumber(pt)) {
+                                        1 -> ax = axes.getOrElse(ps.readUInt32()) { Axis.HORIZONTAL }
+                                        2 -> idx = ps.readUInt32()
+                                        3 -> dir = shiftDirs.getOrElse(ps.readUInt32()) { ShiftDirection.RIGHT }
+                                        4 -> trig = ps.readUInt32()
+                                        6 -> kind = shiftKinds.getOrElse(ps.readUInt32()) { ShiftKind.LINE }
+                                        7 -> rx = ps.readUInt32()
+                                        8 -> ry = ps.readUInt32()
+                                        9 -> rs = ps.readUInt32()
+                                        else -> ps.skipField(ps.wireType(pt))
+                                    }
+                                }
+                                pendingShiftBefore = ScheduledBoardShift(ax, idx, dir, trig, kind, rx, ry, rs)
+                            }
+                            15 -> {
+                                val ls = sub.readSubMessage()
+                                var ax = Axis.HORIZONTAL
+                                var idx = 0
+                                var dir = ShiftDirection.RIGHT
+                                var execTurn = 0
+                                val moved = LinkedHashSet<Coord>()
+                                var kind = ShiftKind.LINE
+                                var rx = 0
+                                var ry = 0
+                                var rs = 0
+                                while (ls.hasRemaining()) {
+                                    val lt = ls.readTag()
+                                    when (ls.fieldNumber(lt)) {
+                                        1 -> ax = axes.getOrElse(ls.readUInt32()) { Axis.HORIZONTAL }
+                                        2 -> idx = ls.readUInt32()
+                                        3 -> dir = shiftDirs.getOrElse(ls.readUInt32()) { ShiftDirection.RIGHT }
+                                        4 -> execTurn = ls.readUInt32()
+                                        5 -> {
+                                            val packedList = ArrayList<Int>()
+                                            ls.readPackedUInt32(packedList)
+                                            for (packed in packedList) {
+                                                moved += Coord(packed and 0xFFFF, (packed ushr 16) and 0xFFFF)
+                                            }
+                                        }
+                                        6 -> kind = shiftKinds.getOrElse(ls.readUInt32()) { ShiftKind.LINE }
+                                        7 -> rx = ls.readUInt32()
+                                        8 -> ry = ls.readUInt32()
+                                        9 -> rs = ls.readUInt32()
+                                        else -> ls.skipField(ls.wireType(lt))
+                                    }
+                                }
+                                lastShiftBefore = ExecutedBoardShift(ax, idx, dir, execTurn, moved, kind, rx, ry, rs)
+                            }
+                            16 -> {
+                                val v = sub.readSInt32()
+                                shiftHistSizeBefore = if (v >= 0) v else null
+                            }
+                            else -> sub.skipField(sw)
+                        }
+                    }
+                    val pcCoords = ArrayList<Coord>(pcFlatCoords.size / 2)
+                    var ci = 0
+                    while (ci + 1 < pcFlatCoords.size) {
+                        pcCoords += Coord(pcFlatCoords[ci], pcFlatCoords[ci + 1])
+                        ci += 2
+                    }
+                    rawPendingChallenge = PendingChallenge(
+                        turnNumber = pcTurn,
+                        moverSeatIndex = pcMover,
+                        placedCoords = pcCoords,
+                        playedTiles = pcPlayedTiles,
+                        drawnReplacementTiles = pcDrawnTiles,
+                        scoreDelta = pcScoreDelta,
+                        formedWords = pcFormedWords,
+                        unverifiedWords = pcUnverifiedWords,
+                        moverRackBeforePlay = if (hasRackBefore) rackBefore else null,
+                        moverRackCountBeforePlay = rackCountBefore,
+                        pendingBoardShiftBeforePlay = pendingShiftBefore,
+                        lastBoardShiftBeforePlay = lastShiftBefore,
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                    )
+                    rawPendingChallengeBoardTiles = if (hasBoardBefore) boardBeforePlaced else null
+                }
                 else -> reader.skipField(wire)
             }
         }
@@ -677,6 +929,11 @@ object MessageTurnCodec {
             minBagSizeForSwap = minBagForSwap,
             scorelessTurnsMultiplier = scorelessMult,
             freePlayHonorRules = (flags and FLAG_FREE_PLAY) != 0,
+            challengePolicy = when {
+                (flags and FLAG_CHALLENGE_FIVE_PT) != 0 -> ChallengePolicy.FIVE_POINT_PENALTY
+                (flags and FLAG_CHALLENGE_DOUBLE) != 0 -> ChallengePolicy.DOUBLE_CHALLENGE
+                else -> ChallengePolicy.NONE
+            },
             allowReverseHorizontal = (flags and FLAG_REV_H) != 0,
             allowReverseVertical = (flags and FLAG_REV_V) != 0,
             doubleBidirectionalWords = (flags and FLAG_BIDIR_DOUBLE) != 0,
@@ -696,6 +953,10 @@ object MessageTurnCodec {
             bonusSquares = bonusSquares,
             placedTiles = placedTiles
         )
+        val pendingChallenge = rawPendingChallenge?.let { pc ->
+            val beforeTiles = rawPendingChallengeBoardTiles
+            if (beforeTiles != null) pc.copy(boardBeforePlay = board.copy(placedTiles = beforeTiles)) else pc
+        }
         val rackCounts = sortedSeats.associate { it.seatIndex to (racks[it.seatIndex]?.size ?: 0) }
         val state = MatchState(
             matchId = matchId.ifBlank { "msg-${System.currentTimeMillis()}" },
@@ -714,6 +975,7 @@ object MessageTurnCodec {
             status = status,
             endReason = endReason,
             endCode = endCodeOrd.takeIf { it >= 0 }?.let { MatchEndCode.entries.getOrNull(it) },
+            pendingChallenge = pendingChallenge,
             pendingBoardShift = pendingBoardShift,
             lastBoardShift = lastBoardShift,
             shiftHistory = if (shiftHistory.isNotEmpty()) shiftHistory else listOfNotNull(lastBoardShift)
@@ -1095,6 +1357,8 @@ object MessageTurnCodec {
     private const val FLAG_SHIFTY_NO_LINES = 1 shl 7
     private const val FLAG_SHIFTY_RING = 1 shl 8
     private const val FLAG_SHIFTY_RING_CENTER = 1 shl 9
+    private const val FLAG_CHALLENGE_DOUBLE = 1 shl 10
+    private const val FLAG_CHALLENGE_FIVE_PT = 1 shl 11
 
     private fun buildFlags(r: Ruleset): Int {
         var f = 0
@@ -1108,6 +1372,11 @@ object MessageTurnCodec {
         if (!r.shiftyLineShiftsEnabled) f = f or FLAG_SHIFTY_NO_LINES
         if (r.shiftyRingRotationEnabled) f = f or FLAG_SHIFTY_RING
         if (r.shiftyRingCenterOnly) f = f or FLAG_SHIFTY_RING_CENTER
+        when (r.challengePolicy) {
+            ChallengePolicy.DOUBLE_CHALLENGE -> f = f or FLAG_CHALLENGE_DOUBLE
+            ChallengePolicy.FIVE_POINT_PENALTY -> f = f or FLAG_CHALLENGE_FIVE_PT
+            ChallengePolicy.NONE -> Unit
+        }
         return f
     }
 

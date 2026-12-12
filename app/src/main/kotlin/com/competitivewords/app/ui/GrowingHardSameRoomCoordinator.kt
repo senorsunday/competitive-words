@@ -46,13 +46,13 @@ internal class GrowingHardSameRoomCoordinator(
     private val tileThemeNameProvider: () -> String,
     private val installedLexiconsProvider: () -> List<LexiconRef>,
     private val currentSessionProvider: () -> GrowingBoardSession?,
-    private val previewProvider: (GrowingBoardSession, Int, List<TilePlacementInput>) -> MatchEngine.MovePreviewResult,
+    private val previewProvider: (GrowingBoardSession, Int, List<TilePlacementInput>, List<BlankExchange>) -> MatchEngine.MovePreviewResult,
     private val stopClassicWebHost: () -> Unit,
     private val onStateChanged: (FfaSameRoomState) -> Unit,
     private val onIncomingSession: (GrowingBoardSession) -> Unit,
     private val onHostActionRequest: (fromPeerId: String, req: PeerMessage.FfaActionRequest) -> Unit,
     private val onGuestActionResponse: (PeerMessage.FfaActionResponse) -> Unit,
-    private val onBrowserPlay: (seatIndex: Int, placements: List<TilePlacementInput>) -> WebActionResult,
+    private val onBrowserPlay: (seatIndex: Int, placements: List<TilePlacementInput>, blankExchanges: List<BlankExchange>) -> WebActionResult,
     private val onBrowserSwap: (seatIndex: Int, tileIds: List<Int>) -> WebActionResult
 ) {
     private val stateLock = Any()
@@ -756,22 +756,36 @@ internal class GrowingHardSameRoomCoordinator(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): MatchEngine.MovePreviewResult = previewBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun previewBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): MatchEngine.MovePreviewResult {
             val session = currentSessionProvider()
                 ?: return MatchEngine.MovePreviewResult.Invalid("No active Growing Board match")
             val seat = resolveSeatForToken(token)?.first
                 ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
-            return previewProvider(session, seat, placements)
+            return previewProvider(session, seat, placements, blankExchanges)
         }
 
         override fun submitBrowserPlay(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): WebActionResult = submitBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun submitBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): WebActionResult {
             val seat = resolveSeatForToken(token)?.first
                 ?: return WebActionResult(false, error = "Session not found")
-            return onBrowserPlay(seat, placements)
+            return onBrowserPlay(seat, placements, blankExchanges)
         }
 
         override fun submitBrowserSwap(token: String, tileIds: List<Int>): WebActionResult {

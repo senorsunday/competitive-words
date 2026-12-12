@@ -36,7 +36,19 @@ interface WebHostBridge {
     fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult
     fun resolveSeatForToken(token: String): Pair<Int, String>?
     fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>): MatchEngine.MovePreviewResult
+    fun previewBrowserPlay(
+        token: String,
+        placements: List<TilePlacementInput>,
+        chosenLoopStarts: Map<String, Int>,
+        blankExchanges: List<BlankExchange>
+    ): MatchEngine.MovePreviewResult = previewBrowserPlay(token, placements, chosenLoopStarts)
     fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>): WebActionResult
+    fun submitBrowserPlay(
+        token: String,
+        placements: List<TilePlacementInput>,
+        chosenLoopStarts: Map<String, Int>,
+        blankExchanges: List<BlankExchange>
+    ): WebActionResult = submitBrowserPlay(token, placements, chosenLoopStarts)
     fun submitBrowserSwap(token: String, tileIds: List<Int>): WebActionResult
     fun submitBrowserPass(token: String): WebActionResult
     fun submitBrowserResign(token: String): WebActionResult = WebActionResult(false, error = "Resign not supported")
@@ -574,7 +586,9 @@ class LocalWebHostServer(
                     ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid placements"))
                 val loopChoices = runCatching { decodeLoopChoices(payload.optJSONObject("chosenLoopStarts")) }.getOrNull()
                     ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid loop choices"))
-                val preview = bridge.previewBrowserPlay(token, placements, loopChoices)
+                val blankExchanges = runCatching { decodeBlankExchanges(payload.optJSONArray("blankExchanges")) }.getOrNull()
+                    ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid blank exchanges"))
+                val preview = bridge.previewBrowserPlay(token, placements, loopChoices, blankExchanges)
                 val o = when (preview) {
                     is MatchEngine.MovePreviewResult.Valid -> JSONObject().apply {
                         put("ok", true)
@@ -622,7 +636,9 @@ class LocalWebHostServer(
                     ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid placements"))
                 val loopChoices = runCatching { decodeLoopChoices(payload.optJSONObject("chosenLoopStarts")) }.getOrNull()
                     ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid loop choices"))
-                val res = bridge.submitBrowserPlay(token, placements, loopChoices)
+                val blankExchanges = runCatching { decodeBlankExchanges(payload.optJSONArray("blankExchanges")) }.getOrNull()
+                    ?: return jsonResponse(400, JSONObject().put("ok", false).put("error", "Invalid blank exchanges"))
+                val res = bridge.submitBrowserPlay(token, placements, loopChoices, blankExchanges)
                 jsonResponse(if (res.ok) 200 else 400, encodeActionResult(res))
             }
             req.method == "POST" && req.path == "/api/swap" -> {
@@ -750,6 +766,7 @@ class LocalWebHostServer(
                 put("challengePolicy", match.ruleset.challengePolicy.name)
                 put("allowReverseHorizontal", match.ruleset.allowReverseHorizontal)
                 put("allowReverseVertical", match.ruleset.allowReverseVertical)
+                put("allowStealBlank", match.ruleset.allowStealBlank)
                 put("doubleBidirectionalWords", match.ruleset.hasOppositeDirections && match.ruleset.doubleBidirectionalWords)
                 put("triplePalindromeWords", match.ruleset.hasOppositeDirections && match.ruleset.triplePalindromeWords)
                 put("isItemMode", com.competitivewords.app.firebase.ItemModeSessionCodec.isItemModeRoomRuleset(match.ruleset.name))
@@ -828,6 +845,7 @@ class LocalWebHostServer(
                         put(JSONObject().apply {
                             put("x", c.x)
                             put("y", c.y)
+                            put("tileId", p.tile.id)
                             put("symbol", p.tile.effectiveSymbol)
                             put("points", p.tile.points)
                             put("isBlank", p.tile.isBlank)
@@ -959,6 +977,15 @@ class LocalWebHostServer(
                     assignedBlankSymbol = o.optString("assignedBlankSymbol", "").take(8).takeIf { it.isNotBlank() }
                 )
             )
+        }
+    }
+
+    private fun decodeBlankExchanges(arr: JSONArray?): List<BlankExchange> = buildList {
+        if (arr == null) return@buildList
+        require(arr.length() <= MAX_API_LIST_ITEMS)
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            add(BlankExchange(Coord(o.getInt("x"), o.getInt("y")), o.getInt("rackTileId")))
         }
     }
 

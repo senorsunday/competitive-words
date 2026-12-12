@@ -79,6 +79,11 @@ class GrowingBoardStorage(rootDir: File) {
                 put("lexLangs", JSONArray(s.ruleset.lexiconRefs.map { it.languageCode }))
                 put("lexNames", JSONArray(s.ruleset.lexiconRefs.map { it.displayName }))
                 put("splitDigraphs", s.ruleset.splitDigraphsInMixedLanguage)
+                if (s.ruleset.mysteryBonusSquares) put("mysteryBonuses", true)
+                if (s.ruleset.allowReverseHorizontal) put("allowReverseH", true)
+                if (s.ruleset.allowReverseVertical) put("allowReverseV", true)
+                if (s.ruleset.doubleBidirectionalWords) put("doubleBidir", true)
+                if (s.ruleset.triplePalindromeWords) put("triplePal", true)
             })
 
             // Seats
@@ -159,6 +164,11 @@ class GrowingBoardStorage(rootDir: File) {
                 autoScaleTileBag = false,
                 minBagSizeForSwap = 1,
                 allowStealBlank = true,
+                mysteryBonusSquares = rObj.optBoolean("mysteryBonuses", false),
+                allowReverseHorizontal = rObj.optBoolean("allowReverseH", false),
+                allowReverseVertical = rObj.optBoolean("allowReverseV", false),
+                doubleBidirectionalWords = rObj.optBoolean("doubleBidir", false),
+                triplePalindromeWords = rObj.optBoolean("triplePal", false),
                 matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
             )
 

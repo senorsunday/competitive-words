@@ -280,13 +280,18 @@ class AppViewModel(
             tileThemeNameProvider = { _uiState.value.accessibilitySettings.tileTheme.name },
             installedLexiconsProvider = { _uiState.value.installedLexicons },
             currentSessionProvider = { _uiState.value.growingBoardSession },
-            previewProvider = { session, seat, placements ->
-                val rack = session.racks[seat].orEmpty()
+            previewProvider = { session, seat, placements, blankExchanges ->
+                val baseRack = session.racks[seat].orEmpty()
+                val effRack = if (blankExchanges.isNotEmpty()) {
+                    MatchEngine.applyBlankExchanges(session.sharedSlot().board, baseRack, blankExchanges)?.second ?: baseRack
+                } else {
+                    baseRack
+                }
                 val drafts = placements.mapNotNull { p ->
-                    val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                    val tile = effRack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
                     DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
                 }
-                growingBoardCoordinator.evaluatePreview(session, drafts, emptyList(), seatIndex = seat)
+                growingBoardCoordinator.evaluatePreview(session, drafts, blankExchanges, seatIndex = seat)
                     ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
             },
             stopClassicWebHost = {
@@ -304,8 +309,8 @@ class AppViewModel(
             onGuestActionResponse = { resp ->
                 handleGuestGrowingHardSameRoomActionResponse(resp)
             },
-            onBrowserPlay = { seatIdx, placements ->
-                handleBrowserGrowingHardPlay(seatIdx, placements)
+            onBrowserPlay = { seatIdx, placements, blankExchanges ->
+                handleBrowserGrowingHardPlay(seatIdx, placements, blankExchanges)
             },
             onBrowserSwap = { seatIdx, tileIds ->
                 handleBrowserGrowingHardSwap(seatIdx, tileIds)
@@ -357,8 +362,8 @@ class AppViewModel(
             onGuestActionResponse = { resp ->
                 handleSameRoomGuestActionResponse(resp)
             },
-            onBrowserPlay = { seatIdx, placements ->
-                handleSameRoomBrowserPlay(seatIdx, placements)
+            onBrowserPlay = { seatIdx, placements, blankExchanges ->
+                handleSameRoomBrowserPlay(seatIdx, placements, blankExchanges)
             },
             onBrowserSwap = { seatIdx, tileIds ->
                 handleSameRoomBrowserSwap(seatIdx, tileIds)
@@ -1388,6 +1393,13 @@ class AppViewModel(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): MatchEngine.MovePreviewResult = previewBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun previewBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): MatchEngine.MovePreviewResult {
             synchronized(hostStateLock) {
                 if (isWebHostRunningItemMode()) {
@@ -1395,15 +1407,20 @@ class AppViewModel(
                         ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
                     val seat = resolveSeatForToken(token)?.first
                         ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
-                    val rack = itemSession.racks[seat].orEmpty()
+                    val baseRack = itemSession.racks[seat].orEmpty()
+                    val effRack = if (blankExchanges.isNotEmpty()) {
+                        MatchEngine.applyBlankExchanges(itemSession.board, baseRack, blankExchanges)?.second ?: baseRack
+                    } else {
+                        baseRack
+                    }
                     val drafts = placements.mapNotNull { p ->
-                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        val tile = effRack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
                         DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
                     }
                     return itemModeCoordinator.evaluatePreview(
                         session = itemSession,
                         drafts = drafts,
-                        blankExchanges = emptyList(),
+                        blankExchanges = blankExchanges,
                         seatIndex = seat
                     ) ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
                 }
@@ -1412,15 +1429,20 @@ class AppViewModel(
                         ?: return MatchEngine.MovePreviewResult.Invalid("No active match")
                     val seat = resolveSeatForToken(token)?.first
                         ?: return MatchEngine.MovePreviewResult.Invalid("Not joined to this match")
-                    val rack = gbSession.racks[seat].orEmpty()
+                    val baseRack = gbSession.racks[seat].orEmpty()
+                    val effRack = if (blankExchanges.isNotEmpty()) {
+                        MatchEngine.applyBlankExchanges(gbSession.sharedSlot().board, baseRack, blankExchanges)?.second ?: baseRack
+                    } else {
+                        baseRack
+                    }
                     val drafts = placements.mapNotNull { p ->
-                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        val tile = effRack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
                         DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
                     }
                     return growingBoardCoordinator.evaluatePreview(
                         session = gbSession,
                         drafts = drafts,
-                        blankExchanges = emptyList(),
+                        blankExchanges = blankExchanges,
                         seatIndex = seat
                     ) ?: MatchEngine.MovePreviewResult.Invalid("Place tiles to preview")
                 }
@@ -1438,7 +1460,7 @@ class AppViewModel(
                 return MatchEngine.previewPlay(
                     state = previewState,
                     seatIndex = seat,
-                    action = TurnAction.PlayWords(placements, chosenLoopStarts),
+                    action = TurnAction.PlayWords(placements, chosenLoopStarts, blankExchanges),
                     lexicon = lex
                 )
             }
@@ -1448,6 +1470,13 @@ class AppViewModel(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): WebActionResult = submitBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun submitBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): WebActionResult {
             synchronized(hostStateLock) {
                 if (isWebHostRunningItemMode()) {
@@ -1457,12 +1486,17 @@ class AppViewModel(
                     if (!itemSession.isFrenzyActive && seat != itemSession.activeSeatIndex) {
                         return WebActionResult(false, error = "Wait for your turn")
                     }
-                    val rack = itemSession.racks[seat].orEmpty()
+                    val baseRack = itemSession.racks[seat].orEmpty()
+                    val effRack = if (blankExchanges.isNotEmpty()) {
+                        MatchEngine.applyBlankExchanges(itemSession.board, baseRack, blankExchanges)?.second ?: baseRack
+                    } else {
+                        baseRack
+                    }
                     val drafts = placements.mapNotNull { p ->
-                        val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+                        val tile = effRack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
                         DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
                     }
-                    val preview = itemModeCoordinator.evaluatePreview(itemSession, drafts, emptyList(), seatIndex = seat)
+                    val preview = itemModeCoordinator.evaluatePreview(itemSession, drafts, blankExchanges, seatIndex = seat)
                     if (preview !is MatchEngine.MovePreviewResult.Valid) {
                         val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
                         return WebActionResult(
@@ -1475,7 +1509,7 @@ class AppViewModel(
                     val outcome = itemModeCoordinator.submitHumanPlay(
                         session = itemSession,
                         drafts = drafts,
-                        blankExchanges = emptyList(),
+                        blankExchanges = blankExchanges,
                         currentProgress = state.itemModeProgress,
                         localPlayerId = state.profile.publicKeyHex,
                         seatIndex = seat
@@ -1494,13 +1528,13 @@ class AppViewModel(
                     val gbSession = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
                     val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                     if (seat != gbSession.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
-                    return applyBrowserGrowingBoardPlayInternal(gbSession, seat, placements)
+                    return applyBrowserGrowingBoardPlayInternal(gbSession, seat, placements, blankExchanges)
                 }
                 val match = _uiState.value.activeMatch ?: return WebActionResult(false, error = "No active match")
                 val lex = activeLexicon ?: return WebActionResult(false, error = "Dictionary not loaded")
                 val seat = resolveSeatForToken(token)?.first ?: return WebActionResult(false, error = "Session not found")
                 if (seat != match.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
-                val action = TurnAction.PlayWords(placements, chosenLoopStarts)
+                val action = TurnAction.PlayWords(placements, chosenLoopStarts, blankExchanges)
                 val preview = MatchEngine.previewPlay(match, seat, action, lex)
                 if (preview !is MatchEngine.MovePreviewResult.Valid) {
                     val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
@@ -5809,14 +5843,20 @@ class AppViewModel(
     private fun applyBrowserGrowingBoardPlayInternal(
         session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
         seat: Int,
-        placements: List<TilePlacementInput>
+        placements: List<TilePlacementInput>,
+        blankExchanges: List<BlankExchange> = emptyList()
     ): WebActionResult {
-        val rack = session.racks[seat].orEmpty()
+        val baseRack = session.racks[seat].orEmpty()
+        val effRack = if (blankExchanges.isNotEmpty()) {
+            MatchEngine.applyBlankExchanges(session.sharedSlot().board, baseRack, blankExchanges)?.second ?: baseRack
+        } else {
+            baseRack
+        }
         val drafts = placements.mapNotNull { p ->
-            val tile = rack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
+            val tile = effRack.firstOrNull { it.id == p.tileId } ?: return@mapNotNull null
             DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
         }
-        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, emptyList(), seatIndex = seat)
+        val preview = growingBoardCoordinator.evaluatePreview(session, drafts, blankExchanges, seatIndex = seat)
         if (preview !is MatchEngine.MovePreviewResult.Valid) {
             val invalid = preview as? MatchEngine.MovePreviewResult.Invalid
             return WebActionResult(
@@ -5829,7 +5869,7 @@ class AppViewModel(
         val outcome = growingBoardCoordinator.submitHumanPlay(
             session = session,
             drafts = drafts,
-            blankExchanges = emptyList(),
+            blankExchanges = blankExchanges,
             seatIndex = seat,
             persistLocally = false
         ) ?: return WebActionResult(false, error = "Could not apply move")
@@ -6174,11 +6214,12 @@ class AppViewModel(
 
     private fun handleBrowserGrowingHardPlay(
         seatIdx: Int,
-        placements: List<TilePlacementInput>
+        placements: List<TilePlacementInput>,
+        blankExchanges: List<BlankExchange> = emptyList()
     ): WebActionResult {
         val session = _uiState.value.growingBoardSession ?: return WebActionResult(false, error = "No active match")
         if (seatIdx != session.activeSeatIndex) return WebActionResult(false, error = "Wait for your turn")
-        return applyBrowserGrowingBoardPlayInternal(session, seatIdx, placements)
+        return applyBrowserGrowingBoardPlayInternal(session, seatIdx, placements, blankExchanges)
     }
 
     private fun handleBrowserGrowingHardSwap(
@@ -6899,7 +6940,8 @@ class AppViewModel(
 
     private fun handleSameRoomBrowserPlay(
         seatIndex: Int,
-        placements: List<TilePlacementInput>
+        placements: List<TilePlacementInput>,
+        blankExchanges: List<BlankExchange> = emptyList()
     ): com.competitivewords.app.network.WebActionResult {
         var broadcastNext: com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession? = null
         val result: com.competitivewords.app.network.WebActionResult = synchronized(ffaStateLock) {
@@ -6908,7 +6950,13 @@ class AppViewModel(
             if (latest.isFinished) {
                 return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Match is finished")
             }
-            val rackById = latest.rackForSeat(seatIndex).associateBy { it.id }
+            val baseRack = latest.rackForSeat(seatIndex)
+            val effRack = if (blankExchanges.isNotEmpty()) {
+                MatchEngine.applyBlankExchanges(latest.board, baseRack, blankExchanges)?.second ?: baseRack
+            } else {
+                baseRack
+            }
+            val rackById = effRack.associateBy { it.id }
             val drafts = placements.mapNotNull { p ->
                 val tile = rackById[p.tileId] ?: return@mapNotNull null
                 DraftPlacement(p.coord, tile, p.assignedBlankSymbol)
@@ -6916,7 +6964,7 @@ class AppViewModel(
             if (drafts.size != placements.size || drafts.isEmpty()) {
                 return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Spot taken or tile unavailable — try again!")
             }
-            val next = freeForAllCoordinator.applyPlayForTransaction(latest, seatIndex, drafts, emptyList())
+            val next = freeForAllCoordinator.applyPlayForTransaction(latest, seatIndex, drafts, blankExchanges)
             if (next == null) {
                 return@synchronized com.competitivewords.app.network.WebActionResult(false, error = "Spot taken or invalid word — board refreshed!")
             }

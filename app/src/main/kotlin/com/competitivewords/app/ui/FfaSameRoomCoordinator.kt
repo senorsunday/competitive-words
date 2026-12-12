@@ -99,7 +99,7 @@ internal class FfaSameRoomCoordinator(
     private val onIncomingSession: (FreeForAllSession) -> Unit,
     private val onHostActionRequest: (fromPeerId: String, req: PeerMessage.FfaActionRequest) -> Unit,
     private val onGuestActionResponse: (PeerMessage.FfaActionResponse) -> Unit,
-    private val onBrowserPlay: (seatIndex: Int, placements: List<TilePlacementInput>) -> WebActionResult,
+    private val onBrowserPlay: (seatIndex: Int, placements: List<TilePlacementInput>, blankExchanges: List<BlankExchange>) -> WebActionResult,
     private val onBrowserSwap: (seatIndex: Int, tileIds: List<Int>) -> WebActionResult
 ) {
     private val stateLock = Any()
@@ -826,6 +826,13 @@ internal class FfaSameRoomCoordinator(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): MatchEngine.MovePreviewResult = previewBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun previewBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): MatchEngine.MovePreviewResult {
             val session = currentSessionProvider()
                 ?: return MatchEngine.MovePreviewResult.Invalid("No active Free-for-All match")
@@ -838,6 +845,7 @@ internal class FfaSameRoomCoordinator(
                 seatIndex = seat,
                 placements = placements,
                 lexicon = lex,
+                blankExchanges = blankExchanges,
                 maskMysteryBonuses = true
             )
         }
@@ -846,10 +854,17 @@ internal class FfaSameRoomCoordinator(
             token: String,
             placements: List<TilePlacementInput>,
             chosenLoopStarts: Map<String, Int>
+        ): WebActionResult = submitBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+
+        override fun submitBrowserPlay(
+            token: String,
+            placements: List<TilePlacementInput>,
+            chosenLoopStarts: Map<String, Int>,
+            blankExchanges: List<BlankExchange>
         ): WebActionResult {
             val seat = resolveSeatForToken(token)?.first
                 ?: return WebActionResult(false, error = "Session not found")
-            return onBrowserPlay(seat, placements)
+            return onBrowserPlay(seat, placements, blankExchanges)
         }
 
         override fun submitBrowserSwap(token: String, tileIds: List<Int>): WebActionResult {

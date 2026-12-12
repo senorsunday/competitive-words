@@ -289,6 +289,12 @@
     .board-tile.last-move {
       background: #ddf2ff; border: 2px solid #005b8f;
     }
+    .board-tile.stealable {
+      border: 2px solid #00bfa5; box-shadow: 0 0 0 2px rgba(0, 191, 165, 0.45);
+    }
+    .board-tile.swapped-blank {
+      background: #e0f7fa; border: 2px dashed #00897b;
+    }
     .tab-row { display: flex; gap: 8px; }
     .tab-row button { flex: 1; }
     .bag-grid { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2712,6 +2718,7 @@ let pollGeneration = 0;
 let serverVersion = -1;
 let state = null;
 let drafts = []; // { x, y, tile, assignedBlankSymbol? }
+let blankExchanges = []; // { x, y, rackTile, stolenBlankTile }
 let rackOrderIds = [];
 let selectedCursor = null; // { x, y }
 let cursorAxis = "HORIZONTAL";
@@ -2983,6 +2990,7 @@ async function pollState(waitMs = 0) {
       }
       if (state.match.matchId !== prevMatchId) {
         drafts = [];
+        blankExchanges = [];
         livePreview = null;
         swapMode = false;
         swapSelected.clear();
@@ -2991,12 +2999,25 @@ async function pollState(waitMs = 0) {
           const ringShift = prevWidth != null ? Math.max(0, Math.floor((state.match.boardWidth - prevWidth) / 2)) : 0;
           const rackIds = new Set((state.match.yourRack || []).map(t => t.id));
           const occupied = new Set((state.match.placedTiles || []).map(p => `${p.x},${p.y}`));
-          const kept = [];
+          const keptEx = [];
           let collided = false;
+          for (const ex of blankExchanges) {
+            const nx = ex.x + ringShift;
+            const ny = ex.y + ringShift;
+            const stillBlank = (state.match.placedTiles || []).find(p => p.x === nx && p.y === ny && p.isBlank && p.tileId === ex.stolenBlankTile.id);
+            if (!stillBlank || !rackIds.has(ex.rackTile.id)) {
+              collided = true;
+            } else {
+              keptEx.push({ ...ex, x: nx, y: ny });
+            }
+          }
+          blankExchanges = keptEx;
+          const effRackIds = new Set(getEffectiveRack().map(t => t.id));
+          const kept = [];
           for (const d of drafts) {
             const nx = d.x + ringShift;
             const ny = d.y + ringShift;
-            if (!rackIds.has(d.tile.id) || occupied.has(`${nx},${ny}`)) {
+            if (!effRackIds.has(d.tile.id) || occupied.has(`${nx},${ny}`)) {
               collided = true;
             } else {
               kept.push({ ...d, x: nx, y: ny });
@@ -3012,6 +3033,7 @@ async function pollState(waitMs = 0) {
           }
         } else {
           drafts = [];
+          blankExchanges = [];
           livePreview = null;
           swapMode = false;
           swapSelected.clear();
@@ -3042,8 +3064,17 @@ async function runLongPollLoop() {
   }
 }
 
+function getEffectiveRack() {
+  const baseRack = (state && state.match && state.match.yourRack) || [];
+  if (blankExchanges.length === 0) return baseRack;
+  const swappedOutIds = new Set(blankExchanges.map(ex => ex.rackTile.id));
+  const out = baseRack.filter(t => !swappedOutIds.has(t.id));
+  for (const ex of blankExchanges) out.push(ex.stolenBlankTile);
+  return out;
+}
+
 function syncRackOrder() {
-  const rack = (state && state.match && state.match.yourRack) || [];
+  const rack = getEffectiveRack();
   const ids = rack.map(t => t.id);
   const kept = rackOrderIds.filter(id => ids.includes(id));
   for (const id of ids) if (!kept.includes(id)) kept.push(id);
@@ -3051,7 +3082,7 @@ function syncRackOrder() {
 }
 
 function getOrderedRack() {
-  const rack = (state && state.match && state.match.yourRack) || [];
+  const rack = getEffectiveRack();
   const byId = new Map(rack.map(t => [t.id, t]));
   const draftIds = new Set(drafts.map(d => d.tile.id));
   return rackOrderIds.map(id => byId.get(id)).filter(t => t && !draftIds.has(t.id));
@@ -3399,9 +3430,18 @@ function renderBoard() {
 
       if (placed) {
         const tileEl = document.createElement("div");
+        const ex = blankExchanges.find(b => b.x === x && b.y === y);
         const isLastMove = m.lastPlayTurn && placed.turn === m.lastPlayTurn;
-        tileEl.className = "board-tile" + (isLastMove ? " last-move" : "");
-        tileEl.innerHTML = `${escapeHtml(placed.symbol)}<span class="pts">${Number(placed.points) || 0}</span>`;
+        if (ex) {
+          tileEl.className = "board-tile swapped-blank";
+          tileEl.innerHTML = `${escapeHtml(ex.rackTile.symbol)}<span class="pts">${Number(ex.rackTile.points) || 0}</span>`;
+        } else {
+          const isMyTurnNow = !!(state && state.you && state.you.isYourTurn && m.status === "IN_PROGRESS");
+          const canSteal = !!(m.allowStealBlank && isMyTurnNow && placed.isBlank && placed.tileId != null &&
+            getOrderedRack().some(rt => !rt.isBlank && rt.symbol.toUpperCase() === String(placed.symbol || "").toUpperCase()));
+          tileEl.className = "board-tile" + (isLastMove ? " last-move" : "") + (canSteal ? " stealable" : "");
+          tileEl.innerHTML = `${escapeHtml(placed.symbol)}<span class="pts">${Number(placed.points) || 0}</span>`;
+        }
         cell.appendChild(tileEl);
       } else if (draft) {
         const tileEl = document.createElement("div");
@@ -3707,7 +3747,7 @@ function renderTray() {
   }
 
   const isTurnless = !!m.isTurnless;
-  document.getElementById("undoBtn").disabled = !isMyTurn || drafts.length === 0;
+  document.getElementById("undoBtn").disabled = !isMyTurn || (drafts.length === 0 && blankExchanges.length === 0);
   document.getElementById("swapBtn").disabled = !isMyTurn || m.remainingBagCount < m.minBagSizeForSwap;
   const passBtn = document.getElementById("passBtn");
   passBtn.classList.toggle("hidden", isTurnless);
@@ -3722,7 +3762,7 @@ function renderTray() {
 }
 
 function findRackTileById(id) {
-  return ((state && state.match && state.match.yourRack) || []).find(t => t.id === id) || null;
+  return getEffectiveRack().find(t => t.id === id) || null;
 }
 
 function reorderRack(dragId, targetId) {
@@ -3774,8 +3814,37 @@ async function onTapSquare(x, y) {
     renderBoard(); renderTray();
     return;
   }
-  // 2. Inspect played tile
-  if (m.placedTiles.some(p => p.x === x && p.y === y)) {
+  // 2. Steal-the-Blank toggle or inspect played tile
+  const placedHere = m.placedTiles.find(p => p.x === x && p.y === y);
+  if (placedHere) {
+    const existingExIdx = blankExchanges.findIndex(ex => ex.x === x && ex.y === y);
+    if (existingExIdx >= 0) {
+      const removed = blankExchanges.splice(existingExIdx, 1)[0];
+      drafts = drafts.filter(d => d.tile.id !== removed.stolenBlankTile.id);
+      syncRackOrder();
+      await refreshPreview();
+      renderBoard(); renderTray();
+      return;
+    }
+    const isMyTurnNow = !!(state && state.you && state.you.isYourTurn && m.status === "IN_PROGRESS");
+    if (m.allowStealBlank && isMyTurnNow && !swapMode && placedHere.isBlank && placedHere.tileId != null) {
+      const matchTile = getOrderedRack().find(
+        rt => !rt.isBlank && rt.symbol.toUpperCase() === String(placedHere.symbol || "").toUpperCase()
+      );
+      if (matchTile) {
+        blankExchanges.push({
+          x,
+          y,
+          rackTile: matchTile,
+          stolenBlankTile: { id: placedHere.tileId, symbol: "", points: 0, isBlank: true }
+        });
+        syncRackOrder();
+        renderStatusPill(`Stole blank (${placedHere.symbol}) — place it on the board!`, "valid");
+        await refreshPreview();
+        renderBoard(); renderTray();
+        return;
+      }
+    }
     await inspectTile(x, y);
     return;
   }
@@ -3980,6 +4049,8 @@ function undoDrafts() {
     selectedCursor = { x: start.x, y: start.y };
   }
   drafts = [];
+  blankExchanges = [];
+  syncRackOrder();
   livePreview = null;
   renderStatusPill(null);
   renderBoard(); renderTray();
@@ -3988,17 +4059,19 @@ function undoDrafts() {
 async function refreshPreview() {
   if (drafts.length === 0) {
     livePreview = null;
-    renderStatusPill(null);
+    if (blankExchanges.length === 0) renderStatusPill(null);
     return;
   }
   const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
-  livePreview = await api("/api/preview", { method: "POST", body: JSON.stringify({ token, placements }) });
+  const exPayload = blankExchanges.map(ex => ({ x: ex.x, y: ex.y, rackTileId: ex.rackTile.id }));
+  livePreview = await api("/api/preview", { method: "POST", body: JSON.stringify({ token, placements, blankExchanges: exPayload }) });
   renderStatusPill();
 }
 
 async function submitPlay(loopChoices = {}) {
   if (drafts.length === 0) return;
   const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
+  const exPayload = blankExchanges.map(ex => ({ x: ex.x, y: ex.y, rackTileId: ex.rackTile.id }));
   if (livePreview && livePreview.kind === "AMBIGUOUS_LOOP" && Object.keys(loopChoices).length === 0) {
     showModal(`<div class="modal-title">${escapeHtml(t("loopTitle"))}</div><div id="loopChoiceButtons"></div>`);
     const container = document.getElementById("loopChoiceButtons");
@@ -4018,12 +4091,14 @@ async function submitPlay(loopChoices = {}) {
     }
     return;
   }
-  const res = await api("/api/play", { method: "POST", body: JSON.stringify({ token, placements, chosenLoopStarts: loopChoices }) });
+  const res = await api("/api/play", { method: "POST", body: JSON.stringify({ token, placements, chosenLoopStarts: loopChoices, blankExchanges: exPayload }) });
   if (!res.ok) {
     renderStatusPill(localizedInvalidMove(res.invalidCode, res.invalidWords, res.error || t("moveNotValid")), "invalid");
     return;
   }
   drafts = [];
+  blankExchanges = [];
+  syncRackOrder();
   livePreview = null;
   renderStatusPill(null);
   await forceImmediatePoll();

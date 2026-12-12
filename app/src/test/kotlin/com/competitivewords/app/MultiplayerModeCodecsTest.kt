@@ -327,4 +327,50 @@ class MultiplayerModeCodecsTest {
         assertEquals(0, decoded.ruleset.shiftyIntervalTurns)
         assertFalse(decoded.ruleset.isShiftyMode)
     }
+
+    @Test
+    fun growingBoardAndFreeForAllCodecsPreserveMysteryBonusesAndDirectionalWordFlags() {
+        val specialRules = Ruleset.classic().copy(
+            mysteryBonusSquares = true,
+            allowReverseHorizontal = true,
+            allowReverseVertical = true,
+            doubleBidirectionalWords = true,
+            triplePalindromeWords = true
+        )
+
+        val gbSession = GrowingBoardEngine.startSession(
+            sessionId = "gb-mystery-1",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = specialRules,
+            seats = twoHumanSeats(),
+            hardModeDecay = false,
+            rng = Random(77)
+        )
+        val gbDecoded = GrowingBoardSessionCodec.decode(GrowingBoardSessionCodec.encode(gbSession))
+        assertNotNull(gbDecoded)
+        assertTrue(gbDecoded!!.ruleset.mysteryBonusSquares)
+        assertTrue(gbDecoded.ruleset.allowReverseHorizontal)
+        assertTrue(gbDecoded.ruleset.allowReverseVertical)
+        assertTrue(gbDecoded.ruleset.doubleBidirectionalWords)
+        assertTrue(gbDecoded.ruleset.triplePalindromeWords)
+
+        val ffaSession = com.competitivewords.core.engine.FreeForAllEngine.startSession(
+            sessionId = "ffa-mystery-1",
+            baseRuleset = specialRules,
+            humanName = "Alice",
+            botCount = 1,
+            aiTier = 5,
+            growingBoard = false,
+            rng = Random(88)
+        )
+        val ffaDecoded = com.competitivewords.app.firebase.FreeForAllSessionCodec.decode(
+            com.competitivewords.app.firebase.FreeForAllSessionCodec.encode(ffaSession),
+            fallbackRuleset = Ruleset.classic()
+        )
+        assertNotNull(ffaDecoded)
+        assertTrue(ffaDecoded!!.ruleset.mysteryBonusSquares)
+        assertTrue(ffaDecoded.ruleset.doubleBidirectionalWords)
+        assertTrue(ffaDecoded.ruleset.triplePalindromeWords)
+    }
 }
+

@@ -710,7 +710,7 @@ object MatchEngine {
             val revertedShiftHistory = pending.shiftHistorySizeBeforePlay?.let { size ->
                 state.shiftHistory.take(size.coerceAtLeast(0))
             } ?: state.shiftHistory
-            val nextState = state.copy(
+            val rawRevertedState = state.copy(
                 board = revertedBoard,
                 scores = revertedScores,
                 racks = revertedRacks,
@@ -722,6 +722,10 @@ object MatchEngine {
                 pendingBoardShift = revertedPendingShift,
                 lastBoardShift = revertedLastShift,
                 shiftHistory = revertedShiftHistory
+            )
+            val nextState = ShiftyBoardEngine.advanceShiftIfDue(
+                state = rawRevertedState,
+                completedTurnNumber = (pending.turnNumber - 1).coerceAtLeast(0)
             )
             return ChallengeOutcome(
                 newState = nextState,

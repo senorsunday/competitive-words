@@ -1539,6 +1539,286 @@ class AiInformationParityTest {
             decodedV2.state.shiftHistory
         )
     }
+
+    @Test
+    fun messageTurnCodec_preservesPendingChallengeAndBlankExchangesAcrossRoundTrip() {
+        val lex = testLexicon()
+        val rules = Ruleset.classic().copy(
+            boardWidth = 9,
+            boardHeight = 9,
+            allowStealBlank = true,
+            challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val preBoard = MatchEngine.createBoard(rules).withPlacements(
+            listOf(
+                PlacedTile(Coord(3, 4), Tile(801, "C", 3), placedOnTurn = 1),
+                PlacedTile(Coord(4, 4), Tile(901, "", 0, isBlank = true, assignedBlankSymbol = "A"), placedOnTurn = 1),
+                PlacedTile(Coord(5, 4), Tile(802, "T", 1), placedOnTurn = 1)
+            )
+        )
+        val preState = MatchState(
+            matchId = "msg-challenge-blank-test",
+            ruleset = rules,
+            board = preBoard,
+            seats = seats,
+            scores = mapOf(0 to 10, 1 to 0),
+            racks = mapOf(
+                0 to listOf(Tile(104, "E", 1)),
+                1 to listOf(Tile(201, "A", 1), Tile(202, "E", 1))
+            ),
+            rackCounts = mapOf(0 to 1, 1 to 2),
+            remainingBagCount = 2,
+            activeSeatIndex = 1,
+            turnNumber = 2,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            bagSeed = 424242L
+        )
+        val afterBluff = MatchEngine.applyPlayWords(
+            state = preState,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(
+                placements = listOf(TilePlacementInput(Coord(6, 4), 901, assignedBlankSymbol = "Z")),
+                blankExchanges = listOf(BlankExchange(Coord(4, 4), 201))
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = listOf(Tile(301, "R", 1))
+        )
+        val remainingBag = listOf(Tile(302, "N", 1))
+
+        val encodedV3 = com.competitivewords.core.util.MessageTurnCodec.encode(afterBluff, remainingBag)
+        val decodedV3 = com.competitivewords.core.util.MessageTurnCodec.decode(encodedV3)
+        assertEquals(ChallengePolicy.DOUBLE_CHALLENGE, decodedV3.state.ruleset.challengePolicy)
+        val decodedPending = decodedV3.state.pendingChallenge
+        assertNotNull("Decoded turn must preserve pendingChallenge", decodedPending)
+        assertEquals(afterBluff.pendingChallenge!!.formedWords, decodedPending!!.formedWords)
+        assertEquals(afterBluff.pendingChallenge!!.unverifiedWords, decodedPending.unverifiedWords)
+        val decodedPlay = decodedV3.state.turnHistory.last().action as TurnAction.PlayWords
+        assertEquals(listOf(BlankExchange(Coord(4, 4), 201)), decodedPlay.blankExchanges)
+
+        // Challenging directly on the decoded message-turn state must uphold and cleanly restore the stolen blank!
+        val outcome = MatchEngine.applyChallenge(decodedV3.state, challengerSeatIndex = 0, lexicon = lex)
+        assertTrue("Challenge on decoded packet must be upheld", outcome.upheld)
+        assertEquals(preBoard, outcome.newState.board)
+        assertEquals(preState.racks[1], outcome.newState.racks[1])
+        assertEquals(0, outcome.newState.scores[1])
+    }
+
+    @Test
+    fun shiftyChallengeMode_decliningChallengeWithWordPlayUnstallsOverdueShift() {
+        val lex = testLexicon()
+        val rules = Ruleset.classic().copy(
+            boardWidth = 9,
+            boardHeight = 9,
+            shiftyIntervalTurns = 2,
+            challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE
+        )
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val scheduled = ScheduledBoardShift(
+            axis = Axis.HORIZONTAL,
+            index = 4,
+            direction = ShiftDirection.RIGHT,
+            triggerAfterTurnNumber = 2,
+            kind = ShiftKind.LINE
+        )
+        val state0 = MatchState(
+            matchId = "shifty-challenge-unstall",
+            ruleset = rules,
+            board = MatchEngine.createBoard(rules),
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(
+                0 to listOf(
+                    Tile(101, "C", 3), Tile(102, "A", 1), Tile(103, "T", 1),
+                    Tile(104, "R", 1), Tile(105, "T", 1), Tile(106, "Z", 10)
+                ),
+                1 to listOf(Tile(201, "S", 1), Tile(202, "E", 1))
+            ),
+            rackCounts = mapOf(0 to 6, 1 to 2),
+            remainingBagCount = 20,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS,
+            pendingBoardShift = scheduled
+        )
+        // Turn 1: Alice plays CAT at (4,4)..(6,4)
+        val state1 = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(4, 4), 101),
+                    TilePlacementInput(Coord(5, 4), 102),
+                    TilePlacementInput(Coord(6, 4), 103)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        // Turn 2: Bob plays S at (7,4) -> CATS. Shift is due after turn 2, but deferred while challenge is open.
+        val state2 = MatchEngine.applyPlayWords(
+            state = state1,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 4), 201))),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        assertNotNull(state2.pendingChallenge)
+        assertTrue("Shift stays deferred while Turn 2 is open to challenge", state2.shiftHistory.isEmpty())
+
+        // Turn 3 (Branch A): Alice declines challenge and plays valid vertical ART from A(5,4) down to (5,5),(5,6).
+        // Bob's Turn 2 is now accepted, so the overdue shift must execute immediately instead of stalling!
+        val state3Valid = MatchEngine.applyPlayWords(
+            state = state2,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(5, 5), 104),
+                    TilePlacementInput(Coord(5, 6), 105)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        assertEquals("Overdue shift from accepted Turn 2 must execute on Turn 3", 1, state3Valid.shiftHistory.size)
+        assertNotNull("lastBoardShift must be populated", state3Valid.lastBoardShift)
+        assertEquals("C at (4,4) should have shifted right to (5,4)", 101, state3Valid.board.tileAt(Coord(5, 4))?.tile?.id)
+
+        // Turn 3 (Branch B): Alice declines challenge and bluffs AZ at (5,5). Overdue shift fires; Bob challenges & wins.
+        // Alice's invalid Z is retracted, AND Bob's already-accepted Turn 2 shift still applies cleanly on Turn 2's board.
+        val state3Bluff = MatchEngine.applyPlayWords(
+            state = state2,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(listOf(TilePlacementInput(Coord(5, 5), 106))),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        assertEquals(1, state3Bluff.shiftHistory.size)
+        val bluffOutcome = MatchEngine.applyChallenge(state3Bluff, challengerSeatIndex = 1, lexicon = lex)
+        assertTrue("Bluff AZ must be upheld", bluffOutcome.upheld)
+        assertNull("Retracted Z at (5,5) must be removed", bluffOutcome.newState.board.tileAt(Coord(5, 5)))
+        assertEquals("Accepted Turn 2 shift should remain executed after Turn 3 bluff rollback", 1, bluffOutcome.newState.shiftHistory.size)
+        assertEquals("C at (4,4) should have shifted to (5,4)", 101, bluffOutcome.newState.board.tileAt(Coord(5, 4))?.tile?.id)
+    }
+
+    @Test
+    fun replayCodecAndMatchReplay_preserveBlankExchangesAndOriginalBlankLetter() {
+        val lex = testLexicon()
+        val rules = Ruleset.classic().copy(boardWidth = 9, boardHeight = 9, allowStealBlank = true)
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
+        )
+        val state0 = MatchState(
+            matchId = "replay-blank-steal-test",
+            ruleset = rules,
+            board = MatchEngine.createBoard(rules),
+            seats = seats,
+            scores = mapOf(0 to 0, 1 to 0),
+            racks = mapOf(
+                0 to listOf(
+                    Tile(101, "C", 3),
+                    Tile(901, "", 0, isBlank = true),
+                    Tile(103, "T", 1)
+                ),
+                1 to listOf(Tile(201, "A", 1))
+            ),
+            rackCounts = mapOf(0 to 3, 1 to 1),
+            remainingBagCount = 10,
+            activeSeatIndex = 0,
+            turnNumber = 1,
+            consecutiveScorelessTurns = 0,
+            status = MatchStatus.IN_PROGRESS
+        )
+        // Turn 1: Alice plays C + Blank("A") + T = CAT
+        val state1 = MatchEngine.applyPlayWords(
+            state = state0,
+            seatIndex = 0,
+            action = TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(Coord(4, 4), 101),
+                    TilePlacementInput(Coord(5, 4), 901, assignedBlankSymbol = "A"),
+                    TilePlacementInput(Coord(6, 4), 103)
+                )
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+        // Turn 2: Bob steals Blank 901 from (5,4) using real A(201) and plays Blank 901 as "S" at (7,4) = CATS
+        val state2 = MatchEngine.applyPlayWords(
+            state = state1,
+            seatIndex = 1,
+            action = TurnAction.PlayWords(
+                placements = listOf(TilePlacementInput(Coord(7, 4), 901, assignedBlankSymbol = "S")),
+                blankExchanges = listOf(BlankExchange(Coord(5, 4), 201))
+            ),
+            lexicon = lex,
+            drawnReplacementTiles = emptyList()
+        )
+
+        val portable = com.competitivewords.core.util.ReplayCodec.PortableReplay(
+            rulesetName = rules.name,
+            boardWidth = state2.board.width,
+            boardHeight = state2.board.height,
+            topology = state2.board.topology,
+            bonusSquares = state2.board.bonusSquares,
+            placedTiles = state2.board.placedTiles.values.toList(),
+            playerNamesBySeat = mapOf(0 to "Alice", 1 to "Bob"),
+            finalScores = state2.scores,
+            highestWord = "CATS",
+            highestWordScore = 10,
+            totalTurns = 2,
+            endReason = "Finished",
+            playTurnRecords = state2.turnHistory.filter { it.action is TurnAction.PlayWords },
+            completedEpochMs = 999999L
+        )
+        val encoded = com.competitivewords.core.util.ReplayCodec.encode(portable)
+        val decoded = com.competitivewords.core.util.ReplayCodec.decode(encoded)
+
+        val decodedTurn2Play = decoded.playTurnRecords[1].action as TurnAction.PlayWords
+        assertEquals(
+            "ReplayCodec must round-trip blankExchanges",
+            listOf(BlankExchange(Coord(5, 4), 201)),
+            decodedTurn2Play.blankExchanges
+        )
+
+        val frames = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = decoded.toFinalBoard(),
+            playRecords = decoded.playTurnRecords,
+            seatIndices = listOf(0, 1)
+        )
+        assertEquals(3, frames.size)
+        // Frame 1 (after Turn 1): (5,4) must be Blank 901 assigned "A" (NOT final "S"!), (7,4) empty
+        val frame1Tile = frames[1].board.tileAt(Coord(5, 4))?.tile
+        assertNotNull(frame1Tile)
+        assertTrue("Turn 1 tile at (5,4) must be the original blank", frame1Tile!!.isBlank)
+        assertEquals("Turn 1 blank must show original letter A, not later stolen letter S", "A", frame1Tile.effectiveSymbol)
+        assertNull("Turn 1 board must not yet have tile at (7,4)", frames[1].board.tileAt(Coord(7, 4)))
+
+        // Frame 2 (after Turn 2): (5,4) is now real non-blank A(201), (7,4) is stolen Blank 901 assigned "S"
+        val frame2Swapped = frames[2].board.tileAt(Coord(5, 4))?.tile
+        val frame2Stolen = frames[2].board.tileAt(Coord(7, 4))?.tile
+        assertNotNull(frame2Swapped)
+        assertFalse("Turn 2 tile at (5,4) must be non-blank replacement A", frame2Swapped!!.isBlank)
+        assertEquals("A", frame2Swapped.effectiveSymbol)
+        assertNotNull(frame2Stolen)
+        assertTrue("Turn 2 tile at (7,4) must be the stolen blank", frame2Stolen!!.isBlank)
+        assertEquals("S", frame2Stolen.effectiveSymbol)
+
+        // HTML export must emit per-frame tiles for Steal-the-Blank games too
+        val html = com.competitivewords.core.util.ReplayHtmlExporter.exportHtml(decoded, shareCode = encoded)
+        assertTrue("HTML export must include per-frame tiles when blankExchanges occur", html.contains("\"tiles\":["))
+        assertTrue("HTML Frame 1 must show blank A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":0,\"blank\":true"))
+        assertTrue("HTML Frame 2 must show real A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":1,\"blank\":false"))
+    }
 }
 
 

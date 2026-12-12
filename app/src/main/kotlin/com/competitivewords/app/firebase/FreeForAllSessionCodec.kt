@@ -62,8 +62,11 @@ object FreeForAllSessionCodec {
             put("rackSize", session.ruleset.rackSize)
             put("fullRackBonus", session.ruleset.fullRackBonus)
             put("allowStealBlank", session.ruleset.allowStealBlank)
+            put("mysteryBonuses", session.ruleset.mysteryBonusSquares)
             put("allowReverseH", session.ruleset.allowReverseHorizontal)
             put("allowReverseV", session.ruleset.allowReverseVertical)
+            put("doubleBidir", session.ruleset.doubleBidirectionalWords)
+            put("triplePal", session.ruleset.triplePalindromeWords)
             put("wrapH", session.board.topology.wrapHorizontal)
             put("wrapV", session.board.topology.wrapVertical)
             put("langs", JSONArray(session.ruleset.languageCodes))
@@ -107,6 +110,8 @@ object FreeForAllSessionCodec {
                     put("id", s.playerId)
                     put("n", s.displayName)
                     put("k", s.kind.name)
+                    s.aiTier?.let { put("at", it) }
+                    if (s.kind == PlayerKind.AI) put("as", s.aiStyle.name)
                 }
             )
         }
@@ -186,6 +191,19 @@ object FreeForAllSessionCodec {
                             )
                         }
                         put("pl", pArr)
+                        if (a.blankExchanges.isNotEmpty()) {
+                            val bxArr = JSONArray()
+                            a.blankExchanges.forEach { ex ->
+                                bxArr.put(
+                                    JSONObject().apply {
+                                        put("x", ex.boardCoord.x)
+                                        put("y", ex.boardCoord.y)
+                                        put("tid", ex.rackTileId)
+                                    }
+                                )
+                            }
+                            put("bx", bxArr)
+                        }
                         val wArr = JSONArray()
                         rec.formedWords.forEach { fw ->
                             wArr.put(
@@ -291,8 +309,11 @@ object FreeForAllSessionCodec {
                 rackSize = rsObj.optInt("rackSize", fallbackRuleset.rackSize).coerceIn(1, 16),
                 fullRackBonus = rsObj.optInt("fullRackBonus", fallbackRuleset.fullRackBonus).coerceIn(0, 500),
                 allowStealBlank = rsObj.optBoolean("allowStealBlank", true),
+                mysteryBonusSquares = rsObj.optBoolean("mysteryBonuses", fallbackRuleset.mysteryBonusSquares),
                 allowReverseHorizontal = rsObj.optBoolean("allowReverseH", fallbackRuleset.allowReverseHorizontal),
                 allowReverseVertical = rsObj.optBoolean("allowReverseV", fallbackRuleset.allowReverseVertical),
+                doubleBidirectionalWords = rsObj.optBoolean("doubleBidir", fallbackRuleset.doubleBidirectionalWords),
+                triplePalindromeWords = rsObj.optBoolean("triplePal", fallbackRuleset.triplePalindromeWords),
                 languageCodes = langs.ifEmpty { fallbackRuleset.languageCodes },
                 lexiconRefs = lexRefs.ifEmpty { fallbackRuleset.lexiconRefs },
                 minBagSizeForSwap = 1,
@@ -343,13 +364,23 @@ object FreeForAllSessionCodec {
             if (seatsArr.length() > 8) return null
             for (i in 0 until seatsArr.length()) {
                 val so = seatsArr.getJSONObject(i)
+                val seatKind = runCatching { PlayerKind.valueOf(so.optString("k", PlayerKind.HUMAN.name)) }
+                    .getOrDefault(PlayerKind.HUMAN)
+                val seatAiTier = if (seatKind == PlayerKind.AI) {
+                    so.optInt("at", 6).coerceIn(1, PlayerSeat.MAX_AI_LEVEL)
+                } else {
+                    null
+                }
+                val seatAiStyle = runCatching { AiStyle.valueOf(so.optString("as", AiStyle.BALANCED.name)) }
+                    .getOrDefault(AiStyle.BALANCED)
                 seats.add(
                     PlayerSeat(
                         seatIndex = so.getInt("i"),
                         playerId = so.getString("id").take(128),
                         displayName = Ruleset.sanitizeName(so.getString("n")).take(24).ifBlank { "Player" },
-                        kind = runCatching { PlayerKind.valueOf(so.optString("k", PlayerKind.HUMAN.name)) }
-                            .getOrDefault(PlayerKind.HUMAN)
+                        kind = seatKind,
+                        aiTier = seatAiTier,
+                        aiStyle = seatAiStyle
                     )
                 )
             }
@@ -487,7 +518,19 @@ object FreeForAllSessionCodec {
                                     )
                                 }
                             }
-                            TurnAction.PlayWords(pList)
+                            val bxList = mutableListOf<BlankExchange>()
+                            val bxArr = ho.optJSONArray("bx")
+                            if (bxArr != null) {
+                                if (bxArr.length() > 16) return null
+                                for (j in 0 until bxArr.length()) {
+                                    val bo = bxArr.getJSONObject(j)
+                                    val bx = bo.getInt("x")
+                                    val by = bo.getInt("y")
+                                    if (bx !in 0 until w || by !in 0 until h) return null
+                                    bxList.add(BlankExchange(Coord(bx, by), bo.getInt("tid")))
+                                }
+                            }
+                            TurnAction.PlayWords(placements = pList, blankExchanges = bxList)
                         }
                         "swap" -> {
                             val ids = mutableListOf<Int>()

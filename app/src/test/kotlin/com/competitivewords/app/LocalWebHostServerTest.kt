@@ -433,6 +433,152 @@ class LocalWebHostServerTest {
         }
     }
 
+    @Test
+    fun localWebHostExposesStealBlankAndForwardsBlankExchangesOverHttp() {
+        val lex = testLexicon()
+        val ruleset = Ruleset.classic().copy(allowStealBlank = true)
+        val version = AtomicLong(1L)
+        val seats = listOf(
+            PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN),
+            PlayerSeat(1, "web-guest", "Guest", PlayerKind.HUMAN)
+        )
+        var matchState: MatchState = MatchEngine.createInitialState(
+            matchId = "web-steal-1",
+            ruleset = ruleset,
+            seats = seats,
+            initialRacks = mapOf(
+                0 to listOf(Tile(1, "C", 3), Tile(2, "", 0, isBlank = true), Tile(3, "T", 1)),
+                1 to listOf(Tile(20, "A", 1))
+            ),
+            initialRackCounts = mapOf(0 to 3, 1 to 1),
+            remainingBagCount = 50
+        ).let {
+            // Host plays C[blank=A]T across center (7,7)..(9,7)
+            MatchEngine.applyPlayWords(
+                it,
+                0,
+                TurnAction.PlayWords(
+                    listOf(
+                        TilePlacementInput(Coord(7, 7), 1),
+                        TilePlacementInput(Coord(8, 7), 2, assignedBlankSymbol = "A"),
+                        TilePlacementInput(Coord(9, 7), 3)
+                    )
+                ),
+                lex,
+                emptyList()
+            )
+        }
+        var lastPreviewExchanges: List<BlankExchange> = emptyList()
+        var lastPlayExchanges: List<BlankExchange> = emptyList()
+
+        val bridge = object : WebHostBridge {
+            override fun currentStateVersion(): Long = version.get()
+            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", seats)
+            override fun currentMatchState(): MatchState = matchState
+            override fun currentAiCommentary(): AiCommentaryMessage? = null
+            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
+                WebJoinResult(true, token = "tok-steal", seatIndex = 1, displayName = "Guest")
+            override fun resolveSeatForToken(token: String) =
+                if (token == "tok-steal") 1 to "Guest" else null
+            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                previewBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+            override fun previewBrowserPlay(
+                token: String,
+                placements: List<TilePlacementInput>,
+                chosenLoopStarts: Map<String, Int>,
+                blankExchanges: List<BlankExchange>
+            ): MatchEngine.MovePreviewResult {
+                lastPreviewExchanges = blankExchanges
+                return MatchEngine.previewPlay(
+                    matchState,
+                    1,
+                    TurnAction.PlayWords(placements, chosenLoopStarts, blankExchanges),
+                    lex
+                )
+            }
+            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
+                submitBrowserPlay(token, placements, chosenLoopStarts, emptyList())
+            override fun submitBrowserPlay(
+                token: String,
+                placements: List<TilePlacementInput>,
+                chosenLoopStarts: Map<String, Int>,
+                blankExchanges: List<BlankExchange>
+            ): WebActionResult {
+                lastPlayExchanges = blankExchanges
+                val action = TurnAction.PlayWords(placements, chosenLoopStarts, blankExchanges)
+                val prev = MatchEngine.previewPlay(matchState, 1, action, lex)
+                if (prev !is MatchEngine.MovePreviewResult.Valid) return WebActionResult(false, error = "Invalid")
+                matchState = MatchEngine.applyPlayWords(matchState, 1, action, lex, emptyList())
+                version.incrementAndGet()
+                return WebActionResult(true, scoreDelta = prev.totalScore, formedWords = prev.formedWords.map { it.word })
+            }
+            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(true)
+            override fun submitBrowserPass(token: String) = WebActionResult(true)
+            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(true)
+            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
+        }
+
+        val server = LocalWebHostServer({ "<html></html>".toByteArray() }, bridge)
+        val started = CountDownLatch(1)
+        var boundPort = -1
+        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        try {
+            val base = "http://127.0.0.1:$boundPort"
+            val (_, stBody) = httpGet("$base/api/state?token=tok-steal")
+            val matchJson = JSONObject(stBody).getJSONObject("match")
+            assertTrue("allowStealBlank must be exposed to browser client", matchJson.getBoolean("allowStealBlank"))
+            val placed = matchJson.getJSONArray("placedTiles")
+            var blankTileId = -1
+            for (i in 0 until placed.length()) {
+                val p = placed.getJSONObject(i)
+                if (p.getInt("x") == 8 && p.getInt("y") == 7) {
+                    blankTileId = p.getInt("tileId")
+                    assertTrue(p.getBoolean("isBlank"))
+                }
+            }
+            assertEquals("Placed blank tile must expose tileId", 2, blankTileId)
+
+            // Browser steals blank at (8,7) with rack tile 20 ('A') and plays stolen blank (id=2) as 'S' at (10,7) -> CATS
+            val stealPayload = """{
+                "token": "tok-steal",
+                "blankExchanges": [{"x": 8, "y": 7, "rackTileId": 20}],
+                "placements": [{"x": 10, "y": 7, "tileId": 2, "assignedBlankSymbol": "S"}]
+            }"""
+            val (prevCode, prevBody) = httpPost("$base/api/preview", stealPayload)
+            assertEquals(200, prevCode)
+            assertEquals("VALID", JSONObject(prevBody).getString("kind"))
+            assertEquals(listOf(BlankExchange(Coord(8, 7), 20)), lastPreviewExchanges)
+
+            val (playCode, playBody) = httpPost("$base/api/play", stealPayload)
+            assertEquals(200, playCode)
+            val playJson = JSONObject(playBody)
+            assertTrue(playJson.getBoolean("ok"))
+            assertEquals(listOf(BlankExchange(Coord(8, 7), 20)), lastPlayExchanges)
+            assertEquals("CATS", playJson.getJSONArray("formedWords").getString(0))
+
+            // Verify state reflects swapped real 'A' at (8,7) and stolen blank 'S' at (10,7)
+            val (_, afterBody) = httpGet("$base/api/state?token=tok-steal")
+            val afterPlaced = JSONObject(afterBody).getJSONObject("match").getJSONArray("placedTiles")
+            var tileAt87: JSONObject? = null
+            var tileAt107: JSONObject? = null
+            for (i in 0 until afterPlaced.length()) {
+                val p = afterPlaced.getJSONObject(i)
+                if (p.getInt("x") == 8 && p.getInt("y") == 7) tileAt87 = p
+                if (p.getInt("x") == 10 && p.getInt("y") == 7) tileAt107 = p
+            }
+            assertNotNull(tileAt87)
+            assertEquals(20, tileAt87!!.getInt("tileId"))
+            assertFalse(tileAt87.getBoolean("isBlank"))
+            assertNotNull(tileAt107)
+            assertEquals(2, tileAt107!!.getInt("tileId"))
+            assertTrue(tileAt107.getBoolean("isBlank"))
+            assertEquals("S", tileAt107.getString("symbol"))
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun httpGet(urlStr: String): Pair<Int, String> {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"

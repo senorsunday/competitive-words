@@ -945,6 +945,17 @@ class LocalStorageRepository(
                         })
                     }
                 })
+                if (play.blankExchanges.isNotEmpty()) {
+                    put("bx", JSONArray().apply {
+                        for (ex in play.blankExchanges) {
+                            put(JSONObject().apply {
+                                put("x", ex.boardCoord.x)
+                                put("y", ex.boardCoord.y)
+                                put("id", ex.rackTileId)
+                            })
+                        }
+                    })
+                }
                 put("words", JSONArray().apply {
                     for (fw in rec.formedWords) {
                         put(JSONObject().apply {
@@ -1042,12 +1053,20 @@ class LocalStorageRepository(
                         )
                     }
                 }
+                val blankExchanges = buildList {
+                    o.optJSONArray("bx")?.let { ba ->
+                        for (j in 0 until ba.length()) {
+                            val bo = ba.getJSONObject(j)
+                            add(BlankExchange(Coord(bo.getInt("x"), bo.getInt("y")), bo.getInt("id")))
+                        }
+                    }
+                }
                 add(
                     TurnRecord(
                         turnNumber = o.getInt("turn"),
                         seatIndex = o.getInt("seat"),
                         playerId = o.optString("pid", ""),
-                        action = TurnAction.PlayWords(placements),
+                        action = TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
                         formedWords = words,
                         scoreDelta = o.optInt("delta", 0),
                         timestampEpochMs = o.optLong("ts", 0L)
@@ -2674,6 +2693,17 @@ class LocalStorageRepository(
                             if (a.chosenLoopStarts.isNotEmpty()) {
                                 put("loops", JSONObject().apply { a.chosenLoopStarts.forEach { (k, v) -> put(k, v) } })
                             }
+                            if (a.blankExchanges.isNotEmpty()) {
+                                put("bx", JSONArray().apply {
+                                    for (ex in a.blankExchanges) {
+                                        put(JSONObject().apply {
+                                            put("x", ex.boardCoord.x)
+                                            put("y", ex.boardCoord.y)
+                                            put("id", ex.rackTileId)
+                                        })
+                                    }
+                                })
+                            }
                         }
                         is TurnAction.TileSwap -> {
                             put("kind", "SWAP")
@@ -2737,7 +2767,15 @@ class LocalStorageRepository(
                         val loops = buildMap {
                             o.optJSONObject("loops")?.let { lo -> lo.keys().forEach { put(it, lo.getInt(it)) } }
                         }
-                        TurnAction.PlayWords(placements, loops)
+                        val blankExchanges = buildList {
+                            o.optJSONArray("bx")?.let { ba ->
+                                for (j in 0 until ba.length()) {
+                                    val bo = ba.getJSONObject(j)
+                                    add(BlankExchange(Coord(bo.getInt("x"), bo.getInt("y")), bo.getInt("id")))
+                                }
+                            }
+                        }
+                        TurnAction.PlayWords(placements, loops, blankExchanges)
                     }
                     "SWAP" -> {
                         val ids = buildList {
@@ -2892,6 +2930,41 @@ class LocalStorageRepository(
                 if (s.shiftHistory.isNotEmpty()) {
                     put("shiftHistory", JSONArray().apply {
                         s.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
+                    })
+                }
+                s.pendingChallenge?.let { pc ->
+                    put("pendingChallenge", JSONObject().apply {
+                        put("turn", pc.turnNumber)
+                        put("mover", pc.moverSeatIndex)
+                        put("coords", JSONArray().apply {
+                            pc.placedCoords.forEach { c -> put(JSONObject().put("x", c.x).put("y", c.y)) }
+                        })
+                        put("played", JSONArray().apply { pc.playedTiles.forEach { put(encodeTile(it)) } })
+                        put("drawn", JSONArray().apply { pc.drawnReplacementTiles.forEach { put(encodeTile(it)) } })
+                        put("delta", pc.scoreDelta)
+                        put("words", JSONArray(pc.formedWords))
+                        put("unverified", JSONArray(pc.unverifiedWords))
+                        pc.boardBeforePlay?.let { put("boardBefore", encodeBoard(it)) }
+                        pc.moverRackBeforePlay?.let { rack ->
+                            put("rackBefore", JSONArray().apply { rack.forEach { put(encodeTile(it)) } })
+                        }
+                        pc.moverRackCountBeforePlay?.let { put("rackCountBefore", it) }
+                        pc.pendingBoardShiftBeforePlay?.let { ps ->
+                            put("pendingShiftBefore", JSONObject().apply {
+                                put("axis", ps.axis.name)
+                                put("idx", ps.index)
+                                put("dir", ps.direction.name)
+                                put("trig", ps.triggerAfterTurnNumber)
+                                if (ps.kind != ShiftKind.LINE) put("kind", ps.kind.name)
+                                if (ps.isRing) {
+                                    put("rx", ps.ringMinX)
+                                    put("ry", ps.ringMinY)
+                                    put("rs", ps.ringSize)
+                                }
+                            })
+                        }
+                        pc.lastBoardShiftBeforePlay?.let { put("lastShiftBefore", encodeExecutedBoardShift(it)) }
+                        pc.shiftHistorySizeBeforePlay?.let { put("shiftHistSizeBefore", it) }
                     })
                 }
             }
@@ -3049,7 +3122,77 @@ class LocalStorageRepository(
                     (0 until arr.length()).mapNotNull { idx ->
                         arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                     }
-                }.orEmpty()
+                }.orEmpty(),
+                pendingChallenge = o.optJSONObject("pendingChallenge")?.let { pc ->
+                    val coords = buildList {
+                        pc.optJSONArray("coords")?.let { arr ->
+                            for (i in 0 until arr.length()) {
+                                val co = arr.getJSONObject(i)
+                                add(Coord(co.getInt("x"), co.getInt("y")))
+                            }
+                        }
+                    }
+                    val played = buildList {
+                        pc.optJSONArray("played")?.let { arr ->
+                            for (i in 0 until arr.length()) add(decodeTile(arr.getJSONObject(i)))
+                        }
+                    }
+                    val drawn = buildList {
+                        pc.optJSONArray("drawn")?.let { arr ->
+                            for (i in 0 until arr.length()) add(decodeTile(arr.getJSONObject(i)))
+                        }
+                    }
+                    val words = buildList {
+                        pc.optJSONArray("words")?.let { arr ->
+                            for (i in 0 until arr.length()) add(arr.getString(i))
+                        }
+                    }
+                    val unverified = buildList {
+                        pc.optJSONArray("unverified")?.let { arr ->
+                            for (i in 0 until arr.length()) add(arr.getString(i))
+                        }
+                    }
+                    val boardBefore = pc.optJSONObject("boardBefore")?.let { decodeBoard(it) }
+                    val rackBefore = pc.optJSONArray("rackBefore")?.let { arr ->
+                        (0 until arr.length()).map { decodeTile(arr.getJSONObject(it)) }
+                    }
+                    val rackCountBefore = if (pc.has("rackCountBefore")) pc.getInt("rackCountBefore") else null
+                    val pendingShiftBefore = pc.optJSONObject("pendingShiftBefore")?.let { ps ->
+                        val axis = runCatching { Axis.valueOf(ps.getString("axis")) }.getOrNull()
+                        val dir = runCatching { ShiftDirection.valueOf(ps.getString("dir")) }.getOrNull()
+                        val kind = runCatching { ShiftKind.valueOf(ps.optString("kind", ShiftKind.LINE.name)) }.getOrDefault(ShiftKind.LINE)
+                        if (axis != null && dir != null) {
+                            ScheduledBoardShift(
+                                axis = axis,
+                                index = ps.getInt("idx"),
+                                direction = dir,
+                                triggerAfterTurnNumber = ps.getInt("trig"),
+                                kind = kind,
+                                ringMinX = ps.optInt("rx", 0),
+                                ringMinY = ps.optInt("ry", 0),
+                                ringSize = ps.optInt("rs", 0)
+                            )
+                        } else null
+                    }
+                    val lastShiftBefore = pc.optJSONObject("lastShiftBefore")?.let { decodeExecutedBoardShift(it) }
+                    val shiftHistSizeBefore = if (pc.has("shiftHistSizeBefore")) pc.getInt("shiftHistSizeBefore") else null
+                    PendingChallenge(
+                        turnNumber = pc.getInt("turn"),
+                        moverSeatIndex = pc.getInt("mover"),
+                        placedCoords = coords,
+                        playedTiles = played,
+                        drawnReplacementTiles = drawn,
+                        scoreDelta = pc.optInt("delta", 0),
+                        formedWords = words,
+                        unverifiedWords = unverified,
+                        boardBeforePlay = boardBefore,
+                        moverRackBeforePlay = rackBefore,
+                        moverRackCountBeforePlay = rackCountBefore,
+                        pendingBoardShiftBeforePlay = pendingShiftBefore,
+                        lastBoardShiftBeforePlay = lastShiftBefore,
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                    )
+                }
             )
             ActiveMatchSnapshot(
                 state = state,

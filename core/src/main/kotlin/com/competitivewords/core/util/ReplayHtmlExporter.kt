@@ -322,7 +322,8 @@ render();
         sb.append("],")
 
         // Frames
-        val includePerFrameTiles = replay.shiftHistory.isNotEmpty()
+        val includePerFrameTiles = replay.shiftHistory.isNotEmpty() ||
+            replay.playTurnRecords.any { (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true }
         sb.append("\"frames\":[")
         sb.append(
             frames.joinToString(",") { frame ->

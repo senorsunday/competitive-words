@@ -700,7 +700,6 @@ object ShiftyBoardEngine {
      */
     fun advanceShiftIfDue(state: MatchState, completedTurnNumber: Int): MatchState {
         if (!state.ruleset.isShiftyMode || state.status != MatchStatus.IN_PROGRESS) return state
-        if (state.pendingChallenge != null) return state
 
         val scheduled = state.pendingBoardShift ?: pickInitialShift(
             board = state.board,
@@ -709,6 +708,14 @@ object ShiftyBoardEngine {
         ) ?: return state
 
         if (completedTurnNumber < scheduled.triggerAfterTurnNumber) {
+            return if (state.pendingBoardShift == null) state.copy(pendingBoardShift = scheduled) else state
+        }
+
+        // Defer a shift due on the currently challengeable turn, but allow an overdue shift from an
+        // already-accepted earlier turn (after the opponent declined to challenge and played a word)
+        // to execute cleanly instead of stalling across consecutive plays.
+        val pendingChallenge = state.pendingChallenge
+        if (pendingChallenge != null && scheduled.triggerAfterTurnNumber >= pendingChallenge.turnNumber) {
             return if (state.pendingBoardShift == null) state.copy(pendingBoardShift = scheduled) else state
         }
 

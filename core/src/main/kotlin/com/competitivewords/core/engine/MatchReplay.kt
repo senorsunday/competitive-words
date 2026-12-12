@@ -59,7 +59,10 @@ object MatchReplay {
         )
 
         val runningScores = LinkedHashMap(baseScores)
-        if (shiftHistory.isEmpty()) {
+        val hasBlankExchanges = sortedRecords.any {
+            (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
+        }
+        if (shiftHistory.isEmpty() && !hasBlankExchanges) {
             for ((idx, rec) in sortedRecords.withIndex()) {
                 runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
                 val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
@@ -130,14 +133,27 @@ object MatchReplay {
                     .flatMap { it.tileSnapshots }
                     .associateBy { it.coord }
                 val placedForTurn = play.placements.mapNotNull { inp ->
-                    val resolvedTile = finalTilesById[inp.tileId]?.tile ?: snapshotByCoord[inp.coord]?.let { snap ->
-                        Tile(
-                            id = inp.tileId,
-                            symbol = if (snap.isBlank) "?" else snap.symbol,
-                            points = snap.points,
-                            isBlank = snap.isBlank,
-                            assignedBlankSymbol = inp.assignedBlankSymbol ?: if (snap.isBlank) snap.symbol else null
-                        )
+                    val baseTile = finalTilesById[inp.tileId]?.tile
+                    val resolvedTile = when {
+                        baseTile != null -> {
+                            val turnAssigned = inp.assignedBlankSymbol?.takeIf { it.isNotBlank() }?.uppercase()
+                            if (baseTile.isBlank && turnAssigned != null) {
+                                baseTile.copy(assignedBlankSymbol = turnAssigned)
+                            } else {
+                                baseTile
+                            }
+                        }
+                        snapshotByCoord[inp.coord] != null -> {
+                            val snap = snapshotByCoord.getValue(inp.coord)
+                            Tile(
+                                id = inp.tileId,
+                                symbol = if (snap.isBlank) "?" else snap.symbol,
+                                points = snap.points,
+                                isBlank = snap.isBlank,
+                                assignedBlankSymbol = inp.assignedBlankSymbol ?: if (snap.isBlank) snap.symbol else null
+                            )
+                        }
+                        else -> null
                     }
                     resolvedTile?.let { PlacedTile(inp.coord, it, placedOnTurn = rec.turnNumber) }
                 }
