@@ -31,6 +31,32 @@ object PlayGamesConfig {
     const val CLOUD_SNAPSHOT_NAME = "competitive_words_save_v1"
 
     val ACHIEVEMENT_RESOURCE_NAMES: Map<AchievementId, String> = mapOf(
+        AchievementId.FIRST_SPECIAL_MODE to "achievement_first_special_mode",
+        AchievementId.FIRST_DAILY_CHALLENGE to "achievement_first_daily_challenge",
+        AchievementId.FIRST_WORD_LOOKUP to "achievement_first_word_lookup",
+        AchievementId.FIRST_PUZZLE_EXPORT to "achievement_first_puzzle_export",
+        AchievementId.FIRST_CUSTOM_RULESET to "achievement_first_custom_ruleset",
+        AchievementId.FIRST_THEME_CUSTOMIZED to "achievement_first_theme_customized",
+        AchievementId.FIRST_SHIFTY_PLAY to "achievement_first_shifty_play",
+        AchievementId.FIRST_GROWING_PLAY to "achievement_first_growing_play",
+        AchievementId.FIRST_FFA_PLAY to "achievement_first_ffa_play",
+        AchievementId.TERRITORY_VICTOR to "achievement_territory_victor",
+        AchievementId.TERRITORY_CLUSTER_12 to "achievement_territory_cluster_12",
+        AchievementId.DRAFT_VICTOR to "achievement_draft_victor",
+        AchievementId.BOMB_DEFUSER_3 to "achievement_bomb_defuser_3",
+        AchievementId.BOMB_VICTOR to "achievement_bomb_victor",
+        AchievementId.COOP_TEAM_VICTORY to "achievement_coop_team_victory",
+        AchievementId.COOP_GENEROUS_GIFTER to "achievement_coop_generous_gifter",
+        AchievementId.KOTH_VICTOR to "achievement_koth_victor",
+        AchievementId.STRATEGIC_ALL_ROUNDER to "achievement_strategic_all_rounder",
+        AchievementId.GRIDLOCK_SOLVER to "achievement_gridlock_solver",
+        AchievementId.GRIDLOCK_THREE_STARS to "achievement_gridlock_three_stars",
+        AchievementId.BRIDGE_CONNECTOR to "achievement_bridge_connector",
+        AchievementId.BOARD_CLEAR_PERFECT to "achievement_board_clear_perfect",
+        AchievementId.CLEAR_BAG_VICTORY to "achievement_clear_bag_victory",
+        AchievementId.SPEED_BLITZ_150 to "achievement_speed_blitz_150",
+        AchievementId.SPEED_BLITZ_250 to "achievement_speed_blitz_250",
+        AchievementId.DAILY_PUZZLE_THREE_STARS to "achievement_daily_puzzle_three_stars",
         AchievementId.FIRST_VICTORY to "achievement_first_victory",
         AchievementId.RISING_CHAMPION to "achievement_rising_champion",
         AchievementId.VETERAN_PLAYER to "achievement_veteran_player",
@@ -93,6 +119,32 @@ object PlayGamesConfig {
 
     fun achievementIdFor(context: Context, id: AchievementId): String? {
         val resId = when (id) {
+            AchievementId.FIRST_SPECIAL_MODE -> R.string.achievement_first_special_mode
+            AchievementId.FIRST_DAILY_CHALLENGE -> R.string.achievement_first_daily_challenge
+            AchievementId.FIRST_WORD_LOOKUP -> R.string.achievement_first_word_lookup
+            AchievementId.FIRST_PUZZLE_EXPORT -> R.string.achievement_first_puzzle_export
+            AchievementId.FIRST_CUSTOM_RULESET -> R.string.achievement_first_custom_ruleset
+            AchievementId.FIRST_THEME_CUSTOMIZED -> R.string.achievement_first_theme_customized
+            AchievementId.FIRST_SHIFTY_PLAY -> R.string.achievement_first_shifty_play
+            AchievementId.FIRST_GROWING_PLAY -> R.string.achievement_first_growing_play
+            AchievementId.FIRST_FFA_PLAY -> R.string.achievement_first_ffa_play
+            AchievementId.TERRITORY_VICTOR -> R.string.achievement_territory_victor
+            AchievementId.TERRITORY_CLUSTER_12 -> R.string.achievement_territory_cluster_12
+            AchievementId.DRAFT_VICTOR -> R.string.achievement_draft_victor
+            AchievementId.BOMB_DEFUSER_3 -> R.string.achievement_bomb_defuser_3
+            AchievementId.BOMB_VICTOR -> R.string.achievement_bomb_victor
+            AchievementId.COOP_TEAM_VICTORY -> R.string.achievement_coop_team_victory
+            AchievementId.COOP_GENEROUS_GIFTER -> R.string.achievement_coop_generous_gifter
+            AchievementId.KOTH_VICTOR -> R.string.achievement_koth_victor
+            AchievementId.STRATEGIC_ALL_ROUNDER -> R.string.achievement_strategic_all_rounder
+            AchievementId.GRIDLOCK_SOLVER -> R.string.achievement_gridlock_solver
+            AchievementId.GRIDLOCK_THREE_STARS -> R.string.achievement_gridlock_three_stars
+            AchievementId.BRIDGE_CONNECTOR -> R.string.achievement_bridge_connector
+            AchievementId.BOARD_CLEAR_PERFECT -> R.string.achievement_board_clear_perfect
+            AchievementId.CLEAR_BAG_VICTORY -> R.string.achievement_clear_bag_victory
+            AchievementId.SPEED_BLITZ_150 -> R.string.achievement_speed_blitz_150
+            AchievementId.SPEED_BLITZ_250 -> R.string.achievement_speed_blitz_250
+            AchievementId.DAILY_PUZZLE_THREE_STARS -> R.string.achievement_daily_puzzle_three_stars
             AchievementId.FIRST_VICTORY -> R.string.achievement_first_victory
             AchievementId.RISING_CHAMPION -> R.string.achievement_rising_champion
             AchievementId.VETERAN_PLAYER -> R.string.achievement_veteran_player

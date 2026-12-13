@@ -1,6 +1,7 @@
 package com.competitivewords.core
 
 import com.competitivewords.core.engine.AchievementCategory
+import com.competitivewords.core.engine.AchievementDifficulty
 import com.competitivewords.core.engine.AchievementEngine
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.AchievementStatsSnapshot
@@ -18,6 +19,7 @@ class AchievementEngineTest {
         assertEquals(AchievementId.values().toSet(), definedIds)
         assertEquals(AchievementCategory.values().toSet(), AchievementEngine.DEFINITIONS.map { it.category }.toSet())
         assertEquals(BadgeTier.values().toSet(), AchievementEngine.DEFINITIONS.map { it.tier }.toSet())
+        assertEquals(AchievementDifficulty.values().toSet(), AchievementEngine.DEFINITIONS.map { it.difficulty }.toSet())
         assertTrue(AchievementEngine.DEFINITIONS.all { it.targetValue > 0 })
     }
 
@@ -48,7 +50,13 @@ class AchievementEngineTest {
         assertEquals(100, firstVictory.progressPercent)
         assertFalse(firstVictory.isInProgress)
         assertEquals(
-            setOf(AchievementId.FIRST_VICTORY, AchievementId.SOLID_WORD_18, AchievementId.HOT_WORD_30),
+            setOf(
+                AchievementId.FIRST_VICTORY,
+                AchievementId.SOLID_WORD_18,
+                AchievementId.HOT_WORD_30,
+                AchievementId.FIRST_DAILY_CHALLENGE,
+                AchievementId.FIRST_CUSTOM_RULESET
+            ),
             result.newlyUnlocked.map { it.id }.toSet()
         )
 
@@ -90,7 +98,12 @@ class AchievementEngineTest {
             nowEpochMs = 5_000L
         )
         assertEquals(
-            setOf(AchievementId.DAILY_CHALLENGES_7, AchievementId.ARCHITECT),
+            setOf(
+                AchievementId.DAILY_CHALLENGES_7,
+                AchievementId.ARCHITECT,
+                AchievementId.FIRST_DAILY_CHALLENGE,
+                AchievementId.FIRST_CUSTOM_RULESET
+            ),
             initial.newlyUnlocked.map { it.id }.toSet()
         )
 
@@ -358,5 +371,80 @@ class AchievementEngineTest {
         )) {
             assertTrue("Expected $expected to unlock from observation", expected in unlocked)
         }
+    }
+
+    @Test
+    fun newFirstStepsModesAndChallengesAchievementsUnlockAndHaveExpectedDifficulties() {
+        val stats = AchievementStatsSnapshot(
+            specialModesPlayed = setOf("TERRITORY", "DRAFT", "BOMB_SQUARES", "COOP_CROSSWORD", "KING_OF_THE_HILL"),
+            territoryWins = 1,
+            bestTerritoryCluster = 14,
+            draftWins = 1,
+            bombsDefusedTotal = 3,
+            bombWins = 1,
+            coopVictories = 1,
+            coopTilesGifted = 3,
+            kothWins = 1,
+            shiftyMatchesPlayed = 1,
+            growingMatchesPlayed = 1,
+            ffaMatchesPlayed = 1,
+            wordLookupsUsed = 1,
+            puzzlesExported = 1,
+            customRulesetsCreated = 1,
+            themeCustomizedCount = 1,
+            dailyAnyCompleted = 1,
+            gridlockCompleted = 1,
+            gridlockThreeStars = 1,
+            bridgeConnectedCount = 1,
+            boardClearPerfectCount = 1,
+            clearBagClearedCount = 1,
+            bestSpeedBlitzScore = 265,
+            dailyPuzzleThreeStars = 1
+        )
+
+        val eval = AchievementEngine.evaluate(stats, nowEpochMs = 42_000L)
+        val unlocked = eval.newlyUnlocked.map { it.id }.toSet()
+
+        val expectedNew = listOf(
+            AchievementId.FIRST_SPECIAL_MODE,
+            AchievementId.FIRST_DAILY_CHALLENGE,
+            AchievementId.FIRST_WORD_LOOKUP,
+            AchievementId.FIRST_PUZZLE_EXPORT,
+            AchievementId.FIRST_CUSTOM_RULESET,
+            AchievementId.FIRST_THEME_CUSTOMIZED,
+            AchievementId.FIRST_SHIFTY_PLAY,
+            AchievementId.FIRST_GROWING_PLAY,
+            AchievementId.FIRST_FFA_PLAY,
+            AchievementId.TERRITORY_VICTOR,
+            AchievementId.TERRITORY_CLUSTER_12,
+            AchievementId.DRAFT_VICTOR,
+            AchievementId.BOMB_DEFUSER_3,
+            AchievementId.BOMB_VICTOR,
+            AchievementId.COOP_TEAM_VICTORY,
+            AchievementId.COOP_GENEROUS_GIFTER,
+            AchievementId.KOTH_VICTOR,
+            AchievementId.STRATEGIC_ALL_ROUNDER,
+            AchievementId.GRIDLOCK_SOLVER,
+            AchievementId.GRIDLOCK_THREE_STARS,
+            AchievementId.BRIDGE_CONNECTOR,
+            AchievementId.BOARD_CLEAR_PERFECT,
+            AchievementId.CLEAR_BAG_VICTORY,
+            AchievementId.SPEED_BLITZ_150,
+            AchievementId.SPEED_BLITZ_250,
+            AchievementId.DAILY_PUZZLE_THREE_STARS
+        )
+        for (id in expectedNew) {
+            assertTrue("Expected $id to unlock", id in unlocked)
+        }
+
+        // Verify all First Steps badges are EASY and in FIRST_STEPS category
+        val firstSteps = eval.items.filter { it.category == AchievementCategory.FIRST_STEPS }
+        assertEquals(9, firstSteps.size)
+        assertTrue(firstSteps.all { it.difficulty == AchievementDifficulty.EASY })
+
+        // Verify Speed Blitz 250 is EXPERT in CHALLENGES
+        val blitz250 = eval.items.first { it.id == AchievementId.SPEED_BLITZ_250 }
+        assertEquals(AchievementCategory.CHALLENGES, blitz250.category)
+        assertEquals(AchievementDifficulty.EXPERT, blitz250.difficulty)
     }
 }

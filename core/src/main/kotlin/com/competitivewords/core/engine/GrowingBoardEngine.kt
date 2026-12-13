@@ -548,6 +548,57 @@ object GrowingBoardEngine {
         return sharedBoard.copy(bonusSquares = maskedBonuses)
     }
 
+    /**
+     * Constructs Growing Board's own balanced ruleset. Growing Board is a distinct game mode
+     * with calibrated board stages, scoring, and tile economy, so it intentionally does not
+     * inherit mechanics from other rulesets (such as custom rack sizes, mystery bonuses,
+     * opposite-direction words, challenge mode, honor rules, clocks, or shifty shifts) —
+     * only the player's language/dictionary selection is carried over.
+     */
+    fun buildBalancedRuleset(
+        mode: GrowingBoardMode,
+        hardModeDecay: Boolean = false,
+        languageCodes: List<String> = listOf("en"),
+        lexiconRefs: List<LexiconRef> = emptyList(),
+        splitDigraphsInMixedLanguage: Boolean = true
+    ): Ruleset {
+        val initialStage = STAGES.first()
+        return Ruleset(
+            id = "growing_board_${storageSlotKey(mode, hardModeDecay)}",
+            name = if (hardModeDecay) "Growing Board Hard" else "Growing Board",
+            boardWidth = initialStage.boardSize,
+            boardHeight = initialStage.boardSize,
+            topology = BoardTopology(),
+            bonusLayout = BonusLayoutSpec(),
+            languageCodes = languageCodes.ifEmpty { listOf("en") },
+            lexiconRefs = lexiconRefs,
+            splitDigraphsInMixedLanguage = splitDigraphsInMixedLanguage,
+            autoScaleTileBag = false,
+            targetTileBagSize = null,
+            customTileDistribution = null,
+            rackSize = 7,
+            fullRackBonus = 50,
+            minBagSizeForSwap = 1,
+            scorelessTurnsMultiplier = 2,
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            wordOverrides = WordOverrideList(id = "default", name = "Default"),
+            overrideLock = false,
+            freePlayHonorRules = false,
+            challengePolicy = ChallengePolicy.NONE,
+            allowReverseHorizontal = false,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = false,
+            triplePalindromeWords = false,
+            allowStealBlank = true,
+            mysteryBonusSquares = false,
+            handicapBlankDeficit = 0,
+            shiftyIntervalTurns = 0,
+            shiftyLineShiftsEnabled = true,
+            shiftyRingRotationEnabled = false,
+            shiftyRingCenterOnly = false
+        )
+    }
+
     fun startSession(
         sessionId: String,
         mode: GrowingBoardMode,
@@ -573,17 +624,12 @@ object GrowingBoardEngine {
         }
 
         val initialStage = STAGES.first()
-        val cleanRuleset = baseRuleset.copy(
-            id = "growing_board_${storageSlotKey(mode, hardModeDecay)}",
-            boardWidth = initialStage.boardSize,
-            boardHeight = initialStage.boardSize,
-            topology = BoardTopology(),
-            autoScaleTileBag = false,
-            targetTileBagSize = null,
-            allowStealBlank = true,
-            minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-            shiftyIntervalTurns = 0
+        val cleanRuleset = buildBalancedRuleset(
+            mode = mode,
+            hardModeDecay = hardModeDecay,
+            languageCodes = baseRuleset.languageCodes,
+            lexiconRefs = baseRuleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
         )
 
         val baseDist = LanguageRegistry.mergeLanguages(
@@ -696,13 +742,8 @@ object GrowingBoardEngine {
             )
         }
         val synthetic = asSyntheticMatchState(session, seatIndex)
-        val previewState = if (maskMysteryBonuses && session.ruleset.mysteryBonusSquares) {
-            synthetic.copy(board = AiPlayerEngine.maskUnrevealedMysteryBonuses(synthetic.board))
-        } else {
-            synthetic
-        }
         val raw = MatchEngine.previewPlay(
-            previewState,
+            synthetic,
             seatIndex,
             TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             lexicon

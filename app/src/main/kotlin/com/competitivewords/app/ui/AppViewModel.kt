@@ -80,7 +80,27 @@ import kotlin.random.Random
 
 enum class ConnectionMode { FIREBASE_CLOUD, PASS_AND_PLAY, LOCAL_WEB_HOST, NEARBY_OFFLINE, LAN_WIFI, USB_DIRECT, INTERNET_WEBRTC, SMS_MMS_RCS, UHF_RADIO }
 
-enum class LobbyGameVariant { STANDARD, SHIFTY, ITEM_MODE, GROWING_BOARD, FREE_FOR_ALL }
+enum class LobbyGameVariant {
+    STANDARD,
+    SHIFTY,
+    ITEM_MODE,
+    GROWING_BOARD,
+    FREE_FOR_ALL,
+    TERRITORY,
+    DRAFT,
+    BOMB_SQUARES,
+    COOP_CROSSWORD,
+    KING_OF_THE_HILL;
+
+    fun toSpecialModeKindOrNull(): com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind? = when (this) {
+        TERRITORY -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY
+        DRAFT -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT
+        BOMB_SQUARES -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES
+        COOP_CROSSWORD -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD
+        KING_OF_THE_HILL -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL
+        else -> null
+    }
+}
 
 enum class FfaBoardChoice { BLITZ_11, CLASSIC_15, GROWING }
 
@@ -191,6 +211,12 @@ data class AppUiState(
     val lobbyGrowingBoardMode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode =
         com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE,
     val lobbyItemModeEnabled: Boolean = false,
+    val lobbyItemBoardSize: Int = 11,
+    val lobbyShiftyBoardSize: Int = 11,
+    val lobbyShiftyInterval: Int = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS,
+    val lobbyShiftyLineShiftsEnabled: Boolean = true,
+    val lobbyShiftyRingRotationEnabled: Boolean = false,
+    val lobbyShiftyRingCenterOnly: Boolean = false,
     val itemModeSession: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession? = null,
     val itemModeDrafts: List<DraftPlacement> = emptyList(),
     val itemModeBlankExchanges: List<BlankExchange> = emptyList(),
@@ -211,6 +237,19 @@ data class AppUiState(
     val dailyPuzzleAttempt: DailyPuzzleEngine.AttemptResult? = null,
     val dailyPuzzleShowOptimal: Boolean = false,
     val dailyPuzzleRackOrder: List<Tile> = emptyList(),
+    val gridlockSession: com.competitivewords.core.engine.GridlockEngine.GridlockSession? = null,
+    val gridlockSizePreset: com.competitivewords.core.engine.GridlockEngine.GridSizePreset =
+        com.competitivewords.core.engine.GridlockEngine.GridSizePreset.LARGE,
+    val gridlockLoading: Boolean = false,
+    val dailyBridgeSession: com.competitivewords.core.engine.DailyBridgeEngine.BridgeSession? = null,
+    val dailyBridgeLoading: Boolean = false,
+    val boardClearSession: com.competitivewords.core.engine.DailyBoardClearEngine.BoardClearSession? = null,
+    val boardClearLoading: Boolean = false,
+    val clearBagSession: com.competitivewords.core.engine.ClearBagSolitaireEngine.ClearBagSession? = null,
+    val speedBlitzSession: com.competitivewords.core.engine.SpeedBlitzEngine.BlitzSession? = null,
+    val specialModeSession: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeSession? = null,
+    val specialModeBusy: Boolean = false,
+    val lobbyCoopTargetScore: Int = com.competitivewords.core.engine.SpecialModesEngine.COOP_DEFAULT_TARGET,
     val wordBank: List<WordBankEntry> = emptyList(),
     val showOnboarding: Boolean = false,
     val isReplayingSameTiles: Boolean = false,
@@ -848,6 +887,13 @@ class AppViewModel(
             lobbySeats = nextSeats,
             aiCommentary = if (settings.enableAiMessages) _uiState.value.aiCommentary else null
         )
+        if (prev.themePreference != settings.themePreference ||
+            prev.boardTheme != settings.boardTheme ||
+            prev.tileTheme != settings.tileTheme ||
+            prev.highContrast != settings.highContrast
+        ) {
+            recordAchievementProgress { it.copy(themeCustomizedCount = it.themeCustomizedCount + 1) }
+        }
     }
 
     fun updateNetworkSettings(settings: NetworkSettings) {
@@ -921,28 +967,86 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(connectionMode = mode)
     }
 
+    private fun resolveActiveLanguageLexicons(state: AppUiState): Triple<List<String>, List<LexiconRef>, Boolean> {
+        val active = state.activeRuleset
+        val langs = active.languageCodes.ifEmpty { listOf("en") }
+        val installed = state.installedLexicons
+        val lexRefs = active.lexiconRefs.ifEmpty {
+            langs.mapNotNull { code ->
+                installed.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
+            }.ifEmpty { installed.take(1) }
+        }
+        return Triple(langs, lexRefs, active.splitDigraphsInMixedLanguage)
+    }
+
+    private fun buildIsolatedStandardRuleset(state: AppUiState): Ruleset {
+        val (langs, lexRefs, splitDigraphs) = resolveActiveLanguageLexicons(state)
+        return Ruleset.classic(lexiconRefs = lexRefs).copy(
+            languageCodes = langs,
+            splitDigraphsInMixedLanguage = splitDigraphs
+        )
+    }
+
+    private fun buildIsolatedShiftyRuleset(
+        state: AppUiState,
+        boardSize: Int = state.lobbyShiftyBoardSize,
+        intervalTurns: Int = state.lobbyShiftyInterval,
+        lineShiftsEnabled: Boolean = state.lobbyShiftyLineShiftsEnabled,
+        ringRotationEnabled: Boolean = state.lobbyShiftyRingRotationEnabled,
+        ringCenterOnly: Boolean = state.lobbyShiftyRingCenterOnly
+    ): Ruleset {
+        val clampedInterval = intervalTurns.coerceIn(2, 12)
+        val clampedSize = boardSize.coerceIn(7, 25)
+        val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
+        val (langs, lexRefs, splitDigraphs) = resolveActiveLanguageLexicons(state)
+        return Ruleset(
+            id = "shifty-${clampedSize}x${clampedSize}-${clampedInterval}t",
+            name = res().getString(R.string.shifty_ruleset_name_format, clampedSize, clampedSize, clampedInterval),
+            boardWidth = clampedSize,
+            boardHeight = clampedSize,
+            topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
+            bonusLayout = BonusLayoutSpec(
+                kind = BonusLayoutKind.SCALED_CLASSIC,
+                seed = System.currentTimeMillis() and 0xFFFFL
+            ),
+            languageCodes = langs,
+            lexiconRefs = lexRefs,
+            splitDigraphsInMixedLanguage = splitDigraphs,
+            rackSize = 7,
+            fullRackBonus = if (clampedSize <= 11) 45 else 50,
+            minBagSizeForSwap = if (clampedSize <= 9) 4 else 5,
+            shiftyIntervalTurns = clampedInterval,
+            shiftyLineShiftsEnabled = effLine,
+            shiftyRingRotationEnabled = ringRotationEnabled,
+            shiftyRingCenterOnly = ringCenterOnly
+        )
+    }
+
+    private fun buildLobbyItemRuleset(state: AppUiState): Ruleset {
+        val (langs, lexRefs, splitDigraphs) = resolveActiveLanguageLexicons(state)
+        return com.competitivewords.core.engine.ItemModeEngine.buildBalancedRuleset(
+            boardWidth = state.lobbyItemBoardSize,
+            boardHeight = state.lobbyItemBoardSize,
+            languageCodes = langs,
+            lexiconRefs = lexRefs,
+            splitDigraphsInMixedLanguage = splitDigraphs
+        )
+    }
+
+    private fun buildLobbyGrowingRuleset(state: AppUiState): Ruleset {
+        val (langs, lexRefs, splitDigraphs) = resolveActiveLanguageLexicons(state)
+        return com.competitivewords.core.engine.GrowingBoardEngine.buildBalancedRuleset(
+            mode = state.lobbyGrowingBoardMode,
+            hardModeDecay = false,
+            languageCodes = langs,
+            lexiconRefs = lexRefs,
+            splitDigraphsInMixedLanguage = splitDigraphs
+        )
+    }
+
     fun setLobbyGameVariant(variant: LobbyGameVariant) {
         synchronized(hostStateLock) {
-            val currentRuleset = _uiState.value.activeRuleset
-            val nextRuleset = when (variant) {
-                LobbyGameVariant.SHIFTY -> if (currentRuleset.shiftyIntervalTurns <= 0) {
-                    currentRuleset.copy(
-                        shiftyIntervalTurns = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
-                    )
-                } else {
-                    currentRuleset
-                }
-                LobbyGameVariant.STANDARD,
-                LobbyGameVariant.ITEM_MODE,
-                LobbyGameVariant.GROWING_BOARD,
-                LobbyGameVariant.FREE_FOR_ALL -> if (currentRuleset.shiftyIntervalTurns != 0) {
-                    currentRuleset.copy(shiftyIntervalTurns = 0)
-                } else {
-                    currentRuleset
-                }
-            }
             _uiState.value = _uiState.value.copy(
-                activeRuleset = nextRuleset,
                 lobbyGameVariant = variant,
                 lobbyItemModeEnabled = (variant == LobbyGameVariant.ITEM_MODE)
             )
@@ -972,15 +1076,8 @@ class AppViewModel(
 
     fun setLobbyShiftyInterval(intervalTurns: Int) {
         synchronized(hostStateLock) {
-            val variant = _uiState.value.lobbyGameVariant
-            val clamped = when {
-                variant == LobbyGameVariant.SHIFTY -> intervalTurns.coerceIn(2, 12)
-                intervalTurns <= 0 -> 0
-                else -> intervalTurns.coerceIn(2, 12)
-            }
-            val current = _uiState.value.activeRuleset
-            val updated = current.copy(shiftyIntervalTurns = clamped)
-            _uiState.value = _uiState.value.copy(activeRuleset = updated)
+            val clamped = intervalTurns.coerceIn(2, 12)
+            _uiState.value = _uiState.value.copy(lobbyShiftyInterval = clamped)
             bumpWebStateVersion()
         }
     }
@@ -993,13 +1090,11 @@ class AppViewModel(
         synchronized(hostStateLock) {
             // Ensure at least one shift mechanism remains enabled
             val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
-            val current = _uiState.value.activeRuleset
-            val updated = current.copy(
-                shiftyLineShiftsEnabled = effLine,
-                shiftyRingRotationEnabled = ringRotationEnabled,
-                shiftyRingCenterOnly = ringCenterOnly
+            _uiState.value = _uiState.value.copy(
+                lobbyShiftyLineShiftsEnabled = effLine,
+                lobbyShiftyRingRotationEnabled = ringRotationEnabled,
+                lobbyShiftyRingCenterOnly = ringCenterOnly
             )
-            _uiState.value = _uiState.value.copy(activeRuleset = updated)
             bumpWebStateVersion()
         }
     }
@@ -1014,65 +1109,30 @@ class AppViewModel(
         val clampedInterval = intervalTurns.coerceIn(2, 12)
         val clampedSize = boardSize.coerceIn(7, 25)
         val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
-        val active = _uiState.value.activeRuleset
-        val langs = active.languageCodes.ifEmpty { listOf("en") }
-        val installed = _uiState.value.installedLexicons
-        val lexRefs = langs.mapNotNull { code ->
-            installed.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
-        }.ifEmpty { installed.take(1) }
-        val shiftyRuleset = Ruleset(
-            id = "shifty-${clampedSize}x${clampedSize}-${clampedInterval}t",
-            name = res().getString(R.string.shifty_ruleset_name_format, clampedSize, clampedSize, clampedInterval),
-            boardWidth = clampedSize,
-            boardHeight = clampedSize,
-            topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
-            bonusLayout = BonusLayoutSpec(
-                kind = BonusLayoutKind.SCALED_CLASSIC,
-                seed = System.currentTimeMillis() and 0xFFFFL
-            ),
-            languageCodes = langs,
-            lexiconRefs = lexRefs,
-            rackSize = 7,
-            fullRackBonus = if (clampedSize <= 11) 45 else 50,
-            minBagSizeForSwap = if (clampedSize <= 9) 4 else 5,
-            shiftyIntervalTurns = clampedInterval,
-            shiftyLineShiftsEnabled = effLine,
-            shiftyRingRotationEnabled = ringRotationEnabled,
-            shiftyRingCenterOnly = ringCenterOnly
-        )
         synchronized(hostStateLock) {
             _uiState.value = _uiState.value.copy(
-                activeRuleset = shiftyRuleset,
                 lobbyGameVariant = LobbyGameVariant.SHIFTY,
-                lobbyItemModeEnabled = false
+                lobbyItemModeEnabled = false,
+                lobbyShiftyBoardSize = clampedSize,
+                lobbyShiftyInterval = clampedInterval,
+                lobbyShiftyLineShiftsEnabled = effLine,
+                lobbyShiftyRingRotationEnabled = ringRotationEnabled,
+                lobbyShiftyRingCenterOnly = ringCenterOnly
             )
             bumpWebStateVersion()
         }
     }
 
     fun openLobbyForItemMode(boardSize: Int = 11) {
-        val clampedSize = boardSize.coerceIn(7, 25)
-        val active = _uiState.value.activeRuleset
-        val updatedRuleset = if (active.boardWidth == clampedSize && active.boardHeight == clampedSize) {
-            active
-        } else {
-            active.copy(
-                id = "item-${clampedSize}x${clampedSize}",
-                boardWidth = clampedSize,
-                boardHeight = clampedSize,
-                bonusLayout = BonusLayoutSpec(
-                    kind = BonusLayoutKind.SCALED_CLASSIC,
-                    seed = System.currentTimeMillis() and 0xFFFFL
-                ),
-                fullRackBonus = if (clampedSize <= 11) 45 else 50,
-                minBagSizeForSwap = if (clampedSize <= 9) 4 else 5
-            )
-        }
+        val clampedSize = boardSize.coerceIn(
+            com.competitivewords.core.engine.ItemModeEngine.MIN_BOARD_SIZE,
+            com.competitivewords.core.engine.ItemModeEngine.MAX_BOARD_SIZE
+        )
         synchronized(hostStateLock) {
             _uiState.value = _uiState.value.copy(
-                activeRuleset = updatedRuleset,
                 lobbyGameVariant = LobbyGameVariant.ITEM_MODE,
-                lobbyItemModeEnabled = true
+                lobbyItemModeEnabled = true,
+                lobbyItemBoardSize = clampedSize
             )
             bumpWebStateVersion()
         }
@@ -1246,39 +1306,43 @@ class AppViewModel(
 
         override fun currentLobbySnapshot(): WebLobbySnapshot {
             val s = _uiState.value
+            val variantRuleset = when (s.lobbyGameVariant) {
+                LobbyGameVariant.ITEM_MODE -> buildLobbyItemRuleset(s)
+                LobbyGameVariant.GROWING_BOARD -> buildLobbyGrowingRuleset(s)
+                LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(s)
+                LobbyGameVariant.FREE_FOR_ALL -> com.competitivewords.core.engine.FreeForAllEngine.buildBalancedRuleset(
+                    growingBoard = s.lobbyFfaBoardChoice == FfaBoardChoice.GROWING,
+                    boardWidth = if (s.lobbyFfaBoardChoice == FfaBoardChoice.CLASSIC_15) 15 else 11,
+                    multiplayer = true,
+                    languageCodes = s.activeRuleset.languageCodes,
+                    lexiconRefs = s.activeRuleset.lexiconRefs,
+                    splitDigraphsInMixedLanguage = s.activeRuleset.splitDigraphsInMixedLanguage
+                )
+                else -> s.activeRuleset.copy(shiftyIntervalTurns = 0)
+            }
             val displayRulesetName = when (s.lobbyGameVariant) {
-                LobbyGameVariant.ITEM_MODE -> ItemModeSessionCodec.tagRoomRulesetName(s.activeRuleset.name)
+                LobbyGameVariant.ITEM_MODE -> ItemModeSessionCodec.tagRoomRulesetName(variantRuleset.name)
                 LobbyGameVariant.GROWING_BOARD -> GrowingBoardSessionCodec.tagRoomRulesetName(
-                    s.activeRuleset.name,
+                    variantRuleset.name,
                     s.lobbyGrowingBoardMode,
                     hardModeDecay = false
                 )
-                LobbyGameVariant.SHIFTY, LobbyGameVariant.STANDARD, LobbyGameVariant.FREE_FOR_ALL -> s.activeRuleset.name
-            }
-            val bw = if (s.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD) {
-                com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
-            } else {
-                s.activeRuleset.boardWidth
-            }
-            val bh = if (s.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD) {
-                com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
-            } else {
-                s.activeRuleset.boardHeight
+                else -> variantRuleset.name
             }
             return WebLobbySnapshot(
                 hostDisplayName = s.profile.displayName,
                 rulesetName = displayRulesetName,
-                boardWidth = bw,
-                boardHeight = bh,
-                topologyLabel = AppLocalization.topologyLabel(res(), s.activeRuleset.topology),
+                boardWidth = variantRuleset.boardWidth,
+                boardHeight = variantRuleset.boardHeight,
+                topologyLabel = AppLocalization.topologyLabel(res(), variantRuleset.topology),
                 seats = s.lobbySeats,
                 hostLanguageCode = activeLangCode(),
                 hostBoardTheme = s.accessibilitySettings.boardTheme.name,
                 hostTileTheme = s.accessibilitySettings.tileTheme.name,
-                allowReverseHorizontal = s.activeRuleset.allowReverseHorizontal,
-                allowReverseVertical = s.activeRuleset.allowReverseVertical,
-                doubleBidirectionalWords = s.activeRuleset.isBidirectionalDoubleEffective(),
-                triplePalindromeWords = s.activeRuleset.isPalindromeTripleEffective()
+                allowReverseHorizontal = variantRuleset.allowReverseHorizontal,
+                allowReverseVertical = variantRuleset.allowReverseVertical,
+                doubleBidirectionalWords = variantRuleset.isBidirectionalDoubleEffective(),
+                triplePalindromeWords = variantRuleset.isPalindromeTripleEffective()
             )
         }
 
@@ -1935,28 +1999,22 @@ class AppViewModel(
         if (!firebaseCoordinator.isEnabled) return
         val state = _uiState.value
         val roomRuleset = when (state.lobbyGameVariant) {
-            LobbyGameVariant.ITEM_MODE -> state.activeRuleset.copy(
-                name = ItemModeSessionCodec.tagRoomRulesetName(state.activeRuleset.name),
-                shiftyIntervalTurns = 0
-            )
-            LobbyGameVariant.GROWING_BOARD -> state.activeRuleset.copy(
-                name = GrowingBoardSessionCodec.tagRoomRulesetName(
-                    state.activeRuleset.name,
-                    state.lobbyGrowingBoardMode,
-                    hardModeDecay = false
-                ),
-                boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
-                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
-                shiftyIntervalTurns = 0
-            )
-            LobbyGameVariant.SHIFTY -> state.activeRuleset.copy(
-                shiftyIntervalTurns = if (state.activeRuleset.shiftyIntervalTurns > 0) {
-                    state.activeRuleset.shiftyIntervalTurns
-                } else {
-                    com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS
-                }
-            )
-            LobbyGameVariant.STANDARD, LobbyGameVariant.FREE_FOR_ALL -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
+            LobbyGameVariant.ITEM_MODE -> {
+                val base = buildLobbyItemRuleset(state)
+                base.copy(name = ItemModeSessionCodec.tagRoomRulesetName(base.name))
+            }
+            LobbyGameVariant.GROWING_BOARD -> {
+                val base = buildLobbyGrowingRuleset(state)
+                base.copy(
+                    name = GrowingBoardSessionCodec.tagRoomRulesetName(
+                        base.name,
+                        state.lobbyGrowingBoardMode,
+                        hardModeDecay = false
+                    )
+                )
+            }
+            LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(state)
+            else -> state.activeRuleset.copy(shiftyIntervalTurns = 0)
         }
         _uiState.value = state.copy(firebaseBusy = true, firebaseError = null)
         viewModelScope.launch {
@@ -2447,7 +2505,13 @@ class AppViewModel(
             postStatus(res().getString(R.string.fb_status_need_two_players))
             return
         }
-        val rawRuleset = _uiState.value.activeRuleset
+        val currentUi = _uiState.value
+        val rawRuleset = when (currentUi.lobbyGameVariant) {
+            LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(currentUi)
+            LobbyGameVariant.ITEM_MODE -> buildLobbyItemRuleset(currentUi)
+            LobbyGameVariant.GROWING_BOARD -> buildLobbyGrowingRuleset(currentUi)
+            else -> currentUi.activeRuleset.copy(shiftyIntervalTurns = 0)
+        }
         val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         val ruleset = rawRuleset.copy(
             name = GrowingBoardSessionCodec.stripRoomRulesetPrefix(
@@ -2476,17 +2540,22 @@ class AppViewModel(
                 com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
             }
             val newSessionId = "gb-${UUID.randomUUID().toString().take(8)}"
-            val taggedRuleset = ruleset.copy(
-                name = GrowingBoardSessionCodec.tagRoomRulesetName(ruleset.name, gbMode, hardModeDecay = false),
-                boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
-                boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+            val gbBase = com.competitivewords.core.engine.GrowingBoardEngine.buildBalancedRuleset(
+                mode = gbMode,
+                hardModeDecay = false,
+                languageCodes = ruleset.languageCodes,
+                lexiconRefs = ruleset.lexiconRefs,
+                splitDigraphsInMixedLanguage = ruleset.splitDigraphsInMixedLanguage
+            )
+            val taggedRuleset = gbBase.copy(
+                name = GrowingBoardSessionCodec.tagRoomRulesetName(gbBase.name, gbMode, hardModeDecay = false)
             )
             _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
             viewModelScope.launch {
                 val outcome = withContext(Dispatchers.Default) {
                     growingBoardCoordinator.startMultiplayerSession(
                         mode = gbMode,
-                        baseRuleset = ruleset,
+                        baseRuleset = gbBase,
                         seats = seats,
                         showAllRacks = (gbMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
                         hardModeDecay = false,
@@ -2517,12 +2586,13 @@ class AppViewModel(
         // Item Mode Cloud Multiplayer: start authoritative ItemModeSession and sync via Cloud snapshots
         if (_uiState.value.lobbyItemModeEnabled || ItemModeSessionCodec.isItemModeRoomRuleset(room.rulesetName)) {
             val newSessionId = "item-${UUID.randomUUID().toString().take(8)}"
-            val taggedRuleset = ruleset.copy(name = ItemModeSessionCodec.tagRoomRulesetName(ruleset.name))
+            val itemBase = buildLobbyItemRuleset(currentUi).copy(lexiconRefs = resolvedRefs)
+            val taggedRuleset = itemBase.copy(name = ItemModeSessionCodec.tagRoomRulesetName(itemBase.name))
             _uiState.value = _uiState.value.copy(firebaseBusy = true, firebaseError = null)
             viewModelScope.launch {
                 val outcome = withContext(Dispatchers.Default) {
                     itemModeCoordinator.startMultiplayerSession(
-                        baseRuleset = ruleset,
+                        baseRuleset = itemBase,
                         seats = seats,
                         progress = _uiState.value.itemModeProgress,
                         sessionId = newSessionId
@@ -2902,18 +2972,21 @@ class AppViewModel(
     }
 
     fun startQuickMatchVsAi(aiTier: Int, clearSeries: Boolean = true) {
+        val state = _uiState.value
         val quickSeats = soloModesCoordinator.buildQuickMatchVsAiSeats(
             aiTier = aiTier,
-            aiStyle = _uiState.value.quickPlaySettings.aiStyle,
-            profile = _uiState.value.profile,
+            aiStyle = state.quickPlaySettings.aiStyle,
+            profile = state.profile,
             res = res()
         )
-        _uiState.value = _uiState.value.copy(
+        // AI Ladder & Best-of-3 Series always run on an isolated Standard 15x15 ruleset (language/lexicon only)
+        val ladderRuleset = buildIsolatedStandardRuleset(state)
+        _uiState.value = state.copy(
             connectionMode = ConnectionMode.PASS_AND_PLAY,
             lobbySeats = quickSeats,
-            activeSeries = if (clearSeries) null else _uiState.value.activeSeries
+            activeSeries = if (clearSeries) null else state.activeSeries
         )
-        startLocalMatch()
+        startLocalMatch(rulesetOverride = ladderRuleset)
     }
 
     fun startBestOf3Series(aiTier: Int) {
@@ -2927,7 +3000,8 @@ class AppViewModel(
 
     /**
      * Launches a balanced **Shifty Mode** match directly with the chosen shift interval, board size,
-     * and opponent mode (`0` = vs Computer, `1` = Pass & Play 2P, `2` = Solo).
+     * and opponent mode (`0` = vs Computer, `1` = Pass & Play 2P, `2` = Solo), without overwriting
+     * the user's Standard `activeRuleset`.
      */
     fun startShiftyMatch(
         intervalTurns: Int = com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS,
@@ -2938,45 +3012,24 @@ class AppViewModel(
         ringRotationEnabled: Boolean = false,
         ringCenterOnly: Boolean = false
     ) {
-        val clampedInterval = intervalTurns.coerceIn(2, 12)
-        val clampedSize = boardSize.coerceIn(7, 25)
-        val effLine = if (!lineShiftsEnabled && !ringRotationEnabled) true else lineShiftsEnabled
-        val active = _uiState.value.activeRuleset
-        val langs = active.languageCodes.ifEmpty { listOf("en") }
-        val installed = _uiState.value.installedLexicons
-        val lexRefs = langs.mapNotNull { code ->
-            installed.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
-        }.ifEmpty { installed.take(1) }
-        val shiftyRuleset = Ruleset(
-            id = "shifty-${clampedSize}x${clampedSize}-${clampedInterval}t",
-            name = res().getString(R.string.shifty_ruleset_name_format, clampedSize, clampedSize, clampedInterval),
-            boardWidth = clampedSize,
-            boardHeight = clampedSize,
-            topology = BoardTopology(wrapHorizontal = false, wrapVertical = false),
-            bonusLayout = BonusLayoutSpec(
-                kind = BonusLayoutKind.SCALED_CLASSIC,
-                seed = System.currentTimeMillis() and 0xFFFFL
-            ),
-            languageCodes = langs,
-            lexiconRefs = lexRefs,
-            rackSize = 7,
-            fullRackBonus = if (clampedSize <= 11) 45 else 50,
-            minBagSizeForSwap = if (clampedSize <= 9) 4 else 5,
-            shiftyIntervalTurns = clampedInterval,
-            shiftyLineShiftsEnabled = effLine,
-            shiftyRingRotationEnabled = ringRotationEnabled,
-            shiftyRingCenterOnly = ringCenterOnly
+        val state = _uiState.value
+        recordAchievementProgress { it.copy(shiftyMatchesPlayed = it.shiftyMatchesPlayed + 1) }
+        val shiftyRuleset = buildIsolatedShiftyRuleset(
+            state = state,
+            boardSize = boardSize,
+            intervalTurns = intervalTurns,
+            lineShiftsEnabled = lineShiftsEnabled,
+            ringRotationEnabled = ringRotationEnabled,
+            ringCenterOnly = ringCenterOnly
         )
-        val profile = _uiState.value.profile
+        val profile = state.profile
         when (mode) {
             2 -> {
                 // Solo Shifty Mode
-                _uiState.value = _uiState.value.copy(
-                    activeRuleset = shiftyRuleset,
-                    lobbyItemModeEnabled = false,
+                _uiState.value = state.copy(
                     activeSeries = null
                 )
-                startSolitaireMatch()
+                startSolitaireMatch(rulesetOverride = shiftyRuleset)
             }
             1 -> {
                 // 2P Pass & Play Shifty Mode
@@ -2984,31 +3037,27 @@ class AppViewModel(
                     PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
                     PlayerSeat(1, "local-p2", res().getString(R.string.label_player_number, 2), PlayerKind.HUMAN)
                 )
-                _uiState.value = _uiState.value.copy(
-                    activeRuleset = shiftyRuleset,
-                    lobbyItemModeEnabled = false,
+                _uiState.value = state.copy(
                     connectionMode = ConnectionMode.PASS_AND_PLAY,
                     lobbySeats = seats,
                     activeSeries = null
                 )
-                startLocalMatch()
+                startLocalMatch(rulesetOverride = shiftyRuleset)
             }
             else -> {
                 // vs Computer Shifty Mode
                 val seats = soloModesCoordinator.buildQuickMatchVsAiSeats(
                     aiTier = aiTier,
-                    aiStyle = _uiState.value.quickPlaySettings.aiStyle,
+                    aiStyle = state.quickPlaySettings.aiStyle,
                     profile = profile,
                     res = res()
                 )
-                _uiState.value = _uiState.value.copy(
-                    activeRuleset = shiftyRuleset,
-                    lobbyItemModeEnabled = false,
+                _uiState.value = state.copy(
                     connectionMode = ConnectionMode.PASS_AND_PLAY,
                     lobbySeats = seats,
                     activeSeries = null
                 )
-                startLocalMatch()
+                startLocalMatch(rulesetOverride = shiftyRuleset)
             }
         }
     }
@@ -3035,11 +3084,11 @@ class AppViewModel(
         }
     }
 
-    fun startSolitaireMatch() {
+    fun startSolitaireMatch(rulesetOverride: Ruleset? = null) {
         synchronized(hostStateLock) {
             val built = soloModesCoordinator.buildSolitaireMatch(
                 profile = _uiState.value.profile,
-                ruleset = _uiState.value.activeRuleset
+                ruleset = rulesetOverride ?: _uiState.value.activeRuleset
             )
             applyBuiltSoloBundle(
                 bundle = built,
@@ -3125,13 +3174,17 @@ class AppViewModel(
         return true to msg
     }
 
-    fun startLocalMatch() {
-        if (_uiState.value.lobbyItemModeEnabled) {
+    fun startLocalMatch(rulesetOverride: Ruleset? = null) {
+        if (rulesetOverride == null && _uiState.value.lobbyItemModeEnabled) {
             startLobbyItemModeMatch()
             return
         }
         synchronized(hostStateLock) {
-            val ruleset = _uiState.value.activeRuleset
+            val curState = _uiState.value
+            val ruleset = rulesetOverride ?: when (curState.lobbyGameVariant) {
+                LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(curState)
+                else -> curState.activeRuleset.copy(shiftyIntervalTurns = 0)
+            }
             val mode = _uiState.value.connectionMode
             val seats = _uiState.value.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(_uiState.value.profile)
             if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
@@ -4829,14 +4882,27 @@ class AppViewModel(
         }
     }
 
-    suspend fun lookupWordInLexicon(lexiconId: String, rawQuery: String): RackPracticeEngine.LookupResult =
-        practiceAndBackup.lookupWord(lexiconId, rawQuery)
+    suspend fun lookupWordInLexicon(lexiconId: String, rawQuery: String): RackPracticeEngine.LookupResult {
+        val result = practiceAndBackup.lookupWord(lexiconId, rawQuery)
+        if (rawQuery.isNotBlank()) {
+            recordAchievementProgress { it.copy(wordLookupsUsed = it.wordLookupsUsed + 1) }
+        }
+        return result
+    }
 
     suspend fun generatePracticeChallenge(
         lexiconId: String,
-        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD
+        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD,
+        rackSize: Int = 7,
+        includeBlank: Boolean = false
     ): RackPracticeEngine.PracticeChallenge =
-        practiceAndBackup.generatePracticeChallenge(lexiconId, mode)
+        practiceAndBackup.generatePracticeChallenge(lexiconId, mode, rackSize, includeBlank)
+
+    suspend fun generateHookDrill(lexiconId: String): RackPracticeEngine.HookDrillChallenge? =
+        practiceAndBackup.generateHookDrill(lexiconId)
+
+    suspend fun generateLeaveCoachQuiz(lexiconId: String): RackPracticeEngine.LeaveCoachQuiz? =
+        practiceAndBackup.generateLeaveCoachQuiz(lexiconId)
 
     suspend fun generatePracticeChallengeForWord(
         lexiconId: String,
@@ -4859,6 +4925,7 @@ class AppViewModel(
     fun recordBlitzScore(score: Int) {
         val nextProgress = storage.recordBlitzScore(score)
         _uiState.value = _uiState.value.copy(dailyProgress = nextProgress)
+        recordAchievementProgress { it.copy(bestSpeedBlitzScore = maxOf(it.bestSpeedBlitzScore, score)) }
     }
 
     fun toggleFavoriteMatch(matchId: String) {
@@ -5186,6 +5253,7 @@ class AppViewModel(
         hardModeDecay: Boolean = false
     ) {
         if (_uiState.value.growingBoardBusy) return
+        recordAchievementProgress { it.copy(growingMatchesPlayed = it.growingMatchesPlayed + 1) }
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
         // Persist any currently open local Growing Board session into its own slot before starting a new type
@@ -7062,6 +7130,7 @@ class AppViewModel(
         boardSizeOverride: Int? = null
     ) {
         if (_uiState.value.freeForAllBusy) return
+        recordAchievementProgress { it.copy(ffaMatchesPlayed = it.ffaMatchesPlayed + 1) }
         detachOnlineFfaListeners()
         if (ffaSameRoomInitialized) ffaSameRoomCoordinator.stopAll(preserveTransport = true)
         val ruleset = _uiState.value.activeRuleset
@@ -8163,7 +8232,7 @@ class AppViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             val latest = _uiState.value
             val outcome = itemModeCoordinator.startMultiplayerSession(
-                baseRuleset = latest.activeRuleset,
+                baseRuleset = buildLobbyItemRuleset(latest),
                 seats = seats,
                 progress = latest.itemModeProgress
             )
@@ -8935,6 +9004,33 @@ class AppViewModel(
         syncPlayGamesProgress()
     }
 
+    private fun recordAchievementProgress(
+        transform: (com.competitivewords.core.engine.AchievementStatsSnapshot) -> com.competitivewords.core.engine.AchievementStatsSnapshot
+    ) {
+        val pk = _uiState.value.profile.publicKeyHex
+        val eval = storage.updateAchievementStats(pk, transform)
+        if (eval.newlyUnlocked.isNotEmpty() && sfxEnabled()) {
+            GameSoundEffects.playBadgeUnlocked()
+        }
+        val (syncedItemProg, _) = storage.syncItemProgressWithAchievements(eval.updatedUnlockMap.keys)
+        _uiState.value = _uiState.value.copy(
+            achievements = eval.items,
+            newlyUnlockedBadges = if (eval.newlyUnlocked.isNotEmpty()) {
+                (_uiState.value.newlyUnlockedBadges + eval.newlyUnlocked).distinctBy { it.id }
+            } else {
+                _uiState.value.newlyUnlockedBadges
+            },
+            itemModeProgress = syncedItemProg
+        )
+        if (eval.newlyUnlocked.isNotEmpty()) {
+            syncPlayGamesProgress()
+        }
+    }
+
+    fun recordPuzzleExported() {
+        recordAchievementProgress { it.copy(puzzlesExported = it.puzzlesExported + 1) }
+    }
+
     // ---------- Replay "Branch & Play From Here" Sandbox ----------
 
     fun branchMatchFromReplayFrame(
@@ -9250,6 +9346,12 @@ class AppViewModel(
                 dailyPuzzleAttempt = result,
                 dailyProgress = nextProgress
             )
+            recordAchievementProgress {
+                it.copy(
+                    dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                    dailyPuzzleThreeStars = it.dailyPuzzleThreeStars + if (result.starsEarned >= 3) 1 else 0
+                )
+            }
         } else {
             if (sfxEnabled()) GameSoundEffects.playInvalidMove()
             _uiState.value = _uiState.value.copy(dailyPuzzleAttempt = result)
@@ -9267,6 +9369,647 @@ class AppViewModel(
             dailyPuzzleAttempt = null,
             dailyPuzzleShowOptimal = false
         )
+    }
+
+    // ---------- Daily Gridlock (15x15 Row/Column Shift Challenge) ----------
+
+    private var gridlockLexicon: CompositeLexicon? = null
+
+    fun loadDailyGridlock(
+        isoDate: String = LocalDate.now().toString(),
+        sizePreset: com.competitivewords.core.engine.GridlockEngine.GridSizePreset = _uiState.value.gridlockSizePreset
+    ) {
+        val current = _uiState.value.gridlockSession
+        val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+        if (current != null &&
+            current.isoDate == isoDate &&
+            current.languageCode == langCode &&
+            current.gridSizePreset == sizePreset &&
+            gridlockLexicon != null
+        ) {
+            return
+        }
+        _uiState.value = _uiState.value.copy(gridlockLoading = true, gridlockSizePreset = sizePreset)
+        viewModelScope.launch(Dispatchers.Default) {
+            val installed = _uiState.value.installedLexicons
+            val matchingRefs = installed.filter { it.languageCode.equals(langCode, ignoreCase = true) }
+                .ifEmpty { installed.take(1) }
+            val resolvedLang = matchingRefs.firstOrNull()?.languageCode ?: "en"
+            val lex = lexiconRepo.buildCompositeLexicon(
+                lexiconIds = matchingRefs.map { it.id },
+                splitDigraphs = false,
+                overrides = WordOverrideList("daily-gridlock", "Daily Gridlock")
+            )
+            gridlockLexicon = lex
+            val session = com.competitivewords.core.engine.GridlockEngine.generateDailySession(
+                isoDate = isoDate,
+                languageCode = resolvedLang,
+                lexicon = lex,
+                sizePreset = sizePreset
+            )
+            _uiState.value = _uiState.value.copy(
+                gridlockSession = session,
+                gridlockSizePreset = sizePreset,
+                gridlockLoading = false
+            )
+        }
+    }
+
+    fun shiftGridlock(
+        axis: com.competitivewords.core.engine.GridlockEngine.ShiftAxis,
+        index: Int,
+        delta: Int
+    ) {
+        val session = _uiState.value.gridlockSession ?: return
+        val lex = gridlockLexicon ?: return
+        if (session.isSubmitted || (session.hasShiftLimit && session.shiftsRemaining <= 0)) return
+        val prevScore = session.currentEvaluation.totalScore
+        val next = com.competitivewords.core.engine.GridlockEngine.applyShift(
+            session = session,
+            axis = axis,
+            index = index,
+            delta = delta,
+            lexicon = lex
+        )
+        if (next === session) return
+        if (sfxEnabled()) {
+            if (next.currentEvaluation.totalScore > prevScore + 15) {
+                GameSoundEffects.playWordScored(next.currentEvaluation.totalScore >= next.twoStarThreshold)
+            } else {
+                GameSoundEffects.playTileTap()
+            }
+        }
+        // Automatically save best progress only if a finite shift cap was reached
+        if (next.hasShiftLimit && next.shiftsRemaining == 0) {
+            val submitted = com.competitivewords.core.engine.GridlockEngine.submitSession(next)
+            val nextProgress = storage.recordGridlockAttempt(
+                isoDate = submitted.storageKey(),
+                score = submitted.currentEvaluation.totalScore,
+                wordCount = submitted.currentEvaluation.wordCount,
+                stars = submitted.starsForScore()
+            )
+            if (sfxEnabled() && submitted.starsForScore() >= 3) {
+                GameSoundEffects.playBingoFanfare()
+            }
+            _uiState.value = _uiState.value.copy(
+                gridlockSession = submitted,
+                dailyProgress = nextProgress
+            )
+            val earnedStars = submitted.starsForScore()
+            recordAchievementProgress {
+                it.copy(
+                    dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                    gridlockCompleted = it.gridlockCompleted + 1,
+                    gridlockThreeStars = it.gridlockThreeStars + if (earnedStars >= 3) 1 else 0
+                )
+            }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(gridlockSession = next)
+        }
+    }
+
+    fun undoGridlockShift() {
+        val session = _uiState.value.gridlockSession ?: return
+        val lex = gridlockLexicon ?: return
+        if (session.moveHistory.isEmpty()) return
+        val prev = com.competitivewords.core.engine.GridlockEngine.undoLastShift(session, lex)
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        _uiState.value = _uiState.value.copy(gridlockSession = prev)
+    }
+
+    fun resetGridlock() {
+        val session = _uiState.value.gridlockSession ?: return
+        val reset = com.competitivewords.core.engine.GridlockEngine.resetSession(session)
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        _uiState.value = _uiState.value.copy(gridlockSession = reset)
+    }
+
+    fun submitGridlock() {
+        val session = _uiState.value.gridlockSession ?: return
+        val submitted = com.competitivewords.core.engine.GridlockEngine.submitSession(session)
+        val stars = submitted.starsForScore()
+        val nextProgress = storage.recordGridlockAttempt(
+            isoDate = submitted.storageKey(),
+            score = submitted.currentEvaluation.totalScore,
+            wordCount = submitted.currentEvaluation.wordCount,
+            stars = stars
+        )
+        if (sfxEnabled()) {
+            if (stars >= 3) GameSoundEffects.playBingoFanfare()
+            else GameSoundEffects.playWordScored(stars >= 2)
+        }
+        _uiState.value = _uiState.value.copy(
+            gridlockSession = submitted,
+            dailyProgress = nextProgress
+        )
+        recordAchievementProgress {
+            it.copy(
+                dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                gridlockCompleted = it.gridlockCompleted + 1,
+                gridlockThreeStars = it.gridlockThreeStars + if (stars >= 3) 1 else 0
+            )
+        }
+        syncCloudBackupNow(showStatus = false)
+    }
+
+    // ---------- 4 New Solo Challenges (Daily Bridge, Daily Board Clear, Clear the Bag, Speed Blitz) ----------
+
+    private var dailyBridgeLexicon: CompositeLexicon? = null
+    private var boardClearLexicon: CompositeLexicon? = null
+    private var clearBagLexicon: CompositeLexicon? = null
+    private var speedBlitzLexicon: CompositeLexicon? = null
+    private var specialModeLexicon: CompositeLexicon? = null
+    private var lastSpecialModeConfig: Triple<com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind, List<PlayerSeat>, Int>? = null
+
+    private fun resolveSoloLanguageAndLexicon(overrideName: String): Triple<String, List<LexiconRef>, CompositeLexicon> {
+        val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+        val installed = _uiState.value.installedLexicons
+        val matchingRefs = installed.filter { it.languageCode.equals(langCode, ignoreCase = true) }
+            .ifEmpty { installed.take(1) }
+        val resolvedLang = matchingRefs.firstOrNull()?.languageCode ?: "en"
+        val lex = lexiconRepo.buildCompositeLexicon(
+            lexiconIds = matchingRefs.map { it.id },
+            splitDigraphs = false,
+            overrides = WordOverrideList(overrideName.lowercase().replace(" ", "-"), overrideName)
+        )
+        return Triple(resolvedLang, matchingRefs, lex)
+    }
+
+    fun loadDailyBridge(isoDate: String = LocalDate.now().toString()) {
+        val cur = _uiState.value.dailyBridgeSession
+        val lang = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+        if (cur != null && cur.isoDate == isoDate && cur.languageCode == lang && dailyBridgeLexicon != null) return
+        _uiState.value = _uiState.value.copy(dailyBridgeLoading = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Daily Bridge")
+            dailyBridgeLexicon = lex
+            val session = com.competitivewords.core.engine.DailyBridgeEngine.generateDaily(
+                isoDate = isoDate,
+                languageCode = resolvedLang,
+                lexicon = lex,
+                lexiconRefs = refs
+            )
+            _uiState.value = _uiState.value.copy(dailyBridgeSession = session, dailyBridgeLoading = false)
+        }
+    }
+
+    fun previewDailyBridgePlay(placements: List<TilePlacementInput>): MatchEngine.MovePreviewResult? {
+        val session = _uiState.value.dailyBridgeSession ?: return null
+        val lex = dailyBridgeLexicon ?: return null
+        return com.competitivewords.core.engine.DailyBridgeEngine.previewPlay(session, placements, lex)
+    }
+
+    fun playDailyBridge(placements: List<TilePlacementInput>) {
+        val session = _uiState.value.dailyBridgeSession ?: return
+        val lex = dailyBridgeLexicon ?: return
+        val next = com.competitivewords.core.engine.DailyBridgeEngine.applyPlay(session, placements, lex)
+        if (next === session) return
+        if (sfxEnabled()) {
+            if (next.isConnected) GameSoundEffects.playBingoFanfare() else GameSoundEffects.playWordScored(false)
+        }
+        if (next.isFinished) {
+            val updatedProg = storage.recordBridgeAttempt(next.isoDate, next.totalScore, next.starsEarned())
+            _uiState.value = _uiState.value.copy(dailyBridgeSession = next, dailyProgress = updatedProg)
+            if (next.isConnected) {
+                recordAchievementProgress {
+                    it.copy(
+                        dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                        bridgeConnectedCount = it.bridgeConnectedCount + 1
+                    )
+                }
+            }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(dailyBridgeSession = next)
+        }
+    }
+
+    fun swapDailyBridgeTiles(tileIds: List<Int>) {
+        val session = _uiState.value.dailyBridgeSession ?: return
+        val next = com.competitivewords.core.engine.DailyBridgeEngine.swapTiles(session, tileIds)
+        _uiState.value = _uiState.value.copy(dailyBridgeSession = next)
+    }
+
+    fun resetDailyBridge() {
+        val session = _uiState.value.dailyBridgeSession ?: return
+        _uiState.value = _uiState.value.copy(
+            dailyBridgeSession = com.competitivewords.core.engine.DailyBridgeEngine.resetSession(session)
+        )
+    }
+
+    fun loadDailyBoardClear(isoDate: String = LocalDate.now().toString()) {
+        val cur = _uiState.value.boardClearSession
+        val lang = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
+        if (cur != null && cur.isoDate == isoDate && cur.languageCode == lang && boardClearLexicon != null) return
+        _uiState.value = _uiState.value.copy(boardClearLoading = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val (resolvedLang, _, lex) = resolveSoloLanguageAndLexicon("Daily Board Clear")
+            boardClearLexicon = lex
+            val session = com.competitivewords.core.engine.DailyBoardClearEngine.generateDaily(
+                isoDate = isoDate,
+                languageCode = resolvedLang,
+                lexicon = lex
+            )
+            _uiState.value = _uiState.value.copy(boardClearSession = session, boardClearLoading = false)
+        }
+    }
+
+    fun previewBoardClearPeel(coords: Set<Coord>): com.competitivewords.core.engine.DailyBoardClearEngine.PeelPreview? {
+        val session = _uiState.value.boardClearSession ?: return null
+        val lex = boardClearLexicon ?: return null
+        return com.competitivewords.core.engine.DailyBoardClearEngine.evaluateRemoval(session, coords, lex)
+    }
+
+    fun applyBoardClearPeel(coords: Set<Coord>) {
+        val session = _uiState.value.boardClearSession ?: return
+        val lex = boardClearLexicon ?: return
+        val next = com.competitivewords.core.engine.DailyBoardClearEngine.applyRemoval(session, coords, lex)
+        if (next === session) return
+        if (sfxEnabled()) {
+            if (next.isFullyCleared) GameSoundEffects.playBingoFanfare() else GameSoundEffects.playWordScored(false)
+        }
+        if (next.isSubmitted) {
+            val updatedProg = storage.recordBoardClearAttempt(next.isoDate, next.totalScore, next.starsEarned())
+            _uiState.value = _uiState.value.copy(boardClearSession = next, dailyProgress = updatedProg)
+            recordAchievementProgress {
+                it.copy(
+                    dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                    boardClearPerfectCount = it.boardClearPerfectCount + if (next.isFullyCleared) 1 else 0
+                )
+            }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(boardClearSession = next)
+        }
+    }
+
+    fun undoBoardClear() {
+        val session = _uiState.value.boardClearSession ?: return
+        _uiState.value = _uiState.value.copy(
+            boardClearSession = com.competitivewords.core.engine.DailyBoardClearEngine.undoLastRemoval(session)
+        )
+    }
+
+    fun resetBoardClear() {
+        val session = _uiState.value.boardClearSession ?: return
+        _uiState.value = _uiState.value.copy(
+            boardClearSession = com.competitivewords.core.engine.DailyBoardClearEngine.resetSession(session)
+        )
+    }
+
+    fun submitBoardClear() {
+        val session = _uiState.value.boardClearSession ?: return
+        val submitted = com.competitivewords.core.engine.DailyBoardClearEngine.submitSession(session)
+        val updatedProg = storage.recordBoardClearAttempt(submitted.isoDate, submitted.totalScore, submitted.starsEarned())
+        _uiState.value = _uiState.value.copy(boardClearSession = submitted, dailyProgress = updatedProg)
+        recordAchievementProgress {
+            it.copy(
+                dailyAnyCompleted = it.dailyAnyCompleted + 1,
+                boardClearPerfectCount = it.boardClearPerfectCount + if (submitted.isFullyCleared) 1 else 0
+            )
+        }
+        syncCloudBackupNow(showStatus = false)
+    }
+
+    fun startClearBagSolitaire() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Clear the Bag")
+            clearBagLexicon = lex
+            val session = com.competitivewords.core.engine.ClearBagSolitaireEngine.startNew(
+                languageCode = resolvedLang,
+                lexiconRefs = refs
+            )
+            _uiState.value = _uiState.value.copy(clearBagSession = session)
+        }
+    }
+
+    fun previewClearBagPlay(placements: List<TilePlacementInput>): MatchEngine.MovePreviewResult? {
+        val session = _uiState.value.clearBagSession ?: return null
+        val lex = clearBagLexicon ?: return null
+        return com.competitivewords.core.engine.ClearBagSolitaireEngine.previewPlay(session, placements, lex)
+    }
+
+    fun playClearBag(placements: List<TilePlacementInput>) {
+        val session = _uiState.value.clearBagSession ?: return
+        val lex = clearBagLexicon ?: return
+        val next = com.competitivewords.core.engine.ClearBagSolitaireEngine.applyPlay(session, placements, lex)
+        if (next === session) return
+        if (sfxEnabled()) {
+            if (next.isBagCleared) GameSoundEffects.playBingoFanfare() else GameSoundEffects.playWordScored(false)
+        }
+        if (next.isFinished) {
+            val prog = storage.recordClearBagAttempt(next.totalScore, next.turnsTaken, next.isBagCleared)
+            _uiState.value = _uiState.value.copy(clearBagSession = next, dailyProgress = prog)
+            if (next.isBagCleared) {
+                recordAchievementProgress { it.copy(clearBagClearedCount = it.clearBagClearedCount + 1) }
+            }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(clearBagSession = next)
+        }
+    }
+
+    fun swapClearBagTiles(tileIds: List<Int>) {
+        val session = _uiState.value.clearBagSession ?: return
+        _uiState.value = _uiState.value.copy(
+            clearBagSession = com.competitivewords.core.engine.ClearBagSolitaireEngine.swapTiles(session, tileIds)
+        )
+    }
+
+    fun finishClearBagEarly() {
+        val session = _uiState.value.clearBagSession ?: return
+        val ended = com.competitivewords.core.engine.ClearBagSolitaireEngine.finishEarly(session)
+        val prog = storage.recordClearBagAttempt(ended.totalScore, ended.turnsTaken, ended.isBagCleared)
+        _uiState.value = _uiState.value.copy(clearBagSession = ended, dailyProgress = prog)
+        syncCloudBackupNow(showStatus = false)
+    }
+
+    fun retryClearBagSameSeed() {
+        val session = _uiState.value.clearBagSession ?: return
+        _uiState.value = _uiState.value.copy(
+            clearBagSession = com.competitivewords.core.engine.ClearBagSolitaireEngine.retrySameBag(session)
+        )
+    }
+
+    fun startSpeedBlitz() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Speed Blitz")
+            speedBlitzLexicon = lex
+            val session = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
+                languageCode = resolvedLang,
+                lexiconRefs = refs
+            )
+            _uiState.value = _uiState.value.copy(speedBlitzSession = session)
+        }
+    }
+
+    fun tickSpeedBlitz(deltaMs: Long) {
+        val session = _uiState.value.speedBlitzSession ?: return
+        if (session.isFinished || session.isPaused) return
+        val next = com.competitivewords.core.engine.SpeedBlitzEngine.tick(session, deltaMs)
+        if (next.isFinished && !session.isFinished) {
+            val prog = storage.recordBlitzScore(next.score)
+            _uiState.value = _uiState.value.copy(speedBlitzSession = next, dailyProgress = prog)
+            recordAchievementProgress { it.copy(bestSpeedBlitzScore = maxOf(it.bestSpeedBlitzScore, next.score)) }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(speedBlitzSession = next)
+        }
+    }
+
+    fun previewSpeedBlitzPlay(placements: List<TilePlacementInput>): MatchEngine.MovePreviewResult? {
+        val session = _uiState.value.speedBlitzSession ?: return null
+        val lex = speedBlitzLexicon ?: return null
+        return com.competitivewords.core.engine.SpeedBlitzEngine.previewPlay(session, placements, lex)
+    }
+
+    fun playSpeedBlitz(placements: List<TilePlacementInput>) {
+        val session = _uiState.value.speedBlitzSession ?: return
+        val lex = speedBlitzLexicon ?: return
+        val next = com.competitivewords.core.engine.SpeedBlitzEngine.applyPlay(session, placements, lex)
+        if (next === session) return
+        if (sfxEnabled()) GameSoundEffects.playWordScored(next.currentStreak >= 3)
+        _uiState.value = _uiState.value.copy(speedBlitzSession = next)
+    }
+
+    fun dumpSpeedBlitzRack() {
+        val session = _uiState.value.speedBlitzSession ?: return
+        val next = com.competitivewords.core.engine.SpeedBlitzEngine.dumpRack(session)
+        if (next.isFinished && !session.isFinished) {
+            val prog = storage.recordBlitzScore(next.score)
+            _uiState.value = _uiState.value.copy(speedBlitzSession = next, dailyProgress = prog)
+            recordAchievementProgress { it.copy(bestSpeedBlitzScore = maxOf(it.bestSpeedBlitzScore, next.score)) }
+        } else {
+            _uiState.value = _uiState.value.copy(speedBlitzSession = next)
+        }
+    }
+
+    fun toggleSpeedBlitzPause() {
+        val session = _uiState.value.speedBlitzSession ?: return
+        _uiState.value = _uiState.value.copy(
+            speedBlitzSession = com.competitivewords.core.engine.SpeedBlitzEngine.togglePause(session)
+        )
+    }
+
+    // ---------- 5 Isolated Strategic Multiplayer & Bot Modes ----------
+
+    fun setLobbyCoopTargetScore(target: Int) {
+        _uiState.value = _uiState.value.copy(lobbyCoopTargetScore = target.coerceIn(150, 1200))
+    }
+
+    fun startSpecialMode(
+        modeKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind,
+        passAndPlay: Boolean = false,
+        aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
+        coopTargetScore: Int = _uiState.value.lobbyCoopTargetScore,
+        customSeats: List<PlayerSeat>? = null
+    ) {
+        val profile = _uiState.value.profile
+        val seats = customSeats?.takeIf { it.size in 2..4 } ?: if (passAndPlay) {
+            listOf(
+                PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+                PlayerSeat(1, "local-p2", "Player 2", PlayerKind.HUMAN)
+            )
+        } else {
+            val botName = AppLocalization.computerSeatName(res(), aiTier)
+            listOf(
+                PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN),
+                PlayerSeat(1, "special-ai-$aiTier", botName, PlayerKind.AI, aiTier = aiTier.coerceIn(1, PlayerSeat.MAX_AI_LEVEL))
+            )
+        }
+        lastSpecialModeConfig = Triple(modeKind, seats, coopTargetScore)
+        recordAchievementProgress { it.copy(specialModesPlayed = it.specialModesPlayed + modeKind.name) }
+        _uiState.value = _uiState.value.copy(specialModeBusy = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon(modeKind.name)
+            specialModeLexicon = lex
+            val session = com.competitivewords.core.engine.SpecialModesEngine.createSession(
+                modeKind = modeKind,
+                seats = seats,
+                languageCode = resolvedLang,
+                lexiconRefs = refs,
+                coopTargetScore = coopTargetScore
+            )
+            _uiState.value = _uiState.value.copy(specialModeSession = session, specialModeBusy = false)
+        }
+    }
+
+    fun startSpecialModeFromLobby(passAndPlay: Boolean, botCount: Int, aiTier: Int) {
+        val kind = _uiState.value.lobbyGameVariant.toSpecialModeKindOrNull() ?: return
+        val profile = _uiState.value.profile
+        val clampedBots = if (kind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 1 else botCount.coerceIn(1, 3)
+        val seats = if (passAndPlay) {
+            val totalHumans = if (kind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 2 else (clampedBots + 1).coerceIn(2, 4)
+            buildList {
+                add(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
+                for (i in 1 until totalHumans) {
+                    add(PlayerSeat(i, "local-p${i + 1}", "Player ${i + 1}", PlayerKind.HUMAN))
+                }
+            }
+        } else {
+            val botLabel = AppLocalization.computerSeatName(res(), aiTier)
+            buildList {
+                add(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
+                for (i in 1..clampedBots) {
+                    val name = if (clampedBots == 1) botLabel else "$botLabel #$i"
+                    add(PlayerSeat(i, "special-ai-$aiTier-$i", name, PlayerKind.AI, aiTier = aiTier.coerceIn(1, PlayerSeat.MAX_AI_LEVEL)))
+                }
+            }
+        }
+        startSpecialMode(
+            modeKind = kind,
+            passAndPlay = passAndPlay,
+            aiTier = aiTier,
+            coopTargetScore = _uiState.value.lobbyCoopTargetScore,
+            customSeats = seats
+        )
+    }
+
+    fun restartSpecialMode() {
+        val cfg = lastSpecialModeConfig ?: return
+        startSpecialMode(modeKind = cfg.first, customSeats = cfg.second, coopTargetScore = cfg.third)
+    }
+
+    fun previewSpecialModePlay(placements: List<TilePlacementInput>): MatchEngine.MovePreviewResult? {
+        val session = _uiState.value.specialModeSession ?: return null
+        val lex = specialModeLexicon ?: return null
+        return com.competitivewords.core.engine.SpecialModesEngine.previewPlay(session, placements, lex)
+    }
+
+    fun playSpecialMode(placements: List<TilePlacementInput>) {
+        val session = _uiState.value.specialModeSession ?: return
+        val lex = specialModeLexicon ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.applyPlay(session, placements, lex)
+        if (next === session) return
+        val localSeatIdx = next.matchState.seats.firstOrNull { it.playerId == _uiState.value.profile.publicKeyHex }?.seatIndex ?: 0
+        val prevBombsDefused = session.bombsDefusedBySeat[localSeatIdx] ?: 0
+        val nextBombsDefused = next.bombsDefusedBySeat[localSeatIdx] ?: 0
+        val bombsDelta = (nextBombsDefused - prevBombsDefused).coerceAtLeast(0)
+        val clusterSize = if (next.modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY) {
+            next.largestClusterFor(localSeatIdx)
+        } else 0
+        if (bombsDelta > 0 || clusterSize > 0) {
+            recordAchievementProgress { s ->
+                s.copy(
+                    bombsDefusedTotal = s.bombsDefusedTotal + bombsDelta,
+                    bestTerritoryCluster = maxOf(s.bestTerritoryCluster, clusterSize)
+                )
+            }
+        }
+        if (sfxEnabled()) GameSoundEffects.playWordScored(next.isFinished)
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun passSpecialModeTurn() {
+        val session = _uiState.value.specialModeSession ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.applyPass(session)
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun pickSpecialModeDraftTile(tileId: Int) {
+        val session = _uiState.value.specialModeSession ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.pickDraftTile(session, tileId)
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun autoPickSpecialModeDraft() {
+        val session = _uiState.value.specialModeSession ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.autoPickRemainingDraft(session)
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun giftSpecialModeTile(tileId: Int) {
+        val session = _uiState.value.specialModeSession ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.giftTileToPartner(session, tileId)
+        if (next !== session) {
+            recordAchievementProgress { it.copy(coopTilesGifted = it.coopTilesGifted + 1) }
+        }
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun runSpecialModeAiTurn() {
+        val session = _uiState.value.specialModeSession ?: return
+        val lex = specialModeLexicon ?: return
+        if (_uiState.value.specialModeBusy || session.isFinished) return
+        _uiState.value = _uiState.value.copy(specialModeBusy = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val next = com.competitivewords.core.engine.SpecialModesEngine.applyAiTurn(session, lex)
+            handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+        }
+    }
+
+    private fun handleSpecialModeStateUpdate(
+        next: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeSession,
+        wasFinished: Boolean
+    ) {
+        if (next.isFinished && !wasFinished) {
+            val ms = next.matchState
+            val bestPlay = ms.turnHistory.flatMap { it.formedWords }.maxByOrNull { it.score }
+            val entry = MatchHistoryEntry(
+                matchId = next.sessionId,
+                rulesetName = ms.ruleset.name,
+                boardSizeLabel = "${ms.board.width}×${ms.board.height}",
+                topologyLabel = ms.board.topology.label,
+                completedEpochMs = System.currentTimeMillis(),
+                playerNamesBySeat = ms.seats.associate { it.seatIndex to it.displayName },
+                playerIdsBySeat = ms.seats.associate { it.seatIndex to it.playerId },
+                finalScores = ms.scores,
+                highestWord = bestPlay?.word ?: "—",
+                highestWordScore = bestPlay?.score ?: 0,
+                totalTurns = ms.turnNumber,
+                endReason = ms.endReason ?: "Finished",
+                finalBoard = ms.board,
+                playTurnRecords = ms.turnHistory,
+                rulesetSnapshot = ms.ruleset,
+                seatsSnapshot = ms.seats
+            )
+            val updatedHistory = storage.saveMatchHistoryEntry(entry)
+            _uiState.value = _uiState.value.copy(
+                specialModeSession = next,
+                specialModeBusy = false,
+                matchHistory = updatedHistory
+            )
+            val localSeat = ms.seats.firstOrNull { it.playerId == _uiState.value.profile.publicKeyHex } ?: ms.seats.firstOrNull()
+            if (localSeat != null) {
+                val myScore = ms.scores[localSeat.seatIndex] ?: 0
+                val topScore = ms.scores.values.maxOrNull() ?: myScore
+                val won = localSeat.seatIndex !in ms.resignedSeats && myScore >= topScore
+                val cluster = if (next.modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY) {
+                    next.largestClusterFor(localSeat.seatIndex)
+                } else 0
+                recordAchievementProgress { s ->
+                    when (next.modeKind) {
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
+                            territoryWins = s.territoryWins + if (won) 1 else 0,
+                            bestTerritoryCluster = maxOf(s.bestTerritoryCluster, cluster)
+                        )
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
+                            draftWins = s.draftWins + if (won) 1 else 0
+                        )
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
+                            bombWins = s.bombWins + if (won) 1 else 0
+                        )
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
+                            coopVictories = s.coopVictories + if (next.coopVictory) 1 else 0
+                        )
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
+                            kothWins = s.kothWins + if (won) 1 else 0
+                        )
+                    }
+                }
+            }
+            syncCloudBackupNow(showStatus = false)
+        } else {
+            _uiState.value = _uiState.value.copy(specialModeSession = next, specialModeBusy = false)
+        }
     }
 
     // ---------- SMS / MMS / RCS Turn-by-Turn Multiplayer ----------

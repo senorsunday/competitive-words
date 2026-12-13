@@ -505,7 +505,7 @@ fun FreeForAllScreen(
                         lastPlayTurn = session.turnHistory.lastOrNull()?.turnNumber,
                         emphasizeLastMove = a11y.emphasizeLastMoveTiles,
                         stealableBlankCoords = stealableBlankCoords,
-                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
+                        mysteryBonusSquares = false,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

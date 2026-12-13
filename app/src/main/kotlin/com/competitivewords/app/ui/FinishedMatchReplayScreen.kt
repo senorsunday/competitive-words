@@ -206,7 +206,7 @@ fun FinishedMatchBoardScreen(
     }
 
     fun shareMatchSummary() {
-        val baseText = MatchReplay.formatShareSummary(
+        val text = MatchReplay.formatShareSummary(
             rulesetName = entry.rulesetName,
             boardSizeLabel = entry.boardSizeLabel,
             topologyLabel = entry.topologyLabel,
@@ -216,13 +216,9 @@ fun FinishedMatchBoardScreen(
             highestWordScore = entry.highestWordScore,
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
-            playRecords = entry.playTurnRecords
+            playRecords = entry.playTurnRecords,
+            finalBoard = finalBoard
         )
-        val text = if (finalBoard != null) {
-            baseText + "\n\n" + com.competitivewords.core.engine.MatchShareCardFormatter.renderEmojiMiniGrid(finalBoard)
-        } else {
-            baseText
-        }
         runCatching {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"

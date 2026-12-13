@@ -10,7 +10,33 @@ See docs/PLAY_GAMES_SETUP.md for the exact achievement & leaderboard configurati
     <!-- Numeric Play Games Services Project ID (e.g., 123456789012) -->
     <string name="game_services_project_id" translatable="false">000000000000</string>
 
-    <!-- Achievements (21 badges mapped 1:1 with core AchievementId) -->
+    <!-- Achievements (67 badges mapped 1:1 with core AchievementId) -->
+    <string name="achievement_first_special_mode" translatable="false">TODO_REPLACE_FIRST_SPECIAL_MODE</string>
+    <string name="achievement_first_daily_challenge" translatable="false">TODO_REPLACE_FIRST_DAILY_CHALLENGE</string>
+    <string name="achievement_first_word_lookup" translatable="false">TODO_REPLACE_FIRST_WORD_LOOKUP</string>
+    <string name="achievement_first_puzzle_export" translatable="false">TODO_REPLACE_FIRST_PUZZLE_EXPORT</string>
+    <string name="achievement_first_custom_ruleset" translatable="false">TODO_REPLACE_FIRST_CUSTOM_RULESET</string>
+    <string name="achievement_first_theme_customized" translatable="false">TODO_REPLACE_FIRST_THEME_CUSTOMIZED</string>
+    <string name="achievement_first_shifty_play" translatable="false">TODO_REPLACE_FIRST_SHIFTY_PLAY</string>
+    <string name="achievement_first_growing_play" translatable="false">TODO_REPLACE_FIRST_GROWING_PLAY</string>
+    <string name="achievement_first_ffa_play" translatable="false">TODO_REPLACE_FIRST_FFA_PLAY</string>
+    <string name="achievement_territory_victor" translatable="false">TODO_REPLACE_TERRITORY_VICTOR</string>
+    <string name="achievement_territory_cluster_12" translatable="false">TODO_REPLACE_TERRITORY_CLUSTER_12</string>
+    <string name="achievement_draft_victor" translatable="false">TODO_REPLACE_DRAFT_VICTOR</string>
+    <string name="achievement_bomb_defuser_3" translatable="false">TODO_REPLACE_BOMB_DEFUSER_3</string>
+    <string name="achievement_bomb_victor" translatable="false">TODO_REPLACE_BOMB_VICTOR</string>
+    <string name="achievement_coop_team_victory" translatable="false">TODO_REPLACE_COOP_TEAM_VICTORY</string>
+    <string name="achievement_coop_generous_gifter" translatable="false">TODO_REPLACE_COOP_GENEROUS_GIFTER</string>
+    <string name="achievement_koth_victor" translatable="false">TODO_REPLACE_KOTH_VICTOR</string>
+    <string name="achievement_strategic_all_rounder" translatable="false">TODO_REPLACE_STRATEGIC_ALL_ROUNDER</string>
+    <string name="achievement_gridlock_solver" translatable="false">TODO_REPLACE_GRIDLOCK_SOLVER</string>
+    <string name="achievement_gridlock_three_stars" translatable="false">TODO_REPLACE_GRIDLOCK_THREE_STARS</string>
+    <string name="achievement_bridge_connector" translatable="false">TODO_REPLACE_BRIDGE_CONNECTOR</string>
+    <string name="achievement_board_clear_perfect" translatable="false">TODO_REPLACE_BOARD_CLEAR_PERFECT</string>
+    <string name="achievement_clear_bag_victory" translatable="false">TODO_REPLACE_CLEAR_BAG_VICTORY</string>
+    <string name="achievement_speed_blitz_150" translatable="false">TODO_REPLACE_SPEED_BLITZ_150</string>
+    <string name="achievement_speed_blitz_250" translatable="false">TODO_REPLACE_SPEED_BLITZ_250</string>
+    <string name="achievement_daily_puzzle_three_stars" translatable="false">TODO_REPLACE_DAILY_PUZZLE_THREE_STARS</string>
     <string name="achievement_first_victory" translatable="false">TODO_REPLACE_FIRST_VICTORY</string>
     <string name="achievement_rising_champion" translatable="false">TODO_REPLACE_RISING_CHAMPION</string>
     <string name="achievement_veteran_player" translatable="false">TODO_REPLACE_VETERAN_PLAYER</string>

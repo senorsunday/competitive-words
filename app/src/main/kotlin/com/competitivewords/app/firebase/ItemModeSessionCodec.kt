@@ -358,12 +358,16 @@ object ItemModeSessionCodec {
                 installedLexicons.firstOrNull { it.languageCode.equals(code, ignoreCase = true) }
             }.ifEmpty { installedLexicons.take(1) }
         }
-        val ruleset = rawRuleset.copy(lexiconRefs = resolvedLexRefs)
-
-        // Board
         val bObj = root.getJSONObject("board")
         val w = bObj.getInt("w").coerceIn(4, 30)
         val h = bObj.getInt("h").coerceIn(4, 30)
+        val ruleset = ItemModeEngine.buildBalancedRuleset(
+            boardWidth = w,
+            boardHeight = h,
+            languageCodes = rawRuleset.languageCodes,
+            lexiconRefs = resolvedLexRefs,
+            splitDigraphsInMixedLanguage = rawRuleset.splitDigraphsInMixedLanguage
+        )
         val sx0 = bObj.optInt("sx0", w / 2).coerceIn(0, w - 1)
         val sx1 = bObj.optInt("sx1", sx0).coerceIn(sx0, w - 1)
         val sy0 = bObj.optInt("sy0", h / 2).coerceIn(0, h - 1)

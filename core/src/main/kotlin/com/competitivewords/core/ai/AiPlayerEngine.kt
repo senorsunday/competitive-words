@@ -355,9 +355,14 @@ object AiPlayerEngine {
             bag <= 20 -> 0.85
             else -> 1.0
         }
+        val effectiveBingoAffinity = if (coachMode == RackLeaveEvaluator.CoachMode.BINGO_HUNTER) {
+            maxOf(2.0, situation.bingoAffinity)
+        } else {
+            situation.bingoAffinity
+        }
         val bonusEval = context.bonusScoreEvaluator
         for (c in candidates) {
-            var leave = if (bag > 0 && bagFactor > 0.0) RackLeaveEvaluator.evaluate(c.leave, englishValues, situation.bingoAffinity) * bagFactor else 0.0
+            var leave = if (bag > 0 && bagFactor > 0.0) RackLeaveEvaluator.evaluate(c.leave, englishValues, effectiveBingoAffinity) * bagFactor else 0.0
             if (bag in 1..7 && bagFactor > 0.0 && profile.endgameSkill >= 1 && !context.dynamicBag) {
                 // Pre-endgame: don't get stuck holding heavy tiles when the bag runs out
                 leave -= c.leave.filter { !it.isBlank && it.points >= 8 }.sumOf { it.points * 0.6 }
@@ -371,6 +376,11 @@ object AiPlayerEngine {
             c.equity = when (coachMode) {
                 RackLeaveEvaluator.CoachMode.MAX_POINTS -> c.rawScore + c.modeBonusValue
                 RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> c.rawScore + c.modeBonusValue + 1.15 * c.leaveValue + c.endgameValue
+                RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL -> c.rawScore + c.modeBonusValue + 0.75 * c.leaveValue + c.endgameValue
+                RackLeaveEvaluator.CoachMode.BINGO_HUNTER -> {
+                    val bingoLift = if (c.placedTiles.size >= publicState.ruleset.rackSize) 20.0 else 0.0
+                    c.rawScore + c.modeBonusValue + 1.35 * c.leaveValue + bingoLift + c.endgameValue
+                }
                 null -> c.rawScore + c.modeBonusValue + profile.leaveWeight * c.leaveValue + c.styleValue + c.endgameValue
             }
         }
@@ -397,6 +407,46 @@ object AiPlayerEngine {
                 bestStrategic,
                 totalFound,
                 "Strategic leave play: ${bestStrategic.words.joinToString("/")} for ${bestStrategic.rawScore} pts (leave ${"%.1f".format(bestStrategic.leaveValue)})"
+            )
+        }
+        if (coachMode == RackLeaveEvaluator.CoachMode.BINGO_HUNTER) {
+            val bestBingo = candidates.maxWith(
+                compareBy<ScoredCandidate> { it.equity }.thenBy { it.placedTiles.size }.thenBy { it.rawScore }
+            )
+            return AiDecision(
+                bestBingo.action,
+                DecisionKind.PLAY,
+                bestBingo,
+                totalFound,
+                "Bingo hunter play: ${bestBingo.words.joinToString("/")} for ${bestBingo.rawScore} pts (leave ${"%.1f".format(bestBingo.leaveValue)})"
+            )
+        }
+        if (coachMode == RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL) {
+            val defPool = candidates.sortedByDescending { it.equity }.take(40)
+            for (c in defPool) {
+                if (System.nanoTime() >= deadlineNs) break
+                c.defenseValue = BoardDefense.evaluate(
+                    before = publicState.board,
+                    placed = c.placedTiles,
+                    formedWords = c.formedWords,
+                    lexicon = lexicon,
+                    hookSymbols = activeSymbols,
+                    hookFactor = 1.5,
+                    imminentShift = imminentShift,
+                    shiftTurnNumber = publicState.turnNumber
+                )
+                c.defenseEvaluated = true
+                c.equity += 1.45 * c.defenseValue
+            }
+            val bestDef = defPool.maxWith(
+                compareBy<ScoredCandidate> { it.equity }.thenBy { it.defenseValue }.thenBy { it.rawScore }
+            )
+            return AiDecision(
+                bestDef.action,
+                DecisionKind.PLAY,
+                bestDef,
+                totalFound,
+                "Defensive play: ${bestDef.words.joinToString("/")} for ${bestDef.rawScore} pts (defense ${"%.1f".format(bestDef.defenseValue)})"
             )
         }
 

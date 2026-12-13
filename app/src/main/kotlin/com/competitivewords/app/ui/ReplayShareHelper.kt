@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -19,11 +22,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
-import com.competitivewords.core.model.BoardTopology
+import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.util.ReplayCodec
 import com.competitivewords.core.util.ReplayHtmlExporter
 import kotlinx.coroutines.Dispatchers
@@ -32,10 +36,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Helper utilities and dialog for exporting & sharing interactive game replays:
- * - Animated looping `.gif` replay video (turn-by-turn board progression)
- * - Self-contained offline `.html` interactive replay viewer (anyone can step through in any browser)
- * - Compact in-app Replay Code (`CWR1:...`) & `competitivewords://replay?data=...` deep link
+ * Helper utilities and dialog for exporting, saving to device, and sharing match replays & reports:
+ * - Save directly to Phone Gallery (`Pictures/CompetitiveWords`): Board PNG Card & Animated Replay GIF
+ * - Save directly to Phone Downloads (`Downloads/CompetitiveWords`): Interactive HTML, Text Report (`.txt`),
+ *   Turn Log Spreadsheet (`.csv`), and Portable Match Archive (`.json`)
+ * - Printable Puzzles: Word Search & Crossword with Auto-Generated Clues
+ * - Share & Copy: Rich Text Match Report, Image Card, Animated GIF, Interactive HTML, Replay Code/Link
  */
 object ReplayShareHelper {
 
@@ -96,14 +102,100 @@ object ReplayShareHelper {
         return runCatching { ReplayCodec.encode(portable) }.getOrNull()
     }
 
+    fun formatRichTextReport(entry: MatchHistoryEntry): String = MatchReplay.formatShareSummary(
+        rulesetName = entry.rulesetName,
+        boardSizeLabel = entry.boardSizeLabel,
+        topologyLabel = entry.topologyLabel,
+        playerNamesBySeat = entry.playerNamesBySeat,
+        finalScores = entry.finalScores,
+        highestWord = entry.highestWord,
+        highestWordScore = entry.highestWordScore,
+        totalTurns = entry.totalTurns,
+        endReason = entry.endReason,
+        playRecords = entry.playTurnRecords,
+        finalBoard = entry.finalBoard
+    )
+
+    fun shareRichTextReport(context: Context, entry: MatchHistoryEntry): Boolean = runCatching {
+        val text = formatRichTextReport(entry)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "${entry.rulesetName} — Match Report")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, null))
+        true
+    }.getOrDefault(false)
+
+    private fun safeId(entry: MatchHistoryEntry): String =
+        entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(28).ifEmpty { "match" }
+
+    fun saveInteractiveHtmlToPhone(context: Context, entry: MatchHistoryEntry): DeviceSaveHelper.SaveResult {
+        val portable = toPortableReplay(entry) ?: return DeviceSaveHelper.SaveResult(false, "")
+        val code = runCatching { ReplayCodec.encode(portable) }.getOrNull()
+        val html = ReplayHtmlExporter.exportHtml(portable, shareCode = code)
+        return DeviceSaveHelper.saveTextDocumentToDownloads(
+            context = context,
+            content = html,
+            rawFileName = "replay_${safeId(entry)}.html",
+            mimeType = "text/html"
+        )
+    }
+
+    fun saveTextReportToPhone(context: Context, entry: MatchHistoryEntry): DeviceSaveHelper.SaveResult {
+        val text = formatRichTextReport(entry)
+        return DeviceSaveHelper.saveTextDocumentToDownloads(
+            context = context,
+            content = text,
+            rawFileName = "match_report_${safeId(entry)}.txt",
+            mimeType = "text/plain"
+        )
+    }
+
+    fun saveTurnLogCsvToPhone(context: Context, entry: MatchHistoryEntry): DeviceSaveHelper.SaveResult {
+        val csv = MatchReplay.exportTurnLogCsv(
+            rulesetName = entry.rulesetName,
+            playerNamesBySeat = entry.playerNamesBySeat,
+            playRecords = entry.playTurnRecords
+        )
+        return DeviceSaveHelper.saveTextDocumentToDownloads(
+            context = context,
+            content = csv,
+            rawFileName = "match_turns_${safeId(entry)}.csv",
+            mimeType = "text/csv"
+        )
+    }
+
+    fun saveMatchJsonToPhone(context: Context, entry: MatchHistoryEntry): DeviceSaveHelper.SaveResult {
+        val json = MatchReplay.exportMatchJson(
+            matchId = entry.matchId,
+            rulesetName = entry.rulesetName,
+            boardSizeLabel = entry.boardSizeLabel,
+            topologyLabel = entry.topologyLabel,
+            playerNamesBySeat = entry.playerNamesBySeat,
+            finalScores = entry.finalScores,
+            highestWord = entry.highestWord,
+            highestWordScore = entry.highestWordScore,
+            totalTurns = entry.totalTurns,
+            endReason = entry.endReason,
+            playRecords = entry.playTurnRecords,
+            finalBoard = entry.finalBoard
+        )
+        return DeviceSaveHelper.saveTextDocumentToDownloads(
+            context = context,
+            content = json,
+            rawFileName = "match_data_${safeId(entry)}.json",
+            mimeType = "application/json"
+        )
+    }
+
     fun shareInteractiveHtml(context: Context, entry: MatchHistoryEntry): Boolean {
         val portable = toPortableReplay(entry) ?: return false
         return runCatching {
             val code = runCatching { ReplayCodec.encode(portable) }.getOrNull()
             val html = ReplayHtmlExporter.exportHtml(portable, shareCode = code)
             val dir = File(context.cacheDir, "replays").apply { mkdirs() }
-            val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(36).ifEmpty { "match" }
-            val outFile = File(dir, "replay_$safeName.html")
+            val outFile = File(dir, "replay_${safeId(entry)}.html")
             outFile.writeText(html, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -159,11 +251,61 @@ fun ReplayExportDialog(
     val scope = rememberCoroutineScope()
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
-    var exportingGif by remember { mutableStateOf(false) }
+    var busyWork by remember { mutableStateOf(false) }
+    var showWordSearchDialog by remember { mutableStateOf(false) }
+    var showCrosswordDialog by remember { mutableStateOf(false) }
+    var showGifOptionsDialog by remember { mutableStateOf(false) }
     val canExportReplay = entry.finalBoard != null
 
+    fun showSaveFeedback(res: DeviceSaveHelper.SaveResult) {
+        if (res.success) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            Toast.makeText(
+                context,
+                context.getString(R.string.export_save_failed_toast),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    if (showWordSearchDialog && canExportReplay) {
+        WordSearchExportDialog(
+            entry = entry,
+            onDismiss = {
+                showWordSearchDialog = false
+                onDismiss()
+            }
+        )
+        return
+    }
+    if (showCrosswordDialog && canExportReplay) {
+        CrosswordExportDialog(
+            entry = entry,
+            onDismiss = {
+                showCrosswordDialog = false
+                onDismiss()
+            }
+        )
+        return
+    }
+    if (showGifOptionsDialog && canExportReplay) {
+        GifExportOptionsDialog(
+            entry = entry,
+            onDismiss = {
+                showGifOptionsDialog = false
+                onDismiss()
+            }
+        )
+        return
+    }
+
     AlertDialog(
-        onDismissRequest = { if (!exportingGif) onDismiss() },
+        onDismissRequest = { if (!busyWork) onDismiss() },
         title = {
             Text(
                 tr(R.string.replay_export_dialog_title),
@@ -171,57 +313,182 @@ fun ReplayExportDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     tr(R.string.replay_export_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (canExportReplay) {
-                    Button(
-                        enabled = !exportingGif,
+
+                // ===== Section 1: Save Directly to Phone =====
+                Text(
+                    text = tr(R.string.export_section_save_to_phone),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        enabled = !busyWork,
                         onClick = {
-                            exportingGif = true
+                            busyWork = true
                             scope.launch {
-                                val gifFile = withContext(Dispatchers.Default) {
-                                    runCatching {
-                                        ReplayGifExporter.generateReplayGifFile(context, entry)
-                                    }.getOrNull()
+                                val res = withContext(Dispatchers.Default) {
+                                    ShareCardRenderer.saveMatchHistoryCardToPhone(context, entry)
                                 }
-                                exportingGif = false
-                                if (gifFile != null) {
-                                    ReplayGifExporter.shareGifFile(context, gifFile, entry.rulesetName)
-                                    onDismiss()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.replay_export_gif_error),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                                busyWork = false
+                                showSaveFeedback(res)
                             }
                         },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_save_card_png_btn")
+                    ) {
+                        Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr(R.string.export_save_board_png_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (canExportReplay) {
+                        FilledTonalButton(
+                            enabled = !busyWork,
+                            onClick = { showGifOptionsDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("replay_save_gif_btn")
+                        ) {
+                            Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr(R.string.export_save_gif_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (canExportReplay) {
+                    FilledTonalButton(
+                        enabled = !busyWork,
+                        onClick = {
+                            val res = ReplayShareHelper.saveInteractiveHtmlToPhone(context, entry)
+                            showSaveFeedback(res)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_save_html_btn")
+                    ) {
+                        Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.export_save_html_replay_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = !busyWork,
+                        onClick = { showSaveFeedback(ReplayShareHelper.saveTextReportToPhone(context, entry)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_save_txt_btn")
+                    ) {
+                        Text(tr(R.string.export_save_txt_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        enabled = !busyWork,
+                        onClick = { showSaveFeedback(ReplayShareHelper.saveTurnLogCsvToPhone(context, entry)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_save_csv_btn")
+                    ) {
+                        Text(tr(R.string.export_save_csv_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        enabled = !busyWork,
+                        onClick = { showSaveFeedback(ReplayShareHelper.saveMatchJsonToPhone(context, entry)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_save_json_btn")
+                    ) {
+                        Text(tr(R.string.export_save_json_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                // ===== Section 2: Printable Puzzles =====
+                if (canExportReplay) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Text(
+                        text = tr(R.string.export_section_puzzles),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FilledTonalButton(
+                        enabled = !busyWork,
+                        onClick = { showWordSearchDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_export_word_search_btn")
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.replay_export_word_search_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(
+                        enabled = !busyWork,
+                        onClick = { showCrosswordDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_export_crossword_btn")
+                    ) {
+                        Icon(AppIcons.Spellcheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.replay_export_crossword_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                // ===== Section 3: Share & Copy =====
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Text(
+                    text = tr(R.string.export_section_share),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (canExportReplay) {
+                    Button(
+                        enabled = !busyWork,
+                        onClick = { showGifOptionsDialog = true },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_export_gif_btn")
                     ) {
-                        if (exportingGif) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr(R.string.replay_export_gif_generating))
-                        } else {
-                            Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr(R.string.replay_export_gif_btn))
-                        }
+                        Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.replay_export_gif_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+
                     FilledTonalButton(
-                        enabled = !exportingGif,
+                        enabled = !busyWork,
                         onClick = {
                             ReplayShareHelper.shareInteractiveHtml(context, entry)
                             onDismiss()
@@ -231,92 +498,138 @@ fun ReplayExportDialog(
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("replay_export_html_btn")
                     ) {
-                        Icon(AppIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_html_btn))
+                        Text(tr(R.string.replay_export_html_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+
+                // Share Board Card Image (always available via callback or default renderer)
+                OutlinedButton(
+                    enabled = !busyWork,
+                    onClick = {
+                        onDismiss()
+                        if (onShareImageCard != null) {
+                            onShareImageCard()
+                        } else {
+                            ShareCardRenderer.shareMatchHistoryCard(context, entry)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("replay_share_card_png_btn")
+                ) {
+                    Icon(AppIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.share_card_image_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                // Share Rich Text Report + Copy Text Report
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = !busyWork,
+                        onClick = {
+                            onDismiss()
+                            if (onShareTextSummary != null) {
+                                onShareTextSummary()
+                            } else {
+                                ReplayShareHelper.shareRichTextReport(context, entry)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_share_text_report_btn")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr(R.string.replay_export_text_summary_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        enabled = !busyWork,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(ReplayShareHelper.formatRichTextReport(entry)))
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.export_text_report_copied_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("replay_copy_text_report_btn")
+                    ) {
+                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr(R.string.export_copy_report_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                if (canExportReplay) {
                     ShareLinkFormatSelector(
                         useWebRedirect = useWebRedirect,
                         onToggle = onToggleWebRedirect,
                         compact = true,
                         tagPrefix = "replay_dialog_link_format"
                     )
-                    FilledTonalButton(
-                        enabled = !exportingGif,
-                        onClick = {
-                            ReplayShareHelper.shareReplayCodeAndLink(
-                                context = context,
-                                entry = entry,
-                                linkFormat = currentShareLinkFormat(useWebRedirect)
-                            )
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("replay_export_code_share_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_code_share_btn))
-                    }
-                    OutlinedButton(
-                        enabled = !exportingGif,
-                        onClick = {
-                            val code = ReplayShareHelper.encodeReplayCode(entry)
-                            if (code != null) {
-                                clipboard.setText(AnnotatedString(code))
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.replay_code_copied_toast),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("replay_export_copy_code_btn")
-                    ) {
-                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.replay_export_copy_code_btn))
-                    }
-                }
-                if (onShareImageCard != null) {
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onShareImageCard()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Icon(AppIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr(R.string.share_card_image_btn))
-                    }
-                }
-                if (onShareTextSummary != null) {
-                    TextButton(
-                        onClick = {
-                            onDismiss()
-                            onShareTextSummary()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text(tr(R.string.replay_export_text_summary_btn))
+                        OutlinedButton(
+                            enabled = !busyWork,
+                            onClick = {
+                                ReplayShareHelper.shareReplayCodeAndLink(
+                                    context = context,
+                                    entry = entry,
+                                    linkFormat = currentShareLinkFormat(useWebRedirect)
+                                )
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("replay_export_code_share_btn")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr(R.string.replay_export_code_share_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            enabled = !busyWork,
+                            onClick = {
+                                val code = ReplayShareHelper.encodeReplayCode(entry)
+                                if (code != null) {
+                                    clipboard.setText(AnnotatedString(code))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.replay_code_copied_toast),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("replay_export_copy_code_btn")
+                        ) {
+                            Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr(R.string.replay_export_copy_code_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr(R.string.action_close)) }
+            TextButton(enabled = !busyWork, onClick = onDismiss) { Text(tr(R.string.action_close)) }
         }
     )
 }

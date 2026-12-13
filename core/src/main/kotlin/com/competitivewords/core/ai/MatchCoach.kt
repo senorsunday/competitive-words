@@ -106,10 +106,14 @@ object MatchCoach {
             val englishValues = snap.stateBeforeTurn.ruleset.languageCodes == listOf("en") &&
                 activeSymbols.isNotEmpty() && activeSymbols.all { it.length == 1 && it[0] in 'A'..'Z' }
             val leaveAnalysis = RackLeaveEvaluator.analyzeLeave(rackBefore, chosen.leave, englishValues)
-            val gain = if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) {
-                (chosen.rawScore + leaveAnalysis.leaveEquity - snap.actualScore).toInt()
-            } else {
-                chosen.rawScore - snap.actualScore
+            val gain = when (coachMode) {
+                RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
+                RackLeaveEvaluator.CoachMode.BINGO_HUNTER ->
+                    (chosen.rawScore + leaveAnalysis.leaveEquity - snap.actualScore).toInt()
+                RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL ->
+                    (chosen.rawScore + 0.5 * leaveAnalysis.leaveEquity + chosen.defenseValue - snap.actualScore).toInt()
+                RackLeaveEvaluator.CoachMode.MAX_POINTS ->
+                    chosen.rawScore - snap.actualScore
             }
             if (gain >= minGain) {
                 highlights += MissedPlayHighlight(
@@ -138,8 +142,12 @@ object MatchCoach {
         return highlights
             .sortedWith(
                 compareByDescending<MissedPlayHighlight> {
-                    if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) it.bestScore + it.leaveEquity - it.actualScore
-                    else it.pointsMissed.toDouble()
+                    when (coachMode) {
+                        RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
+                        RackLeaveEvaluator.CoachMode.BINGO_HUNTER -> it.bestScore + it.leaveEquity - it.actualScore
+                        RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL -> it.bestScore + 0.5 * it.leaveEquity - it.actualScore
+                        RackLeaveEvaluator.CoachMode.MAX_POINTS -> it.pointsMissed.toDouble()
+                    }
                 }.thenBy { it.turnNumber }
             )
             .take(maxResults)

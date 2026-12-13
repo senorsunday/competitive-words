@@ -1,0 +1,521 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.engine.ClearBagSolitaireEngine
+import com.competitivewords.core.engine.DailyBoardClearEngine
+import com.competitivewords.core.engine.DailyBridgeEngine
+import com.competitivewords.core.engine.SpecialModesEngine
+import com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind
+import com.competitivewords.core.engine.SpeedBlitzEngine
+import com.competitivewords.core.lexicon.CompositeLexicon
+import com.competitivewords.core.lexicon.SingleLexicon
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import com.competitivewords.core.util.CrosswordExporter
+import org.junit.Assert.*
+import org.junit.Test
+
+class NewModesAndCrosswordTest {
+
+    private val testRef = LexiconRef("test-en", "en", "Test EN", "sha")
+
+    private fun testLexicon(): CompositeLexicon {
+        val words = setOf(
+            "CAT", "CATS", "AT", "TO", "TOP", "TOPS", "POT", "POTS", "STOP",
+            "STAR", "STARS", "ART", "ARTS", "RAT", "RATS", "TAR", "TARS",
+            "CAR", "CARS", "ARC", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA",
+            "SEA", "SEAT", "EAST", "STONE", "TONE", "ONE", "NET", "TEN",
+            "NOTE", "NOTES", "SET", "SAT", "SIT", "IT", "IS", "IN", "ON",
+            "NO", "SO", "OR", "AS", "AN", "AM", "DO", "DOG", "DOGS", "GOD",
+            "BRIDGE", "RIVER", "WATER", "EARTH", "LIGHT", "TRAIN", "TRAINS",
+            "RAIN", "RAINS", "PAIN", "PAINT", "PART", "PARTS", "TRAP", "TRAPS",
+            "RATE", "RATES", "LATE", "TALE", "TALES", "SALE", "SALT", "LAST",
+            "FAST", "CAST", "PAST", "MAST", "VAST", "EAST", "WEST", "NORTH", "SOUTH",
+            "WORD", "WORDS", "GAME", "GAMES", "PLAY", "PLAYS", "TILE", "TILES",
+            "BOARD", "SCORE", "CROWN", "BOMB", "DRAFT", "TEAM", "COOP", "LAND"
+        )
+        val ranks = words.associateWith { 1 }
+        val single = SingleLexicon(
+            ref = testRef,
+            language = LanguageRegistry.ENGLISH,
+            words = words,
+            wordRanks = ranks
+        )
+        return CompositeLexicon(listOf(single), splitDigraphs = false)
+    }
+
+    private fun makeBoard(size: Int, tiles: Map<Coord, PlacedTile>): Board = Board(
+        width = size,
+        height = size,
+        topology = BoardTopology(),
+        bonusSquares = emptyMap(),
+        startZone = StartZone((size / 2)..(size / 2), (size / 2)..(size / 2)),
+        placedTiles = tiles
+    )
+
+    private fun twoHumanSeats(): List<PlayerSeat> = listOf(
+        PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+        PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN)
+    )
+
+    private fun humanVsBotSeats(): List<PlayerSeat> = listOf(
+        PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+        PlayerSeat(1, "ai1", "Bot", PlayerKind.AI, aiTier = 5)
+    )
+
+    // ==================== 1. Crossword Exporter with Hints ====================
+
+    @Test
+    fun crosswordExporter_extractsNumberedEntriesHintsAndHtml() {
+        val placed = mutableMapOf<Coord, PlacedTile>()
+        "STAR".forEachIndexed { idx, ch ->
+            val c = Coord(5 + idx, 7)
+            placed[c] = PlacedTile(c, Tile(idx + 1, ch.toString(), 1), placedOnTurn = 1)
+        }
+        placed[Coord(6, 8)] = PlacedTile(Coord(6, 8), Tile(10, "O", 1), placedOnTurn = 2)
+        placed[Coord(6, 9)] = PlacedTile(Coord(6, 9), Tile(11, "P", 3), placedOnTurn = 2)
+        val board = makeBoard(15, placed)
+
+        val turnRecords = listOf(
+            TurnRecord(
+                turnNumber = 1,
+                seatIndex = 0,
+                playerId = "p1",
+                action = TurnAction.PlayWords(emptyList()),
+                formedWords = listOf(FormedWord("STAR", Axis.HORIZONTAL, emptyList(), score = 24)),
+                scoreDelta = 24,
+                timestampEpochMs = 1_000L
+            ),
+            TurnRecord(
+                turnNumber = 2,
+                seatIndex = 1,
+                playerId = "p2",
+                action = TurnAction.PlayWords(emptyList()),
+                formedWords = listOf(FormedWord("TOP", Axis.VERTICAL, emptyList(), score = 15)),
+                scoreDelta = 15,
+                timestampEpochMs = 2_000L
+            )
+        )
+        val puzzle = CrosswordExporter.buildFromBoard(
+            finalBoard = board,
+            title = "Sample Match",
+            playTurnRecords = turnRecords,
+            playerNamesBySeat = mapOf(0 to "Alice", 1 to "Bob")
+        )
+        assertNotNull(puzzle)
+        assertEquals(4, puzzle.width)
+        assertEquals(3, puzzle.height)
+        assertEquals(1, puzzle.acrossEntries.size)
+        assertEquals(1, puzzle.downEntries.size)
+        assertEquals("STAR", puzzle.acrossEntries.first().word)
+        assertEquals("TOP", puzzle.downEntries.first().word)
+
+        val across = puzzle.acrossEntries.first()
+        val down = puzzle.downEntries.first()
+        val smart = across.hintFor(CrosswordExporter.HintStyle.SMART_CLUES)
+        val downSmart = down.hintFor(CrosswordExporter.HintStyle.SMART_CLUES)
+        val anagram = across.hintFor(CrosswordExporter.HintStyle.ANAGRAM)
+        val firstLetter = across.hintFor(CrosswordExporter.HintStyle.FIRST_LETTER)
+        val lengthOnly = across.hintFor(CrosswordExporter.HintStyle.LENGTH_ONLY)
+        assertTrue(smart.isNotBlank())
+        assertTrue(downSmart.isNotBlank())
+        // Automatic crossword clues must be real clues, never match history!
+        assertFalse("Smart clue must not contain player name", smart.contains("Alice"))
+        assertFalse("Smart clue must not contain turn number", smart.contains("Turn 1"))
+        assertFalse("Smart clue must not contain score points", smart.contains("pts"))
+        assertFalse("Down clue must not contain player name", downSmart.contains("Bob"))
+        assertTrue("STAR should get a real clue mentioning sky/sun", smart.contains("sky", ignoreCase = true) || smart.contains("sun", ignoreCase = true))
+        assertTrue(anagram.isNotBlank())
+        assertTrue(firstLetter.contains("S"))
+        assertTrue(lengthOnly.contains("4"))
+
+        // Inflected words derive genuine clues automatically, and sanitizer masks the answer word
+        val pluralClue = com.competitivewords.core.util.CrosswordClueGenerator.generateOfflineClue("STARS")
+        assertTrue(pluralClue.contains("Plural", ignoreCase = true))
+        val sanitized = com.competitivewords.core.util.CrosswordClueGenerator.sanitizeDefinitionAsClue(
+            word = "BRIDGE",
+            rawDefinition = "A bridge built across a river valley.",
+            partOfSpeech = "noun"
+        )
+        assertNotNull(sanitized)
+        assertFalse("Sanitized clue must redact the answer word", sanitized!!.contains("bridge", ignoreCase = true))
+        assertTrue(sanitized.contains("____"))
+
+        val custom = across.hintFor(
+            CrosswordExporter.HintStyle.SMART_CLUES,
+            mapOf(across.entryId() to "Shining celestial body")
+        )
+        assertEquals("Shining celestial body", custom)
+
+        val text = CrosswordExporter.formatPlainText(
+            puzzle = puzzle,
+            hintStyle = CrosswordExporter.HintStyle.SMART_CLUES,
+            includeAnswerKey = true
+        )
+        assertTrue(text.contains("ACROSS"))
+        assertTrue(text.contains("DOWN"))
+        assertTrue(text.contains("STAR"))
+        assertTrue(text.contains("TOP"))
+
+        val html = CrosswordExporter.exportInteractiveHtml(
+            puzzle = puzzle,
+            hintStyle = CrosswordExporter.HintStyle.FIRST_LETTER
+        )
+        assertTrue(html.contains("<!DOCTYPE html>"))
+        assertTrue(html.contains("STAR"))
+        assertTrue(html.contains("TOP"))
+    }
+
+    // ==================== 2. Daily Bridge ====================
+
+    @Test
+    fun dailyBridge_deterministicGenerationAndResetAndSwap() {
+        val lex = testLexicon()
+        val s1 = DailyBridgeEngine.generateDaily("2026-12-13", "en", lex, listOf(testRef))
+        val s2 = DailyBridgeEngine.generateDaily("2026-12-13", "en", lex, listOf(testRef))
+        assertEquals(s1.northAnchorWord, s2.northAnchorWord)
+        assertEquals(s1.southAnchorWord, s2.southAnchorWord)
+        assertEquals(s1.rack.map { it.symbol }, s2.rack.map { it.symbol })
+        assertEquals(DailyBridgeEngine.BOARD_SIZE, s1.matchState.board.width)
+        assertEquals(DailyBridgeEngine.INITIAL_SWAPS, s1.swapsRemaining)
+        assertFalse(s1.isConnected)
+        assertTrue(s1.northAnchorCoords.isNotEmpty())
+        assertTrue(s1.southAnchorCoords.isNotEmpty())
+
+        val swapped = DailyBridgeEngine.swapTiles(s1, listOf(s1.rack.first().id))
+        assertEquals(s1.swapsRemaining - 1, swapped.swapsRemaining)
+
+        val reset = DailyBridgeEngine.resetSession(swapped)
+        assertEquals(DailyBridgeEngine.INITIAL_SWAPS, reset.swapsRemaining)
+        assertEquals(s1.rack.map { it.symbol }, reset.rack.map { it.symbol })
+    }
+
+    @Test
+    fun dailyBridge_bfsDetectsConnectionAcrossBoard() {
+        val north = setOf(Coord(5, 1))
+        val south = setOf(Coord(5, 9))
+        val baseTiles = mutableMapOf(
+            Coord(5, 1) to PlacedTile(Coord(5, 1), Tile(1, "A", 1), placedOnTurn = 0),
+            Coord(5, 9) to PlacedTile(Coord(5, 9), Tile(2, "B", 1), placedOnTurn = 0)
+        )
+        assertFalse(DailyBridgeEngine.isBridgeConnected(makeBoard(11, baseTiles), north, south))
+
+        for (y in 2..8) {
+            baseTiles[Coord(5, y)] = PlacedTile(Coord(5, y), Tile(10 + y, "C", 1), placedOnTurn = 1)
+        }
+        assertTrue(DailyBridgeEngine.isBridgeConnected(makeBoard(11, baseTiles), north, south))
+    }
+
+    // ==================== 3. Daily Board Clear ====================
+
+    @Test
+    fun dailyBoardClear_deterministicGenerationAndValidPeelAndUndo() {
+        val lex = testLexicon()
+        val s1 = DailyBoardClearEngine.generateDaily("2026-12-13", "en", lex)
+        val s2 = DailyBoardClearEngine.generateDaily("2026-12-13", "en", lex)
+        assertEquals(s1.initialBoard.placedTiles.keys, s2.initialBoard.placedTiles.keys)
+        assertTrue(s1.remainingTiles >= 4)
+
+        val controlledTiles = mapOf(
+            Coord(4, 5) to PlacedTile(Coord(4, 5), Tile(1, "C", 3), placedOnTurn = 0),
+            Coord(5, 5) to PlacedTile(Coord(5, 5), Tile(2, "A", 1), placedOnTurn = 0),
+            Coord(6, 5) to PlacedTile(Coord(6, 5), Tile(3, "T", 1), placedOnTurn = 0),
+            Coord(5, 6) to PlacedTile(Coord(5, 6), Tile(4, "T", 1), placedOnTurn = 0)
+        )
+        val controlledBoard = makeBoard(11, controlledTiles)
+        val controlled = s1.copy(
+            initialBoard = controlledBoard,
+            board = controlledBoard,
+            initialTileCount = controlledTiles.size,
+            score = 0,
+            moveHistory = emptyList(),
+            isSubmitted = false
+        )
+
+        val okEval = DailyBoardClearEngine.evaluateRemoval(controlled, setOf(Coord(5, 6)), lex)
+        assertTrue(okEval is DailyBoardClearEngine.PeelPreview.Valid)
+
+        val afterPeel = DailyBoardClearEngine.applyRemoval(controlled, setOf(Coord(5, 6)), lex)
+        assertEquals(3, afterPeel.remainingTiles)
+        assertEquals(1, afterPeel.movesUsed)
+
+        val undone = DailyBoardClearEngine.undoLastRemoval(afterPeel)
+        assertEquals(4, undone.remainingTiles)
+        assertEquals(0, undone.movesUsed)
+
+        // Removing (6,5) 'T' from CATS leaves "CA" which is NOT in testLexicon
+        val badTiles = mapOf(
+            Coord(4, 5) to PlacedTile(Coord(4, 5), Tile(1, "C", 3), placedOnTurn = 0),
+            Coord(5, 5) to PlacedTile(Coord(5, 5), Tile(2, "A", 1), placedOnTurn = 0),
+            Coord(6, 5) to PlacedTile(Coord(6, 5), Tile(3, "T", 1), placedOnTurn = 0),
+            Coord(7, 5) to PlacedTile(Coord(7, 5), Tile(4, "S", 1), placedOnTurn = 0)
+        )
+        val badBoard = makeBoard(11, badTiles)
+        val badSession = controlled.copy(initialBoard = badBoard, board = badBoard, initialTileCount = 4)
+        val badEval = DailyBoardClearEngine.evaluateRemoval(badSession, setOf(Coord(6, 5)), lex)
+        assertTrue(badEval is DailyBoardClearEngine.PeelPreview.Invalid)
+    }
+
+    // ==================== 4. Clear-the-Bag Solitaire ====================
+
+    @Test
+    fun clearBagSolitaire_startsWith50TilesAndEnforcesSwapLimitAndRetry() {
+        val session = ClearBagSolitaireEngine.startNew("en", listOf(testRef), seed = 42L)
+        assertEquals(50, session.tilesRemaining)
+        assertEquals(7, session.rack.size)
+        assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, session.swapsRemaining)
+        assertFalse(session.isFinished)
+
+        val swapped = ClearBagSolitaireEngine.swapTiles(session, listOf(session.rack.first().id))
+        assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS - 1, swapped.swapsRemaining)
+        assertEquals(50, swapped.tilesRemaining)
+
+        val retried = ClearBagSolitaireEngine.retrySameBag(swapped)
+        assertEquals(session.seed, retried.seed)
+        assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, retried.swapsRemaining)
+        assertEquals(session.rack.map { it.symbol }, retried.rack.map { it.symbol })
+
+        val ended = ClearBagSolitaireEngine.finishEarly(retried)
+        assertTrue(ended.isFinished)
+    }
+
+    // ==================== 5. Speed Blitz ====================
+
+    @Test
+    fun speedBlitz_timerTickPauseDumpAndFinish() {
+        val s0 = SpeedBlitzEngine.startNew("en", listOf(testRef), seed = 99L)
+        assertEquals(SpeedBlitzEngine.INITIAL_CLOCK_MS, s0.remainingMillis)
+        assertFalse(s0.isFinished)
+
+        val ticked = SpeedBlitzEngine.tick(s0, 5_000L)
+        assertEquals(SpeedBlitzEngine.INITIAL_CLOCK_MS - 5_000L, ticked.remainingMillis)
+
+        val paused = SpeedBlitzEngine.togglePause(ticked)
+        assertTrue(paused.isPaused)
+        val tickedWhilePaused = SpeedBlitzEngine.tick(paused, 10_000L)
+        assertEquals(ticked.remainingMillis, tickedWhilePaused.remainingMillis)
+
+        val unpaused = SpeedBlitzEngine.togglePause(tickedWhilePaused)
+        val dumped = SpeedBlitzEngine.dumpRack(unpaused)
+        assertEquals(unpaused.remainingMillis - SpeedBlitzEngine.DUMP_RACK_PENALTY_MS, dumped.remainingMillis)
+
+        val expired = SpeedBlitzEngine.tick(dumped, 500_000L)
+        assertEquals(0L, expired.remainingMillis)
+        assertTrue(expired.isFinished)
+    }
+
+    // ==================== 6. Five Isolated Strategic Multiplayer & Bot Modes ====================
+
+    @Test
+    fun allFiveSpecialModes_areIsolatedAndInitializeCleanly() {
+        for (kind in SpecialModeKind.entries) {
+            val session = SpecialModesEngine.createSession(
+                modeKind = kind,
+                seats = twoHumanSeats(),
+                languageCode = "en",
+                lexiconRefs = listOf(testRef),
+                seed = 1234L
+            )
+            assertEquals(kind, session.modeKind)
+            assertEquals(SpecialModesEngine.BOARD_SIZE, session.matchState.board.width)
+            assertFalse("Isolated mode $kind must not inherit shifty board", session.matchState.ruleset.isShiftyMode)
+            assertFalse(
+                "Isolated mode $kind must not inherit mystery bonuses",
+                session.matchState.ruleset.mysteryBonusSquares
+            )
+            assertEquals(7, session.matchState.racks[session.activeSeatIndex]?.size)
+        }
+    }
+
+    @Test
+    fun territoryMode_claimsSquaresAndStealsAdjacentRivalTiles() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.TERRITORY,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 7L
+        )
+        val aliceRack = listOf(Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1))
+        val bobRack = listOf(Tile(2001, "A", 1), Tile(2002, "T", 1))
+        session = session.copy(
+            matchState = session.matchState.copy(racks = mapOf(0 to aliceRack, 1 to bobRack))
+        )
+
+        val afterAlice = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertEquals(3, afterAlice.claimedCountFor(0))
+        assertEquals(3, afterAlice.largestClusterFor(0))
+
+        val afterBob = SpecialModesEngine.applyPlay(
+            afterAlice,
+            listOf(
+                TilePlacementInput(Coord(7, 8), 2001),
+                TilePlacementInput(Coord(7, 9), 2002)
+            ),
+            lex
+        )
+        assertEquals(1, afterBob.territoryOwnerByCoord[Coord(7, 7)])
+        assertEquals(1, afterBob.territoryOwnerByCoord[Coord(7, 8)])
+        assertEquals(1, afterBob.territoryOwnerByCoord[Coord(7, 9)])
+        assertEquals(3, afterBob.claimedCountFor(1))
+        assertEquals(2, afterBob.claimedCountFor(0))
+    }
+
+    @Test
+    fun draftMode_opens6TileMarketAndDraftsAfterPlay() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.DRAFT,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 11L
+        )
+        assertEquals(SpecialModesEngine.DRAFT_MARKET_SIZE, session.marketTiles.size)
+        val aliceRack = listOf(
+            Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1),
+            Tile(1004, "S", 1), Tile(1005, "R", 1), Tile(1006, "E", 1), Tile(1007, "N", 1)
+        )
+        session = session.copy(matchState = session.matchState.copy(racks = session.matchState.racks + (0 to aliceRack)))
+
+        val afterPlay = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertTrue(afterPlay.awaitingDraftPick)
+        assertEquals(3, afterPlay.pendingDraftCount)
+        assertEquals(0, afterPlay.pendingDraftSeatIndex)
+
+        val pickedOne = SpecialModesEngine.pickDraftTile(afterPlay, afterPlay.marketTiles.first().id)
+        assertEquals(2, pickedOne.pendingDraftCount)
+
+        val completed = SpecialModesEngine.autoPickRemainingDraft(pickedOne)
+        assertFalse(completed.awaitingDraftPick)
+        assertEquals(1, completed.activeSeatIndex)
+        assertEquals(7, completed.matchState.racks[0]?.size)
+    }
+
+    @Test
+    fun bombSquaresMode_defusesForBonusAndDetonatesOnZero() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.BOMB_SQUARES,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 21L
+        )
+        assertTrue(session.bombsByCoord.isNotEmpty())
+
+        val aliceRack = listOf(
+            Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1),
+            Tile(1004, "S", 1), Tile(1005, "R", 1), Tile(1006, "E", 1), Tile(1007, "N", 1)
+        )
+        session = session.copy(
+            bombsByCoord = mapOf(Coord(8, 7) to 2, Coord(2, 2) to 1),
+            matchState = session.matchState.copy(racks = session.matchState.racks + (0 to aliceRack))
+        )
+
+        val afterPlay = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertFalse("Bomb at (8,7) should be defused", Coord(8, 7) in afterPlay.bombsByCoord)
+        assertEquals(1, afterPlay.bombsDefusedBySeat[0])
+        assertTrue("Bomb at (2,2) with fuse 1 should detonate", Coord(2, 2) in afterPlay.lastBlastCoords)
+    }
+
+    @Test
+    fun coopCrossword_giftsTilesAndTracksTeamVictory() {
+        val lex = testLexicon()
+        val session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.COOP_CROSSWORD,
+            seats = humanVsBotSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            coopTargetScore = 150,
+            seed = 31L
+        )
+        assertEquals(SpecialModesEngine.COOP_INITIAL_GIFTS, session.giftsRemainingBySeat[0])
+
+        val tileToGift = session.matchState.racks[0]!!.first()
+        val afterGift = SpecialModesEngine.giftTileToPartner(session, tileToGift.id)
+        assertEquals(SpecialModesEngine.COOP_INITIAL_GIFTS - 1, afterGift.giftsRemainingBySeat[0])
+        assertTrue(afterGift.matchState.racks[1].orEmpty().any { it.id == tileToGift.id })
+
+        val aliceRack = listOf(Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1))
+        val ready = afterGift.copy(
+            matchState = afterGift.matchState.copy(
+                racks = afterGift.matchState.racks + (0 to aliceRack),
+                scores = mapOf(0 to 145, 1 to 0)
+            )
+        )
+        val afterWin = SpecialModesEngine.applyPlay(
+            ready,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertTrue(afterWin.coopVictory)
+        assertTrue(afterWin.isFinished)
+    }
+
+    @Test
+    fun kingOfTheHill_awardsCrownBonusAndRelocatesEvery3Turns() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.KING_OF_THE_HILL,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 41L
+        )
+        val initialCenter = session.crownCenter
+        assertEquals(Coord(7, 7), initialCenter)
+        assertEquals(9, session.crownZoneCoords().size)
+        assertEquals(SpecialModesEngine.CROWN_MOVE_INTERVAL, session.turnsUntilCrownMoves)
+
+        val aliceRack = listOf(
+            Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1),
+            Tile(1004, "S", 1), Tile(1005, "R", 1), Tile(1006, "E", 1), Tile(1007, "N", 1)
+        )
+        session = session.copy(matchState = session.matchState.copy(racks = session.matchState.racks + (0 to aliceRack)))
+        val t1 = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(6, 7), 1001),
+                TilePlacementInput(Coord(7, 7), 1002),
+                TilePlacementInput(Coord(8, 7), 1003)
+            ),
+            lex
+        )
+        assertTrue((t1.matchState.scores[0] ?: 0) >= 30)
+        assertEquals(2, t1.turnsUntilCrownMoves)
+
+        val t2 = SpecialModesEngine.applyPass(t1)
+        val t3 = SpecialModesEngine.applyPass(t2)
+        assertEquals(SpecialModesEngine.CROWN_MOVE_INTERVAL, t3.turnsUntilCrownMoves)
+        assertNotEquals("Crown Zone should relocate after 3 turns", initialCenter, t3.crownCenter)
+    }
+}

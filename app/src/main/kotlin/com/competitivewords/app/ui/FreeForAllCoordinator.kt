@@ -45,7 +45,7 @@ internal class FreeForAllCoordinator(
         val loaded = lexiconRepo.buildCompositeLexicon(
             lexiconIds = ruleset.lexiconRefs.map { it.id },
             splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
-            overrides = ruleset.wordOverrides
+            overrides = WordOverrideList(id = "default", name = "Default")
         )
         cachedLexicon = loaded
         cachedLangKey = key

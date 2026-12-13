@@ -636,14 +636,27 @@ class AiInformationParityTest {
             Tile(904, "E", 1), Tile(905, "R", 1), Tile(906, "S", 1), Tile(907, "N", 1)
         )
 
-        // 1. Duplicate Mode: default previewHumanPlay masks mystery bonuses, resolveRound awards real bonus!
-        val dupBase = DuplicateMatchEngine.startSession(
-            sessionId = "dup-myst",
+        // 1a. Standalone Duplicate Mode is an isolated balanced mode and must not inherit mysteryBonusSquares
+        val dupStandalone = DuplicateMatchEngine.startSession(
+            sessionId = "dup-isolated",
             ruleset = mysteryRules,
             aiTier = 1,
             rng = Random(10)
-        ).copy(sharedRack = catRack)
-        val dupCenter = Coord(dupBase.board.width / 2, dupBase.board.height / 2)
+        )
+        assertFalse("Standalone Duplicate Mode must not inherit mysteryBonusSquares", dupStandalone.ruleset.mysteryBonusSquares)
+
+        // 1b. Game Review "Play from here" (startSessionFromBoard) preserves a reviewed Mystery Standard match's rules
+        // and masks mystery bonuses in live preview while awarding the true 3W on commit
+        val stdMysteryBoard = MatchEngine.createBoard(mysteryRules)
+        val dupCenter = Coord(stdMysteryBoard.width / 2, stdMysteryBoard.height / 2)
+        val dupBase = DuplicateMatchEngine.startSessionFromBoard(
+            sessionId = "dup-myst-branch",
+            ruleset = mysteryRules,
+            initialBoard = stdMysteryBoard,
+            aiTier = 1,
+            rng = Random(10)
+        )!!.copy(sharedRack = catRack)
+        assertTrue("Duplicate Play-from-Here must preserve reviewed match mysteryBonusSquares", dupBase.ruleset.mysteryBonusSquares)
         val dupNoneBoard = dupBase.board.copy(bonusSquares = emptyMap())
         val dupTripleBoard = dupBase.board.copy(bonusSquares = mapOf(dupCenter to BonusSquareType.TRIPLE_WORD))
         val dupPlacements = listOf(
@@ -665,7 +678,7 @@ class AiInformationParityTest {
         )
         assertEquals("Duplicate committed round must award true 3W bonus (5 * 3 = 15)", 15, dupOutcome.humanScore)
 
-        // 2. Free-for-All: maskMysteryBonuses = true hides 3W; applyPlayForSeat awards real 3W!
+        // 2. Free-for-All is a distinct balanced mode and must not inherit mysteryBonusSquares
         val ffaBase = FreeForAllEngine.startSession(
             sessionId = "ffa-myst",
             baseRuleset = mysteryRules,
@@ -674,6 +687,7 @@ class AiInformationParityTest {
             aiTier = 1,
             rng = Random(12)
         )
+        assertFalse("Free-for-All must not inherit mysteryBonusSquares", ffaBase.ruleset.mysteryBonusSquares)
         val ffaCenter = Coord(ffaBase.board.width / 2, ffaBase.board.height / 2)
         val ffaTripleSession = ffaBase.copy(
             board = ffaBase.board.copy(bonusSquares = mapOf(ffaCenter to BonusSquareType.TRIPLE_WORD)),
@@ -684,14 +698,13 @@ class AiInformationParityTest {
             TilePlacementInput(Coord(ffaCenter.x + 1, ffaCenter.y), 902),
             TilePlacementInput(Coord(ffaCenter.x + 2, ffaCenter.y), 903)
         )
-        val ffaMasked = FreeForAllEngine.previewPlayForSeat(
+        val ffaPreview = FreeForAllEngine.previewPlayForSeat(
             ffaTripleSession, 0, ffaPlacements, lex, maskMysteryBonuses = true
         ) as MatchEngine.MovePreviewResult.Valid
-        assertEquals("FFA masked preview must not leak hidden 3W", 5, ffaMasked.totalScore)
         val ffaCommitted = FreeForAllEngine.applyPlayForSeat(ffaTripleSession, 0, ffaPlacements, lex, rng = Random(13))
-        assertEquals("FFA committed play must award true 3W bonus", 15, ffaCommitted?.session?.scores?.get(0))
+        assertEquals("FFA preview and committed play must match transparently", ffaPreview.totalScore, ffaCommitted?.session?.scores?.get(0))
 
-        // 3. Growing Board: maskMysteryBonuses = true hides 3W; applyPlay awards real 3W!
+        // 3. Growing Board is a distinct balanced mode and does not inherit mysteryBonusSquares
         val gbBase = GrowingBoardEngine.startSession(
             sessionId = "gb-myst",
             mode = GrowingBoardEngine.GrowingBoardMode.SOLO,
@@ -700,6 +713,7 @@ class AiInformationParityTest {
             lexicon = lex,
             rng = Random(14)
         )
+        assertFalse("Growing Board must not inherit mysteryBonusSquares", gbBase.ruleset.mysteryBonusSquares)
         val gbSlot = gbBase.sharedSlot()
         val gbCenter = Coord(gbSlot.board.width / 2, gbSlot.board.height / 2)
         val gbTripleSession = gbBase.copy(
@@ -711,20 +725,13 @@ class AiInformationParityTest {
             TilePlacementInput(Coord(gbCenter.x + 1, gbCenter.y), 902),
             TilePlacementInput(Coord(gbCenter.x + 2, gbCenter.y), 903)
         )
-        val gbMasked = GrowingBoardEngine.previewPlay(
+        val gbPreview = GrowingBoardEngine.previewPlay(
             gbTripleSession, 0, gbPlacements, lex, maskMysteryBonuses = true
         ) as MatchEngine.MovePreviewResult.Valid
-        val gbUnmasked = GrowingBoardEngine.previewPlay(
-            gbTripleSession, 0, gbPlacements, lex, maskMysteryBonuses = false
-        ) as MatchEngine.MovePreviewResult.Valid
-        assertTrue(
-            "Growing Board masked preview (${gbMasked.totalScore}) must be strictly lower than unmasked 3W preview (${gbUnmasked.totalScore})",
-            gbMasked.totalScore + 10 == gbUnmasked.totalScore
-        )
         val gbCommitted = GrowingBoardEngine.applyPlay(gbTripleSession, 0, gbPlacements, lex, rng = Random(15))
-        assertEquals("Growing Board committed play must award true 3W bonus", gbUnmasked.totalScore, gbCommitted?.first?.scores?.get(0))
+        assertEquals("Growing Board preview and committed play must match transparently", gbPreview.totalScore, gbCommitted?.first?.scores?.get(0))
 
-        // 4. Item Mode: maskMysteryBonuses = true hides 3W; applyPlay awards real 3W!
+        // 4. Item Mode is a distinct balanced mode and must not inherit mysteryBonusSquares
         val itemBase = ItemModeEngine.startSession(
             sessionId = "item-myst",
             baseRuleset = mysteryRules,
@@ -734,6 +741,7 @@ class AiInformationParityTest {
             boardSize = 9,
             rng = Random(16)
         )
+        assertFalse("Item Mode must not inherit mysteryBonusSquares", itemBase.ruleset.mysteryBonusSquares)
         val itemCenter = Coord(itemBase.board.width / 2, itemBase.board.height / 2)
         val itemTripleSession = itemBase.copy(
             board = itemBase.board.copy(bonusSquares = mapOf(itemCenter to BonusSquareType.TRIPLE_WORD)),
@@ -745,12 +753,11 @@ class AiInformationParityTest {
             TilePlacementInput(Coord(itemCenter.x + 1, itemCenter.y), 902),
             TilePlacementInput(Coord(itemCenter.x + 2, itemCenter.y), 903)
         )
-        val itemMasked = ItemModeEngine.previewPlay(
+        val itemPreview = ItemModeEngine.previewPlay(
             itemTripleSession, 0, itemPlacements, lex, maskMysteryBonuses = true
         ) as MatchEngine.MovePreviewResult.Valid
-        assertEquals("Item Mode masked preview must not leak hidden 3W", 5, itemMasked.totalScore)
         val itemCommitted = ItemModeEngine.applyPlay(itemTripleSession, 0, itemPlacements, lex, rng = Random(17))
-        assertEquals("Item Mode committed play must award true 3W bonus", 15, itemCommitted?.scores?.get(0))
+        assertEquals("Item Mode preview and committed play must match transparently", itemPreview.totalScore, itemCommitted?.scores?.get(0))
     }
 
     // -------------------------------------------------------------------------

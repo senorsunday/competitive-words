@@ -35,12 +35,12 @@ object ShareCardRenderer {
     private const val CARD_WIDTH = 1080
     private const val CARD_HEIGHT = 1350
 
-    fun shareMatchHistoryCard(
+    fun renderMatchHistoryBitmap(
         context: Context,
         entry: MatchHistoryEntry,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
-    ) {
+    ): Bitmap {
         val ranked = entry.playerNamesBySeat.entries
             .sortedByDescending { entry.finalScores[it.key] ?: 0 }
             .map { (seat, name) -> name to (entry.finalScores[seat] ?: 0) }
@@ -51,7 +51,7 @@ object ShareCardRenderer {
         } else {
             entry.endReason
         }
-        val bitmap = renderCardBitmap(
+        return renderCardBitmap(
             appTitle = context.getString(R.string.app_name),
             headerTitle = entry.rulesetName,
             headerSubtitle = subtitle,
@@ -62,7 +62,31 @@ object ShareCardRenderer {
             boardTheme = boardTheme,
             tileTheme = tileTheme
         )
+    }
+
+    fun shareMatchHistoryCard(
+        context: Context,
+        entry: MatchHistoryEntry,
+        boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
+        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
+    ) {
+        val bitmap = renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme)
         shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
+    }
+
+    fun saveMatchHistoryCardToPhone(
+        context: Context,
+        entry: MatchHistoryEntry,
+        boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
+        tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
+    ): DeviceSaveHelper.SaveResult {
+        val bitmap = renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme)
+        return try {
+            val safeId = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifEmpty { "match" }
+            DeviceSaveHelper.savePngToGallery(context, bitmap, "match_card_$safeId.png")
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     fun shareMatchStateCard(

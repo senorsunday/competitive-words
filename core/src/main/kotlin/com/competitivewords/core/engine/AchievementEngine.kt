@@ -8,10 +8,20 @@ import com.competitivewords.core.model.TurnAction
 import java.util.Locale
 
 enum class AchievementCategory {
+    FIRST_STEPS,
+    GAME_MODES,
+    CHALLENGES,
     MILESTONES,
     WORDCRAFT,
     MASTERY,
     EXPLORER
+}
+
+enum class AchievementDifficulty {
+    EASY,
+    MEDIUM,
+    HARD,
+    EXPERT
 }
 
 enum class BadgeTier {
@@ -22,6 +32,36 @@ enum class BadgeTier {
 }
 
 enum class AchievementId {
+    // First Steps (trying features & modes for the first time)
+    FIRST_SPECIAL_MODE,
+    FIRST_DAILY_CHALLENGE,
+    FIRST_WORD_LOOKUP,
+    FIRST_PUZZLE_EXPORT,
+    FIRST_CUSTOM_RULESET,
+    FIRST_THEME_CUSTOMIZED,
+    FIRST_SHIFTY_PLAY,
+    FIRST_GROWING_PLAY,
+    FIRST_FFA_PLAY,
+    // Game Modes (Strategic & Item modes)
+    TERRITORY_VICTOR,
+    TERRITORY_CLUSTER_12,
+    DRAFT_VICTOR,
+    BOMB_DEFUSER_3,
+    BOMB_VICTOR,
+    COOP_TEAM_VICTORY,
+    COOP_GENEROUS_GIFTER,
+    KOTH_VICTOR,
+    STRATEGIC_ALL_ROUNDER,
+    // Challenges (Daily & Solo challenges)
+    GRIDLOCK_SOLVER,
+    GRIDLOCK_THREE_STARS,
+    BRIDGE_CONNECTOR,
+    BOARD_CLEAR_PERFECT,
+    CLEAR_BAG_VICTORY,
+    SPEED_BLITZ_150,
+    SPEED_BLITZ_250,
+    DAILY_PUZZLE_THREE_STARS,
+    // Milestones, Wordcraft, Mastery & Explorer
     FIRST_VICTORY,
     RISING_CHAMPION,
     VETERAN_PLAYER,
@@ -70,6 +110,7 @@ data class AchievementDefinition(
     val id: AchievementId,
     val category: AchievementCategory,
     val tier: BadgeTier,
+    val difficulty: AchievementDifficulty,
     val targetValue: Int
 ) {
     init {
@@ -105,7 +146,31 @@ data class AchievementStatsSnapshot(
     val cornerTilesPlayed: Int = 0,
     val itemDropsClaimed: Int = 0,
     val stackedTilesPlayed: Int = 0,
-    val playedTargetWords: Set<String> = emptySet()
+    val playedTargetWords: Set<String> = emptySet(),
+    // New mode, challenge, and first-time feature counters
+    val specialModesPlayed: Set<String> = emptySet(),
+    val territoryWins: Int = 0,
+    val bestTerritoryCluster: Int = 0,
+    val draftWins: Int = 0,
+    val bombsDefusedTotal: Int = 0,
+    val bombWins: Int = 0,
+    val coopVictories: Int = 0,
+    val coopTilesGifted: Int = 0,
+    val kothWins: Int = 0,
+    val shiftyMatchesPlayed: Int = 0,
+    val growingMatchesPlayed: Int = 0,
+    val ffaMatchesPlayed: Int = 0,
+    val wordLookupsUsed: Int = 0,
+    val puzzlesExported: Int = 0,
+    val themeCustomizedCount: Int = 0,
+    val dailyAnyCompleted: Int = 0,
+    val gridlockCompleted: Int = 0,
+    val gridlockThreeStars: Int = 0,
+    val bridgeConnectedCount: Int = 0,
+    val boardClearPerfectCount: Int = 0,
+    val clearBagClearedCount: Int = 0,
+    val bestSpeedBlitzScore: Int = 0,
+    val dailyPuzzleThreeStars: Int = 0
 )
 
 data class AchievementProgress(
@@ -116,6 +181,7 @@ data class AchievementProgress(
     val id: AchievementId get() = definition.id
     val category: AchievementCategory get() = definition.category
     val tier: BadgeTier get() = definition.tier
+    val difficulty: AchievementDifficulty get() = definition.difficulty
     val targetValue: Int get() = definition.targetValue
     val isUnlocked: Boolean get() = unlockedAtEpochMs != null
     val clampedCurrent: Int get() = if (isUnlocked) targetValue else currentValue.coerceIn(0, targetValue)
@@ -127,7 +193,7 @@ data class AchievementProgress(
 
 /**
  * Pure-Kotlin achievements & badges evaluator supporting deterministic partial progress bars,
- * permanent unlock timestamps, cross-mode skill feats, and idempotent match stat extraction.
+ * permanent unlock timestamps, cross-mode skill feats, difficulty tiers, and idempotent match stat extraction.
  */
 object AchievementEngine {
 
@@ -178,54 +244,120 @@ object AchievementEngine {
     )
 
     val DEFINITIONS: List<AchievementDefinition> = listOf(
+        // First Steps (Trying modes & features for the first time)
+        AchievementDefinition(AchievementId.FIRST_SPECIAL_MODE, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_DAILY_CHALLENGE, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_SHIFTY_PLAY, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_GROWING_PLAY, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_FFA_PLAY, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_WORD_LOOKUP, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_PUZZLE_EXPORT, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_CUSTOM_RULESET, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_THEME_CUSTOMIZED, AchievementCategory.FIRST_STEPS, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        // Game Modes (Strategic & Item modes)
+        AchievementDefinition(AchievementId.ITEM_DROP_HUNTER, AchievementCategory.GAME_MODES, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 2),
+        AchievementDefinition(AchievementId.TILE_STACK_PLAY, AchievementCategory.GAME_MODES, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.COOP_GENEROUS_GIFTER, AchievementCategory.GAME_MODES, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 3),
+        AchievementDefinition(AchievementId.TERRITORY_VICTOR, AchievementCategory.GAME_MODES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.DRAFT_VICTOR, AchievementCategory.GAME_MODES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.BOMB_DEFUSER_3, AchievementCategory.GAME_MODES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 3),
+        AchievementDefinition(AchievementId.COOP_TEAM_VICTORY, AchievementCategory.GAME_MODES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.KOTH_VICTOR, AchievementCategory.GAME_MODES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.TERRITORY_CLUSTER_12, AchievementCategory.GAME_MODES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 12),
+        AchievementDefinition(AchievementId.BOMB_VICTOR, AchievementCategory.GAME_MODES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 1),
+        AchievementDefinition(AchievementId.STRATEGIC_ALL_ROUNDER, AchievementCategory.GAME_MODES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 5),
+        // Challenges (Daily & Solo challenges)
+        AchievementDefinition(AchievementId.GRIDLOCK_SOLVER, AchievementCategory.CHALLENGES, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.BRIDGE_CONNECTOR, AchievementCategory.CHALLENGES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.CLEAR_BAG_VICTORY, AchievementCategory.CHALLENGES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.DAILY_PUZZLE_THREE_STARS, AchievementCategory.CHALLENGES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.SOLITAIRE_250, AchievementCategory.CHALLENGES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 250),
+        AchievementDefinition(AchievementId.GRIDLOCK_THREE_STARS, AchievementCategory.CHALLENGES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 1),
+        AchievementDefinition(AchievementId.BOARD_CLEAR_PERFECT, AchievementCategory.CHALLENGES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 1),
+        AchievementDefinition(AchievementId.DAILY_CHALLENGES_7, AchievementCategory.CHALLENGES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 7),
+        AchievementDefinition(AchievementId.SPEED_BLITZ_150, AchievementCategory.CHALLENGES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 150),
+        AchievementDefinition(AchievementId.SPEED_BLITZ_250, AchievementCategory.CHALLENGES, BadgeTier.PLATINUM, AchievementDifficulty.EXPERT, targetValue = 250),
         // Milestones
-        AchievementDefinition(AchievementId.FIRST_VICTORY, AchievementCategory.MILESTONES, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.RISING_CHAMPION, AchievementCategory.MILESTONES, BadgeTier.SILVER, targetValue = 10),
-        AchievementDefinition(AchievementId.VETERAN_PLAYER, AchievementCategory.MILESTONES, BadgeTier.GOLD, targetValue = 25),
-        AchievementDefinition(AchievementId.POINT_HARVESTER, AchievementCategory.MILESTONES, BadgeTier.SILVER, targetValue = 2500),
-        AchievementDefinition(AchievementId.SCORE_TITAN, AchievementCategory.MILESTONES, BadgeTier.PLATINUM, targetValue = 10000),
+        AchievementDefinition(AchievementId.FIRST_VICTORY, AchievementCategory.MILESTONES, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.RISING_CHAMPION, AchievementCategory.MILESTONES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 10),
+        AchievementDefinition(AchievementId.POINT_HARVESTER, AchievementCategory.MILESTONES, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 2500),
+        AchievementDefinition(AchievementId.VETERAN_PLAYER, AchievementCategory.MILESTONES, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 25),
+        AchievementDefinition(AchievementId.SCORE_TITAN, AchievementCategory.MILESTONES, BadgeTier.PLATINUM, AchievementDifficulty.EXPERT, targetValue = 10000),
         // Wordcraft
-        AchievementDefinition(AchievementId.WORD_COLLECTOR, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 50),
-        AchievementDefinition(AchievementId.LEXICON_LEGEND, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 500),
-        AchievementDefinition(AchievementId.SOLID_WORD_18, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 18),
-        AchievementDefinition(AchievementId.HOT_WORD_30, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 30),
-        AchievementDefinition(AchievementId.BIG_WORD_40, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 40),
-        AchievementDefinition(AchievementId.MONSTER_WORD_80, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 80),
-        AchievementDefinition(AchievementId.FIVE_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 5),
-        AchievementDefinition(AchievementId.SIX_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 6),
-        AchievementDefinition(AchievementId.OCTO_WORDSMITH, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 8),
-        AchievementDefinition(AchievementId.DOUBLE_LETTER_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.DOUBLE_CROSS_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 2),
-        AchievementDefinition(AchievementId.RARE_TILE_STRIKE, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.PALINDROME_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.GRID_2X2_BUILDER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.TARGET_CELESTIAL, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.TARGET_TREASURE, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.TARGET_ZAP, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.TARGET_ECHO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.FIRST_BINGO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.BINGO_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.PLATINUM, targetValue = 5),
-        AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, targetValue = 1),
-        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, targetValue = 1),
+        AchievementDefinition(AchievementId.WORD_COLLECTOR, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 50),
+        AchievementDefinition(AchievementId.SOLID_WORD_18, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 18),
+        AchievementDefinition(AchievementId.FIVE_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 5),
+        AchievementDefinition(AchievementId.DOUBLE_LETTER_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.DOUBLE_CROSS_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 2),
+        AchievementDefinition(AchievementId.RARE_TILE_STRIKE, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.HOT_WORD_30, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 30),
+        AchievementDefinition(AchievementId.BIG_WORD_40, AchievementCategory.WORDCRAFT, BadgeTier.BRONZE, AchievementDifficulty.MEDIUM, targetValue = 40),
+        AchievementDefinition(AchievementId.SIX_LETTER_WORD, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 6),
+        AchievementDefinition(AchievementId.PALINDROME_PLAY, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.GRID_2X2_BUILDER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_CELESTIAL, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_TREASURE, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_ZAP, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.TARGET_ECHO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.FIRST_BINGO, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.MIRROR_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.LEXICON_LEGEND, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 500),
+        AchievementDefinition(AchievementId.MONSTER_WORD_80, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 80),
+        AchievementDefinition(AchievementId.OCTO_WORDSMITH, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 8),
+        AchievementDefinition(AchievementId.PALINDROME_WIZARD, AchievementCategory.WORDCRAFT, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 1),
+        AchievementDefinition(AchievementId.BINGO_MASTER, AchievementCategory.WORDCRAFT, BadgeTier.PLATINUM, AchievementDifficulty.EXPERT, targetValue = 5),
         // Mastery
-        AchievementDefinition(AchievementId.BEAT_HARD_AI, AchievementCategory.MASTERY, BadgeTier.SILVER, targetValue = 7),
-        AchievementDefinition(AchievementId.GRANDMASTER_SLAYER, AchievementCategory.MASTERY, BadgeTier.PLATINUM, targetValue = 12),
-        AchievementDefinition(AchievementId.DAILY_CHALLENGES_7, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 7),
-        AchievementDefinition(AchievementId.SOLITAIRE_250, AchievementCategory.MASTERY, BadgeTier.SILVER, targetValue = 250),
-        AchievementDefinition(AchievementId.HINT_FREE_STREAK_5, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 5),
-        AchievementDefinition(AchievementId.GRID_3X3_MASTER, AchievementCategory.MASTERY, BadgeTier.GOLD, targetValue = 1),
+        AchievementDefinition(AchievementId.BEAT_HARD_AI, AchievementCategory.MASTERY, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 7),
+        AchievementDefinition(AchievementId.HINT_FREE_STREAK_5, AchievementCategory.MASTERY, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 5),
+        AchievementDefinition(AchievementId.GRID_3X3_MASTER, AchievementCategory.MASTERY, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 1),
+        AchievementDefinition(AchievementId.GRANDMASTER_SLAYER, AchievementCategory.MASTERY, BadgeTier.PLATINUM, AchievementDifficulty.EXPERT, targetValue = 12),
         // Explorer
-        AchievementDefinition(AchievementId.WRAP_NAVIGATOR, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
-        AchievementDefinition(AchievementId.ARCHITECT, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 3),
-        AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, targetValue = 3),
-        AchievementDefinition(AchievementId.FOUR_WAY_THINKER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.ITEM_DROP_HUNTER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 2),
-        AchievementDefinition(AchievementId.TILE_STACK_PLAY, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.EDGE_EXPLORER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, targetValue = 1),
-        AchievementDefinition(AchievementId.CORNER_CONQUEROR, AchievementCategory.EXPLORER, BadgeTier.SILVER, targetValue = 1)
+        AchievementDefinition(AchievementId.FOUR_WAY_THINKER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.EDGE_EXPLORER, AchievementCategory.EXPLORER, BadgeTier.BRONZE, AchievementDifficulty.EASY, targetValue = 1),
+        AchievementDefinition(AchievementId.WRAP_NAVIGATOR, AchievementCategory.EXPLORER, BadgeTier.BRONZE, AchievementDifficulty.MEDIUM, targetValue = 3),
+        AchievementDefinition(AchievementId.ARCHITECT, AchievementCategory.EXPLORER, BadgeTier.BRONZE, AchievementDifficulty.MEDIUM, targetValue = 3),
+        AchievementDefinition(AchievementId.CORNER_CONQUEROR, AchievementCategory.EXPLORER, BadgeTier.SILVER, AchievementDifficulty.MEDIUM, targetValue = 1),
+        AchievementDefinition(AchievementId.POLYGLOT, AchievementCategory.EXPLORER, BadgeTier.GOLD, AchievementDifficulty.HARD, targetValue = 3)
     )
 
     fun rawValueFor(id: AchievementId, stats: AchievementStatsSnapshot): Int = when (id) {
+        // First Steps
+        AchievementId.FIRST_SPECIAL_MODE -> stats.specialModesPlayed.size
+        AchievementId.FIRST_DAILY_CHALLENGE -> maxOf(
+            stats.dailyAnyCompleted,
+            stats.dailyChallengesCompleted,
+            stats.gridlockCompleted,
+            stats.bridgeConnectedCount,
+            stats.boardClearPerfectCount,
+            stats.dailyPuzzleThreeStars
+        )
+        AchievementId.FIRST_WORD_LOOKUP -> stats.wordLookupsUsed
+        AchievementId.FIRST_PUZZLE_EXPORT -> stats.puzzlesExported
+        AchievementId.FIRST_CUSTOM_RULESET -> stats.customRulesetsCreated
+        AchievementId.FIRST_THEME_CUSTOMIZED -> stats.themeCustomizedCount
+        AchievementId.FIRST_SHIFTY_PLAY -> stats.shiftyMatchesPlayed
+        AchievementId.FIRST_GROWING_PLAY -> stats.growingMatchesPlayed
+        AchievementId.FIRST_FFA_PLAY -> stats.ffaMatchesPlayed
+        // Game Modes
+        AchievementId.TERRITORY_VICTOR -> stats.territoryWins
+        AchievementId.TERRITORY_CLUSTER_12 -> stats.bestTerritoryCluster
+        AchievementId.DRAFT_VICTOR -> stats.draftWins
+        AchievementId.BOMB_DEFUSER_3 -> stats.bombsDefusedTotal
+        AchievementId.BOMB_VICTOR -> stats.bombWins
+        AchievementId.COOP_TEAM_VICTORY -> stats.coopVictories
+        AchievementId.COOP_GENEROUS_GIFTER -> stats.coopTilesGifted
+        AchievementId.KOTH_VICTOR -> stats.kothWins
+        AchievementId.STRATEGIC_ALL_ROUNDER -> stats.specialModesPlayed.size
+        // Challenges
+        AchievementId.GRIDLOCK_SOLVER -> stats.gridlockCompleted
+        AchievementId.GRIDLOCK_THREE_STARS -> stats.gridlockThreeStars
+        AchievementId.BRIDGE_CONNECTOR -> stats.bridgeConnectedCount
+        AchievementId.BOARD_CLEAR_PERFECT -> stats.boardClearPerfectCount
+        AchievementId.CLEAR_BAG_VICTORY -> stats.clearBagClearedCount
+        AchievementId.SPEED_BLITZ_150,
+        AchievementId.SPEED_BLITZ_250 -> stats.bestSpeedBlitzScore
+        AchievementId.DAILY_PUZZLE_THREE_STARS -> stats.dailyPuzzleThreeStars
+        // Existing
         AchievementId.FIRST_VICTORY,
         AchievementId.RISING_CHAMPION -> stats.matchesWon
         AchievementId.VETERAN_PLAYER -> stats.matchesPlayed

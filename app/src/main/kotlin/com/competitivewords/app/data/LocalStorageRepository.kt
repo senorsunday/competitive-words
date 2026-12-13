@@ -108,13 +108,30 @@ data class DailyChallengeProgress(
     val solitaireBestScore: Int = 0,
     val puzzleStarsByDate: Map<String, Int> = emptyMap(),
     val puzzleBestScoreByDate: Map<String, Int> = emptyMap(),
-    val blitzBestScore: Int = 0
+    val blitzBestScore: Int = 0,
+    val gridlockStarsByDate: Map<String, Int> = emptyMap(),
+    val gridlockBestScoreByDate: Map<String, Int> = emptyMap(),
+    val gridlockBestWordsByDate: Map<String, Int> = emptyMap(),
+    val bridgeStarsByDate: Map<String, Int> = emptyMap(),
+    val bridgeBestScoreByDate: Map<String, Int> = emptyMap(),
+    val boardClearStarsByDate: Map<String, Int> = emptyMap(),
+    val boardClearBestScoreByDate: Map<String, Int> = emptyMap(),
+    val clearBagBestTurns: Int = 0,
+    val clearBagBestScore: Int = 0
 ) {
     val totalCompleted: Int get() = completedDates.size
     fun isDateCompleted(isoDate: String): Boolean = isoDate in completedDates || lastCompletedDate == isoDate
     val totalPuzzlesSolved: Int get() = puzzleStarsByDate.count { it.value > 0 }
     fun puzzleStarsFor(isoDate: String): Int = puzzleStarsByDate[isoDate] ?: 0
     fun puzzleBestScoreFor(isoDate: String): Int = puzzleBestScoreByDate[isoDate] ?: 0
+    val totalGridlocksSolved: Int get() = gridlockBestScoreByDate.count { it.value > 0 }
+    fun gridlockStarsFor(isoDate: String): Int = gridlockStarsByDate[isoDate] ?: 0
+    fun gridlockBestScoreFor(isoDate: String): Int = gridlockBestScoreByDate[isoDate] ?: 0
+    fun gridlockBestWordsFor(isoDate: String): Int = gridlockBestWordsByDate[isoDate] ?: 0
+    fun bridgeStarsFor(isoDate: String): Int = bridgeStarsByDate[isoDate] ?: 0
+    fun bridgeBestScoreFor(isoDate: String): Int = bridgeBestScoreByDate[isoDate] ?: 0
+    fun boardClearStarsFor(isoDate: String): Int = boardClearStarsByDate[isoDate] ?: 0
+    fun boardClearBestScoreFor(isoDate: String): Int = boardClearBestScoreByDate[isoDate] ?: 0
 }
 
 data class GrowingBoardStatsSummary(
@@ -1661,6 +1678,34 @@ class LocalStorageRepository(
             o.optJSONObject("puzzleScores")?.let { psc ->
                 psc.keys().forEach { k -> puzzleScores[k] = psc.optInt(k, 0).coerceAtLeast(0) }
             }
+            val gridlockStars = LinkedHashMap<String, Int>()
+            o.optJSONObject("gridlockStars")?.let { gs ->
+                gs.keys().forEach { k -> gridlockStars[k] = gs.optInt(k, 0).coerceIn(0, 3) }
+            }
+            val gridlockScores = LinkedHashMap<String, Int>()
+            o.optJSONObject("gridlockScores")?.let { gsc ->
+                gsc.keys().forEach { k -> gridlockScores[k] = gsc.optInt(k, 0).coerceAtLeast(0) }
+            }
+            val gridlockWords = LinkedHashMap<String, Int>()
+            o.optJSONObject("gridlockWords")?.let { gw ->
+                gw.keys().forEach { k -> gridlockWords[k] = gw.optInt(k, 0).coerceAtLeast(0) }
+            }
+            val bridgeStars = LinkedHashMap<String, Int>()
+            o.optJSONObject("bridgeStars")?.let { bs ->
+                bs.keys().forEach { k -> bridgeStars[k] = bs.optInt(k, 0).coerceIn(0, 3) }
+            }
+            val bridgeScores = LinkedHashMap<String, Int>()
+            o.optJSONObject("bridgeScores")?.let { bsc ->
+                bsc.keys().forEach { k -> bridgeScores[k] = bsc.optInt(k, 0).coerceAtLeast(0) }
+            }
+            val boardClearStars = LinkedHashMap<String, Int>()
+            o.optJSONObject("boardClearStars")?.let { cs ->
+                cs.keys().forEach { k -> boardClearStars[k] = cs.optInt(k, 0).coerceIn(0, 3) }
+            }
+            val boardClearScores = LinkedHashMap<String, Int>()
+            o.optJSONObject("boardClearScores")?.let { csc ->
+                csc.keys().forEach { k -> boardClearScores[k] = csc.optInt(k, 0).coerceAtLeast(0) }
+            }
             DailyChallengeProgress(
                 lastCompletedDate = lastDate,
                 completedDates = dates,
@@ -1668,7 +1713,16 @@ class LocalStorageRepository(
                 solitaireBestScore = o.optInt("solitaireBestScore", 0),
                 puzzleStarsByDate = puzzleStars,
                 puzzleBestScoreByDate = puzzleScores,
-                blitzBestScore = o.optInt("blitzBestScore", 0)
+                blitzBestScore = o.optInt("blitzBestScore", 0),
+                gridlockStarsByDate = gridlockStars,
+                gridlockBestScoreByDate = gridlockScores,
+                gridlockBestWordsByDate = gridlockWords,
+                bridgeStarsByDate = bridgeStars,
+                bridgeBestScoreByDate = bridgeScores,
+                boardClearStarsByDate = boardClearStars,
+                boardClearBestScoreByDate = boardClearScores,
+                clearBagBestTurns = o.optInt("clearBagBestTurns", 0),
+                clearBagBestScore = o.optInt("clearBagBestScore", 0)
             )
         }.getOrDefault(DailyChallengeProgress())
     }
@@ -1696,6 +1750,20 @@ class LocalStorageRepository(
         return updated
     }
 
+    fun recordGridlockAttempt(isoDate: String, score: Int, wordCount: Int, stars: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val prevStars = cur.gridlockStarsByDate[isoDate] ?: 0
+        val prevScore = cur.gridlockBestScoreByDate[isoDate] ?: 0
+        val prevWords = cur.gridlockBestWordsByDate[isoDate] ?: 0
+        val updated = cur.copy(
+            gridlockStarsByDate = cur.gridlockStarsByDate + (isoDate to maxOf(prevStars, stars.coerceIn(0, 3))),
+            gridlockBestScoreByDate = cur.gridlockBestScoreByDate + (isoDate to maxOf(prevScore, score.coerceAtLeast(0))),
+            gridlockBestWordsByDate = cur.gridlockBestWordsByDate + (isoDate to maxOf(prevWords, wordCount.coerceAtLeast(0)))
+        )
+        saveDailyProgress(updated)
+        return updated
+    }
+
     fun recordSolitaireScore(score: Int): DailyChallengeProgress {
         val cur = loadDailyProgress()
         val updated = cur.copy(solitaireBestScore = maxOf(cur.solitaireBestScore, score))
@@ -1710,6 +1778,45 @@ class LocalStorageRepository(
         return updated
     }
 
+    fun recordBridgeAttempt(isoDate: String, score: Int, stars: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val prevStars = cur.bridgeStarsByDate[isoDate] ?: 0
+        val prevScore = cur.bridgeBestScoreByDate[isoDate] ?: 0
+        val updated = cur.copy(
+            bridgeStarsByDate = cur.bridgeStarsByDate + (isoDate to maxOf(prevStars, stars.coerceIn(0, 3))),
+            bridgeBestScoreByDate = cur.bridgeBestScoreByDate + (isoDate to maxOf(prevScore, score.coerceAtLeast(0)))
+        )
+        saveDailyProgress(updated)
+        return updated
+    }
+
+    fun recordBoardClearAttempt(isoDate: String, score: Int, stars: Int): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val prevStars = cur.boardClearStarsByDate[isoDate] ?: 0
+        val prevScore = cur.boardClearBestScoreByDate[isoDate] ?: 0
+        val updated = cur.copy(
+            boardClearStarsByDate = cur.boardClearStarsByDate + (isoDate to maxOf(prevStars, stars.coerceIn(0, 3))),
+            boardClearBestScoreByDate = cur.boardClearBestScoreByDate + (isoDate to maxOf(prevScore, score.coerceAtLeast(0)))
+        )
+        saveDailyProgress(updated)
+        return updated
+    }
+
+    fun recordClearBagAttempt(score: Int, turns: Int, cleared: Boolean): DailyChallengeProgress {
+        val cur = loadDailyProgress()
+        val bestTurns = if (cleared && turns > 0) {
+            if (cur.clearBagBestTurns <= 0) turns else minOf(cur.clearBagBestTurns, turns)
+        } else {
+            cur.clearBagBestTurns
+        }
+        val updated = cur.copy(
+            clearBagBestTurns = bestTurns,
+            clearBagBestScore = maxOf(cur.clearBagBestScore, score.coerceAtLeast(0))
+        )
+        saveDailyProgress(updated)
+        return updated
+    }
+
     private fun saveDailyProgress(progress: DailyChallengeProgress) {
         val o = JSONObject().apply {
             progress.lastCompletedDate?.let { put("lastCompletedDate", it) }
@@ -1717,6 +1824,8 @@ class LocalStorageRepository(
             put("bestDailyScore", progress.bestDailyScore)
             put("solitaireBestScore", progress.solitaireBestScore)
             put("blitzBestScore", progress.blitzBestScore)
+            put("clearBagBestTurns", progress.clearBagBestTurns)
+            put("clearBagBestScore", progress.clearBagBestScore)
             if (progress.puzzleStarsByDate.isNotEmpty()) {
                 put("puzzleStars", JSONObject().apply {
                     progress.puzzleStarsByDate.forEach { (d, s) -> put(d, s) }
@@ -1725,6 +1834,41 @@ class LocalStorageRepository(
             if (progress.puzzleBestScoreByDate.isNotEmpty()) {
                 put("puzzleScores", JSONObject().apply {
                     progress.puzzleBestScoreByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.gridlockStarsByDate.isNotEmpty()) {
+                put("gridlockStars", JSONObject().apply {
+                    progress.gridlockStarsByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.gridlockBestScoreByDate.isNotEmpty()) {
+                put("gridlockScores", JSONObject().apply {
+                    progress.gridlockBestScoreByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.gridlockBestWordsByDate.isNotEmpty()) {
+                put("gridlockWords", JSONObject().apply {
+                    progress.gridlockBestWordsByDate.forEach { (d, w) -> put(d, w) }
+                })
+            }
+            if (progress.bridgeStarsByDate.isNotEmpty()) {
+                put("bridgeStars", JSONObject().apply {
+                    progress.bridgeStarsByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.bridgeBestScoreByDate.isNotEmpty()) {
+                put("bridgeScores", JSONObject().apply {
+                    progress.bridgeBestScoreByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.boardClearStarsByDate.isNotEmpty()) {
+                put("boardClearStars", JSONObject().apply {
+                    progress.boardClearStarsByDate.forEach { (d, s) -> put(d, s) }
+                })
+            }
+            if (progress.boardClearBestScoreByDate.isNotEmpty()) {
+                put("boardClearScores", JSONObject().apply {
+                    progress.boardClearBestScoreByDate.forEach { (d, s) -> put(d, s) }
                 })
             }
         }
@@ -1838,6 +1982,11 @@ class LocalStorageRepository(
         val customCount = loadRulesets().count { !it.isBuiltIn }
         val hintFreeBest = computeAnalytics(localPlayerId).bestHintFreeWinStreak
         val imp = loadItemUnlockProgress()
+        val dailyAnyTotal = daily.totalCompleted +
+            daily.gridlockStarsByDate.count { it.value >= 1 } +
+            daily.bridgeStarsByDate.count { it.value >= 1 } +
+            daily.boardClearStarsByDate.count { it.value >= 1 } +
+            daily.puzzleStarsByDate.count { it.value >= 1 }
         val mergedStats = record.stats.copy(
             maxSingleWordScore = maxOf(record.stats.maxSingleWordScore, imp.bestSingleWordScore),
             dailyChallengesCompleted = maxOf(record.stats.dailyChallengesCompleted, daily.totalCompleted),
@@ -1855,7 +2004,15 @@ class LocalStorageRepository(
             cornerTilesPlayed = maxOf(record.stats.cornerTilesPlayed, imp.cornerTilesPlayed),
             itemDropsClaimed = maxOf(record.stats.itemDropsClaimed, imp.itemDropsClaimed),
             stackedTilesPlayed = maxOf(record.stats.stackedTilesPlayed, imp.stackedTilesPlayed),
-            playedTargetWords = record.stats.playedTargetWords + imp.playedTargetWords
+            playedTargetWords = record.stats.playedTargetWords + imp.playedTargetWords,
+            dailyAnyCompleted = maxOf(record.stats.dailyAnyCompleted, dailyAnyTotal),
+            gridlockCompleted = maxOf(record.stats.gridlockCompleted, daily.gridlockStarsByDate.count { it.value >= 1 }),
+            gridlockThreeStars = maxOf(record.stats.gridlockThreeStars, daily.gridlockStarsByDate.count { it.value >= 3 }),
+            bridgeConnectedCount = maxOf(record.stats.bridgeConnectedCount, daily.bridgeStarsByDate.count { it.value >= 1 }),
+            boardClearPerfectCount = maxOf(record.stats.boardClearPerfectCount, daily.boardClearStarsByDate.count { it.value >= 3 }),
+            clearBagClearedCount = maxOf(record.stats.clearBagClearedCount, if (daily.clearBagBestTurns > 0) 1 else 0),
+            bestSpeedBlitzScore = maxOf(record.stats.bestSpeedBlitzScore, daily.blitzBestScore),
+            dailyPuzzleThreeStars = maxOf(record.stats.dailyPuzzleThreeStars, daily.puzzleStarsByDate.count { it.value >= 3 })
         )
         val eval = AchievementEngine.evaluate(mergedStats, record.unlockedAtById)
         if (mergedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
@@ -1942,11 +2099,16 @@ class LocalStorageRepository(
     fun syncCustomRulesetAchievements(
         localPlayerId: String,
         customRulesetCount: Int
+    ): AchievementEngine.EvaluationResult = updateAchievementStats(localPlayerId) { s ->
+        s.copy(customRulesetsCreated = maxOf(s.customRulesetsCreated, customRulesetCount))
+    }
+
+    fun updateAchievementStats(
+        localPlayerId: String,
+        transform: (AchievementStatsSnapshot) -> AchievementStatsSnapshot
     ): AchievementEngine.EvaluationResult {
         val record = loadOrBackfillAchievementRecord(localPlayerId)
-        val updatedStats = record.stats.copy(
-            customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
-        )
+        val updatedStats = transform(record.stats)
         val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
         if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
             saveAchievementsRecord(
@@ -1987,6 +2149,29 @@ class LocalStorageRepository(
             put("itemDropsClaimed", s.itemDropsClaimed)
             put("stackedTilesPlayed", s.stackedTilesPlayed)
             put("playedTargetWords", JSONArray(s.playedTargetWords.sorted()))
+            put("specialModesPlayed", JSONArray(s.specialModesPlayed.sorted()))
+            put("territoryWins", s.territoryWins)
+            put("bestTerritoryCluster", s.bestTerritoryCluster)
+            put("draftWins", s.draftWins)
+            put("bombsDefusedTotal", s.bombsDefusedTotal)
+            put("bombWins", s.bombWins)
+            put("coopVictories", s.coopVictories)
+            put("coopTilesGifted", s.coopTilesGifted)
+            put("kothWins", s.kothWins)
+            put("shiftyMatchesPlayed", s.shiftyMatchesPlayed)
+            put("growingMatchesPlayed", s.growingMatchesPlayed)
+            put("ffaMatchesPlayed", s.ffaMatchesPlayed)
+            put("wordLookupsUsed", s.wordLookupsUsed)
+            put("puzzlesExported", s.puzzlesExported)
+            put("themeCustomizedCount", s.themeCustomizedCount)
+            put("dailyAnyCompleted", s.dailyAnyCompleted)
+            put("gridlockCompleted", s.gridlockCompleted)
+            put("gridlockThreeStars", s.gridlockThreeStars)
+            put("bridgeConnectedCount", s.bridgeConnectedCount)
+            put("boardClearPerfectCount", s.boardClearPerfectCount)
+            put("clearBagClearedCount", s.clearBagClearedCount)
+            put("bestSpeedBlitzScore", s.bestSpeedBlitzScore)
+            put("dailyPuzzleThreeStars", s.dailyPuzzleThreeStars)
             put("unlocked", JSONObject().apply {
                 record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
             })
@@ -2008,6 +2193,13 @@ class LocalStorageRepository(
             for (i in 0 until arr.length()) {
                 val w = arr.optString(i, "").trim().uppercase()
                 if (w.isNotEmpty()) add(w)
+            }
+        }
+        val specialModes = buildSet {
+            val arr = o.optJSONArray("specialModesPlayed") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val m = arr.optString(i, "").trim()
+                if (m.isNotEmpty()) add(m)
             }
         }
         val unlocks = LinkedHashMap<AchievementId, Long>()
@@ -2056,7 +2248,30 @@ class LocalStorageRepository(
             cornerTilesPlayed = o.optInt("cornerTilesPlayed", 0),
             itemDropsClaimed = o.optInt("itemDropsClaimed", 0),
             stackedTilesPlayed = o.optInt("stackedTilesPlayed", 0),
-            playedTargetWords = targetWords
+            playedTargetWords = targetWords,
+            specialModesPlayed = specialModes,
+            territoryWins = o.optInt("territoryWins", 0),
+            bestTerritoryCluster = o.optInt("bestTerritoryCluster", 0),
+            draftWins = o.optInt("draftWins", 0),
+            bombsDefusedTotal = o.optInt("bombsDefusedTotal", 0),
+            bombWins = o.optInt("bombWins", 0),
+            coopVictories = o.optInt("coopVictories", 0),
+            coopTilesGifted = o.optInt("coopTilesGifted", 0),
+            kothWins = o.optInt("kothWins", 0),
+            shiftyMatchesPlayed = o.optInt("shiftyMatchesPlayed", 0),
+            growingMatchesPlayed = o.optInt("growingMatchesPlayed", 0),
+            ffaMatchesPlayed = o.optInt("ffaMatchesPlayed", 0),
+            wordLookupsUsed = o.optInt("wordLookupsUsed", 0),
+            puzzlesExported = o.optInt("puzzlesExported", 0),
+            themeCustomizedCount = o.optInt("themeCustomizedCount", 0),
+            dailyAnyCompleted = o.optInt("dailyAnyCompleted", 0),
+            gridlockCompleted = o.optInt("gridlockCompleted", 0),
+            gridlockThreeStars = o.optInt("gridlockThreeStars", 0),
+            bridgeConnectedCount = o.optInt("bridgeConnectedCount", 0),
+            boardClearPerfectCount = o.optInt("boardClearPerfectCount", 0),
+            clearBagClearedCount = o.optInt("clearBagClearedCount", 0),
+            bestSpeedBlitzScore = o.optInt("bestSpeedBlitzScore", 0),
+            dailyPuzzleThreeStars = o.optInt("dailyPuzzleThreeStars", 0)
         )
         return StoredAchievementsRecord(
             stats = stats,
@@ -2393,11 +2608,31 @@ class LocalStorageRepository(
             val mergedDates = localDp.completedDates + cloudDates
             val cloudLast = dp.optString("lastCompletedDate", "").ifBlank { null }
             val latestDate = listOfNotNull(localDp.lastCompletedDate, cloudLast, mergedDates.maxOrNull()).maxOrNull()
+            fun mergeMaxIntMap(local: Map<String, Int>, obj: JSONObject?, maxCap: Int = Int.MAX_VALUE): Map<String, Int> {
+                val out = LinkedHashMap(local)
+                obj?.keys()?.forEach { k ->
+                    val v = obj.optInt(k, 0).coerceIn(0, maxCap)
+                    out[k] = maxOf(out[k] ?: 0, v)
+                }
+                return out
+            }
             val mergedDp = DailyChallengeProgress(
                 lastCompletedDate = latestDate,
                 completedDates = mergedDates,
                 bestDailyScore = maxOf(localDp.bestDailyScore, dp.optInt("bestDailyScore", 0)),
-                solitaireBestScore = maxOf(localDp.solitaireBestScore, dp.optInt("solitaireBestScore", 0))
+                solitaireBestScore = maxOf(localDp.solitaireBestScore, dp.optInt("solitaireBestScore", 0)),
+                puzzleStarsByDate = mergeMaxIntMap(localDp.puzzleStarsByDate, dp.optJSONObject("puzzleStars"), 3),
+                puzzleBestScoreByDate = mergeMaxIntMap(localDp.puzzleBestScoreByDate, dp.optJSONObject("puzzleScores")),
+                blitzBestScore = maxOf(localDp.blitzBestScore, dp.optInt("blitzBestScore", 0)),
+                gridlockStarsByDate = mergeMaxIntMap(localDp.gridlockStarsByDate, dp.optJSONObject("gridlockStars"), 3),
+                gridlockBestScoreByDate = mergeMaxIntMap(localDp.gridlockBestScoreByDate, dp.optJSONObject("gridlockScores")),
+                gridlockBestWordsByDate = mergeMaxIntMap(localDp.gridlockBestWordsByDate, dp.optJSONObject("gridlockWords")),
+                bridgeStarsByDate = mergeMaxIntMap(localDp.bridgeStarsByDate, dp.optJSONObject("bridgeStars"), 3),
+                bridgeBestScoreByDate = mergeMaxIntMap(localDp.bridgeBestScoreByDate, dp.optJSONObject("bridgeScores")),
+                boardClearStarsByDate = mergeMaxIntMap(localDp.boardClearStarsByDate, dp.optJSONObject("boardClearStars"), 3),
+                boardClearBestScoreByDate = mergeMaxIntMap(localDp.boardClearBestScoreByDate, dp.optJSONObject("boardClearScores")),
+                clearBagBestTurns = listOf(localDp.clearBagBestTurns, dp.optInt("clearBagBestTurns", 0)).filter { it > 0 }.minOrNull() ?: 0,
+                clearBagBestScore = maxOf(localDp.clearBagBestScore, dp.optInt("clearBagBestScore", 0))
             )
             saveDailyProgress(mergedDp)
             mergedSections++
@@ -2437,7 +2672,30 @@ class LocalStorageRepository(
                 cornerTilesPlayed = maxOf(ls.cornerTilesPlayed, cs.cornerTilesPlayed),
                 itemDropsClaimed = maxOf(ls.itemDropsClaimed, cs.itemDropsClaimed),
                 stackedTilesPlayed = maxOf(ls.stackedTilesPlayed, cs.stackedTilesPlayed),
-                playedTargetWords = ls.playedTargetWords + cs.playedTargetWords
+                playedTargetWords = ls.playedTargetWords + cs.playedTargetWords,
+                specialModesPlayed = ls.specialModesPlayed + cs.specialModesPlayed,
+                territoryWins = maxOf(ls.territoryWins, cs.territoryWins),
+                bestTerritoryCluster = maxOf(ls.bestTerritoryCluster, cs.bestTerritoryCluster),
+                draftWins = maxOf(ls.draftWins, cs.draftWins),
+                bombsDefusedTotal = maxOf(ls.bombsDefusedTotal, cs.bombsDefusedTotal),
+                bombWins = maxOf(ls.bombWins, cs.bombWins),
+                coopVictories = maxOf(ls.coopVictories, cs.coopVictories),
+                coopTilesGifted = maxOf(ls.coopTilesGifted, cs.coopTilesGifted),
+                kothWins = maxOf(ls.kothWins, cs.kothWins),
+                shiftyMatchesPlayed = maxOf(ls.shiftyMatchesPlayed, cs.shiftyMatchesPlayed),
+                growingMatchesPlayed = maxOf(ls.growingMatchesPlayed, cs.growingMatchesPlayed),
+                ffaMatchesPlayed = maxOf(ls.ffaMatchesPlayed, cs.ffaMatchesPlayed),
+                wordLookupsUsed = maxOf(ls.wordLookupsUsed, cs.wordLookupsUsed),
+                puzzlesExported = maxOf(ls.puzzlesExported, cs.puzzlesExported),
+                themeCustomizedCount = maxOf(ls.themeCustomizedCount, cs.themeCustomizedCount),
+                dailyAnyCompleted = maxOf(ls.dailyAnyCompleted, cs.dailyAnyCompleted),
+                gridlockCompleted = maxOf(ls.gridlockCompleted, cs.gridlockCompleted),
+                gridlockThreeStars = maxOf(ls.gridlockThreeStars, cs.gridlockThreeStars),
+                bridgeConnectedCount = maxOf(ls.bridgeConnectedCount, cs.bridgeConnectedCount),
+                boardClearPerfectCount = maxOf(ls.boardClearPerfectCount, cs.boardClearPerfectCount),
+                clearBagClearedCount = maxOf(ls.clearBagClearedCount, cs.clearBagClearedCount),
+                bestSpeedBlitzScore = maxOf(ls.bestSpeedBlitzScore, cs.bestSpeedBlitzScore),
+                dailyPuzzleThreeStars = maxOf(ls.dailyPuzzleThreeStars, cs.dailyPuzzleThreeStars)
             )
             val mergedUnlocks = LinkedHashMap(localRec.unlockedAtById)
             cloudRec.unlockedAtById.forEach { (id, ts) -> mergedUnlocks.putIfAbsent(id, ts) }

@@ -329,33 +329,58 @@ class MultiplayerModeCodecsTest {
     }
 
     @Test
-    fun growingBoardAndFreeForAllCodecsPreserveMysteryBonusesAndDirectionalWordFlags() {
+    fun allDedicatedModesIsolateOwnBalancedRulesetsAndCarryOnlyLanguage() {
         val specialRules = Ruleset.classic().copy(
+            rackSize = 10,
+            fullRackBonus = 150,
+            topology = com.competitivewords.core.model.BoardTopology(wrapHorizontal = true, wrapVertical = true),
+            freePlayHonorRules = true,
+            challengePolicy = com.competitivewords.core.model.ChallengePolicy.DOUBLE_CHALLENGE,
             mysteryBonusSquares = true,
             allowReverseHorizontal = true,
             allowReverseVertical = true,
             doubleBidirectionalWords = true,
-            triplePalindromeWords = true
+            triplePalindromeWords = true,
+            handicapBlankDeficit = 40,
+            shiftyIntervalTurns = 3,
+            languageCodes = listOf("fr")
         )
 
+        fun assertBalancedIsolated(label: String, ruleset: Ruleset, expectStealBlank: Boolean) {
+            assertEquals("$label rackSize", 7, ruleset.rackSize)
+            assertEquals("$label fullRackBonus", 50, ruleset.fullRackBonus)
+            assertFalse("$label wrapHorizontal", ruleset.topology.wrapHorizontal)
+            assertFalse("$label wrapVertical", ruleset.topology.wrapVertical)
+            assertFalse("$label freePlayHonorRules", ruleset.freePlayHonorRules)
+            assertEquals("$label challengePolicy", com.competitivewords.core.model.ChallengePolicy.NONE, ruleset.challengePolicy)
+            assertFalse("$label mysteryBonusSquares", ruleset.mysteryBonusSquares)
+            assertFalse("$label allowReverseHorizontal", ruleset.allowReverseHorizontal)
+            assertFalse("$label allowReverseVertical", ruleset.allowReverseVertical)
+            assertFalse("$label doubleBidirectionalWords", ruleset.doubleBidirectionalWords)
+            assertFalse("$label triplePalindromeWords", ruleset.triplePalindromeWords)
+            assertEquals("$label handicapBlankDeficit", 0, ruleset.handicapBlankDeficit)
+            assertEquals("$label shiftyIntervalTurns", 0, ruleset.shiftyIntervalTurns)
+            assertEquals("$label allowStealBlank", expectStealBlank, ruleset.allowStealBlank)
+            assertEquals("$label languageCodes", listOf("fr"), ruleset.languageCodes)
+        }
+
+        // 1. Growing Board (engine + codec round-trip)
         val gbSession = GrowingBoardEngine.startSession(
-            sessionId = "gb-mystery-1",
+            sessionId = "gb-isolated-1",
             mode = GrowingBoardMode.COMPETITIVE,
             baseRuleset = specialRules,
             seats = twoHumanSeats(),
             hardModeDecay = false,
             rng = Random(77)
         )
+        assertBalancedIsolated("Growing Board", gbSession.ruleset, expectStealBlank = true)
         val gbDecoded = GrowingBoardSessionCodec.decode(GrowingBoardSessionCodec.encode(gbSession))
         assertNotNull(gbDecoded)
-        assertTrue(gbDecoded!!.ruleset.mysteryBonusSquares)
-        assertTrue(gbDecoded.ruleset.allowReverseHorizontal)
-        assertTrue(gbDecoded.ruleset.allowReverseVertical)
-        assertTrue(gbDecoded.ruleset.doubleBidirectionalWords)
-        assertTrue(gbDecoded.ruleset.triplePalindromeWords)
+        assertBalancedIsolated("Growing Board decoded", gbDecoded!!.ruleset, expectStealBlank = true)
 
+        // 2. Free-for-All (engine + codec round-trip even with foreign fallbackRuleset)
         val ffaSession = com.competitivewords.core.engine.FreeForAllEngine.startSession(
-            sessionId = "ffa-mystery-1",
+            sessionId = "ffa-isolated-1",
             baseRuleset = specialRules,
             humanName = "Alice",
             botCount = 1,
@@ -363,14 +388,37 @@ class MultiplayerModeCodecsTest {
             growingBoard = false,
             rng = Random(88)
         )
+        assertBalancedIsolated("Free-for-All", ffaSession.ruleset, expectStealBlank = true)
         val ffaDecoded = com.competitivewords.app.firebase.FreeForAllSessionCodec.decode(
             com.competitivewords.app.firebase.FreeForAllSessionCodec.encode(ffaSession),
-            fallbackRuleset = Ruleset.classic()
+            fallbackRuleset = specialRules
         )
         assertNotNull(ffaDecoded)
-        assertTrue(ffaDecoded!!.ruleset.mysteryBonusSquares)
-        assertTrue(ffaDecoded.ruleset.doubleBidirectionalWords)
-        assertTrue(ffaDecoded.ruleset.triplePalindromeWords)
+        assertBalancedIsolated("Free-for-All decoded", ffaDecoded!!.ruleset, expectStealBlank = true)
+
+        // 3. Item Mode (engine + codec round-trip)
+        val itemSession = ItemModeEngine.startMultiplayerSession(
+            sessionId = "item-isolated-1",
+            baseRuleset = specialRules.copy(boardWidth = 11, boardHeight = 11),
+            seats = twoHumanSeats(),
+            rng = Random(99)
+        )
+        assertBalancedIsolated("Item Mode", itemSession.ruleset, expectStealBlank = true)
+        assertEquals(11, itemSession.ruleset.boardWidth)
+        val itemDecoded = ItemModeSessionCodec.decode(ItemModeSessionCodec.encode(itemSession))
+        assertNotNull(itemDecoded)
+        assertBalancedIsolated("Item Mode decoded", itemDecoded!!.ruleset, expectStealBlank = true)
+        assertEquals(11, itemDecoded.ruleset.boardWidth)
+
+        // 4. Standalone Duplicate Mode (engine)
+        val dupSession = com.competitivewords.core.engine.DuplicateMatchEngine.startSession(
+            sessionId = "dup-isolated-1",
+            ruleset = specialRules,
+            aiTier = 5,
+            rng = Random(101)
+        )
+        assertBalancedIsolated("Duplicate Mode", dupSession.ruleset, expectStealBlank = false)
+        assertEquals(15, dupSession.ruleset.boardWidth)
     }
 }
 

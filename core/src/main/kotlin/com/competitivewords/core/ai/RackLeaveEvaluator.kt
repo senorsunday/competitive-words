@@ -112,7 +112,9 @@ object RackLeaveEvaluator {
 
     enum class CoachMode {
         MAX_POINTS,
-        STRATEGIC_LEAVE
+        STRATEGIC_LEAVE,
+        DEFENSIVE_CONTROL,
+        BINGO_HUNTER
     }
 
     enum class LeaveReasonCode {

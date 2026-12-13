@@ -95,13 +95,36 @@ class ReplayAndRulesetCodecTest {
             highestWordScore = 10,
             totalTurns = 2,
             endReason = "Match finished",
-            playRecords = playRecords
+            playRecords = playRecords,
+            finalBoard = state.board
         )
         assertTrue(summary.contains("Alice"))
         assertTrue(summary.contains("Bob"))
         assertTrue(summary.contains("Best Word: CAT (+10 pts)"))
+        assertTrue(summary.contains("Final Board:"))
         assertTrue(summary.contains("#1 Alice: CAT (+10)"))
         assertTrue(summary.contains("#2 Bob: TEA"))
+
+        val csv = MatchReplay.exportTurnLogCsv(ruleset.name, mapOf(0 to "Alice", 1 to "Bob"), playRecords)
+        assertTrue(csv.startsWith("Turn,Ruleset,Seat,Player,Action,Words,TilesPlaced,ScoreDelta,CumulativeScore"))
+        assertTrue(csv.contains(",Alice,PLAY,CAT,"))
+
+        val json = MatchReplay.exportMatchJson(
+            matchId = "m-test",
+            rulesetName = ruleset.name,
+            boardSizeLabel = "15×15",
+            topologyLabel = "Flat",
+            playerNamesBySeat = mapOf(0 to "Alice", 1 to "Bob"),
+            finalScores = state.scores,
+            highestWord = "CAT",
+            highestWordScore = 10,
+            totalTurns = 2,
+            endReason = "Match finished",
+            playRecords = playRecords,
+            finalBoard = state.board
+        )
+        assertTrue(json.contains("\"matchId\": \"m-test\""))
+        assertTrue(json.contains("\"letter\": \"C\""))
     }
 
     @Test

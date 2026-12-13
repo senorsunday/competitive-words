@@ -191,6 +191,58 @@ object ItemModeEngine {
         val frenzyJustEnded: Boolean = false
     )
 
+    /**
+     * Constructs Item Mode's own dedicated balanced ruleset. Item Mode is a distinct game mode
+     * with Item Drops replacing bonus squares and balanced item economy, so it does not inherit
+     * modifiers from other rulesets (such as custom rack sizes, mystery bonuses, opposite-direction
+     * words, wrap topologies, challenge mode, honor rules, clocks, word overrides, or shifty shifts)
+     * — only the player's language/dictionary selection and Item Mode's chosen board size carry over.
+     */
+    fun buildBalancedRuleset(
+        boardWidth: Int = 11,
+        boardHeight: Int = boardWidth,
+        languageCodes: List<String> = listOf("en"),
+        lexiconRefs: List<LexiconRef> = emptyList(),
+        splitDigraphsInMixedLanguage: Boolean = true
+    ): Ruleset {
+        val clampedW = boardWidth.coerceIn(MIN_BOARD_SIZE, MAX_BOARD_SIZE)
+        val clampedH = boardHeight.coerceIn(MIN_BOARD_SIZE, MAX_BOARD_SIZE)
+        return Ruleset(
+            id = "item_mode_${clampedW}x${clampedH}",
+            name = "Item Mode ${clampedW}×${clampedH}",
+            boardWidth = clampedW,
+            boardHeight = clampedH,
+            topology = BoardTopology(),
+            bonusLayout = BonusLayoutSpec(),
+            languageCodes = languageCodes.ifEmpty { listOf("en") },
+            lexiconRefs = lexiconRefs,
+            splitDigraphsInMixedLanguage = splitDigraphsInMixedLanguage,
+            autoScaleTileBag = true,
+            targetTileBagSize = null,
+            customTileDistribution = null,
+            rackSize = 7,
+            fullRackBonus = 50,
+            minBagSizeForSwap = 1,
+            scorelessTurnsMultiplier = 2,
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            wordOverrides = WordOverrideList(id = "default", name = "Default"),
+            overrideLock = false,
+            freePlayHonorRules = false,
+            challengePolicy = ChallengePolicy.NONE,
+            allowReverseHorizontal = false,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = false,
+            triplePalindromeWords = false,
+            allowStealBlank = true,
+            mysteryBonusSquares = false,
+            handicapBlankDeficit = 0,
+            shiftyIntervalTurns = 0,
+            shiftyLineShiftsEnabled = true,
+            shiftyRingRotationEnabled = false,
+            shiftyRingCenterOnly = false
+        )
+    }
+
     fun startSession(
         sessionId: String,
         baseRuleset: Ruleset,
@@ -225,14 +277,12 @@ object ItemModeEngine {
             }
         }
 
-        val cleanRuleset = baseRuleset.copy(
-            id = "item_mode_${clampedSize}x${clampedSize}",
+        val cleanRuleset = buildBalancedRuleset(
             boardWidth = clampedSize,
             boardHeight = clampedSize,
-            allowStealBlank = true,
-            minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-            shiftyIntervalTurns = 0
+            languageCodes = baseRuleset.languageCodes,
+            lexiconRefs = baseRuleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
         )
 
         val rawBoard = MatchEngine.createBoard(cleanRuleset)
@@ -294,14 +344,12 @@ object ItemModeEngine {
         val clampedH = baseRuleset.boardHeight.coerceIn(MIN_BOARD_SIZE, MAX_BOARD_SIZE)
         val pool = unlockedPool.ifEmpty { ItemType.entries.filter { it.rarity == ItemRarity.STARTER } }
 
-        val cleanRuleset = baseRuleset.copy(
-            id = if (baseRuleset.id.startsWith("item_mode_")) baseRuleset.id else "item_mode_${clampedW}x${clampedH}",
+        val cleanRuleset = buildBalancedRuleset(
             boardWidth = clampedW,
             boardHeight = clampedH,
-            allowStealBlank = true,
-            minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-            shiftyIntervalTurns = 0
+            languageCodes = baseRuleset.languageCodes,
+            lexiconRefs = baseRuleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
         )
 
         val rawBoard = MatchEngine.createBoard(cleanRuleset)

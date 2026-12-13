@@ -252,7 +252,7 @@ object MatchReplay {
     }
 
     /**
-     * Formats a clean plain-text match summary suitable for sharing via Android's share sheet or clipboard.
+     * Formats a detailed, readable plain-text match report suitable for sharing, copying, or saving as `.txt`.
      */
     fun formatShareSummary(
         rulesetName: String,
@@ -264,20 +264,59 @@ object MatchReplay {
         highestWordScore: Int,
         totalTurns: Int,
         endReason: String,
-        playRecords: List<TurnRecord> = emptyList()
+        playRecords: List<TurnRecord> = emptyList(),
+        finalBoard: Board? = null
     ): String = buildString {
-        appendLine("Competitive Words — $rulesetName ($boardSizeLabel $topologyLabel)")
+        appendLine("🏆 Competitive Words — $rulesetName ($boardSizeLabel $topologyLabel)")
         val ranked = playerNamesBySeat.entries.sortedByDescending { finalScores[it.key] ?: 0 }
         val topScore = ranked.firstOrNull()?.let { finalScores[it.key] ?: 0 } ?: 0
+        if (ranked.size >= 2) {
+            val margin = (finalScores[ranked[0].key] ?: 0) - (finalScores[ranked[1].key] ?: 0)
+            if (margin == 0) {
+                appendLine("Result: Draw at $topScore pts")
+            } else {
+                appendLine("Winner: ${ranked[0].value} (+$margin pts margin)")
+            }
+        }
+        val playsBySeat = playRecords.filter { it.action is TurnAction.PlayWords }.groupBy { it.seatIndex }
         for ((idx, entry) in ranked.withIndex()) {
             val sc = finalScores[entry.key] ?: 0
             val medal = if (sc == topScore) "🏆 " else ""
-            appendLine("#${idx + 1} $medal${entry.value}: $sc pts")
+            val seatPlays = playsBySeat[entry.key].orEmpty()
+            val statsSuffix = if (seatPlays.isNotEmpty()) {
+                val avg = seatPlays.sumOf { it.scoreDelta }.toDouble() / seatPlays.size.toDouble()
+                val avgStr = String.format(java.util.Locale.US, "%.1f", avg)
+                " (${seatPlays.size} plays, avg $avgStr)"
+            } else ""
+            appendLine("#${idx + 1} $medal${entry.value}: $sc pts$statsSuffix")
         }
+
+        val allWords = playRecords.flatMap { rec ->
+            val actor = playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+            rec.formedWords.map { fw -> fw to actor }
+        }
+        val longestWord = allWords.maxByOrNull { it.first.word.length }?.first?.word
+        val bingos = playRecords.count { (it.action as? TurnAction.PlayWords)?.placements?.size?.let { n -> n >= 7 } == true }
+
         if (highestWord.isNotBlank() && highestWordScore > 0) {
             appendLine("Best Word: $highestWord (+$highestWordScore pts)")
         }
+        val highlightBits = buildList {
+            if (allWords.isNotEmpty()) add("${allWords.size} words played")
+            if (!longestWord.isNullOrBlank()) add("Longest: $longestWord (${longestWord.length})")
+            if (bingos > 0) add("$bingos ${if (bingos == 1) "Bingo" else "Bingos"}")
+        }
+        if (highlightBits.isNotEmpty()) {
+            appendLine("Stats: ${highlightBits.joinToString(" • ")}")
+        }
         appendLine("Turns: $totalTurns — $endReason")
+
+        if (finalBoard != null && finalBoard.placedTiles.isNotEmpty()) {
+            appendLine()
+            appendLine("Final Board:")
+            appendLine(MatchShareCardFormatter.renderAsciiBoard(finalBoard))
+        }
+
         if (playRecords.isNotEmpty()) {
             appendLine()
             appendLine("Plays:")
@@ -295,4 +334,133 @@ object MatchReplay {
             }
         }
     }.trimEnd()
+
+    /**
+     * Exports a spreadsheet-ready RFC-4180 CSV turn-by-turn log of the match.
+     */
+    fun exportTurnLogCsv(
+        rulesetName: String,
+        playerNamesBySeat: Map<Int, String>,
+        playRecords: List<TurnRecord>
+    ): String = buildString {
+        fun csvCell(raw: String): String {
+            val needsQuote = raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+            return if (needsQuote) "\"${raw.replace("\"", "\"\"")}\"" else raw
+        }
+        appendLine("Turn,Ruleset,Seat,Player,Action,Words,TilesPlaced,ScoreDelta,CumulativeScore")
+        val running = HashMap<Int, Int>()
+        for (rec in playRecords.sortedBy { it.turnNumber }) {
+            val actor = playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+            val nextScore = (running[rec.seatIndex] ?: 0) + rec.scoreDelta
+            running[rec.seatIndex] = nextScore
+            val (actionType, words, tilesCount) = when (val a = rec.action) {
+                is TurnAction.PlayWords -> Triple(
+                    "PLAY",
+                    rec.formedWords.joinToString(" + ") { it.word },
+                    a.placements.size
+                )
+                is TurnAction.TileSwap -> Triple("SWAP", "", a.tileIds.size)
+                is TurnAction.Pass -> Triple("PASS", "", 0)
+                is TurnAction.Resign -> Triple("RESIGN", "", 0)
+            }
+            append(rec.turnNumber).append(',')
+                .append(csvCell(rulesetName)).append(',')
+                .append(rec.seatIndex + 1).append(',')
+                .append(csvCell(actor)).append(',')
+                .append(actionType).append(',')
+                .append(csvCell(words)).append(',')
+                .append(tilesCount).append(',')
+                .append(rec.scoreDelta).append(',')
+                .append(nextScore)
+                .appendLine()
+        }
+    }
+
+    /**
+     * Exports a clean, portable JSON match archive containing scoreboard, board cells, and full turn log.
+     */
+    fun exportMatchJson(
+        matchId: String,
+        rulesetName: String,
+        boardSizeLabel: String,
+        topologyLabel: String,
+        playerNamesBySeat: Map<Int, String>,
+        finalScores: Map<Int, Int>,
+        highestWord: String,
+        highestWordScore: Int,
+        totalTurns: Int,
+        endReason: String,
+        playRecords: List<TurnRecord>,
+        finalBoard: Board? = null
+    ): String {
+        fun esc(s: String): String = buildString(s.length + 2) {
+            append('"')
+            for (ch in s) {
+                when (ch) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+                }
+            }
+            append('"')
+        }
+        return buildString {
+            appendLine("{")
+            appendLine("  \"matchId\": ${esc(matchId)},")
+            appendLine("  \"ruleset\": ${esc(rulesetName)},")
+            appendLine("  \"boardSize\": ${esc(boardSizeLabel)},")
+            appendLine("  \"topology\": ${esc(topologyLabel)},")
+            appendLine("  \"totalTurns\": $totalTurns,")
+            appendLine("  \"endReason\": ${esc(endReason)},")
+            appendLine("  \"highestWord\": ${esc(highestWord)},")
+            appendLine("  \"highestWordScore\": $highestWordScore,")
+            appendLine("  \"players\": [")
+            val seats = playerNamesBySeat.entries.sortedByDescending { finalScores[it.key] ?: 0 }
+            seats.forEachIndexed { idx, (seat, name) ->
+                val comma = if (idx < seats.lastIndex) "," else ""
+                appendLine("    {\"seat\": $seat, \"name\": ${esc(name)}, \"score\": ${finalScores[seat] ?: 0}}$comma")
+            }
+            appendLine("  ],")
+            appendLine("  \"turns\": [")
+            val sortedTurns = playRecords.sortedBy { it.turnNumber }
+            sortedTurns.forEachIndexed { idx, rec ->
+                val comma = if (idx < sortedTurns.lastIndex) "," else ""
+                val actor = playerNamesBySeat[rec.seatIndex] ?: "Seat ${rec.seatIndex + 1}"
+                val actionName = when (rec.action) {
+                    is TurnAction.PlayWords -> "PLAY"
+                    is TurnAction.TileSwap -> "SWAP"
+                    is TurnAction.Pass -> "PASS"
+                    is TurnAction.Resign -> "RESIGN"
+                }
+                val wordsJson = rec.formedWords.joinToString(", ") { esc(it.word) }
+                appendLine(
+                    "    {\"turn\": ${rec.turnNumber}, \"seat\": ${rec.seatIndex}, \"player\": ${esc(actor)}, " +
+                        "\"action\": ${esc(actionName)}, \"words\": [$wordsJson], \"scoreDelta\": ${rec.scoreDelta}}$comma"
+                )
+            }
+            appendLine("  ],")
+            if (finalBoard != null) {
+                appendLine("  \"board\": {")
+                appendLine("    \"width\": ${finalBoard.width},")
+                appendLine("    \"height\": ${finalBoard.height},")
+                appendLine("    \"tiles\": [")
+                val tiles = finalBoard.placedTiles.entries.sortedWith(compareBy({ it.key.y }, { it.key.x }))
+                tiles.forEachIndexed { idx, (coord, pt) ->
+                    val comma = if (idx < tiles.lastIndex) "," else ""
+                    appendLine(
+                        "      {\"x\": ${coord.x}, \"y\": ${coord.y}, \"letter\": ${esc(pt.tile.effectiveSymbol)}, " +
+                            "\"points\": ${pt.tile.points}, \"blank\": ${pt.tile.isBlank}, \"turn\": ${pt.placedOnTurn}}$comma"
+                    )
+                }
+                appendLine("    ]")
+                appendLine("  }")
+            } else {
+                appendLine("  \"board\": null")
+            }
+            appendLine("}")
+        }
+    }
 }

@@ -18,6 +18,9 @@ val LocalUseWebRedirectLinks = compositionLocalOf { false }
 /** Callback to persist changes to [LocalUseWebRedirectLinks] from any share dialog or screen. */
 val LocalOnSetUseWebRedirectLinks = compositionLocalOf<(Boolean) -> Unit> { {} }
 
+/** Callback invoked whenever the user exports or copies a Word Search or Crossword puzzle. */
+val LocalOnPuzzleExported = compositionLocalOf<() -> Unit> { {} }
+
 /**
  * Compact two-choice toggle between short `competitivewords://` direct links and clickable
  * `https://senorsunday.github.io/competitive-words/...` GitHub Pages redirect URLs.

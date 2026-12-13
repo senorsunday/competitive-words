@@ -39,7 +39,7 @@ class DuplicateModeCoordinator(
         val lex = lexiconRepo.buildCompositeLexicon(
             lexiconIds = ruleset.lexiconRefs.map { it.id },
             splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
-            overrides = ruleset.wordOverrides
+            overrides = com.competitivewords.core.model.WordOverrideList(id = "default", name = "Default")
         )
         lexicon = lex
         val session = DuplicateMatchEngine.startSession(

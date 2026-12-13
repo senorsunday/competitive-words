@@ -20,7 +20,14 @@ object MatchShareCardFormatter {
         val board: Board?,
         val dailyIsoDate: String? = null,
         val ruleTags: List<String> = emptyList(),
-        val bestSpecialWordLabel: String? = null
+        val bestSpecialWordLabel: String? = null,
+        val highestWord: String? = null,
+        val highestWordPlayer: String? = null,
+        val longestWord: String? = null,
+        val totalWordsPlayed: Int = 0,
+        val bingoCount: Int = 0,
+        val topPlays: List<String> = emptyList(),
+        val endReason: String? = null
     )
 
     fun extractRuleTags(ruleset: com.competitivewords.core.model.Ruleset): List<String> = buildList {
@@ -40,12 +47,28 @@ object MatchShareCardFormatter {
         state: MatchState,
         dailyIsoDate: String? = null
     ): ShareCardInput {
+        val nameBySeat = state.seats.associate { it.seatIndex to it.displayName }
         val ranked = state.seats
             .map { seat -> seat.displayName to (state.scores[seat.seatIndex] ?: 0) }
             .sortedByDescending { it.second }
-        val allWords = state.turnHistory.flatMap { it.formedWords }
-        val bestWordScore = allWords.maxOfOrNull { it.score } ?: 0
-        val bestSpecial = allWords
+        val wordPlays = state.turnHistory.flatMap { rec ->
+            val player = nameBySeat[rec.seatIndex] ?: "Player ${rec.seatIndex + 1}"
+            rec.formedWords.map { fw -> Triple(fw, player, rec.scoreDelta) }
+        }
+        val bestEntry = wordPlays.maxByOrNull { it.first.score }
+        val bestWordScore = bestEntry?.first?.score ?: 0
+        val longestWord = wordPlays.maxByOrNull { it.first.word.length }?.first?.word
+        val bingoCount = state.turnHistory.count { rec ->
+            val a = rec.action as? com.competitivewords.core.model.TurnAction.PlayWords
+            a != null && a.placements.size >= state.ruleset.rackSize
+        }
+        val topPlays = wordPlays
+            .sortedByDescending { it.first.score }
+            .distinctBy { it.first.word.uppercase() to it.second }
+            .take(5)
+            .map { (fw, player, _) -> "${fw.displayLabel()} (+${fw.score}, $player)" }
+        val bestSpecial = wordPlays
+            .map { it.first }
             .filter { it.bidirectionalBonus != com.competitivewords.core.model.BidirectionalWordBonus.NONE }
             .maxByOrNull { it.score }
             ?.let { "${it.displayLabel()} (${it.score} pts)" }
@@ -60,7 +83,14 @@ object MatchShareCardFormatter {
             board = state.board,
             dailyIsoDate = dailyIsoDate,
             ruleTags = extractRuleTags(state.ruleset),
-            bestSpecialWordLabel = bestSpecial
+            bestSpecialWordLabel = bestSpecial,
+            highestWord = bestEntry?.first?.displayLabel(),
+            highestWordPlayer = bestEntry?.second,
+            longestWord = longestWord,
+            totalWordsPlayed = wordPlays.size,
+            bingoCount = bingoCount,
+            topPlays = topPlays,
+            endReason = state.endReason
         )
     }
 
@@ -68,7 +98,7 @@ object MatchShareCardFormatter {
         if (!input.dailyIsoDate.isNullOrBlank()) {
             append("📅 Competitive Words Daily — ").append(input.dailyIsoDate).append('\n')
         } else {
-            append("🏆 Competitive Words\n")
+            append("🏆 Competitive Words Match Result\n")
         }
         append(input.rulesetName)
             .append(" (").append(input.boardWidth).append('×').append(input.boardHeight)
@@ -79,6 +109,16 @@ object MatchShareCardFormatter {
         append('\n')
 
         val topScore = input.rankedScores.firstOrNull()?.second ?: 0
+        if (input.rankedScores.size >= 2) {
+            val first = input.rankedScores[0]
+            val second = input.rankedScores[1]
+            val margin = first.second - second.second
+            if (margin == 0) {
+                append("🤝 Final: Tied at ").append(first.second).append(" pts\n")
+            } else {
+                append("👑 Winner: ").append(first.first).append(" (+").append(margin).append(" pts margin)\n")
+            }
+        }
         input.rankedScores.forEachIndexed { idx, (name, score) ->
             val medal = when {
                 score == topScore && idx == 0 -> "🥇"
@@ -88,10 +128,37 @@ object MatchShareCardFormatter {
             }
             append(medal).append(' ').append(name).append(": ").append(score).append(" pts\n")
         }
-        append("✨ Best word: ").append(input.highestWordScore)
-            .append(" pts  •  ").append(input.totalTurns).append(" turns\n")
+
+        // Rich best-word line (includes actual word + player when available)
+        append("✨ Best word: ")
+        if (!input.highestWord.isNullOrBlank()) {
+            append(input.highestWord).append(" (").append(input.highestWordScore).append(" pts")
+            if (!input.highestWordPlayer.isNullOrBlank()) {
+                append(", ").append(input.highestWordPlayer)
+            }
+            append(")")
+        } else {
+            append(input.highestWordScore).append(" pts")
+        }
+        append("  •  ").append(input.totalTurns).append(" turns\n")
+
+        // Key match stats line
+        val statsParts = buildList {
+            if (input.totalWordsPlayed > 0) add("${input.totalWordsPlayed} words")
+            if (!input.longestWord.isNullOrBlank()) add("Longest: ${input.longestWord} (${input.longestWord.length})")
+            if (input.bingoCount > 0) add("${input.bingoCount} ${if (input.bingoCount == 1) "Bingo" else "Bingos"}")
+        }
+        if (statsParts.isNotEmpty()) {
+            append("📊 ").append(statsParts.joinToString("  •  ")).append('\n')
+        }
         input.bestSpecialWordLabel?.let { special ->
             append("🪞 Bonus play: ").append(special).append('\n')
+        }
+        if (input.topPlays.isNotEmpty()) {
+            append("🏅 Top plays: ").append(input.topPlays.joinToString(", ")).append('\n')
+        }
+        if (!input.endReason.isNullOrBlank()) {
+            append("🏁 ").append(input.endReason).append('\n')
         }
 
         input.board?.let { board ->
@@ -99,6 +166,35 @@ object MatchShareCardFormatter {
             append(renderEmojiMiniGrid(board, gridSize = 5))
         }
     }.trimEnd()
+
+    /**
+     * Generates a readable cropped plain-text letter grid of [board] with row/column labels.
+     */
+    fun renderAsciiBoard(board: Board): String {
+        val placed = board.placedTiles
+        if (placed.isEmpty()) return "(empty board)"
+        val minX = placed.keys.minOf { it.x }
+        val maxX = placed.keys.maxOf { it.x }
+        val minY = placed.keys.minOf { it.y }
+        val maxY = placed.keys.maxOf { it.y }
+        return buildString {
+            append("    ")
+            for (x in minX..maxX) {
+                val colChar = ('A'.code + (x % 26)).toChar()
+                append(colChar).append(' ')
+            }
+            appendLine()
+            for (y in minY..maxY) {
+                append((y + 1).toString().padStart(2, ' ')).append("  ")
+                for (x in minX..maxX) {
+                    val sym = placed[com.competitivewords.core.model.Coord(x, y)]?.tile?.effectiveSymbol
+                    val ch = sym?.firstOrNull()?.uppercaseChar() ?: '·'
+                    append(ch).append(' ')
+                }
+                if (y < maxY) appendLine()
+            }
+        }
+    }
 
     /**
      * Generates a spoiler-free share card for a finished Duplicate Mode session.

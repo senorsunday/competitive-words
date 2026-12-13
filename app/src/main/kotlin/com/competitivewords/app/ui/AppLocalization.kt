@@ -13,6 +13,7 @@ import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.engine.AchievementCategory
+import com.competitivewords.core.engine.AchievementDifficulty
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.BadgeTier
 import com.competitivewords.core.engine.MatchEngine
@@ -320,10 +321,20 @@ object AppLocalization {
     }
 
     fun achievementCategoryLabel(res: Resources, category: AchievementCategory): String = when (category) {
+        AchievementCategory.FIRST_STEPS -> res.getString(R.string.ach_cat_first_steps)
+        AchievementCategory.GAME_MODES -> res.getString(R.string.ach_cat_game_modes)
+        AchievementCategory.CHALLENGES -> res.getString(R.string.ach_cat_challenges)
         AchievementCategory.MILESTONES -> res.getString(R.string.ach_cat_milestones)
         AchievementCategory.WORDCRAFT -> res.getString(R.string.ach_cat_wordcraft)
         AchievementCategory.MASTERY -> res.getString(R.string.ach_cat_mastery)
         AchievementCategory.EXPLORER -> res.getString(R.string.ach_cat_explorer)
+    }
+
+    fun achievementDifficultyLabel(res: Resources, difficulty: AchievementDifficulty): String = when (difficulty) {
+        AchievementDifficulty.EASY -> res.getString(R.string.ach_diff_easy)
+        AchievementDifficulty.MEDIUM -> res.getString(R.string.ach_diff_medium)
+        AchievementDifficulty.HARD -> res.getString(R.string.ach_diff_hard)
+        AchievementDifficulty.EXPERT -> res.getString(R.string.ach_diff_expert)
     }
 
     fun badgeTierLabel(res: Resources, tier: BadgeTier): String = when (tier) {
@@ -334,6 +345,32 @@ object AppLocalization {
     }
 
     fun achievementTitle(res: Resources, id: AchievementId): String = when (id) {
+        AchievementId.FIRST_SPECIAL_MODE -> res.getString(R.string.ach_first_special_mode_title)
+        AchievementId.FIRST_DAILY_CHALLENGE -> res.getString(R.string.ach_first_daily_challenge_title)
+        AchievementId.FIRST_WORD_LOOKUP -> res.getString(R.string.ach_first_word_lookup_title)
+        AchievementId.FIRST_PUZZLE_EXPORT -> res.getString(R.string.ach_first_puzzle_export_title)
+        AchievementId.FIRST_CUSTOM_RULESET -> res.getString(R.string.ach_first_custom_ruleset_title)
+        AchievementId.FIRST_THEME_CUSTOMIZED -> res.getString(R.string.ach_first_theme_customized_title)
+        AchievementId.FIRST_SHIFTY_PLAY -> res.getString(R.string.ach_first_shifty_play_title)
+        AchievementId.FIRST_GROWING_PLAY -> res.getString(R.string.ach_first_growing_play_title)
+        AchievementId.FIRST_FFA_PLAY -> res.getString(R.string.ach_first_ffa_play_title)
+        AchievementId.TERRITORY_VICTOR -> res.getString(R.string.ach_territory_victor_title)
+        AchievementId.TERRITORY_CLUSTER_12 -> res.getString(R.string.ach_territory_cluster_12_title)
+        AchievementId.DRAFT_VICTOR -> res.getString(R.string.ach_draft_victor_title)
+        AchievementId.BOMB_DEFUSER_3 -> res.getString(R.string.ach_bomb_defuser_3_title)
+        AchievementId.BOMB_VICTOR -> res.getString(R.string.ach_bomb_victor_title)
+        AchievementId.COOP_TEAM_VICTORY -> res.getString(R.string.ach_coop_team_victory_title)
+        AchievementId.COOP_GENEROUS_GIFTER -> res.getString(R.string.ach_coop_generous_gifter_title)
+        AchievementId.KOTH_VICTOR -> res.getString(R.string.ach_koth_victor_title)
+        AchievementId.STRATEGIC_ALL_ROUNDER -> res.getString(R.string.ach_strategic_all_rounder_title)
+        AchievementId.GRIDLOCK_SOLVER -> res.getString(R.string.ach_gridlock_solver_title)
+        AchievementId.GRIDLOCK_THREE_STARS -> res.getString(R.string.ach_gridlock_three_stars_title)
+        AchievementId.BRIDGE_CONNECTOR -> res.getString(R.string.ach_bridge_connector_title)
+        AchievementId.BOARD_CLEAR_PERFECT -> res.getString(R.string.ach_board_clear_perfect_title)
+        AchievementId.CLEAR_BAG_VICTORY -> res.getString(R.string.ach_clear_bag_victory_title)
+        AchievementId.SPEED_BLITZ_150 -> res.getString(R.string.ach_speed_blitz_150_title)
+        AchievementId.SPEED_BLITZ_250 -> res.getString(R.string.ach_speed_blitz_250_title)
+        AchievementId.DAILY_PUZZLE_THREE_STARS -> res.getString(R.string.ach_daily_puzzle_three_stars_title)
         AchievementId.FIRST_VICTORY -> res.getString(R.string.ach_first_victory_title)
         AchievementId.RISING_CHAMPION -> res.getString(R.string.ach_rising_champion_title)
         AchievementId.VETERAN_PLAYER -> res.getString(R.string.ach_veteran_player_title)
@@ -378,6 +415,32 @@ object AppLocalization {
     }
 
     fun achievementDesc(res: Resources, id: AchievementId): String = when (id) {
+        AchievementId.FIRST_SPECIAL_MODE -> res.getString(R.string.ach_first_special_mode_desc)
+        AchievementId.FIRST_DAILY_CHALLENGE -> res.getString(R.string.ach_first_daily_challenge_desc)
+        AchievementId.FIRST_WORD_LOOKUP -> res.getString(R.string.ach_first_word_lookup_desc)
+        AchievementId.FIRST_PUZZLE_EXPORT -> res.getString(R.string.ach_first_puzzle_export_desc)
+        AchievementId.FIRST_CUSTOM_RULESET -> res.getString(R.string.ach_first_custom_ruleset_desc)
+        AchievementId.FIRST_THEME_CUSTOMIZED -> res.getString(R.string.ach_first_theme_customized_desc)
+        AchievementId.FIRST_SHIFTY_PLAY -> res.getString(R.string.ach_first_shifty_play_desc)
+        AchievementId.FIRST_GROWING_PLAY -> res.getString(R.string.ach_first_growing_play_desc)
+        AchievementId.FIRST_FFA_PLAY -> res.getString(R.string.ach_first_ffa_play_desc)
+        AchievementId.TERRITORY_VICTOR -> res.getString(R.string.ach_territory_victor_desc)
+        AchievementId.TERRITORY_CLUSTER_12 -> res.getString(R.string.ach_territory_cluster_12_desc)
+        AchievementId.DRAFT_VICTOR -> res.getString(R.string.ach_draft_victor_desc)
+        AchievementId.BOMB_DEFUSER_3 -> res.getString(R.string.ach_bomb_defuser_3_desc)
+        AchievementId.BOMB_VICTOR -> res.getString(R.string.ach_bomb_victor_desc)
+        AchievementId.COOP_TEAM_VICTORY -> res.getString(R.string.ach_coop_team_victory_desc)
+        AchievementId.COOP_GENEROUS_GIFTER -> res.getString(R.string.ach_coop_generous_gifter_desc)
+        AchievementId.KOTH_VICTOR -> res.getString(R.string.ach_koth_victor_desc)
+        AchievementId.STRATEGIC_ALL_ROUNDER -> res.getString(R.string.ach_strategic_all_rounder_desc)
+        AchievementId.GRIDLOCK_SOLVER -> res.getString(R.string.ach_gridlock_solver_desc)
+        AchievementId.GRIDLOCK_THREE_STARS -> res.getString(R.string.ach_gridlock_three_stars_desc)
+        AchievementId.BRIDGE_CONNECTOR -> res.getString(R.string.ach_bridge_connector_desc)
+        AchievementId.BOARD_CLEAR_PERFECT -> res.getString(R.string.ach_board_clear_perfect_desc)
+        AchievementId.CLEAR_BAG_VICTORY -> res.getString(R.string.ach_clear_bag_victory_desc)
+        AchievementId.SPEED_BLITZ_150 -> res.getString(R.string.ach_speed_blitz_150_desc)
+        AchievementId.SPEED_BLITZ_250 -> res.getString(R.string.ach_speed_blitz_250_desc)
+        AchievementId.DAILY_PUZZLE_THREE_STARS -> res.getString(R.string.ach_daily_puzzle_three_stars_desc)
         AchievementId.FIRST_VICTORY -> res.getString(R.string.ach_first_victory_desc)
         AchievementId.RISING_CHAMPION -> res.getString(R.string.ach_rising_champion_desc)
         AchievementId.VETERAN_PLAYER -> res.getString(R.string.ach_veteran_player_desc)
@@ -478,6 +541,8 @@ object AppLocalization {
     fun coachModeLabel(res: Resources, mode: RackLeaveEvaluator.CoachMode): String = when (mode) {
         RackLeaveEvaluator.CoachMode.MAX_POINTS -> res.getString(R.string.coach_mode_max_points)
         RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE -> res.getString(R.string.coach_mode_strategic_leave)
+        RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL -> res.getString(R.string.coach_mode_defensive)
+        RackLeaveEvaluator.CoachMode.BINGO_HUNTER -> res.getString(R.string.coach_mode_bingo_hunter)
     }
 
     fun leaveReasonLabel(

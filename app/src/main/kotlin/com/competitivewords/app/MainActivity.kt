@@ -334,7 +334,8 @@ private fun AppContent(
         LocalAppResources provides localizedResources,
         LocalAppLanguageCode provides resolvedLangCode,
         LocalUseWebRedirectLinks provides uiState.networkSettings.useWebRedirectLinks,
-        LocalOnSetUseWebRedirectLinks provides { enabled -> vm.setUseWebRedirectLinks(enabled) }
+        LocalOnSetUseWebRedirectLinks provides { enabled -> vm.setUseWebRedirectLinks(enabled) },
+        LocalOnPuzzleExported provides { vm.recordPuzzleExported() }
     ) {
         CompetitiveWordsTheme(accessibility = uiState.accessibilitySettings) {
             val nav = rememberNavController()
@@ -483,6 +484,32 @@ private fun AppContent(
                             vm.loadDailyPuzzle()
                             nav.navigate("daily_puzzle")
                         },
+                        onOpenDailyGridlock = {
+                            vm.loadDailyGridlock()
+                            nav.navigate("daily_gridlock")
+                        },
+                        onOpenDailyBridge = {
+                            vm.loadDailyBridge()
+                            nav.navigate("daily_bridge")
+                        },
+                        onOpenDailyBoardClear = {
+                            vm.loadDailyBoardClear()
+                            nav.navigate("daily_board_clear")
+                        },
+                        onOpenClearBag = {
+                            vm.startClearBagSolitaire()
+                            nav.navigate("clear_bag_solitaire")
+                        },
+                        onOpenSpeedBlitz = {
+                            vm.startSpeedBlitz()
+                            nav.navigate("speed_blitz")
+                        },
+                        onOpenSpecialMode = { kind ->
+                            if (kind != null) {
+                                vm.startSpecialMode(kind)
+                            }
+                            nav.navigate("special_mode")
+                        },
                         onOpenFinishedMatch = { matchId -> nav.navigate("finished/$matchId") },
                         onReplaySameTiles = { entry ->
                             if (vm.replayHistoryMatchWithSameTiles(entry)) {
@@ -606,6 +633,48 @@ private fun AppContent(
                         onBack = { nav.popBackStack() }
                     )
                 }
+                composable("daily_gridlock") {
+                    GridlockScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("daily_bridge") {
+                    DailyBridgeScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("daily_board_clear") {
+                    DailyBoardClearScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("clear_bag_solitaire") {
+                    ClearBagSolitaireScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("speed_blitz") {
+                    SpeedBlitzScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("special_mode") {
+                    SpecialModesScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
                 composable("finished/{matchId}") { backStackEntry ->
                     val matchId = backStackEntry.arguments?.getString("matchId")
                     val entry = uiState.matchHistory.firstOrNull { it.matchId == matchId }
@@ -658,6 +727,7 @@ private fun AppContent(
                         onItemModeMatchStarted = { nav.navigate("item_mode") },
                         onGrowingBoardMatchStarted = { nav.navigate("growing_board") },
                         onFreeForAllMatchStarted = { nav.navigate("free_for_all") },
+                        onSpecialModeMatchStarted = { nav.navigate("special_mode") },
                         onRequestSignIn = onRequestSignIn
                     )
                 }

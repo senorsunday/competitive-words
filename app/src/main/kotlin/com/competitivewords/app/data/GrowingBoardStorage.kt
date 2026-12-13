@@ -68,22 +68,15 @@ class GrowingBoardStorage(rootDir: File) {
             put("langScale", s.languageThresholdScale)
             put("endgamePenalties", JSONObject().apply { s.endgameRackPenalties.forEach { (k, v) -> put(k.toString(), v) } })
 
-            // Ruleset essentials
+            // Ruleset essentials (Growing Board uses its own balanced ruleset; only language/lexicon vary)
             put("ruleset", JSONObject().apply {
                 put("id", s.ruleset.id)
                 put("name", s.ruleset.name)
-                put("rackSize", s.ruleset.rackSize)
-                put("fullRackBonus", s.ruleset.fullRackBonus)
                 put("langs", JSONArray(s.ruleset.languageCodes))
                 put("lexIds", JSONArray(s.ruleset.lexiconRefs.map { it.id }))
                 put("lexLangs", JSONArray(s.ruleset.lexiconRefs.map { it.languageCode }))
                 put("lexNames", JSONArray(s.ruleset.lexiconRefs.map { it.displayName }))
                 put("splitDigraphs", s.ruleset.splitDigraphsInMixedLanguage)
-                if (s.ruleset.mysteryBonusSquares) put("mysteryBonuses", true)
-                if (s.ruleset.allowReverseHorizontal) put("allowReverseH", true)
-                if (s.ruleset.allowReverseVertical) put("allowReverseV", true)
-                if (s.ruleset.doubleBidirectionalWords) put("doubleBidir", true)
-                if (s.ruleset.triplePalindromeWords) put("triplePal", true)
             })
 
             // Seats
@@ -153,23 +146,13 @@ class GrowingBoardStorage(rootDir: File) {
                     }
                 }
             }
-            val baseRuleset = Ruleset.classic().copy(
-                id = rObj.optString("id", "growing_board"),
-                name = rObj.optString("name", "Growing Board"),
-                rackSize = rObj.optInt("rackSize", 7),
-                fullRackBonus = rObj.optInt("fullRackBonus", 50),
+            val hardModeDecay = o.optBoolean("hardModeDecay", false)
+            val baseRuleset = GrowingBoardEngine.buildBalancedRuleset(
+                mode = mode,
+                hardModeDecay = hardModeDecay,
                 languageCodes = langs,
                 lexiconRefs = lexRefs.ifEmpty { Ruleset.classic().lexiconRefs },
-                splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true),
-                autoScaleTileBag = false,
-                minBagSizeForSwap = 1,
-                allowStealBlank = true,
-                mysteryBonusSquares = rObj.optBoolean("mysteryBonuses", false),
-                allowReverseHorizontal = rObj.optBoolean("allowReverseH", false),
-                allowReverseVertical = rObj.optBoolean("allowReverseV", false),
-                doubleBidirectionalWords = rObj.optBoolean("doubleBidir", false),
-                triplePalindromeWords = rObj.optBoolean("triplePal", false),
-                matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+                splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true)
             )
 
             val seats = buildList {

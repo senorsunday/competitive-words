@@ -3,6 +3,7 @@ package com.competitivewords.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -27,20 +29,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.core.engine.AchievementCategory
+import com.competitivewords.core.engine.AchievementDifficulty
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.AchievementProgress
 import com.competitivewords.core.engine.BadgeTier
 import com.competitivewords.core.engine.ItemType
 import com.competitivewords.core.engine.ItemUnlockProgress
 
-private enum class AchievementFilter {
+private enum class AchievementStatusFilter {
     ALL,
     IN_PROGRESS,
     UNLOCKED,
-    MILESTONES,
-    WORDCRAFT,
-    MASTERY,
-    EXPLORER
+    LOCKED
 }
 
 internal data class BadgeTierVisuals(
@@ -73,7 +73,77 @@ internal fun badgeTierVisuals(tier: BadgeTier): BadgeTierVisuals = when (tier) {
     )
 }
 
+internal data class DifficultyVisuals(
+    val accent: Color,
+    val container: Color,
+    val onContainer: Color
+)
+
+@Composable
+internal fun difficultyVisuals(difficulty: AchievementDifficulty): DifficultyVisuals = when (difficulty) {
+    AchievementDifficulty.EASY -> DifficultyVisuals(
+        accent = Color(0xFF15803D),
+        container = Color(0xFFDCFCE7),
+        onContainer = Color(0xFF14532D)
+    )
+    AchievementDifficulty.MEDIUM -> DifficultyVisuals(
+        accent = Color(0xFF1D4ED8),
+        container = Color(0xFFDBEAFE),
+        onContainer = Color(0xFF1E3A8A)
+    )
+    AchievementDifficulty.HARD -> DifficultyVisuals(
+        accent = Color(0xFFC2410C),
+        container = Color(0xFFFFEDD5),
+        onContainer = Color(0xFF7C2D12)
+    )
+    AchievementDifficulty.EXPERT -> DifficultyVisuals(
+        accent = Color(0xFF7E22CE),
+        container = Color(0xFFF3E8FF),
+        onContainer = Color(0xFF581C87)
+    )
+}
+
+internal fun achievementCategoryIcon(category: AchievementCategory): ImageVector = when (category) {
+    AchievementCategory.FIRST_STEPS -> AppIcons.AutoAwesome
+    AchievementCategory.GAME_MODES -> AppIcons.SportsEsports
+    AchievementCategory.CHALLENGES -> AppIcons.EventAvailable
+    AchievementCategory.MILESTONES -> AppIcons.EmojiEvents
+    AchievementCategory.WORDCRAFT -> AppIcons.Spellcheck
+    AchievementCategory.MASTERY -> AppIcons.Psychology
+    AchievementCategory.EXPLORER -> AppIcons.Map
+}
+
 internal fun achievementIcon(id: AchievementId): ImageVector = when (id) {
+    // First Steps
+    AchievementId.FIRST_SPECIAL_MODE -> AppIcons.SportsEsports
+    AchievementId.FIRST_DAILY_CHALLENGE -> AppIcons.EventAvailable
+    AchievementId.FIRST_WORD_LOOKUP -> Icons.Default.Search
+    AchievementId.FIRST_PUZZLE_EXPORT -> Icons.Default.Share
+    AchievementId.FIRST_CUSTOM_RULESET -> AppIcons.Tune
+    AchievementId.FIRST_THEME_CUSTOMIZED -> AppIcons.Palette
+    AchievementId.FIRST_SHIFTY_PLAY -> AppIcons.SwapHoriz
+    AchievementId.FIRST_GROWING_PLAY -> AppIcons.TrendingUp
+    AchievementId.FIRST_FFA_PLAY -> AppIcons.Bolt
+    // Game Modes
+    AchievementId.TERRITORY_VICTOR -> AppIcons.Map
+    AchievementId.TERRITORY_CLUSTER_12 -> AppIcons.Stars
+    AchievementId.DRAFT_VICTOR -> AppIcons.Style
+    AchievementId.BOMB_DEFUSER_3 -> AppIcons.Whatshot
+    AchievementId.BOMB_VICTOR -> AppIcons.MilitaryTech
+    AchievementId.COOP_TEAM_VICTORY -> Icons.Default.Favorite
+    AchievementId.COOP_GENEROUS_GIFTER -> Icons.Default.Star
+    AchievementId.KOTH_VICTOR -> AppIcons.WorkspacePremium
+    AchievementId.STRATEGIC_ALL_ROUNDER -> AppIcons.EmojiEvents
+    // Challenges
+    AchievementId.GRIDLOCK_SOLVER -> AppIcons.SwapHoriz
+    AchievementId.GRIDLOCK_THREE_STARS -> AppIcons.Stars
+    AchievementId.BRIDGE_CONNECTOR -> AppIcons.AllInclusive
+    AchievementId.BOARD_CLEAR_PERFECT -> AppIcons.AutoAwesome
+    AchievementId.CLEAR_BAG_VICTORY -> AppIcons.EmojiEvents
+    AchievementId.SPEED_BLITZ_150 -> AppIcons.Bolt
+    AchievementId.SPEED_BLITZ_250 -> AppIcons.Whatshot
+    AchievementId.DAILY_PUZZLE_THREE_STARS -> Icons.Default.Star
+    // Existing
     AchievementId.FIRST_VICTORY -> AppIcons.EmojiEvents
     AchievementId.RISING_CHAMPION -> AppIcons.MilitaryTech
     AchievementId.VETERAN_PLAYER -> AppIcons.WorkspacePremium
@@ -282,9 +352,46 @@ internal fun NewlyUnlockedBadgesBanner(
                             color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                         )
                     }
-                    TierPill(tier = badge.tier, unlocked = true)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DifficultyPill(difficulty = badge.difficulty)
+                        TierPill(tier = badge.tier, unlocked = true)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DifficultyPill(difficulty: AchievementDifficulty) {
+    val res = LocalAppResources.current
+    val visuals = difficultyVisuals(difficulty)
+    Surface(
+        color = visuals.container,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, visuals.accent.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(visuals.accent)
+            )
+            Text(
+                text = AppLocalization.achievementDifficultyLabel(res, difficulty),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = visuals.onContainer,
+                maxLines = 1
+            )
         }
     }
 }
@@ -303,8 +410,96 @@ private fun TierPill(tier: BadgeTier, unlocked: Boolean) {
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = if (unlocked) visuals.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun CategorySectionHeader(
+    category: AchievementCategory,
+    earnedCount: Int,
+    totalCount: Int
+) {
+    val res = LocalAppResources.current
+    val fraction = if (totalCount == 0) 0f else earnedCount.toFloat() / totalCount.toFloat()
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .testTag("ach_section_${category.name.lowercase()}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = achievementCategoryIcon(category),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Text(
+                    text = AppLocalization.achievementCategoryLabel(res, category),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    color = if (earnedCount == totalCount && totalCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "$earnedCount / $totalCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (earnedCount == totalCount && totalCount > 0) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+            )
+        }
     }
 }
 
@@ -317,29 +512,41 @@ fun AchievementsScreen(
 ) {
     val res = LocalAppResources.current
     val allAchievements = uiState.achievements
-    var selectedFilter by remember { mutableStateOf(AchievementFilter.ALL) }
+    var selectedCategory by remember { mutableStateOf<AchievementCategory?>(null) }
+    var selectedDifficulty by remember { mutableStateOf<AchievementDifficulty?>(null) }
+    var selectedStatus by remember { mutableStateOf(AchievementStatusFilter.ALL) }
 
     val unlockedCount = remember(allAchievements) { allAchievements.count { it.isUnlocked } }
     val inProgressCount = remember(allAchievements) { allAchievements.count { it.isInProgress } }
+    val lockedCount = remember(allAchievements) { allAchievements.count { !it.isUnlocked && !it.isInProgress } }
     val totalCount = allAchievements.size
     val overallFraction = if (totalCount == 0) 0f else unlockedCount.toFloat() / totalCount.toFloat()
     val overallPercent = (overallFraction * 100f).toInt().coerceIn(0, 100)
 
-    val filteredItems = remember(allAchievements, selectedFilter) {
-        val subset = when (selectedFilter) {
-            AchievementFilter.ALL -> allAchievements
-            AchievementFilter.IN_PROGRESS -> allAchievements.filter { it.isInProgress }
-            AchievementFilter.UNLOCKED -> allAchievements.filter { it.isUnlocked }
-            AchievementFilter.MILESTONES -> allAchievements.filter { it.category == AchievementCategory.MILESTONES }
-            AchievementFilter.WORDCRAFT -> allAchievements.filter { it.category == AchievementCategory.WORDCRAFT }
-            AchievementFilter.MASTERY -> allAchievements.filter { it.category == AchievementCategory.MASTERY }
-            AchievementFilter.EXPLORER -> allAchievements.filter { it.category == AchievementCategory.EXPLORER }
-        }
-        subset.sortedWith(
-            compareByDescending<AchievementProgress> { it.isUnlocked }
+    val filteredItems = remember(allAchievements, selectedCategory, selectedDifficulty, selectedStatus) {
+        allAchievements.filter { item ->
+            val catOk = selectedCategory == null || item.category == selectedCategory
+            val diffOk = selectedDifficulty == null || item.difficulty == selectedDifficulty
+            val statusOk = when (selectedStatus) {
+                AchievementStatusFilter.ALL -> true
+                AchievementStatusFilter.IN_PROGRESS -> item.isInProgress
+                AchievementStatusFilter.UNLOCKED -> item.isUnlocked
+                AchievementStatusFilter.LOCKED -> !item.isUnlocked && !item.isInProgress
+            }
+            catOk && diffOk && statusOk
+        }.sortedWith(
+            compareBy<AchievementProgress> { it.difficulty.ordinal }
+                .thenByDescending { it.isUnlocked }
                 .thenByDescending { it.isInProgress }
                 .thenByDescending { it.progressFraction }
         )
+    }
+
+    val groupedByCategory = remember(filteredItems) {
+        AchievementCategory.values().mapNotNull { cat ->
+            val items = filteredItems.filter { it.category == cat }
+            if (items.isEmpty()) null else cat to items
+        }
     }
 
     Scaffold(
@@ -354,13 +561,13 @@ fun AchievementsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("ach_back_btn")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
                     }
                 },
                 actions = {
                     if (onOpenPlayGamesAchievements != null) {
-                        IconButton(onClick = onOpenPlayGamesAchievements) {
+                        IconButton(onClick = onOpenPlayGamesAchievements, modifier = Modifier.testTag("ach_play_games_btn")) {
                             Icon(
                                 AppIcons.SportsEsports,
                                 contentDescription = tr(R.string.pgs_achievements_btn)
@@ -378,7 +585,7 @@ fun AchievementsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Overall Progress Hero Card
+            // Overall Progress & Interactive Difficulty Breakdown Hero Card
             item {
                 ElevatedCard(
                     colors = CardDefaults.elevatedCardColors(
@@ -449,44 +656,65 @@ fun AchievementsScreen(
                             trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
                         )
 
-                        // Tier Breakdown Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            BadgeTier.values().forEach { tier ->
-                                val tierTotal = allAchievements.count { it.tier == tier }
-                                val tierEarned = allAchievements.count { it.tier == tier && it.isUnlocked }
-                                val visuals = badgeTierVisuals(tier)
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                        // Interactive Difficulty Breakdown Row
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = tr(R.string.ach_difficulty_breakdown_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AchievementDifficulty.values().forEach { diff ->
+                                    val diffTotal = allAchievements.count { it.difficulty == diff }
+                                    val diffEarned = allAchievements.count { it.difficulty == diff && it.isUnlocked }
+                                    val visuals = difficultyVisuals(diff)
+                                    val isSelected = selectedDifficulty == diff
+                                    Surface(
+                                        color = if (isSelected) visuals.container else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) visuals.accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                selectedDifficulty = if (isSelected) null else diff
+                                            }
+                                            .testTag("ach_difficulty_filter_${diff.name.lowercase()}")
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(visuals.accent)
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = "$tierEarned/$tierTotal",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = AppLocalization.badgeTierLabel(res, tier),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(visuals.accent)
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = "$diffEarned/$diffTotal",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isSelected) visuals.onContainer else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = AppLocalization.achievementDifficultyLabel(res, diff),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = if (isSelected) visuals.onContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -495,26 +723,62 @@ fun AchievementsScreen(
                 }
             }
 
-            // Filter Chips Row
+            // Category Filter Strip
             item {
-                val filterChips = listOf(
-                    AchievementFilter.ALL to "${tr(R.string.ach_filter_all)} ($totalCount)",
-                    AchievementFilter.IN_PROGRESS to "${tr(R.string.ach_filter_in_progress)} ($inProgressCount)",
-                    AchievementFilter.UNLOCKED to "${tr(R.string.ach_filter_unlocked)} ($unlockedCount)",
-                    AchievementFilter.MILESTONES to AppLocalization.achievementCategoryLabel(res, AchievementCategory.MILESTONES),
-                    AchievementFilter.WORDCRAFT to AppLocalization.achievementCategoryLabel(res, AchievementCategory.WORDCRAFT),
-                    AchievementFilter.MASTERY to AppLocalization.achievementCategoryLabel(res, AchievementCategory.MASTERY),
-                    AchievementFilter.EXPLORER to AppLocalization.achievementCategoryLabel(res, AchievementCategory.EXPLORER)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text("${tr(R.string.ach_filter_all)} ($totalCount)") },
+                            modifier = Modifier.testTag("ach_cat_chip_all")
+                        )
+                    }
+                    items(AchievementCategory.values()) { category ->
+                        val catTotal = allAchievements.count { it.category == category }
+                        val catEarned = allAchievements.count { it.category == category && it.isUnlocked }
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = {
+                                selectedCategory = if (selectedCategory == category) null else category
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = achievementCategoryIcon(category),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text("${AppLocalization.achievementCategoryLabel(res, category)} ($catEarned/$catTotal)")
+                            },
+                            modifier = Modifier.testTag("ach_cat_chip_${category.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // Status Filter Chips
+            item {
+                val statusChips = listOf(
+                    AchievementStatusFilter.ALL to tr(R.string.ach_filter_all),
+                    AchievementStatusFilter.IN_PROGRESS to "${tr(R.string.ach_filter_in_progress)} ($inProgressCount)",
+                    AchievementStatusFilter.UNLOCKED to "${tr(R.string.ach_filter_unlocked)} ($unlockedCount)",
+                    AchievementStatusFilter.LOCKED to "${tr(R.string.ach_filter_locked)} ($lockedCount)"
                 )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(filterChips) { (filter, label) ->
+                    items(statusChips) { (status, label) ->
                         FilterChip(
-                            selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
-                            label = { Text(label) }
+                            selected = selectedStatus == status,
+                            onClick = { selectedStatus = status },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("ach_status_chip_${status.name.lowercase()}")
                         )
                     }
                 }
@@ -531,7 +795,36 @@ fun AchievementsScreen(
                         )
                     }
                 }
+            } else if (selectedCategory == null) {
+                // Grouped by Category with clean section headers
+                groupedByCategory.forEach { (category, itemsInCat) ->
+                    val allInCat = allAchievements.filter { it.category == category }
+                    val earnedInCat = allInCat.count { it.isUnlocked }
+                    item(key = "header_${category.name}") {
+                        CategorySectionHeader(
+                            category = category,
+                            earnedCount = earnedInCat,
+                            totalCount = allInCat.size
+                        )
+                    }
+                    items(itemsInCat, key = { it.id.name }) { item ->
+                        AchievementBadgeCard(
+                            progress = item,
+                            itemUnlockProgress = uiState.itemModeProgress
+                        )
+                    }
+                }
             } else {
+                // Focused single-category view with header
+                val cat = selectedCategory!!
+                val allInCat = allAchievements.filter { it.category == cat }
+                item(key = "header_single_${cat.name}") {
+                    CategorySectionHeader(
+                        category = cat,
+                        earnedCount = allInCat.count { it.isUnlocked },
+                        totalCount = allInCat.size
+                    )
+                }
                 items(filteredItems, key = { it.id.name }) { item ->
                     AchievementBadgeCard(
                         progress = item,
@@ -566,7 +859,9 @@ private fun AchievementBadgeCard(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
             }
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ach_card_${progress.id.name.lowercase()}")
     ) {
         Column(
             modifier = Modifier
@@ -582,43 +877,27 @@ private fun AchievementBadgeCard(
                 BadgeMedallion(progress = progress, size = 54.dp)
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = AppLocalization.achievementTitle(res, progress.id),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        TierPill(tier = progress.tier, unlocked = progress.isUnlocked)
-                    }
+                    Text(
+                        text = AppLocalization.achievementTitle(res, progress.id),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = AppLocalization.achievementDesc(res, progress.id),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
                     ) {
-                        Text(
-                            text = AppLocalization.achievementCategoryLabel(res, progress.category),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        DifficultyPill(difficulty = progress.difficulty)
+                        TierPill(tier = progress.tier, unlocked = progress.isUnlocked)
                         Text(
                             text = when {
                                 progress.isUnlocked -> tr(R.string.ach_status_unlocked)
@@ -627,6 +906,8 @@ private fun AchievementBadgeCard(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = when {
                                 progress.isUnlocked -> visuals.accent
                                 progress.isInProgress -> MaterialTheme.colorScheme.primary

@@ -212,6 +212,61 @@ object FreeForAllEngine {
         return (scaled.toDouble() * (0.90 + rng.nextDouble() * 0.20)).roundToLong()
     }
 
+    /**
+     * Constructs Free-for-All's own dedicated balanced ruleset. Free-for-All is a distinct
+     * real-time no-turns game mode, so it does not inherit mechanics from other rulesets (such as
+     * mystery bonuses, opposite-direction words, wrap topologies, custom rack sizes, challenge mode,
+     * honor rules, clocks, word overrides, or shifty shifts) — only the player's language/dictionary
+     * selection and Free-for-All's own board choice carry over.
+     */
+    fun buildBalancedRuleset(
+        growingBoard: Boolean = false,
+        boardWidth: Int = 11,
+        boardHeight: Int = boardWidth,
+        multiplayer: Boolean = false,
+        languageCodes: List<String> = listOf("en"),
+        lexiconRefs: List<LexiconRef> = emptyList(),
+        splitDigraphsInMixedLanguage: Boolean = true
+    ): Ruleset {
+        val targetW = if (growingBoard) GrowingBoardEngine.INITIAL_BOARD_SIZE else boardWidth.coerceIn(7, 21)
+        val targetH = if (growingBoard) GrowingBoardEngine.INITIAL_BOARD_SIZE else boardHeight.coerceIn(7, 21)
+        val idPrefix = if (multiplayer) "ffa_mp" else "ffa"
+        return Ruleset(
+            id = if (growingBoard) "${idPrefix}_growing" else "${idPrefix}_${targetW}x${targetH}",
+            name = if (growingBoard) "Free-for-All Growing" else "Free-for-All ${targetW}×${targetH}",
+            boardWidth = targetW,
+            boardHeight = targetH,
+            topology = BoardTopology(),
+            bonusLayout = BonusLayoutSpec(kind = BonusLayoutKind.SCALED_CLASSIC),
+            languageCodes = languageCodes.ifEmpty { listOf("en") },
+            lexiconRefs = lexiconRefs,
+            splitDigraphsInMixedLanguage = splitDigraphsInMixedLanguage,
+            autoScaleTileBag = !growingBoard,
+            targetTileBagSize = null,
+            customTileDistribution = null,
+            rackSize = 7,
+            fullRackBonus = 50,
+            minBagSizeForSwap = 1,
+            scorelessTurnsMultiplier = 2,
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            wordOverrides = WordOverrideList(id = "default", name = "Default"),
+            overrideLock = false,
+            freePlayHonorRules = false,
+            challengePolicy = ChallengePolicy.NONE,
+            allowReverseHorizontal = false,
+            allowReverseVertical = false,
+            doubleBidirectionalWords = false,
+            triplePalindromeWords = false,
+            allowStealBlank = true,
+            mysteryBonusSquares = false,
+            handicapBlankDeficit = 0,
+            shiftyIntervalTurns = 0,
+            shiftyLineShiftsEnabled = true,
+            shiftyRingRotationEnabled = false,
+            shiftyRingCenterOnly = false
+        )
+    }
+
     fun startSession(
         sessionId: String,
         baseRuleset: Ruleset,
@@ -246,23 +301,22 @@ object FreeForAllEngine {
         val targetW = when {
             growingBoard -> GrowingBoardEngine.INITIAL_BOARD_SIZE
             boardSizeOverride != null -> boardSizeOverride.coerceIn(7, 21)
-            else -> baseRuleset.boardWidth
+            else -> baseRuleset.boardWidth.coerceIn(7, 21)
         }
         val targetH = when {
             growingBoard -> GrowingBoardEngine.INITIAL_BOARD_SIZE
             boardSizeOverride != null -> boardSizeOverride.coerceIn(7, 21)
-            else -> baseRuleset.boardHeight
+            else -> baseRuleset.boardHeight.coerceIn(7, 21)
         }
 
-        val cleanRuleset = baseRuleset.copy(
-            id = if (growingBoard) "ffa_growing" else "ffa_${targetW}x${targetH}",
+        val cleanRuleset = buildBalancedRuleset(
+            growingBoard = growingBoard,
             boardWidth = targetW,
             boardHeight = targetH,
-            topology = if (growingBoard) BoardTopology() else baseRuleset.topology,
-            allowStealBlank = true,
-            minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-            shiftyIntervalTurns = 0
+            multiplayer = false,
+            languageCodes = baseRuleset.languageCodes,
+            lexiconRefs = baseRuleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
         )
 
         val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)
@@ -371,15 +425,14 @@ object FreeForAllEngine {
             else -> baseRuleset.boardHeight
         }
 
-        val cleanRuleset = baseRuleset.copy(
-            id = if (growingBoard) "ffa_mp_growing" else "ffa_mp_${targetW}x${targetH}",
+        val cleanRuleset = buildBalancedRuleset(
+            growingBoard = growingBoard,
             boardWidth = targetW,
             boardHeight = targetH,
-            topology = if (growingBoard) BoardTopology() else baseRuleset.topology,
-            allowStealBlank = true,
-            minBagSizeForSwap = 1,
-            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
-            shiftyIntervalTurns = 0
+            multiplayer = true,
+            languageCodes = baseRuleset.languageCodes,
+            lexiconRefs = baseRuleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
         )
 
         val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)

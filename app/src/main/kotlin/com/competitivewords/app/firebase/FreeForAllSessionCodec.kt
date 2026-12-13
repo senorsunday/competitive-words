@@ -53,22 +53,13 @@ object FreeForAllSessionCodec {
         root.put("peakBoardSize", session.peakBoardSize)
         root.put("languageThresholdScale", session.languageThresholdScale)
 
-        // Ruleset summary
+        // Ruleset summary (Free-for-All uses its own balanced ruleset; only board size & language/lexicon vary)
         val rs = JSONObject().apply {
             put("id", session.ruleset.id)
             put("name", session.ruleset.name)
             put("boardWidth", session.board.width)
             put("boardHeight", session.board.height)
-            put("rackSize", session.ruleset.rackSize)
-            put("fullRackBonus", session.ruleset.fullRackBonus)
-            put("allowStealBlank", session.ruleset.allowStealBlank)
-            put("mysteryBonuses", session.ruleset.mysteryBonusSquares)
-            put("allowReverseH", session.ruleset.allowReverseHorizontal)
-            put("allowReverseV", session.ruleset.allowReverseVertical)
-            put("doubleBidir", session.ruleset.doubleBidirectionalWords)
-            put("triplePal", session.ruleset.triplePalindromeWords)
-            put("wrapH", session.board.topology.wrapHorizontal)
-            put("wrapV", session.board.topology.wrapVertical)
+            put("splitDigraphs", session.ruleset.splitDigraphsInMixedLanguage)
             put("langs", JSONArray(session.ruleset.languageCodes))
             put("lexIds", JSONArray(session.ruleset.lexiconRefs.map { it.id }))
         }
@@ -271,10 +262,7 @@ object FreeForAllSessionCodec {
             val w = bObj.getInt("w")
             val h = bObj.getInt("h")
             if (w !in 1..25 || h !in 1..25) return null
-            val topology = BoardTopology(
-                wrapHorizontal = rsObj.optBoolean("wrapH", false),
-                wrapVertical = rsObj.optBoolean("wrapV", false)
-            )
+            val topology = BoardTopology()
             val langs = mutableListOf<String>()
             val langsArr = rsObj.optJSONArray("langs")
             if (langsArr != null) {
@@ -298,26 +286,14 @@ object FreeForAllSessionCodec {
                     )
                 }
             }
-            val safeRulesetName = Ruleset.sanitizeName(rsObj.optString("name", fallbackRuleset.name))
-                .ifBlank { fallbackRuleset.name }
-            val ruleset = fallbackRuleset.copy(
-                id = rsObj.optString("id", "ffa_mp_${w}x${h}").take(64),
-                name = safeRulesetName,
+            val ruleset = FreeForAllEngine.buildBalancedRuleset(
+                growingBoard = growingBoard,
                 boardWidth = w,
                 boardHeight = h,
-                topology = topology,
-                rackSize = rsObj.optInt("rackSize", fallbackRuleset.rackSize).coerceIn(1, 16),
-                fullRackBonus = rsObj.optInt("fullRackBonus", fallbackRuleset.fullRackBonus).coerceIn(0, 500),
-                allowStealBlank = rsObj.optBoolean("allowStealBlank", true),
-                mysteryBonusSquares = rsObj.optBoolean("mysteryBonuses", fallbackRuleset.mysteryBonusSquares),
-                allowReverseHorizontal = rsObj.optBoolean("allowReverseH", fallbackRuleset.allowReverseHorizontal),
-                allowReverseVertical = rsObj.optBoolean("allowReverseV", fallbackRuleset.allowReverseVertical),
-                doubleBidirectionalWords = rsObj.optBoolean("doubleBidir", fallbackRuleset.doubleBidirectionalWords),
-                triplePalindromeWords = rsObj.optBoolean("triplePal", fallbackRuleset.triplePalindromeWords),
+                multiplayer = rsObj.optString("id", "").startsWith("ffa_mp"),
                 languageCodes = langs.ifEmpty { fallbackRuleset.languageCodes },
                 lexiconRefs = lexRefs.ifEmpty { fallbackRuleset.lexiconRefs },
-                minBagSizeForSwap = 1,
-                matchClock = MatchClockConfig(mode = MatchClockMode.NONE)
+                splitDigraphsInMixedLanguage = rsObj.optBoolean("splitDigraphs", fallbackRuleset.splitDigraphsInMixedLanguage)
             )
 
             val maxCells = w * h

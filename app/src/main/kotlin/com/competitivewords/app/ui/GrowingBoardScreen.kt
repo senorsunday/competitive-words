@@ -934,7 +934,7 @@ fun GrowingBoardScreen(
                         decayDangerRingCoords = decayDangerRingCoords,
                         decayedBlockedCoords = decayedBlockedCoords,
                         decayPulse = decayPulse,
-                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
+                        mysteryBonusSquares = false,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

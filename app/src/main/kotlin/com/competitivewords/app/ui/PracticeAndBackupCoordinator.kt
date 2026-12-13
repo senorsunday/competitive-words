@@ -32,13 +32,39 @@ internal class PracticeAndBackupCoordinator(
 
     suspend fun generatePracticeChallenge(
         lexiconId: String,
-        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD
+        mode: RackPracticeEngine.PracticeMode = RackPracticeEngine.PracticeMode.STANDARD,
+        rackSize: Int = 7,
+        includeBlank: Boolean = false
     ): RackPracticeEngine.PracticeChallenge =
         withContext(Dispatchers.Default) {
             val single = lexiconRepo.loadLexicon(lexiconId)
             val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
             val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
-            RackPracticeEngine.generateChallenge(composite, profile.distribution, mode = mode)
+            RackPracticeEngine.generateChallenge(
+                lexicon = composite,
+                distribution = profile.distribution,
+                rackSize = rackSize,
+                mode = mode,
+                includeBlank = includeBlank
+            )
+        }
+
+    suspend fun generateHookDrill(lexiconId: String): RackPracticeEngine.HookDrillChallenge? =
+        withContext(Dispatchers.Default) {
+            val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+            RackPracticeEngine.generateHookDrill(composite)
+        }
+
+    suspend fun generateLeaveCoachQuiz(lexiconId: String): RackPracticeEngine.LeaveCoachQuiz? =
+        withContext(Dispatchers.Default) {
+            val single = lexiconRepo.loadLexicon(lexiconId)
+            val profile = LanguageRegistry.ALL_LANGUAGES[single.ref.languageCode] ?: LanguageRegistry.ENGLISH
+            val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
+            RackPracticeEngine.generateLeaveCoachQuiz(
+                lexicon = composite,
+                distribution = profile.distribution,
+                englishValues = single.ref.languageCode.equals("en", ignoreCase = true)
+            )
         }
 
     suspend fun generatePracticeChallengeForWord(

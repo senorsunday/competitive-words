@@ -808,9 +808,9 @@ fun MatchScreen(
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 FilterChip(
@@ -840,6 +840,34 @@ fun MatchScreen(
                                         )
                                     },
                                     modifier = Modifier.testTag("coach_mode_strategic_chip")
+                                )
+                                FilterChip(
+                                    selected = uiState.coachMode == RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL,
+                                    onClick = {
+                                        hapticTick()
+                                        viewModel.setCoachMode(RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL)
+                                    },
+                                    label = {
+                                        Text(
+                                            tr(R.string.coach_mode_defensive),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("coach_mode_defensive_chip")
+                                )
+                                FilterChip(
+                                    selected = uiState.coachMode == RackLeaveEvaluator.CoachMode.BINGO_HUNTER,
+                                    onClick = {
+                                        hapticTick()
+                                        viewModel.setCoachMode(RackLeaveEvaluator.CoachMode.BINGO_HUNTER)
+                                    },
+                                    label = {
+                                        Text(
+                                            tr(R.string.coach_mode_bingo_hunter),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("coach_mode_bingo_hunter_chip")
                                 )
                             }
                             if (uiState.usedHintsInActiveMatch) {

@@ -58,6 +58,7 @@ fun LobbyScreen(
     onItemModeMatchStarted: () -> Unit = onMatchStarted,
     onGrowingBoardMatchStarted: () -> Unit = onMatchStarted,
     onFreeForAllMatchStarted: () -> Unit = onMatchStarted,
+    onSpecialModeMatchStarted: () -> Unit = onMatchStarted,
     onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
@@ -79,6 +80,9 @@ fun LobbyScreen(
                 ?: uiState.quickPlaySettings.aiTier
         )
     }
+    var specialPassAndPlay by remember { mutableStateOf(false) }
+    var specialBotCount by remember { mutableIntStateOf(1) }
+    var specialAiTier by remember { mutableIntStateOf(uiState.quickPlaySettings.aiTier) }
     var ffaOnlineMaxPlayers by remember { mutableIntStateOf(4) }
     var ffaJoinCodeInput by remember { mutableStateOf("") }
     var showNfcJoinDialog by remember { mutableStateOf(false) }
@@ -191,6 +195,9 @@ fun LobbyScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val isFreeForAll = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL
+                    val specialModeKind = uiState.lobbyGameVariant.toSpecialModeKindOrNull()
+                    val isSpecialMode = specialModeKind != null
+                    val isStandardVariant = uiState.lobbyGameVariant == LobbyGameVariant.STANDARD
                     val ffaLockedInRoom = uiState.ffaOnlineRoom != null || uiState.ffaSameRoom.isActive
 
                     ElevatedCard(Modifier.fillMaxWidth()) {
@@ -200,21 +207,65 @@ fun LobbyScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
+                                val headerTitle = when (uiState.lobbyGameVariant) {
+                                    LobbyGameVariant.STANDARD -> uiState.activeRuleset.name
+                                    LobbyGameVariant.SHIFTY -> tr(
+                                        R.string.shifty_ruleset_name_format,
+                                        uiState.lobbyShiftyBoardSize,
+                                        uiState.lobbyShiftyBoardSize,
+                                        uiState.lobbyShiftyInterval
+                                    )
+                                    LobbyGameVariant.ITEM_MODE -> tr(R.string.item_mode_title)
+                                    LobbyGameVariant.GROWING_BOARD -> tr(R.string.gb_title)
+                                    LobbyGameVariant.FREE_FOR_ALL -> tr(R.string.ffa_title)
+                                    LobbyGameVariant.TERRITORY -> tr(R.string.special_mode_territory_title)
+                                    LobbyGameVariant.DRAFT -> tr(R.string.special_mode_draft_title)
+                                    LobbyGameVariant.BOMB_SQUARES -> tr(R.string.special_mode_bomb_title)
+                                    LobbyGameVariant.COOP_CROSSWORD -> tr(R.string.special_mode_coop_title)
+                                    LobbyGameVariant.KING_OF_THE_HILL -> tr(R.string.special_mode_koth_title)
+                                }
                                 Text(
-                                    text = if (isFreeForAll) tr(R.string.ffa_title) else uiState.activeRuleset.name,
+                                    text = headerTitle,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val summarySubtitle = if (isFreeForAll) {
-                                    when (uiState.lobbyFfaBoardChoice) {
+                                val summarySubtitle = when (uiState.lobbyGameVariant) {
+                                    LobbyGameVariant.STANDARD -> tr(
+                                        R.string.lobby_board_summary,
+                                        uiState.activeRuleset.boardWidth,
+                                        uiState.activeRuleset.boardHeight
+                                    )
+                                    LobbyGameVariant.SHIFTY -> tr(
+                                        R.string.lobby_board_summary,
+                                        uiState.lobbyShiftyBoardSize,
+                                        uiState.lobbyShiftyBoardSize
+                                    )
+                                    LobbyGameVariant.ITEM_MODE -> tr(
+                                        R.string.lobby_board_summary,
+                                        uiState.lobbyItemBoardSize,
+                                        uiState.lobbyItemBoardSize
+                                    )
+                                    LobbyGameVariant.GROWING_BOARD -> tr(
+                                        R.string.lobby_board_summary,
+                                        com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
+                                        com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
+                                    )
+                                    LobbyGameVariant.FREE_FOR_ALL -> when (uiState.lobbyFfaBoardChoice) {
                                         FfaBoardChoice.BLITZ_11 -> tr(R.string.ffa_board_blitz_title)
                                         FfaBoardChoice.CLASSIC_15 -> tr(R.string.ffa_board_classic_title)
                                         FfaBoardChoice.GROWING -> tr(R.string.ffa_board_growing_title)
                                     }
-                                } else {
-                                    tr(R.string.lobby_board_summary, uiState.activeRuleset.boardWidth, uiState.activeRuleset.boardHeight)
+                                    LobbyGameVariant.TERRITORY,
+                                    LobbyGameVariant.DRAFT,
+                                    LobbyGameVariant.BOMB_SQUARES,
+                                    LobbyGameVariant.COOP_CROSSWORD,
+                                    LobbyGameVariant.KING_OF_THE_HILL -> tr(
+                                        R.string.lobby_board_summary,
+                                        com.competitivewords.core.engine.SpecialModesEngine.BOARD_SIZE,
+                                        com.competitivewords.core.engine.SpecialModesEngine.BOARD_SIZE
+                                    )
                                 }
                                 Text(
                                     summarySubtitle,
@@ -224,7 +275,7 @@ fun LobbyScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (!isFreeForAll && !uiState.activeRuleset.isBuiltIn) {
+                            if (isStandardVariant && !uiState.activeRuleset.isBuiltIn) {
                                 TextButton(
                                     onClick = { viewModel.saveRuleset(uiState.activeRuleset) },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
@@ -236,7 +287,7 @@ fun LobbyScreen(
                     // Game Mode (Standard / Shifty / Item Mode / Growing / Free-for-All)
                     val canEditVariant = (activeFbRoom == null || activeFbRoom.hostUid == uiState.authenticatedUid) &&
                         !ffaLockedInRoom
-                    val currentShiftyInterval = uiState.activeRuleset.shiftyIntervalTurns
+                    val currentShiftyInterval = uiState.lobbyShiftyInterval
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
@@ -254,31 +305,80 @@ fun LobbyScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("lobby_variant_selector"),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                // Primary hero selector: Standard (full-width & tallest button)
+                                val standardSelected = uiState.lobbyGameVariant == LobbyGameVariant.STANDARD
+                                Surface(
+                                    selected = standardSelected,
+                                    enabled = canEditVariant,
+                                    onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.STANDARD) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (standardSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    contentColor = if (standardSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    border = BorderStroke(
+                                        width = if (standardSelected) 2.dp else 1.dp,
+                                        color = if (standardSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    ),
+                                    tonalElevation = if (standardSelected) 2.dp else 0.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 58.dp)
+                                        .testTag("lobby_variant_standard")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.SportsEsports,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = if (standardSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                        Text(
+                                            text = tr(R.string.lobby_variant_standard),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (standardSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Specialty modes in a balanced 2x2 grid below Standard
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilterChip(
-                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.STANDARD,
-                                        enabled = canEditVariant,
-                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.STANDARD) },
-                                        leadingIcon = {
-                                            Icon(AppIcons.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tr(R.string.lobby_variant_standard),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_variant_standard")
-                                    )
                                     FilterChip(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.SHIFTY,
                                         enabled = canEditVariant,
@@ -298,11 +398,6 @@ fun LobbyScreen(
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_shifty")
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
                                     FilterChip(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.ITEM_MODE,
                                         enabled = canEditVariant,
@@ -322,6 +417,11 @@ fun LobbyScreen(
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_item")
                                     )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     FilterChip(
                                         selected = uiState.lobbyGameVariant == LobbyGameVariant.GROWING_BOARD,
                                         enabled = canEditVariant,
@@ -341,26 +441,138 @@ fun LobbyScreen(
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_growing")
                                     )
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.FREE_FOR_ALL) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.ffa_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_ffa")
+                                    )
                                 }
-                                FilterChip(
-                                    selected = uiState.lobbyGameVariant == LobbyGameVariant.FREE_FOR_ALL,
-                                    enabled = canEditVariant,
-                                    onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.FREE_FOR_ALL) },
-                                    leadingIcon = {
-                                        Icon(AppIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tr(R.string.ffa_title),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("lobby_variant_ffa")
-                                )
+                                // 5 Isolated Strategic Modes below
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.TERRITORY,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.TERRITORY) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_territory_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_territory")
+                                    )
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.DRAFT,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.DRAFT) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_draft_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_draft")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.BOMB_SQUARES,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.BOMB_SQUARES) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_bomb_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_bomb")
+                                    )
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.COOP_CROSSWORD) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_coop_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_coop")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.KING_OF_THE_HILL,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.KING_OF_THE_HILL) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_koth_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_koth")
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
 
                             when (uiState.lobbyGameVariant) {
@@ -389,9 +601,9 @@ fun LobbyScreen(
                                             }
                                         }
                                         ShiftyShiftOptionsPanel(
-                                            lineShiftsEnabled = uiState.activeRuleset.shiftyLineShiftsEnabled,
-                                            ringRotationEnabled = uiState.activeRuleset.shiftyRingRotationEnabled,
-                                            ringCenterOnly = uiState.activeRuleset.shiftyRingCenterOnly,
+                                            lineShiftsEnabled = uiState.lobbyShiftyLineShiftsEnabled,
+                                            ringRotationEnabled = uiState.lobbyShiftyRingRotationEnabled,
+                                            ringCenterOnly = uiState.lobbyShiftyRingCenterOnly,
                                             enabled = canEditVariant,
                                             tagPrefix = "lobby_shifty",
                                             onChange = { lines, rings, centerOnly ->
@@ -488,10 +700,172 @@ fun LobbyScreen(
                                         }
                                     }
                                 }
+                                LobbyGameVariant.TERRITORY -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_territory_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                LobbyGameVariant.DRAFT -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_draft_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                LobbyGameVariant.BOMB_SQUARES -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_bomb_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                LobbyGameVariant.COOP_CROSSWORD -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_coop_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = tr(R.string.special_mode_coop_goal_label),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf(250, 350, 500).forEach { target ->
+                                                FilterChip(
+                                                    selected = uiState.lobbyCoopTargetScore == target,
+                                                    onClick = { viewModel.setLobbyCoopTargetScore(target) },
+                                                    label = { Text("$target") },
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("lobby_coop_target_$target")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                LobbyGameVariant.KING_OF_THE_HILL -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_koth_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
 
+                    if (isSpecialMode) {
+                        val isCoop = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = tr(R.string.lobby_how_to_play),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = !specialPassAndPlay,
+                                        onClick = { specialPassAndPlay = false },
+                                        label = { Text(tr(R.string.special_mode_vs_bot), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_special_vs_bot")
+                                    )
+                                    FilterChip(
+                                        selected = specialPassAndPlay,
+                                        onClick = { specialPassAndPlay = true },
+                                        label = { Text(tr(R.string.special_mode_pass_and_play), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_special_pass_and_play")
+                                    )
+                                }
+                                if (!isCoop) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = if (specialPassAndPlay) tr(R.string.special_mode_players_count, specialBotCount + 1)
+                                            else tr(R.string.special_mode_bots_count, specialBotCount),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf(1, 2, 3).forEach { count ->
+                                                FilterChip(
+                                                    selected = specialBotCount == count,
+                                                    onClick = { specialBotCount = count },
+                                                    label = { Text(if (specialPassAndPlay) "${count + 1}P" else "$count") },
+                                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!specialPassAndPlay) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = AppLocalization.aiLevelLabel(res, specialAiTier),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = { specialAiTier = (specialAiTier - 1).coerceAtLeast(AiDifficulty.MIN_LEVEL) },
+                                                enabled = specialAiTier > AiDifficulty.MIN_LEVEL,
+                                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            ) { Text("−") }
+                                            OutlinedButton(
+                                                onClick = { specialAiTier = (specialAiTier + 1).coerceAtMost(AiDifficulty.MAX_LEVEL) },
+                                                enabled = specialAiTier < AiDifficulty.MAX_LEVEL,
+                                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            ) { Text("+") }
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.startSpecialModeFromLobby(
+                                            passAndPlay = specialPassAndPlay,
+                                            botCount = specialBotCount,
+                                            aiTier = specialAiTier
+                                        )
+                                        onSpecialModeMatchStarted()
+                                    },
+                                    enabled = !uiState.specialModeBusy,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 56.dp)
+                                        .testTag("lobby_start_game_btn")
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr(R.string.lobby_start_game))
+                                }
+                            }
+                        }
+                    } else {
                     if (!isFreeForAll) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1783,7 +2157,12 @@ fun LobbyScreen(
                                         onMatchStarted()
                                     }
                                 }
-                                LobbyGameVariant.FREE_FOR_ALL -> Unit
+                                LobbyGameVariant.FREE_FOR_ALL,
+                                LobbyGameVariant.TERRITORY,
+                                LobbyGameVariant.DRAFT,
+                                LobbyGameVariant.BOMB_SQUARES,
+                                LobbyGameVariant.COOP_CROSSWORD,
+                                LobbyGameVariant.KING_OF_THE_HILL -> Unit
                             }
                         },
                         enabled = uiState.lobbySeats.size in 2..4 && !needsMoreHumans,
@@ -1798,6 +2177,7 @@ fun LobbyScreen(
                     }
                     } // end non-Firebase local lobby controls
                     } // end else (!isFreeForAll)
+                    } // end else (!isSpecialMode)
                 }
             }
         }
@@ -1823,7 +2203,12 @@ fun LobbyScreen(
                         viewModel.startLocalMatch()
                         onMatchStarted()
                     }
-                    LobbyGameVariant.FREE_FOR_ALL -> Unit
+                    LobbyGameVariant.FREE_FOR_ALL,
+                    LobbyGameVariant.TERRITORY,
+                    LobbyGameVariant.DRAFT,
+                    LobbyGameVariant.BOMB_SQUARES,
+                    LobbyGameVariant.COOP_CROSSWORD,
+                    LobbyGameVariant.KING_OF_THE_HILL -> Unit
                 }
             },
             onDismiss = { showCapacityWarning = false }

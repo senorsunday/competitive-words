@@ -619,7 +619,7 @@ fun ItemModeScreen(
                         cagedCoords = session.cagedCoords,
                         itemTargetHighlightCoords = highlightedTargetCoords,
                         emphasizeLastMove = a11y.emphasizeLastMoveTiles,
-                        mysteryBonusSquares = session.ruleset.mysteryBonusSquares && !session.isFinished,
+                        mysteryBonusSquares = false,
                         onTransform = { z, d ->
                             val next = SharedBoardControls.applyPinchTransform(scale, pan, z, d)
                             scale = next.scale

@@ -58,15 +58,60 @@ object DuplicateMatchEngine {
             get() = if (aiTotalScore <= 0) 100 else ((humanTotalScore * 100.0) / aiTotalScore).toInt().coerceIn(0, 999)
     }
 
+    /**
+     * Constructs standalone Duplicate Mode's dedicated balanced 15×15 ruleset so Duplicate personal
+     * bests and efficiency stats are always measured on a fair, isolated ruleset (carrying over
+     * only the player's language/dictionary selection).
+     */
+    fun buildBalancedRuleset(
+        languageCodes: List<String> = listOf("en"),
+        lexiconRefs: List<LexiconRef> = emptyList(),
+        splitDigraphsInMixedLanguage: Boolean = true
+    ): Ruleset = Ruleset(
+        id = "duplicate-15x15",
+        name = "Duplicate 15×15",
+        boardWidth = 15,
+        boardHeight = 15,
+        topology = BoardTopology(),
+        bonusLayout = BonusLayoutSpec(kind = BonusLayoutKind.SCALED_CLASSIC),
+        languageCodes = languageCodes.ifEmpty { listOf("en") },
+        lexiconRefs = lexiconRefs,
+        splitDigraphsInMixedLanguage = splitDigraphsInMixedLanguage,
+        autoScaleTileBag = true,
+        targetTileBagSize = null,
+        customTileDistribution = null,
+        rackSize = 7,
+        fullRackBonus = 50,
+        minBagSizeForSwap = 7,
+        scorelessTurnsMultiplier = 2,
+        matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+        wordOverrides = WordOverrideList(id = "default", name = "Default"),
+        overrideLock = false,
+        freePlayHonorRules = false,
+        challengePolicy = ChallengePolicy.NONE,
+        allowReverseHorizontal = false,
+        allowReverseVertical = false,
+        doubleBidirectionalWords = false,
+        triplePalindromeWords = false,
+        allowStealBlank = false,
+        mysteryBonusSquares = false,
+        handicapBlankDeficit = 0,
+        shiftyIntervalTurns = 0,
+        shiftyLineShiftsEnabled = true,
+        shiftyRingRotationEnabled = false,
+        shiftyRingCenterOnly = false
+    )
+
     fun startSession(
         sessionId: String,
         ruleset: Ruleset,
         aiTier: Int = 6,
         rng: Random = Random.Default
     ): DuplicateSession {
-        val cleanRuleset = ruleset.copy(
-            shiftyIntervalTurns = 0,
-            allowStealBlank = false
+        val cleanRuleset = buildBalancedRuleset(
+            languageCodes = ruleset.languageCodes,
+            lexiconRefs = ruleset.lexiconRefs,
+            splitDigraphsInMixedLanguage = ruleset.splitDigraphsInMixedLanguage
         )
         val dist = LanguageRegistry.resolveTileDistribution(cleanRuleset)
         val bag = dist.expandToBagTiles().shuffled(rng)
@@ -101,6 +146,10 @@ object DuplicateMatchEngine {
             boardWidth = initialBoard.width,
             boardHeight = initialBoard.height,
             topology = initialBoard.topology,
+            matchClock = MatchClockConfig(mode = MatchClockMode.NONE),
+            freePlayHonorRules = false,
+            challengePolicy = ChallengePolicy.NONE,
+            handicapBlankDeficit = 0,
             shiftyIntervalTurns = 0,
             allowStealBlank = false
         )

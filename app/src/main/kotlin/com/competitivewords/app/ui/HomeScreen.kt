@@ -76,6 +76,12 @@ fun HomeScreen(
     onStartShiftyMatch: (intervalTurns: Int, boardSize: Int, mode: Int, aiTier: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenShiftyLobby: (intervalTurns: Int, boardSize: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _ -> },
     onOpenDailyPuzzle: () -> Unit = {},
+    onOpenDailyGridlock: () -> Unit = {},
+    onOpenDailyBridge: () -> Unit = {},
+    onOpenDailyBoardClear: () -> Unit = {},
+    onOpenClearBag: () -> Unit = {},
+    onOpenSpeedBlitz: () -> Unit = {},
+    onOpenSpecialMode: (com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind?) -> Unit = {},
     onOpenFinishedMatch: (matchId: String) -> Unit,
     onReplaySameTiles: (MatchHistoryEntry) -> Unit = {},
     onOpenLexicons: () -> Unit,
@@ -889,6 +895,99 @@ fun HomeScreen(
                 }
             }
 
+            // 5 Isolated Strategic Modes Hub Card (Territory, Draft, Bomb Squares, Co-op, King of the Hill)
+            ElevatedCard(
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_special_modes_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenSpecialMode(null) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    AppIcons.WorkspacePremium,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.special_modes_home_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = tr(R.string.special_modes_home_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val quickModes = listOf(
+                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY, R.string.special_mode_territory_title, AppIcons.Map),
+                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT, R.string.special_mode_draft_title, AppIcons.Style),
+                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES, R.string.special_mode_bomb_title, AppIcons.Whatshot),
+                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD, R.string.special_mode_coop_title, AppIcons.Groups),
+                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL, R.string.special_mode_koth_title, AppIcons.WorkspacePremium)
+                        )
+                        quickModes.forEach { (kind, labelRes, icon) ->
+                            AssistChip(
+                                onClick = { onOpenSpecialMode(kind) },
+                                leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = {
+                                    Text(
+                                        text = tr(labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .testTag("home_special_chip_${kind.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+
             // Curated 1-Tap Featured Game Presets Strip (Issue #40)
             val featuredPresets = remember(uiState.installedLexicons) {
                 RulesetPresets.allPresets(uiState.installedLexicons)
@@ -984,6 +1083,16 @@ fun HomeScreen(
             val todayThemeLabel = AppLocalization.dailyThemeLabel(res, todayTheme)
             val todayPuzzleStars = uiState.dailyProgress.puzzleStarsFor(todayIso)
             val todayPuzzleBest = uiState.dailyProgress.puzzleBestScoreFor(todayIso)
+            val todayGridlockStars = uiState.dailyProgress.gridlockStarsFor(todayIso)
+            val todayGridlockBestScore = uiState.dailyProgress.gridlockBestScoreFor(todayIso)
+            val todayGridlockBestWords = uiState.dailyProgress.gridlockBestWordsFor(todayIso)
+            val todayBridgeStars = uiState.dailyProgress.bridgeStarsFor(todayIso)
+            val todayBridgeBest = uiState.dailyProgress.bridgeBestScoreFor(todayIso)
+            val todayBoardClearStars = uiState.dailyProgress.boardClearStarsFor(todayIso)
+            val todayBoardClearBest = uiState.dailyProgress.boardClearBestScoreFor(todayIso)
+            val clearBagBestTurns = uiState.dailyProgress.clearBagBestTurns
+            val clearBagBestScore = uiState.dailyProgress.clearBagBestScore
+            val speedBlitzBest = uiState.dailyProgress.blitzBestScore
             ElevatedCard(
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
@@ -1100,6 +1209,111 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenDailyGridlock,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("home_daily_gridlock_btn")
+                        ) {
+                            Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (todayGridlockBestScore > 0) {
+                                    val starStr = "★".repeat(todayGridlockStars.coerceIn(0, 3)) + "☆".repeat((3 - todayGridlockStars).coerceIn(0, 3))
+                                    tr(R.string.gridlock_home_best, starStr, todayGridlockBestScore, todayGridlockBestWords)
+                                } else {
+                                    tr(R.string.gridlock_home_btn)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenDailyBridge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("home_daily_bridge_btn")
+                        ) {
+                            Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (todayBridgeBest > 0) {
+                                    val starStr = "★".repeat(todayBridgeStars.coerceIn(0, 3)) + "☆".repeat((3 - todayBridgeStars).coerceIn(0, 3))
+                                    tr(R.string.bridge_home_best, starStr, todayBridgeBest)
+                                } else {
+                                    tr(R.string.bridge_home_btn)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenDailyBoardClear,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("home_daily_board_clear_btn")
+                        ) {
+                            Icon(AppIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (todayBoardClearBest > 0) {
+                                    val starStr = "★".repeat(todayBoardClearStars.coerceIn(0, 3)) + "☆".repeat((3 - todayBoardClearStars).coerceIn(0, 3))
+                                    tr(R.string.board_clear_home_best, starStr, todayBoardClearBest)
+                                } else {
+                                    tr(R.string.board_clear_home_btn)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = onOpenClearBag,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("home_clear_bag_btn")
+                            ) {
+                                Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (clearBagBestTurns > 0) {
+                                        tr(R.string.clear_bag_home_best, clearBagBestTurns)
+                                    } else if (clearBagBestScore > 0) {
+                                        tr(R.string.clear_bag_home_best_score, clearBagBestScore)
+                                    } else {
+                                        tr(R.string.clear_bag_home_btn)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = onOpenSpeedBlitz,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("home_speed_blitz_btn")
+                            ) {
+                                Icon(AppIcons.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (speedBlitzBest > 0) {
+                                        tr(R.string.blitz_home_best, speedBlitzBest)
+                                    } else {
+                                        tr(R.string.blitz_home_btn)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

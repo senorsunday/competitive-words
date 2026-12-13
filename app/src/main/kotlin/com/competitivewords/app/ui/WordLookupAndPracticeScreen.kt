@@ -52,6 +52,8 @@ fun WordLookupAndPracticeScreen(
     // Drill tab state
     var challenge by remember { mutableStateOf<RackPracticeEngine.PracticeChallenge?>(null) }
     var practiceMode by remember { mutableStateOf(RackPracticeEngine.PracticeMode.STANDARD) }
+    var practiceRackSize by remember { mutableIntStateOf(7) }
+    var practiceIncludeBlank by remember { mutableStateOf(false) }
     var blitzMode by remember { mutableStateOf(false) }
     var blitzRunning by remember { mutableStateOf(false) }
     var blitzFinished by remember { mutableStateOf(false) }
@@ -88,7 +90,12 @@ fun WordLookupAndPracticeScreen(
         }
     }
 
-    fun loadNewRack(lexId: String, mode: RackPracticeEngine.PracticeMode = practiceMode) {
+    fun loadNewRack(
+        lexId: String,
+        mode: RackPracticeEngine.PracticeMode = practiceMode,
+        rackSize: Int = practiceRackSize,
+        includeBlank: Boolean = practiceIncludeBlank
+    ) {
         if (lexId.isBlank()) return
         loadingRack = true
         revealTop = false
@@ -96,7 +103,12 @@ fun WordLookupAndPracticeScreen(
         guessInput = ""
         feedbackMsg = null
         scope.launch {
-            challenge = viewModel.generatePracticeChallenge(lexId, mode)
+            challenge = viewModel.generatePracticeChallenge(
+                lexiconId = lexId,
+                mode = mode,
+                rackSize = rackSize,
+                includeBlank = includeBlank
+            )
             loadingRack = false
         }
     }
@@ -175,8 +187,8 @@ fun WordLookupAndPracticeScreen(
                 }
             }
 
-            // Tab Switcher (Lookup, Rack Trainer, Personal Word Bank)
-            TabRow(selectedTabIndex = selectedTab) {
+            // Tab Switcher (Lookup, Rack Trainer, Personal Word Bank, Coach Lab)
+            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -191,6 +203,12 @@ fun WordLookupAndPracticeScreen(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     text = { Text("${tr(R.string.wordbank_title)} (${uiState.wordBank.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    text = { Text(tr(R.string.practice_tab_coach_lab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("practice_tab_coach_lab")
                 )
             }
 
@@ -499,38 +517,29 @@ fun WordLookupAndPracticeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
-                                selected = !blitzMode && practiceMode == RackPracticeEngine.PracticeMode.STANDARD,
-                                onClick = {
-                                    blitzMode = false
-                                    blitzRunning = false
-                                    blitzFinished = false
-                                    if (practiceMode != RackPracticeEngine.PracticeMode.STANDARD || challenge == null) {
-                                        practiceMode = RackPracticeEngine.PracticeMode.STANDARD
-                                        loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
-                                    }
-                                },
-                                label = { Text(tr(R.string.practice_mode_standard), fontWeight = FontWeight.SemiBold) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("practice_mode_standard_chip")
-                            )
-                            FilterChip(
-                                selected = !blitzMode && practiceMode == RackPracticeEngine.PracticeMode.MIRROR_PALINDROME,
-                                onClick = {
-                                    blitzMode = false
-                                    blitzRunning = false
-                                    blitzFinished = false
-                                    if (practiceMode != RackPracticeEngine.PracticeMode.MIRROR_PALINDROME || challenge == null) {
-                                        practiceMode = RackPracticeEngine.PracticeMode.MIRROR_PALINDROME
-                                        loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.MIRROR_PALINDROME)
-                                    }
-                                },
-                                label = { Text(tr(R.string.practice_mode_mirror), fontWeight = FontWeight.SemiBold) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("practice_mode_mirror_chip")
-                            )
+                            listOf(
+                                Triple(RackPracticeEngine.PracticeMode.STANDARD, R.string.practice_mode_standard, "practice_mode_standard_chip"),
+                                Triple(RackPracticeEngine.PracticeMode.BINGO_HUNTER, R.string.practice_mode_bingo_hunter, "practice_mode_bingo_chip"),
+                                Triple(RackPracticeEngine.PracticeMode.HIGH_VALUE_DUMP, R.string.practice_mode_heavy_dump, "practice_mode_heavy_chip"),
+                                Triple(RackPracticeEngine.PracticeMode.MIRROR_PALINDROME, R.string.practice_mode_mirror, "practice_mode_mirror_chip")
+                            ).forEach { (modeVal, labelRes, tag) ->
+                                FilterChip(
+                                    selected = !blitzMode && practiceMode == modeVal,
+                                    onClick = {
+                                        blitzMode = false
+                                        blitzRunning = false
+                                        blitzFinished = false
+                                        if (practiceMode != modeVal || challenge == null) {
+                                            practiceMode = modeVal
+                                            loadNewRack(selectedLexId, modeVal, practiceRackSize, practiceIncludeBlank)
+                                        }
+                                    },
+                                    label = { Text(tr(labelRes), fontWeight = FontWeight.SemiBold) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag(tag)
+                                )
+                            }
                             FilterChip(
                                 selected = blitzMode,
                                 onClick = {
@@ -549,6 +558,38 @@ fun WordLookupAndPracticeScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("practice_mode_blitz_chip")
                             )
+                        }
+
+                        // Configurable Rack Size (6..9) and Blank Tile (?) toggle
+                        if (!blitzMode) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(6, 7, 8, 9).forEach { sz ->
+                                    FilterChip(
+                                        selected = practiceRackSize == sz,
+                                        onClick = {
+                                            if (practiceRackSize != sz) {
+                                                practiceRackSize = sz
+                                                loadNewRack(selectedLexId, practiceMode, sz, practiceIncludeBlank)
+                                            }
+                                        },
+                                        label = { Text(tr(R.string.practice_rack_size_chip, sz), fontWeight = FontWeight.SemiBold) },
+                                        modifier = Modifier.testTag("practice_rack_size_$sz")
+                                    )
+                                }
+                                FilterChip(
+                                    selected = practiceIncludeBlank,
+                                    onClick = {
+                                        val nextBlank = !practiceIncludeBlank
+                                        practiceIncludeBlank = nextBlank
+                                        loadNewRack(selectedLexId, practiceMode, practiceRackSize, nextBlank)
+                                    },
+                                    label = { Text(tr(R.string.practice_include_blank_chip), fontWeight = FontWeight.SemiBold) },
+                                    modifier = Modifier.testTag("practice_include_blank_chip")
+                                )
+                            }
                         }
 
                         if (blitzMode) {
@@ -628,26 +669,28 @@ fun WordLookupAndPracticeScreen(
                             }
                         } else {
                             val ch = challenge!!
-                            // Tile Rack Display
-                            Row(
+                            // Tile Rack Display (supports 6–9 tiles + blank ?)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val tileTheme = uiState.accessibilitySettings.tileTheme
                                 val tileText = BoardPalette.tileTextColor(tileTheme)
+                                val tileBoxSize = if (ch.tiles.size >= 8) 38.dp else 44.dp
                                 ch.tiles.forEach { tile ->
                                     Surface(
                                         color = BoardPalette.tileFaceColor(tileTheme),
                                         shape = RoundedCornerShape(8.dp),
                                         border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(tileTheme)),
-                                        modifier = Modifier.size(44.dp)
+                                        modifier = Modifier.size(tileBoxSize)
                                     ) {
                                         Box(modifier = Modifier.fillMaxSize()) {
                                             Text(
-                                                text = tile.symbol,
-                                                fontSize = 19.sp,
+                                                text = if (tile.isBlank) "?" else tile.symbol,
+                                                fontSize = if (ch.tiles.size >= 8) 17.sp else 19.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = tileText,
+                                                color = if (tile.isBlank) MaterialTheme.colorScheme.primary else tileText,
                                                 modifier = Modifier.align(Alignment.Center)
                                             )
                                             Text(
@@ -827,14 +870,14 @@ fun WordLookupAndPracticeScreen(
                         }
                     }
                 }
-            } else {
+            } else if (selectedTab == 2) {
                 // --- Personal Word Bank + Spaced-Repetition & Curated Decks Tab ---
                 val dueEntries = remember(uiState.wordBank) {
                     WordBankEngine.dueForReview(uiState.wordBank)
                 }
                 val currentFlashcard = dueEntries.firstOrNull()
 
-                // Curated High-Value Study Decks (2-Letter Words & Q without U)
+                // Curated High-Value Study Decks (6 specialized decks)
                 ElevatedCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -858,52 +901,35 @@ fun WordLookupAndPracticeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
-                                selected = activeDeckKind == RackPracticeEngine.CuratedDeckKind.TWO_LETTER,
-                                onClick = {
-                                    if (activeDeckKind == RackPracticeEngine.CuratedDeckKind.TWO_LETTER) {
-                                        activeDeckKind = null
-                                        activeDeckWords = emptyList()
-                                    } else {
-                                        activeDeckKind = RackPracticeEngine.CuratedDeckKind.TWO_LETTER
-                                        loadingDeck = true
-                                        scope.launch {
-                                            activeDeckWords = viewModel.loadCuratedStudyDeck(
-                                                selectedLexId,
-                                                RackPracticeEngine.CuratedDeckKind.TWO_LETTER
-                                            )
-                                            loadingDeck = false
+                            listOf(
+                                Triple(RackPracticeEngine.CuratedDeckKind.TWO_LETTER, R.string.study_deck_two_letter, "study_deck_two_letter_chip"),
+                                Triple(RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U, R.string.study_deck_q_no_u, "study_deck_q_no_u_chip"),
+                                Triple(RackPracticeEngine.CuratedDeckKind.THREE_LETTER_POWER, R.string.study_deck_three_power, "study_deck_three_power_chip"),
+                                Triple(RackPracticeEngine.CuratedDeckKind.VOWEL_DUMPS, R.string.study_deck_vowel_dumps, "study_deck_vowel_dumps_chip"),
+                                Triple(RackPracticeEngine.CuratedDeckKind.CONSONANT_DUMPS, R.string.study_deck_consonant_dumps, "study_deck_consonant_dumps_chip"),
+                                Triple(RackPracticeEngine.CuratedDeckKind.BINGO_STEMS, R.string.study_deck_bingo_stems, "study_deck_bingo_stems_chip")
+                            ).forEach { (kind, labelRes, tag) ->
+                                FilterChip(
+                                    selected = activeDeckKind == kind,
+                                    onClick = {
+                                        if (activeDeckKind == kind) {
+                                            activeDeckKind = null
+                                            activeDeckWords = emptyList()
+                                        } else {
+                                            activeDeckKind = kind
+                                            loadingDeck = true
+                                            scope.launch {
+                                                activeDeckWords = viewModel.loadCuratedStudyDeck(selectedLexId, kind)
+                                                loadingDeck = false
+                                            }
                                         }
-                                    }
-                                },
-                                label = { Text(tr(R.string.study_deck_two_letter), fontWeight = FontWeight.SemiBold) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .testTag("study_deck_two_letter_chip")
-                            )
-                            FilterChip(
-                                selected = activeDeckKind == RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U,
-                                onClick = {
-                                    if (activeDeckKind == RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U) {
-                                        activeDeckKind = null
-                                        activeDeckWords = emptyList()
-                                    } else {
-                                        activeDeckKind = RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U
-                                        loadingDeck = true
-                                        scope.launch {
-                                            activeDeckWords = viewModel.loadCuratedStudyDeck(
-                                                selectedLexId,
-                                                RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U
-                                            )
-                                            loadingDeck = false
-                                        }
-                                    }
-                                },
-                                label = { Text(tr(R.string.study_deck_q_no_u), fontWeight = FontWeight.SemiBold) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .testTag("study_deck_q_no_u_chip")
-                            )
+                                    },
+                                    label = { Text(tr(labelRes), fontWeight = FontWeight.SemiBold) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .testTag(tag)
+                                )
+                            }
                         }
 
                         if (loadingDeck) {
@@ -1151,6 +1177,12 @@ fun WordLookupAndPracticeScreen(
                         }
                     }
                 }
+            } else {
+                CoachLabTab(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    selectedLexId = selectedLexId
+                )
             }
         }
     }
