@@ -895,93 +895,152 @@ fun HomeScreen(
                 }
             }
 
-            // 5 Isolated Strategic Modes Hub Card (Territory, Draft, Bomb Squares, Co-op, King of the Hill)
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                ),
+            // In-Development Modes Section Header + 6 Individual Mode Cards
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("home_special_modes_card")
+                    .testTag("home_in_dev_modes_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
+                    Text(
+                        text = tr(R.string.in_development_modes_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenSpecialMode(null) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .weight(1f)
+                            .semantics { heading() }
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(999.dp)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    AppIcons.WorkspacePremium,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = tr(R.string.special_modes_home_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = tr(R.string.special_modes_home_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            AppIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = tr(R.string.in_development_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
+                }
+                Text(
+                    text = tr(R.string.in_development_modes_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val inDevModes = listOf(
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE,
+                        R.string.mode_theme_title to R.string.mode_theme_desc,
+                        AppIcons.MenuBook
+                    ),
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY,
+                        R.string.mode_territory_title to R.string.mode_territory_desc,
+                        AppIcons.Map
+                    ),
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT,
+                        R.string.mode_draft_title to R.string.mode_draft_desc,
+                        AppIcons.Style
+                    ),
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES,
+                        R.string.mode_bombs_title to R.string.mode_bombs_desc,
+                        AppIcons.Whatshot
+                    ),
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD,
+                        R.string.mode_coop_title to R.string.mode_coop_desc,
+                        AppIcons.Groups
+                    ),
+                    Triple(
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL,
+                        R.string.mode_koth_title to R.string.mode_koth_desc,
+                        AppIcons.WorkspacePremium
+                    )
+                )
+
+                inDevModes.forEachIndexed { idx, (kind, textPair, icon) ->
+                    val (titleRes, descRes) = textPair
+                    val accentColor = when (idx % 3) {
+                        0 -> MaterialTheme.colorScheme.primary
+                        1 -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.tertiary
+                    }
+                    val onAccentColor = when (idx % 3) {
+                        0 -> MaterialTheme.colorScheme.onPrimary
+                        1 -> MaterialTheme.colorScheme.onSecondary
+                        else -> MaterialTheme.colorScheme.onTertiary
+                    }
+                    val containerColor = when (idx % 3) {
+                        0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                        1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
+                        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.32f)
+                    }
+                    OutlinedCard(
+                        border = BorderStroke(
+                            width = if (highContrast) 2.dp else 1.dp,
+                            color = accentColor.copy(alpha = 0.55f)
+                        ),
+                        colors = CardDefaults.outlinedCardColors(
+                            containerColor = containerColor
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_special_card_${kind.name.lowercase()}")
+                            .clickable { onOpenSpecialMode(kind) }
                     ) {
-                        val quickModes = listOf(
-                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY, R.string.special_mode_territory_title, AppIcons.Map),
-                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.DRAFT, R.string.special_mode_draft_title, AppIcons.Style),
-                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES, R.string.special_mode_bomb_title, AppIcons.Whatshot),
-                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD, R.string.special_mode_coop_title, AppIcons.Groups),
-                            Triple(com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL, R.string.special_mode_koth_title, AppIcons.WorkspacePremium)
-                        )
-                        quickModes.forEach { (kind, labelRes, icon) ->
-                            AssistChip(
-                                onClick = { onOpenSpecialMode(kind) },
-                                leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                label = {
-                                    Text(
-                                        text = tr(labelRes),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = accentColor,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = onAccentColor,
+                                        modifier = Modifier.size(22.dp)
                                     )
-                                },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
-                                    .testTag("home_special_chip_${kind.name.lowercase()}")
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = tr(titleRes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tr(descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

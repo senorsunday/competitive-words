@@ -90,7 +90,8 @@ enum class LobbyGameVariant {
     DRAFT,
     BOMB_SQUARES,
     COOP_CROSSWORD,
-    KING_OF_THE_HILL;
+    KING_OF_THE_HILL,
+    THEME_MODE;
 
     fun toSpecialModeKindOrNull(): com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind? = when (this) {
         TERRITORY -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.TERRITORY
@@ -98,6 +99,7 @@ enum class LobbyGameVariant {
         BOMB_SQUARES -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.BOMB_SQUARES
         COOP_CROSSWORD -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD
         KING_OF_THE_HILL -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL
+        THEME_MODE -> com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE
         else -> null
     }
 }
@@ -248,8 +250,14 @@ data class AppUiState(
     val clearBagSession: com.competitivewords.core.engine.ClearBagSolitaireEngine.ClearBagSession? = null,
     val speedBlitzSession: com.competitivewords.core.engine.SpeedBlitzEngine.BlitzSession? = null,
     val specialModeSession: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeSession? = null,
+    val selectedSpecialModeSetupKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind? = null,
     val specialModeBusy: Boolean = false,
     val lobbyCoopTargetScore: Int = com.competitivewords.core.engine.SpecialModesEngine.COOP_DEFAULT_TARGET,
+    val lobbyThemeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory =
+        com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory.FOODS,
+    val lobbySelectedCustomThemeId: String? = null,
+    val customThemeDictionaries: List<com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary> = emptyList(),
+    val lobbyThemeRackSize: Int = com.competitivewords.core.engine.ThemeModeEngine.DEFAULT_RACK_SIZE,
     val wordBank: List<WordBankEntry> = emptyList(),
     val showOnboarding: Boolean = false,
     val isReplayingSameTiles: Boolean = false,
@@ -461,6 +469,7 @@ class AppViewModel(
             analytics = storage.computeAnalytics(initialProfile.publicKeyHex),
             aiLadder = storage.computeAiLadderProgress(initialProfile.publicKeyHex),
             duplicateStats = storage.loadDuplicateStats(),
+            customThemeDictionaries = storage.loadCustomThemeDictionaries(),
             wordBank = storage.loadWordBank(),
             showOnboarding = !storage.hasCompletedOnboarding(),
             savedMatches = initialSavedMatches,
@@ -596,6 +605,7 @@ class AppViewModel(
             itemModeProgress = syncedItemProg,
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             savedGrowingBoardSlots = growingBoardCoordinator.listSavedSlots(),
+            customThemeDictionaries = storage.loadCustomThemeDictionaries(),
             wordBank = storage.loadWordBank(),
             accessibilitySettings = acc,
             quickPlaySettings = storage.loadQuickPlaySettings(),
@@ -611,6 +621,7 @@ class AppViewModel(
         val hasLocalData = state.matchHistory.isNotEmpty() ||
             state.savedMatches.isNotEmpty() ||
             hasCustomRulesets ||
+            state.customThemeDictionaries.isNotEmpty() ||
             state.wordBank.isNotEmpty()
         if (hasLocalData) {
             _uiState.value = state.copy(showGuestUpgradeSyncPrompt = true)
@@ -9519,8 +9530,17 @@ class AppViewModel(
     private var boardClearLexicon: CompositeLexicon? = null
     private var clearBagLexicon: CompositeLexicon? = null
     private var speedBlitzLexicon: CompositeLexicon? = null
+    private data class SpecialModeLaunchConfig(
+        val modeKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind,
+        val seats: List<PlayerSeat>,
+        val coopTargetScore: Int,
+        val themeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory,
+        val customTheme: com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary? = null,
+        val themeRackSize: Int
+    )
+
     private var specialModeLexicon: CompositeLexicon? = null
-    private var lastSpecialModeConfig: Triple<com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind, List<PlayerSeat>, Int>? = null
+    private var lastSpecialModeConfig: SpecialModeLaunchConfig? = null
 
     private fun resolveSoloLanguageAndLexicon(overrideName: String): Triple<String, List<LexiconRef>, CompositeLexicon> {
         val langCode = _uiState.value.activeRuleset.languageCodes.firstOrNull() ?: "en"
@@ -9792,10 +9812,67 @@ class AppViewModel(
         )
     }
 
-    // ---------- 5 Isolated Strategic Multiplayer & Bot Modes ----------
+    // ---------- 6 Isolated Strategic Multiplayer & Bot Modes ----------
 
     fun setLobbyCoopTargetScore(target: Int) {
         _uiState.value = _uiState.value.copy(lobbyCoopTargetScore = target.coerceIn(150, 1200))
+    }
+
+    fun setLobbyThemeCategory(category: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory) {
+        _uiState.value = _uiState.value.copy(
+            lobbyThemeCategory = category,
+            lobbySelectedCustomThemeId = null
+        )
+    }
+
+    fun selectLobbyCustomTheme(customThemeId: String?) {
+        _uiState.value = _uiState.value.copy(lobbySelectedCustomThemeId = customThemeId)
+    }
+
+    fun saveCustomThemeDictionary(
+        name: String,
+        rawWords: String,
+        editingId: String? = null
+    ): com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary? {
+        val cleanName = com.competitivewords.core.engine.ThemeModeEngine.sanitizeCustomName(name)
+        val parsed = com.competitivewords.core.engine.ThemeModeEngine.parseCustomWordInput(rawWords)
+        if (cleanName.isBlank() || parsed.words.size < com.competitivewords.core.engine.ThemeModeEngine.MIN_CUSTOM_WORDS) {
+            return null
+        }
+        val dict = com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary(
+            id = editingId?.takeIf { it.isNotBlank() } ?: "ct_${java.util.UUID.randomUUID().toString().take(8)}",
+            name = cleanName,
+            words = parsed.words,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        val updated = storage.saveCustomThemeDictionary(dict)
+        _uiState.value = _uiState.value.copy(
+            customThemeDictionaries = updated,
+            lobbySelectedCustomThemeId = dict.id,
+            statusMessage = res().getString(R.string.custom_theme_saved_toast, dict.name, dict.words.size)
+        )
+        syncCloudBackupNow(showStatus = false)
+        return dict
+    }
+
+    fun deleteCustomThemeDictionary(id: String) {
+        val updated = storage.deleteCustomThemeDictionary(id)
+        val curSelected = _uiState.value.lobbySelectedCustomThemeId
+        _uiState.value = _uiState.value.copy(
+            customThemeDictionaries = updated,
+            lobbySelectedCustomThemeId = if (curSelected == id) null else curSelected,
+            statusMessage = res().getString(R.string.custom_theme_deleted_toast)
+        )
+        syncCloudBackupNow(showStatus = false)
+    }
+
+    fun setLobbyThemeRackSize(rackSize: Int) {
+        _uiState.value = _uiState.value.copy(
+            lobbyThemeRackSize = rackSize.coerceIn(
+                com.competitivewords.core.engine.ThemeModeEngine.MIN_RACK_SIZE,
+                com.competitivewords.core.engine.ThemeModeEngine.MAX_RACK_SIZE
+            )
+        )
     }
 
     fun startSpecialMode(
@@ -9803,7 +9880,11 @@ class AppViewModel(
         passAndPlay: Boolean = false,
         aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
         coopTargetScore: Int = _uiState.value.lobbyCoopTargetScore,
-        customSeats: List<PlayerSeat>? = null
+        customSeats: List<PlayerSeat>? = null,
+        themeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory = _uiState.value.lobbyThemeCategory,
+        customTheme: com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary? =
+            _uiState.value.customThemeDictionaries.firstOrNull { it.id == _uiState.value.lobbySelectedCustomThemeId },
+        themeRackSize: Int = _uiState.value.lobbyThemeRackSize
     ) {
         val profile = _uiState.value.profile
         val seats = customSeats?.takeIf { it.size in 2..4 } ?: if (passAndPlay) {
@@ -9818,29 +9899,95 @@ class AppViewModel(
                 PlayerSeat(1, "special-ai-$aiTier", botName, PlayerKind.AI, aiTier = aiTier.coerceIn(1, PlayerSeat.MAX_AI_LEVEL))
             )
         }
-        lastSpecialModeConfig = Triple(modeKind, seats, coopTargetScore)
+        val clampedThemeRack = themeRackSize.coerceIn(
+            com.competitivewords.core.engine.ThemeModeEngine.MIN_RACK_SIZE,
+            com.competitivewords.core.engine.ThemeModeEngine.MAX_RACK_SIZE
+        )
+        val activeCustomTheme = if (modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE) {
+            customTheme
+        } else null
+        lastSpecialModeConfig = SpecialModeLaunchConfig(
+            modeKind = modeKind,
+            seats = seats,
+            coopTargetScore = coopTargetScore,
+            themeCategory = themeCategory,
+            customTheme = activeCustomTheme,
+            themeRackSize = clampedThemeRack
+        )
         recordAchievementProgress { it.copy(specialModesPlayed = it.specialModesPlayed + modeKind.name) }
         _uiState.value = _uiState.value.copy(specialModeBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon(modeKind.name)
+            val (resolvedLang, refs, lex) = if (modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE) {
+                if (activeCustomTheme != null) {
+                    val themeLex = com.competitivewords.core.engine.ThemeModeEngine.buildThemeLexicon(activeCustomTheme)
+                    val themeRef = LexiconRef(
+                        id = "custom-theme-${activeCustomTheme.id}",
+                        languageCode = "en",
+                        displayName = "Theme: ${activeCustomTheme.name}",
+                        sha256 = "custom-theme-${activeCustomTheme.id}-${activeCustomTheme.words.size}",
+                        isUserImported = true
+                    )
+                    Triple("en", listOf(themeRef), themeLex)
+                } else {
+                    val themeLex = com.competitivewords.core.engine.ThemeModeEngine.buildThemeLexicon(themeCategory)
+                    val themeRef = LexiconRef(
+                        id = "theme-${themeCategory.name.lowercase()}",
+                        languageCode = "en",
+                        displayName = "Theme: ${themeCategory.name}",
+                        sha256 = "theme-${themeCategory.name.lowercase()}-v1"
+                    )
+                    Triple("en", listOf(themeRef), themeLex)
+                }
+            } else {
+                resolveSoloLanguageAndLexicon(modeKind.name)
+            }
             specialModeLexicon = lex
             val session = com.competitivewords.core.engine.SpecialModesEngine.createSession(
                 modeKind = modeKind,
                 seats = seats,
                 languageCode = resolvedLang,
                 lexiconRefs = refs,
-                coopTargetScore = coopTargetScore
+                coopTargetScore = coopTargetScore,
+                themeCategory = themeCategory,
+                customTheme = activeCustomTheme,
+                themeRackSize = clampedThemeRack
             )
             _uiState.value = _uiState.value.copy(specialModeSession = session, specialModeBusy = false)
         }
     }
 
-    fun startSpecialModeFromLobby(passAndPlay: Boolean, botCount: Int, aiTier: Int) {
-        val kind = _uiState.value.lobbyGameVariant.toSpecialModeKindOrNull() ?: return
+    fun openSpecialModeSetup(
+        kind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind?
+    ) {
+        _uiState.value = _uiState.value.copy(
+            specialModeSession = null,
+            selectedSpecialModeSetupKind = kind,
+            specialModeBusy = false
+        )
+    }
+
+    fun exitSpecialModeToSetup() {
+        _uiState.value = _uiState.value.copy(
+            specialModeSession = null,
+            specialModeBusy = false
+        )
+    }
+
+    fun startSpecialModeWithRoster(
+        modeKind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind,
+        passAndPlay: Boolean,
+        botCount: Int,
+        aiTier: Int,
+        coopTargetScore: Int = _uiState.value.lobbyCoopTargetScore,
+        themeCategory: com.competitivewords.core.engine.ThemeModeEngine.ThemeCategory = _uiState.value.lobbyThemeCategory,
+        customTheme: com.competitivewords.core.engine.ThemeModeEngine.CustomThemeDictionary? =
+            _uiState.value.customThemeDictionaries.firstOrNull { it.id == _uiState.value.lobbySelectedCustomThemeId },
+        themeRackSize: Int = _uiState.value.lobbyThemeRackSize
+    ) {
         val profile = _uiState.value.profile
-        val clampedBots = if (kind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 1 else botCount.coerceIn(1, 3)
+        val clampedBots = if (modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 1 else botCount.coerceIn(1, 3)
         val seats = if (passAndPlay) {
-            val totalHumans = if (kind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 2 else (clampedBots + 1).coerceIn(2, 4)
+            val totalHumans = if (modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.COOP_CROSSWORD) 2 else (clampedBots + 1).coerceIn(2, 4)
             buildList {
                 add(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
                 for (i in 1 until totalHumans) {
@@ -9858,17 +10005,45 @@ class AppViewModel(
             }
         }
         startSpecialMode(
-            modeKind = kind,
+            modeKind = modeKind,
             passAndPlay = passAndPlay,
             aiTier = aiTier,
+            coopTargetScore = coopTargetScore,
+            customSeats = seats,
+            themeCategory = themeCategory,
+            customTheme = customTheme,
+            themeRackSize = themeRackSize
+        )
+    }
+
+    fun startSpecialModeFromLobby(passAndPlay: Boolean, botCount: Int, aiTier: Int) {
+        val kind = _uiState.value.lobbyGameVariant.toSpecialModeKindOrNull() ?: return
+        _uiState.value = _uiState.value.copy(selectedSpecialModeSetupKind = null)
+        val selectedCustom = _uiState.value.customThemeDictionaries.firstOrNull {
+            it.id == _uiState.value.lobbySelectedCustomThemeId
+        }
+        startSpecialModeWithRoster(
+            modeKind = kind,
+            passAndPlay = passAndPlay,
+            botCount = botCount,
+            aiTier = aiTier,
             coopTargetScore = _uiState.value.lobbyCoopTargetScore,
-            customSeats = seats
+            themeCategory = _uiState.value.lobbyThemeCategory,
+            customTheme = selectedCustom,
+            themeRackSize = _uiState.value.lobbyThemeRackSize
         )
     }
 
     fun restartSpecialMode() {
         val cfg = lastSpecialModeConfig ?: return
-        startSpecialMode(modeKind = cfg.first, customSeats = cfg.second, coopTargetScore = cfg.third)
+        startSpecialMode(
+            modeKind = cfg.modeKind,
+            customSeats = cfg.seats,
+            coopTargetScore = cfg.coopTargetScore,
+            themeCategory = cfg.themeCategory,
+            customTheme = cfg.customTheme,
+            themeRackSize = cfg.themeRackSize
+        )
     }
 
     fun previewSpecialModePlay(placements: List<TilePlacementInput>): MatchEngine.MovePreviewResult? {
@@ -9904,6 +10079,14 @@ class AppViewModel(
     fun passSpecialModeTurn() {
         val session = _uiState.value.specialModeSession ?: return
         val next = com.competitivewords.core.engine.SpecialModesEngine.applyPass(session)
+        handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+    }
+
+    fun swapSpecialModeTiles(tileIds: List<Int>) {
+        val session = _uiState.value.specialModeSession ?: return
+        val next = com.competitivewords.core.engine.SpecialModesEngine.applySwap(session, tileIds)
+        if (next === session) return
+        if (sfxEnabled()) GameSoundEffects.playTileTap()
         handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
     }
 
@@ -10002,6 +10185,9 @@ class AppViewModel(
                         com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.KING_OF_THE_HILL -> s.copy(
                             specialModesPlayed = s.specialModesPlayed + next.modeKind.name,
                             kothWins = s.kothWins + if (won) 1 else 0
+                        )
+                        com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE -> s.copy(
+                            specialModesPlayed = s.specialModesPlayed + next.modeKind.name
                         )
                     }
                 }

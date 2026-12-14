@@ -17,6 +17,7 @@ import com.competitivewords.core.engine.AchievementStatsSnapshot
 import com.competitivewords.core.engine.AiLadderProgress
 import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.PlayerAnalyticsEngine
+import com.competitivewords.core.engine.ThemeModeEngine
 import com.competitivewords.core.engine.WordBankEntry
 import com.competitivewords.core.model.*
 import org.json.JSONArray
@@ -189,6 +190,7 @@ class LocalStorageRepository(
     private val pinnedRulesetsFile = File(rootDir, "pinned_rulesets.json")
     private val growingBoardStatsFile = File(rootDir, "growing_board_stats.json")
     private val itemModeProgressFile = File(rootDir, "item_mode_progress.json")
+    private val customThemesFile = File(rootDir, "custom_theme_dictionaries.json")
 
     private fun restrictToOwner(file: File, isDir: Boolean) {
         runCatching {
@@ -390,6 +392,86 @@ class LocalStorageRepository(
         val next = if (rulesetId in current) current - rulesetId else current + rulesetId
         savePinnedRulesetIds(next)
         return next
+    }
+
+    fun loadCustomThemeDictionaries(): List<ThemeModeEngine.CustomThemeDictionary> {
+        if (!customThemesFile.exists()) return emptyList()
+        return runCatching {
+            decodeCustomThemeDictionaries(JSONArray(readBoundedText(customThemesFile)))
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveCustomThemeDictionary(
+        dictionary: ThemeModeEngine.CustomThemeDictionary
+    ): List<ThemeModeEngine.CustomThemeDictionary> {
+        val cleanName = ThemeModeEngine.sanitizeCustomName(dictionary.name)
+        val cleanWords = ThemeModeEngine.parseCustomWordInput(dictionary.words.joinToString("\n")).words
+        if (cleanName.isBlank() || cleanWords.size < ThemeModeEngine.MIN_CUSTOM_WORDS) {
+            return loadCustomThemeDictionaries()
+        }
+        val normalized = dictionary.copy(
+            name = cleanName,
+            words = cleanWords,
+            updatedAtEpochMs = dictionary.updatedAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        )
+        val updated = (loadCustomThemeDictionaries().filterNot { it.id == normalized.id } + normalized)
+            .sortedByDescending { it.updatedAtEpochMs }
+            .take(50)
+        writeAtomic(customThemesFile, encodeCustomThemeDictionaries(updated).toString(2))
+        return updated
+    }
+
+    fun deleteCustomThemeDictionary(id: String): List<ThemeModeEngine.CustomThemeDictionary> {
+        val updated = loadCustomThemeDictionaries().filterNot { it.id == id }
+        writeAtomic(customThemesFile, encodeCustomThemeDictionaries(updated).toString(2))
+        return updated
+    }
+
+    private fun encodeCustomThemeDictionaries(
+        list: List<ThemeModeEngine.CustomThemeDictionary>
+    ): JSONArray = JSONArray().apply {
+        list.forEach { dict ->
+            put(JSONObject().apply {
+                put("id", dict.id)
+                put("name", dict.name)
+                put("updatedAtEpochMs", dict.updatedAtEpochMs)
+                put("words", JSONArray().apply { dict.words.forEach { put(it) } })
+            })
+        }
+    }
+
+    private fun decodeCustomThemeDictionaries(
+        arr: JSONArray
+    ): List<ThemeModeEngine.CustomThemeDictionary> {
+        val out = ArrayList<ThemeModeEngine.CustomThemeDictionary>()
+        val cap = minOf(arr.length(), 50)
+        for (i in 0 until cap) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim()
+            val name = ThemeModeEngine.sanitizeCustomName(o.optString("name", ""))
+            if (id.isBlank() || name.isBlank()) continue
+            val wordsArr = o.optJSONArray("words") ?: continue
+            val words = ArrayList<String>(wordsArr.length())
+            val wCap = minOf(wordsArr.length(), ThemeModeEngine.MAX_CUSTOM_WORDS)
+            for (j in 0 until wCap) {
+                val w = wordsArr.optString(j, "").trim().uppercase()
+                if (w.length in 2..ThemeModeEngine.BOARD_SIZE && w.all { it in 'A'..'Z' }) {
+                    words.add(w)
+                }
+            }
+            val uniqueSorted = words.distinct().sorted()
+            if (uniqueSorted.size >= ThemeModeEngine.MIN_CUSTOM_WORDS) {
+                out.add(
+                    ThemeModeEngine.CustomThemeDictionary(
+                        id = id,
+                        name = name,
+                        words = uniqueSorted,
+                        updatedAtEpochMs = o.optLong("updatedAtEpochMs", 0L)
+                    )
+                )
+            }
+        }
+        return out.sortedByDescending { it.updatedAtEpochMs }
     }
 
     fun loadGrowingBoardStats(): GrowingBoardStatsSummary {
@@ -638,6 +720,7 @@ class LocalStorageRepository(
             overridesFile.delete()
             pinnedRulesetsFile.delete()
             quickPlayFile.delete()
+            customThemesFile.delete()
         }
     }
 
@@ -2334,6 +2417,7 @@ class LocalStorageRepository(
             if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
             if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
             if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
+            if (customThemesFile.exists()) runCatching { put("customThemes", JSONArray(customThemesFile.readText())) }
         }
         return bundle.toString(2)
     }
@@ -2466,6 +2550,11 @@ class LocalStorageRepository(
             writeAtomic(itemModeProgressFile, imp.toString(2))
             sections++
         }
+        o.optJSONArray("customThemes")?.let { ct ->
+            val decoded = decodeCustomThemeDictionaries(ct)
+            writeAtomic(customThemesFile, encodeCustomThemeDictionaries(decoded).toString(2))
+            sections++
+        }
         require(sections > 0) { "Backup file contained no restorable sections" }
         sections
     }
@@ -2493,6 +2582,28 @@ class LocalStorageRepository(
             if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
             if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
             if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
+            if (customThemesFile.exists()) {
+                runCatching {
+                    val dicts = loadCustomThemeDictionaries()
+                    if (dicts.isNotEmpty()) {
+                        val compactArr = JSONArray()
+                        var approxChars = 0
+                        for (d in dicts) {
+                            val obj = JSONObject().apply {
+                                put("id", d.id)
+                                put("name", d.name)
+                                put("updatedAtEpochMs", d.updatedAtEpochMs)
+                                put("words", JSONArray().apply { d.words.forEach { put(it) } })
+                            }
+                            val s = obj.toString()
+                            if (approxChars + s.length > 60_000) break
+                            compactArr.put(obj)
+                            approxChars += s.length
+                        }
+                        if (compactArr.length() > 0) put("customThemes", compactArr)
+                    }
+                }
+            }
             if (historyFile.exists()) {
                 runCatching {
                     val raw = JSONArray(historyFile.readText())
@@ -2795,6 +2906,25 @@ class LocalStorageRepository(
             )
             saveItemUnlockProgress(mergedImp)
             mergedSections++
+        }
+
+        // 5e. Custom Theme Dictionaries (union by id, preferring newer updatedAtEpochMs)
+        o.optJSONArray("customThemes")?.let { ctArr ->
+            val localList = loadCustomThemeDictionaries()
+            val cloudList = decodeCustomThemeDictionaries(ctArr)
+            if (cloudList.isNotEmpty()) {
+                val byId = LinkedHashMap<String, ThemeModeEngine.CustomThemeDictionary>()
+                localList.forEach { byId[it.id] = it }
+                cloudList.forEach { cloud ->
+                    val existing = byId[cloud.id]
+                    if (existing == null || cloud.updatedAtEpochMs > existing.updatedAtEpochMs) {
+                        byId[cloud.id] = cloud
+                    }
+                }
+                val merged = byId.values.sortedByDescending { it.updatedAtEpochMs }.take(50)
+                writeAtomic(customThemesFile, encodeCustomThemeDictionaries(merged).toString(2))
+                mergedSections++
+            }
         }
 
         // 6. Optional settings restore

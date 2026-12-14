@@ -315,14 +315,24 @@ class NewModesAndCrosswordTest {
                 lexiconRefs = listOf(testRef),
                 seed = 1234L
             )
+            val expectedBoardSize = if (kind == SpecialModeKind.THEME_MODE) {
+                com.competitivewords.core.engine.ThemeModeEngine.BOARD_SIZE
+            } else {
+                SpecialModesEngine.BOARD_SIZE
+            }
+            val expectedRackSize = if (kind == SpecialModeKind.THEME_MODE) {
+                com.competitivewords.core.engine.ThemeModeEngine.DEFAULT_RACK_SIZE
+            } else {
+                7
+            }
             assertEquals(kind, session.modeKind)
-            assertEquals(SpecialModesEngine.BOARD_SIZE, session.matchState.board.width)
+            assertEquals(expectedBoardSize, session.matchState.board.width)
             assertFalse("Isolated mode $kind must not inherit shifty board", session.matchState.ruleset.isShiftyMode)
             assertFalse(
                 "Isolated mode $kind must not inherit mystery bonuses",
                 session.matchState.ruleset.mysteryBonusSquares
             )
-            assertEquals(7, session.matchState.racks[session.activeSeatIndex]?.size)
+            assertEquals(expectedRackSize, session.matchState.racks[session.activeSeatIndex]?.size)
         }
     }
 

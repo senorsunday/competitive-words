@@ -267,6 +267,7 @@ fun InteractiveMiniBoardCanvas(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TactileRackBar(
     rack: List<Tile>,
@@ -276,10 +277,13 @@ fun TactileRackBar(
     modifier: Modifier = Modifier
 ) {
     val available = remember(rack, placedIds) { rack.filterNot { it.id in placedIds } }
-    Row(
+    val compactTiles = rack.size > 7
+    val tileSize = if (compactTiles) 42.dp else 46.dp
+    val symbolSize = if (compactTiles) 17.sp else 19.sp
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(if (compactTiles) 5.dp else 6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (tile in available) {
             val isSelected = tile.id == selectedTileId
@@ -292,14 +296,14 @@ fun TactileRackBar(
                 ),
                 shadowElevation = if (isSelected) 4.dp else 1.dp,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(tileSize)
                     .clickable { onSelectTile(tile) }
                     .testTag("solo_rack_tile_${tile.id}")
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Text(
                         text = if (tile.isBlank) "★" else tile.symbol,
-                        fontSize = 19.sp,
+                        fontSize = symbolSize,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF1A1D21),
                         modifier = Modifier.align(Alignment.Center)

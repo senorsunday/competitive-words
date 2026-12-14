@@ -67,6 +67,7 @@ object SpecialModesEngine {
         val turnsUntilCrownMoves: Int = CROWN_MOVE_INTERVAL,
         // Theme Mode state
         val themeCategory: ThemeModeEngine.ThemeCategory? = null,
+        val customTheme: ThemeModeEngine.CustomThemeDictionary? = null,
         val themeRackSize: Int = ThemeModeEngine.DEFAULT_RACK_SIZE,
         // Event feedback
         val lastEventMessage: String? = null
@@ -127,6 +128,7 @@ object SpecialModesEngine {
         lexiconRefs: List<LexiconRef> = emptyList(),
         coopTargetScore: Int = COOP_DEFAULT_TARGET,
         themeCategory: ThemeModeEngine.ThemeCategory = ThemeModeEngine.ThemeCategory.FOODS,
+        customTheme: ThemeModeEngine.CustomThemeDictionary? = null,
         themeRackSize: Int = ThemeModeEngine.DEFAULT_RACK_SIZE,
         seed: Long = System.currentTimeMillis()
     ): SpecialModeSession {
@@ -160,7 +162,7 @@ object SpecialModesEngine {
             SpecialModeKind.BOMB_SQUARES -> "Bomb Squares"
             SpecialModeKind.COOP_CROSSWORD -> "Co-op Crossword"
             SpecialModeKind.KING_OF_THE_HILL -> "King of the Hill"
-            SpecialModeKind.THEME_MODE -> "Theme Mode"
+            SpecialModeKind.THEME_MODE -> if (customTheme != null) "Theme: ${customTheme.name}" else "Theme Mode"
         }
 
         val normalizedSeats = seats.mapIndexed { idx, s -> s.copy(seatIndex = idx) }
@@ -182,14 +184,22 @@ object SpecialModesEngine {
         )
 
         val distribution = if (modeKind == SpecialModeKind.THEME_MODE) {
-            ThemeModeEngine.buildBalancedTileDistribution(themeCategory)
+            if (customTheme != null) {
+                ThemeModeEngine.buildBalancedTileDistribution(customTheme)
+            } else {
+                ThemeModeEngine.buildBalancedTileDistribution(themeCategory)
+            }
         } else {
             profile.distribution
         }
         val shuffledBag = distribution.expandToBagTiles().shuffled(rng)
         val bagQueue = ArrayDeque(shuffledBag)
         val themeLexicon = if (modeKind == SpecialModeKind.THEME_MODE) {
-            ThemeModeEngine.buildThemeLexicon(themeCategory)
+            if (customTheme != null) {
+                ThemeModeEngine.buildThemeLexicon(customTheme)
+            } else {
+                ThemeModeEngine.buildThemeLexicon(themeCategory)
+            }
         } else null
         val initialRacks = HashMap<Int, List<Tile>>()
         val initialCounts = HashMap<Int, Int>()
@@ -249,7 +259,8 @@ object SpecialModesEngine {
             giftsRemainingBySeat = initialGifts,
             crownCenter = initialCrown,
             turnsUntilCrownMoves = CROWN_MOVE_INTERVAL,
-            themeCategory = if (modeKind == SpecialModeKind.THEME_MODE) themeCategory else null,
+            themeCategory = if (modeKind == SpecialModeKind.THEME_MODE && customTheme == null) themeCategory else null,
+            customTheme = if (modeKind == SpecialModeKind.THEME_MODE) customTheme else null,
             themeRackSize = effectiveRackSize
         )
     }
@@ -305,7 +316,7 @@ object SpecialModesEngine {
         val nextBag = session.remainingBag.drop(drawCount)
         var nextState = MatchEngine.applyPlayWords(session.matchState, seat, action, lexicon, drawn)
 
-        val longestWord = nextState.moveHistory.lastOrNull()?.words?.maxByOrNull { it.length }
+        val longestWord = nextState.turnHistory.lastOrNull()?.formedWords?.map { it.word }?.maxByOrNull { it.length }
         val lengthBonus = when {
             longestWord != null && longestWord.length >= 8 -> ThemeModeEngine.LONG_THEME_WORD_BONUS_8
             longestWord != null && longestWord.length >= 6 -> ThemeModeEngine.LONG_THEME_WORD_BONUS_6
@@ -926,10 +937,13 @@ object SpecialModesEngine {
         if (active.kind != PlayerKind.AI) return session
 
         val lang = session.matchState.ruleset.languageCodes.firstOrNull() ?: "en"
-        val symbols = if (session.modeKind == SpecialModeKind.THEME_MODE && session.themeCategory != null) {
-            ThemeModeEngine.buildBalancedTileDistribution(session.themeCategory).nonBlankSymbols
-        } else {
-            LanguageRegistry.get(lang).distribution.nonBlankSymbols
+        val symbols = when {
+            session.modeKind == SpecialModeKind.THEME_MODE && session.customTheme != null ->
+                ThemeModeEngine.buildBalancedTileDistribution(session.customTheme).nonBlankSymbols
+            session.modeKind == SpecialModeKind.THEME_MODE && session.themeCategory != null ->
+                ThemeModeEngine.buildBalancedTileDistribution(session.themeCategory).nonBlankSymbols
+            else ->
+                LanguageRegistry.get(lang).distribution.nonBlankSymbols
         }
         val action = AiPlayerEngine.chooseTurn(
             state = session.matchState,

@@ -30,6 +30,9 @@ object ThemeModeEngine {
     const val DEFAULT_BLANK_COUNT = 8
     const val LONG_THEME_WORD_BONUS_6 = 10
     const val LONG_THEME_WORD_BONUS_8 = 20
+    const val MIN_CUSTOM_WORDS = 15
+    const val MAX_CUSTOM_WORDS = 5000
+    const val MAX_CUSTOM_NAME_LENGTH = 36
 
     enum class ThemeCategory {
         FOODS,
@@ -47,8 +50,21 @@ object ThemeModeEngine {
         HARD
     }
 
+    data class CustomThemeDictionary(
+        val id: String,
+        val name: String,
+        val words: List<String>,
+        val updatedAtEpochMs: Long = 0L
+    )
+
+    data class ParsedWordListResult(
+        val words: List<String>,
+        val ignoredTokenCount: Int,
+        val duplicateCount: Int
+    )
+
     data class ThemeBalanceReport(
-        val category: ThemeCategory,
+        val category: ThemeCategory? = null,
         val wordCount: Int,
         val shortWordCount: Int,
         val avgWordLength: Double,
@@ -61,6 +77,45 @@ object ThemeModeEngine {
 
     private val lexiconCache = HashMap<ThemeCategory, CompositeLexicon>()
     private val distributionCache = HashMap<Pair<ThemeCategory, Int>, TileDistribution>()
+
+    private val TOKEN_SPLIT_REGEX = Regex("[\\s,;|/]+")
+    private val EDGE_PUNCT_REGEX = Regex("^[^A-Za-z]+|[^A-Za-z]+$")
+
+    fun sanitizeCustomName(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ").take(MAX_CUSTOM_NAME_LENGTH)
+
+    /**
+     * Parses raw user text (newline, comma, space, or semicolon separated) into clean, deduplicated
+     * uppercase A-Z words of length 2..[BOARD_SIZE], reporting ignored tokens and duplicates.
+     */
+    fun parseCustomWordInput(raw: String): ParsedWordListResult {
+        if (raw.isBlank()) return ParsedWordListResult(emptyList(), 0, 0)
+        val tokens = raw.split(TOKEN_SPLIT_REGEX)
+        val unique = LinkedHashSet<String>()
+        var ignored = 0
+        var duplicates = 0
+        for (rawTok in tokens) {
+            if (rawTok.isBlank()) continue
+            val cleaned = rawTok.replace(EDGE_PUNCT_REGEX, "").uppercase()
+            val valid = cleaned.length in 2..BOARD_SIZE && cleaned.all { it in 'A'..'Z' }
+            if (!valid) {
+                ignored++
+                continue
+            }
+            if (cleaned in unique) {
+                duplicates++
+            } else if (unique.size < MAX_CUSTOM_WORDS) {
+                unique.add(cleaned)
+            } else {
+                ignored++
+            }
+        }
+        return ParsedWordListResult(
+            words = unique.sorted(),
+            ignoredTokenCount = ignored,
+            duplicateCount = duplicates
+        )
+    }
 
     fun wordsFor(category: ThemeCategory): Set<String> = when (category) {
         ThemeCategory.FOODS -> FOODS_WORDS
@@ -80,10 +135,53 @@ object ThemeModeEngine {
         ThemeCategory.SPORTS_GAMES -> 10
     }
 
+    fun recommendedRackSizeForWordCount(wordCount: Int): Int =
+        if (wordCount <= 80) MAX_RACK_SIZE else DEFAULT_RACK_SIZE
+
     fun recommendedBlankCount(category: ThemeCategory): Int = when (category) {
         ThemeCategory.COUNTRIES -> 9
         ThemeCategory.EMOTIONS -> 9
         else -> DEFAULT_BLANK_COUNT
+    }
+
+    /**
+     * Adaptive blank count for custom dictionaries: smaller vocabularies receive extra wildcard
+     * blanks so players can consistently form intersections without stalling.
+     */
+    fun recommendedBlankCountForWordCount(wordCount: Int): Int = when {
+        wordCount <= 50 -> 14
+        wordCount <= 120 -> 12
+        wordCount <= 220 -> 10
+        wordCount <= 350 -> 9
+        else -> DEFAULT_BLANK_COUNT
+    }
+
+    /**
+     * Builds a standalone [CompositeLexicon] accepting ONLY the provided [words].
+     */
+    fun buildLexiconFromWords(
+        id: String,
+        displayName: String,
+        words: Collection<String>,
+        isUserImported: Boolean = false
+    ): CompositeLexicon {
+        val cleanSet = words.map { it.trim().uppercase() }
+            .filter { it.length in 2..BOARD_SIZE && it.all { ch -> ch in 'A'..'Z' } }
+            .toSet()
+        val ref = LexiconRef(
+            id = id,
+            languageCode = "en",
+            displayName = displayName,
+            sha256 = "${id}_v1_${cleanSet.size}",
+            isUserImported = isUserImported
+        )
+        val single = SingleLexicon(
+            ref = ref,
+            language = com.competitivewords.core.tiles.LanguageRegistry.ENGLISH,
+            words = cleanSet,
+            wordRanks = cleanSet.associateWith { 1 }
+        )
+        return CompositeLexicon(listOf(single), splitDigraphs = false)
     }
 
     /**
@@ -92,24 +190,124 @@ object ThemeModeEngine {
     fun buildThemeLexicon(category: ThemeCategory): CompositeLexicon {
         return synchronized(lexiconCache) {
             lexiconCache.getOrPut(category) {
-                val words = wordsFor(category)
-                val ref = LexiconRef(
+                buildLexiconFromWords(
                     id = "theme_${category.name.lowercase()}",
-                    languageCode = "en",
                     displayName = "Theme: ${category.name}",
-                    wordCount = words.size,
-                    version = "1.0"
+                    words = wordsFor(category),
+                    isUserImported = false
                 )
-                val single = SingleLexicon.buildFromWords(ref, words.asSequence(), splitDigraphs = true)
-                CompositeLexicon.fromSingleLexicons(listOf(single))
             }
         }
     }
 
     /**
-     * Computes an empirical, theme-tuned [TileDistribution] so letters appear in proportion to
-     * [category]'s actual vocabulary, vowels stay healthy (~42%), rare/unused letters never clog racks,
-     * and generous wildcard blanks keep limited-dictionary matches flowing smoothly.
+     * Builds a standalone [CompositeLexicon] accepting ONLY the words in [customTheme].
+     */
+    fun buildThemeLexicon(customTheme: CustomThemeDictionary): CompositeLexicon =
+        buildLexiconFromWords(
+            id = "custom_theme_${customTheme.id}",
+            displayName = "Theme: ${customTheme.name}",
+            words = customTheme.words,
+            isUserImported = true
+        )
+
+    /**
+     * Computes an empirical, theme-tuned [TileDistribution] from any word collection so letters
+     * appear in proportion to the dictionary's vocabulary, unused letters never clog racks, and
+     * generous wildcard blanks keep limited-dictionary matches flowing smoothly.
+     */
+    fun buildBalancedTileDistributionFromWords(
+        words: Collection<String>,
+        totalBagTiles: Int = DEFAULT_BAG_SIZE,
+        blankCount: Int = recommendedBlankCountForWordCount(words.size)
+    ): TileDistribution {
+        val cleanWords = words.map { it.trim().uppercase() }
+            .filter { it.length in 2..BOARD_SIZE && it.all { ch -> ch in 'A'..'Z' } }
+        if (cleanWords.isEmpty()) {
+            return com.competitivewords.core.tiles.LanguageRegistry.ENGLISH.distribution
+        }
+        val freq = HashMap<Char, Double>()
+        var totalWeight = 0.0
+        for (w in cleanWords) {
+            // Give slightly extra weight to 3-5 letter words since they drive crossword connectors
+            val wWeight = if (w.length <= 5) 1.45 else 1.0
+            for (ch in w) {
+                if (ch in 'A'..'Z') {
+                    freq[ch] = (freq[ch] ?: 0.0) + wWeight
+                    totalWeight += wWeight
+                }
+            }
+        }
+        if (totalWeight <= 0.0) {
+            return com.competitivewords.core.tiles.LanguageRegistry.ENGLISH.distribution
+        }
+        val effectiveBlanks = blankCount.coerceIn(2, 24)
+        val letterBudget = (totalBagTiles - effectiveBlanks).coerceAtLeast(60)
+        val sortedChars = freq.entries.sortedByDescending { it.value }
+        val counts = LinkedHashMap<Char, Int>()
+        var assigned = 0
+        val rareThreshold = if (cleanWords.size <= 120) 0.002 else 0.0045
+
+        for ((ch, wt) in sortedChars) {
+            val share = wt / totalWeight
+            val rawCount = (share * letterBudget).roundToInt()
+            // Drop ultra-rare dead letters so players don't get trapped by 1-word letters
+            val count = when {
+                rawCount >= 1 -> rawCount
+                share >= rareThreshold -> 1
+                else -> 0
+            }
+            if (count > 0) {
+                counts[ch] = count
+                assigned += count
+            }
+        }
+
+        // Adjust rounding drift on top high-frequency letters
+        val topChars = sortedChars.map { it.key }.filter { it in counts }
+        var adjustIdx = 0
+        while (assigned < letterBudget && topChars.isNotEmpty()) {
+            val c = topChars[adjustIdx % topChars.size]
+            counts[c] = (counts[c] ?: 0) + 1
+            assigned++
+            adjustIdx++
+        }
+        adjustIdx = 0
+        while (assigned > letterBudget && topChars.isNotEmpty()) {
+            val c = topChars[adjustIdx % topChars.size]
+            val cur = counts[c] ?: 0
+            if (cur > 1) {
+                counts[c] = cur - 1
+                assigned--
+            }
+            adjustIdx++
+            if (adjustIdx > topChars.size * 6) break
+        }
+
+        // Dynamic point values inversely proportional to theme share (1..8 pts)
+        val maxShare = sortedChars.firstOrNull()?.let { it.value / totalWeight } ?: 0.12
+        val specs = counts.entries
+            .sortedBy { it.key }
+            .map { (ch, cnt) ->
+                val share = (freq[ch] ?: 0.0) / totalWeight
+                val rel = (share / maxShare).coerceIn(0.0, 1.0)
+                val pts = when {
+                    rel >= 0.55 -> 1
+                    rel >= 0.32 -> 2
+                    rel >= 0.18 -> 3
+                    rel >= 0.10 -> 4
+                    rel >= 0.05 -> 5
+                    rel >= 0.025 -> 6
+                    else -> 8
+                }
+                TileSpec(symbol = ch.toString(), count = cnt, points = pts, isBlank = false)
+            } + TileSpec(symbol = "", count = effectiveBlanks, points = 0, isBlank = true)
+
+        return TileDistribution(specs)
+    }
+
+    /**
+     * Computes an empirical, theme-tuned [TileDistribution] for a built-in [category].
      */
     fun buildBalancedTileDistribution(
         category: ThemeCategory,
@@ -119,83 +317,27 @@ object ThemeModeEngine {
         val cacheKey = category to (totalBagTiles * 31 + blankCount)
         return synchronized(distributionCache) {
             distributionCache.getOrPut(cacheKey) {
-                val words = wordsFor(category)
-                val freq = HashMap<Char, Double>()
-                var totalWeight = 0.0
-                for (w in words) {
-                    // Give slightly extra weight to 3-5 letter words since they drive crossword connectors
-                    val wWeight = if (w.length <= 5) 1.45 else 1.0
-                    for (ch in w) {
-                        if (ch in 'A'..'Z') {
-                            freq[ch] = (freq[ch] ?: 0.0) + wWeight
-                            totalWeight += wWeight
-                        }
-                    }
-                }
-                val letterBudget = (totalBagTiles - blankCount).coerceAtLeast(60)
-                val sortedChars = freq.entries.sortedByDescending { it.value }
-                val counts = LinkedHashMap<Char, Int>()
-                var assigned = 0
-
-                for ((ch, wt) in sortedChars) {
-                    val share = wt / totalWeight
-                    val rawCount = (share * letterBudget).roundToInt()
-                    // Drop ultra-rare dead letters (<0.4% share) so players don't get trapped by 1-word letters
-                    val count = when {
-                        rawCount >= 1 -> rawCount
-                        share >= 0.0045 -> 1
-                        else -> 0
-                    }
-                    if (count > 0) {
-                        counts[ch] = count
-                        assigned += count
-                    }
-                }
-
-                // Adjust rounding drift on top high-frequency letters
-                val topChars = sortedChars.map { it.key }.filter { it in counts }
-                var adjustIdx = 0
-                while (assigned < letterBudget && topChars.isNotEmpty()) {
-                    val c = topChars[adjustIdx % topChars.size]
-                    counts[c] = (counts[c] ?: 0) + 1
-                    assigned++
-                    adjustIdx++
-                }
-                adjustIdx = 0
-                while (assigned > letterBudget && topChars.isNotEmpty()) {
-                    val c = topChars[adjustIdx % topChars.size]
-                    val cur = counts[c] ?: 0
-                    if (cur > 1) {
-                        counts[c] = cur - 1
-                        assigned--
-                    }
-                    adjustIdx++
-                    if (adjustIdx > topChars.size * 6) break
-                }
-
-                // Dynamic point values inversely proportional to theme share (1..8 pts)
-                val maxShare = sortedChars.firstOrNull()?.let { it.value / totalWeight } ?: 0.12
-                val specs = counts.entries
-                    .sortedBy { it.key }
-                    .map { (ch, cnt) ->
-                        val share = (freq[ch] ?: 0.0) / totalWeight
-                        val rel = (share / maxShare).coerceIn(0.0, 1.0)
-                        val pts = when {
-                            rel >= 0.55 -> 1
-                            rel >= 0.32 -> 2
-                            rel >= 0.18 -> 3
-                            rel >= 0.10 -> 4
-                            rel >= 0.05 -> 5
-                            rel >= 0.025 -> 6
-                            else -> 8
-                        }
-                        TileSpec(symbol = ch.toString(), count = cnt, points = pts, isBlank = false)
-                    } + TileSpec(symbol = "", count = blankCount.coerceAtLeast(2), points = 0, isBlank = true)
-
-                TileDistribution(specs)
+                buildBalancedTileDistributionFromWords(
+                    words = wordsFor(category),
+                    totalBagTiles = totalBagTiles,
+                    blankCount = blankCount
+                )
             }
         }
     }
+
+    /**
+     * Computes an empirical, theme-tuned [TileDistribution] for a user-created [customTheme].
+     */
+    fun buildBalancedTileDistribution(
+        customTheme: CustomThemeDictionary,
+        totalBagTiles: Int = DEFAULT_BAG_SIZE,
+        blankCount: Int = recommendedBlankCountForWordCount(customTheme.words.size)
+    ): TileDistribution = buildBalancedTileDistributionFromWords(
+        words = customTheme.words,
+        totalBagTiles = totalBagTiles,
+        blankCount = blankCount
+    )
 
     /**
      * Draws an opening rack from [bagQueue] guaranteed to form at least [minPlayableWords] valid
@@ -240,20 +382,42 @@ object ThemeModeEngine {
     }
 
     /**
-     * Deterministic Monte Carlo balance analyzer for a given theme, rack size, and blank count.
-     * Samples [samples] random opening racks from the theme's tuned tile bag and measures
-     * playability rate and average valid words per rack.
+     * Deterministic Monte Carlo balance analyzer for any word list (built-in or custom).
      */
-    fun analyzeBalance(
-        category: ThemeCategory,
+    fun analyzeBalanceForWords(
+        words: Collection<String>,
         rackSize: Int = DEFAULT_RACK_SIZE,
-        blankCount: Int = recommendedBlankCount(category),
-        samples: Int = 120,
-        seed: Long = 2026L + category.ordinal * 97L
+        blankCount: Int = recommendedBlankCountForWordCount(words.size),
+        category: ThemeCategory? = null,
+        samples: Int = 100,
+        seed: Long = 2026L + words.size * 37L
     ): ThemeBalanceReport {
-        val words = wordsFor(category)
-        val lexicon = buildThemeLexicon(category)
-        val dist = buildBalancedTileDistribution(category, DEFAULT_BAG_SIZE, blankCount)
+        val cleanWords = words.map { it.trim().uppercase() }
+            .filter { it.length in 2..BOARD_SIZE && it.all { ch -> ch in 'A'..'Z' } }
+            .distinct()
+        if (cleanWords.isEmpty()) {
+            return ThemeBalanceReport(
+                category = category,
+                wordCount = 0,
+                shortWordCount = 0,
+                avgWordLength = 0.0,
+                rackSize = rackSize,
+                blankCount = blankCount,
+                openingPlayableRatePercent = 0,
+                avgWordsPerOpeningRack = 0.0,
+                grade = BalanceGrade.HARD
+            )
+        }
+        val lexicon = if (category != null) {
+            buildThemeLexicon(category)
+        } else {
+            buildLexiconFromWords("preview_custom", "Custom", cleanWords, isUserImported = true)
+        }
+        val dist = if (category != null) {
+            buildBalancedTileDistribution(category, DEFAULT_BAG_SIZE, blankCount)
+        } else {
+            buildBalancedTileDistributionFromWords(cleanWords, DEFAULT_BAG_SIZE, blankCount)
+        }
         val bagTiles = dist.expandToBagTiles()
         val rng = Random(seed)
 
@@ -269,8 +433,8 @@ object ThemeModeEngine {
 
         val ratePct = ((playableHands * 100.0) / sampleCount).roundToInt().coerceIn(0, 100)
         val avgWords = totalWordMatches.toDouble() / sampleCount
-        val avgLen = words.map { it.length }.average()
-        val shortCount = words.count { it.length <= 4 }
+        val avgLen = cleanWords.map { it.length }.average()
+        val shortCount = cleanWords.count { it.length <= 4 }
         val grade = when {
             ratePct >= 92 && avgWords >= 4.0 -> BalanceGrade.EXCELLENT
             ratePct >= 82 && avgWords >= 2.2 -> BalanceGrade.GOOD
@@ -279,7 +443,7 @@ object ThemeModeEngine {
         }
         return ThemeBalanceReport(
             category = category,
-            wordCount = words.size,
+            wordCount = cleanWords.size,
             shortWordCount = shortCount,
             avgWordLength = avgLen,
             rackSize = rackSize,
@@ -289,6 +453,41 @@ object ThemeModeEngine {
             grade = grade
         )
     }
+
+    /**
+     * Deterministic Monte Carlo balance analyzer for a built-in [ThemeCategory].
+     */
+    fun analyzeBalance(
+        category: ThemeCategory,
+        rackSize: Int = DEFAULT_RACK_SIZE,
+        blankCount: Int = recommendedBlankCount(category),
+        samples: Int = 120,
+        seed: Long = 2026L + category.ordinal * 97L
+    ): ThemeBalanceReport = analyzeBalanceForWords(
+        words = wordsFor(category),
+        rackSize = rackSize,
+        blankCount = blankCount,
+        category = category,
+        samples = samples,
+        seed = seed
+    )
+
+    /**
+     * Deterministic Monte Carlo balance analyzer for a user-created [CustomThemeDictionary].
+     */
+    fun analyzeBalance(
+        customTheme: CustomThemeDictionary,
+        rackSize: Int = DEFAULT_RACK_SIZE,
+        blankCount: Int = recommendedBlankCountForWordCount(customTheme.words.size),
+        samples: Int = 90
+    ): ThemeBalanceReport = analyzeBalanceForWords(
+        words = customTheme.words,
+        rackSize = rackSize,
+        blankCount = blankCount,
+        category = null,
+        samples = samples,
+        seed = 2026L + customTheme.id.hashCode().toLong() * 31L
+    )
 
     // =========================================================================
     // CURATED THEME DICTIONARIES (Uppercase A-Z, single-word entries, CC0)

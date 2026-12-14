@@ -2093,6 +2093,133 @@
     <string name="export_save_json_short">Save JSON</string>
     <string name="export_copy_report_btn">Copy Text</string>
     <string name="export_text_report_copied_toast">Match report copied to clipboard</string>
+
+    <!-- GIF Export Studio -->
+    <string name="gif_options_title">GIF Export Studio</string>
+    <string name="gif_options_estimate">%1$d frames • ~%2$ds • %3$dpx</string>
+    <string name="gif_opt_heatmap_heading">Progressive Heatmap</string>
+    <string name="gif_opt_heatmap_off">Off</string>
+    <string name="gif_opt_heatmap_score">Scoring Heat</string>
+    <string name="gif_opt_heatmap_recency">Activity Wave</string>
+    <string name="gif_opt_highlight_heading">Player Highlighting</string>
+    <string name="gif_opt_highlight_all">All Players</string>
+    <string name="gif_opt_highlight_turn">Active Turn</string>
+    <string name="gif_opt_highlight_focus">Focus Player</string>
+    <string name="gif_opt_highlight_clean">Clean Classic</string>
+    <string name="gif_opt_size_heading">Resolution</string>
+    <string name="gif_opt_size_small">Compact (360)</string>
+    <string name="gif_opt_size_medium">Standard (480)</string>
+    <string name="gif_opt_size_hd">HD (640)</string>
+    <string name="gif_opt_speed_heading">Seconds Per Play</string>
+    <string name="gif_opt_range_heading">Play Range (%1$d–%2$d of %3$d)</string>
+    <string name="gif_opt_range_full">Full Match</string>
+    <string name="gif_opt_range_endgame">Last 10 Plays</string>
+    <string name="gif_opt_range_best_play">Best Play</string>
+    <string name="gif_opt_start_play">Start play: #%1$d</string>
+    <string name="gif_opt_end_play">End play: #%1$d</string>
+    <string name="gif_opt_overlays_heading">Overlays &amp; Playback</string>
+    <string name="gif_opt_show_scoreboard">Scoreboard</string>
+    <string name="gif_opt_show_banner">Word Banner</string>
+    <string name="gif_opt_show_owner_bars">Owner Bars</string>
+    <string name="gif_opt_loop_forever">Loop</string>
+    <string name="gif_studio_save_btn">Save GIF</string>
+    <string name="gif_studio_share_btn">Share GIF</string>
+
+    <!-- Gridlock Sizes -->
+    <string name="gridlock_size_small">Small (5×5)</string>
+    <string name="gridlock_size_medium">Medium (10×10)</string>
+    <string name="gridlock_size_large">Large (15×15)</string>
+
+    <!-- Expanded Practice & Coach Lab -->
+    <string name="practice_tab_coach_lab">Coach Lab</string>
+    <string name="practice_mode_bingo_hunter">Bingo Hunter</string>
+    <string name="practice_mode_heavy_dump">High-Value Dump</string>
+    <string name="practice_rack_size_chip">%1$d tiles</string>
+    <string name="practice_include_blank_chip">Blank ★</string>
+    <string name="study_deck_three_power">3-Letter Power</string>
+    <string name="study_deck_vowel_dumps">Vowel Dumps</string>
+    <string name="study_deck_consonant_dumps">Consonant Dumps</string>
+    <string name="study_deck_bingo_stems">Bingo Stems</string>
+    <string name="coach_mode_defensive">Defensive Control</string>
+    <string name="coach_mode_bingo_hunter">Bingo Hunter</string>
+    <string name="coach_lab_strategy_title">Match Coach Strategy</string>
+    <string name="coach_lab_strategy_subtitle">Choose how the in-match Coach evaluates and ranks your hints and post-turn feedback.</string>
+    <string name="coach_mode_desc_max_points">Maximizes immediate turn score without weighing rack leave or defensive exposure.</string>
+    <string name="coach_mode_desc_strategic">Balances turn score with rack leave equity (vowel/consonant synergy, S/blank retention).</string>
+    <string name="coach_mode_desc_defensive">Protects Triple Word lanes and penalizes risky openings while keeping solid rack leave.</string>
+    <string name="coach_mode_desc_bingo_hunter">Prioritizes 7+ tile bingos and retains high-synergy stems (RETINA, SATIRE) for next-turn sweeps.</string>
+    <string name="coach_leave_quiz_title">Rack Leave Equity Quiz</string>
+    <string name="coach_leave_quiz_subtitle">Which play gives the highest combined score + rack leave value?</string>
+    <string name="coach_leave_quiz_keeps">Keeps: %1$s</string>
+    <string name="coach_leave_quiz_breakdown">Leave %1$s • Total Equity %2$s — %3$s</string>
+    <string name="coach_streak_badge">Streak: %1$d</string>
+    <string name="coach_drill_unavailable">Select a dictionary to load coaching drills.</string>
+    <string name="coach_next_puzzle_btn">Next Puzzle</string>
+    <string name="coach_hook_drill_title">Hook Master Drill</string>
+    <string name="coach_hook_drill_subtitle">Tap every single letter that forms a valid hook word.</string>
+    <string name="coach_hook_front_prompt">Front hooks (%1$d)</string>
+    <string name="coach_hook_back_prompt">Back hooks (%1$d)</string>
+    <string name="coach_hook_perfect">Perfect! All %1$d valid hooks spotted.</string>
+    <string name="coach_hook_result">%1$d/%2$d hooks found • %3$d extra picks</string>
+
+    <!-- Balanced Theme Mode -->
+    <string name="mode_theme_title">Theme Mode</string>
+    <string name="mode_theme_desc">Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.</string>
+    <string name="special_mode_theme_title">Theme Mode</string>
+    <string name="special_mode_theme_desc">Only words from the chosen theme dictionary are legal! Features 13×13 boards, larger racks, extra blanks, easy swaps, and +10/+20 Theme Mastery bonuses for 6+/8+ letter words.</string>
+    <string name="theme_category_heading">Theme Dictionary</string>
+    <string name="theme_cat_foods">Foods</string>
+    <string name="theme_cat_countries">Countries</string>
+    <string name="theme_cat_emotions">Emotions</string>
+    <string name="theme_cat_animals">Animals</string>
+    <string name="theme_cat_science">Science &amp; Space</string>
+    <string name="theme_cat_sports">Sports &amp; Games</string>
+    <string name="theme_rack_size_heading">Rack Size (Bigger Racks Boost Flow)</string>
+    <string name="theme_rack_size_chip">%1$d tiles</string>
+    <string name="theme_balance_summary">%1$d words • %2$d%% playable openings (%3$s words/rack) • %4$d blanks • Balance: %5$s</string>
+    <string name="theme_balance_excellent">Excellent</string>
+    <string name="theme_balance_good">Good</string>
+    <string name="theme_balance_tight">Tight</string>
+    <string name="theme_balance_hard">Hard</string>
+    <string name="theme_rule_banner">%1$s (%2$d words) • %3$d-tile rack</string>
+    <string name="theme_swap_btn">Swap Tiles</string>
+    <string name="theme_swap_dialog_title">Swap Tiles (1+ left in bag)</string>
+    <string name="theme_swap_confirm">Swap %1$d</string>
+    <string name="theme_words_btn">Theme Words</string>
+    <string name="theme_words_dialog_title">%1$s Dictionary (%2$d)</string>
+    <string name="theme_words_search_hint">Filter theme words…</string>
+
+    <!-- Custom Theme Mode Dictionaries -->
+    <string name="custom_themes_section_heading">Custom Theme Dictionaries</string>
+    <string name="custom_theme_new_btn">New Theme</string>
+    <string name="custom_themes_empty_hint">Create your own word list or import a .txt file to play Theme Mode with any topic.</string>
+    <string name="custom_theme_edit_selected_btn">Edit \"%1$s\"</string>
+    <string name="custom_theme_create_title">Create Custom Theme</string>
+    <string name="custom_theme_edit_title">Edit Custom Theme</string>
+    <string name="custom_theme_name_label">Theme Name</string>
+    <string name="custom_theme_name_hint">e.g., Coffee Drinks, Sci-Fi, Family Names</string>
+    <string name="custom_theme_import_txt_btn">Import .txt</string>
+    <string name="custom_theme_copy_builtin_btn">Start from Built-in</string>
+    <string name="custom_theme_copy_words_btn">Copy Words</string>
+    <string name="custom_theme_copied_btn">Copied</string>
+    <string name="custom_theme_import_ok">Imported %1$d valid words from file.</string>
+    <string name="custom_theme_import_empty">No valid A–Z words (2–13 letters) found in that file.</string>
+    <string name="custom_theme_import_failed">Could not read the selected file.</string>
+    <string name="custom_theme_words_label">Theme Words (2–13 letters, A–Z)</string>
+    <string name="custom_theme_words_hint">Paste words separated by spaces, commas, or new lines…</string>
+    <string name="custom_theme_parse_stats">%1$d valid words • %2$d duplicates • %3$d ignored</string>
+    <string name="custom_theme_min_words_error">Enter at least %1$d valid words so matches stay playable.</string>
+    <string name="custom_theme_analyzing_balance">Checking tile balance…</string>
+    <string name="custom_theme_small_list_tip">Compact list detected — extra wildcard blanks are added automatically, and an 11-tile rack is recommended.</string>
+    <string name="custom_theme_delete_btn">Delete Custom Theme</string>
+    <string name="custom_theme_delete_confirm_prompt">Delete this custom theme?</string>
+    <string name="custom_theme_saved_toast">Saved theme \"%1$s\" (%2$d words)</string>
+    <string name="custom_theme_deleted_toast">Custom theme deleted</string>
+
+    <!-- In-Development Modes Section -->
+    <string name="in_development_modes_title">In-Development Modes</string>
+    <string name="in_development_badge">In Development</string>
+    <string name="in_development_modes_sub">Experimental modes — tap any mode to configure match options before playing.</string>
 </resources>
 
 

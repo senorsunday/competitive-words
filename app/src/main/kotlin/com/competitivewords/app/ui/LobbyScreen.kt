@@ -223,6 +223,7 @@ fun LobbyScreen(
                                     LobbyGameVariant.BOMB_SQUARES -> tr(R.string.special_mode_bomb_title)
                                     LobbyGameVariant.COOP_CROSSWORD -> tr(R.string.special_mode_coop_title)
                                     LobbyGameVariant.KING_OF_THE_HILL -> tr(R.string.special_mode_koth_title)
+                                    LobbyGameVariant.THEME_MODE -> tr(R.string.special_mode_theme_title)
                                 }
                                 Text(
                                     text = headerTitle,
@@ -266,6 +267,26 @@ fun LobbyScreen(
                                         com.competitivewords.core.engine.SpecialModesEngine.BOARD_SIZE,
                                         com.competitivewords.core.engine.SpecialModesEngine.BOARD_SIZE
                                     )
+                                    LobbyGameVariant.THEME_MODE -> {
+                                        val selectedCustom = uiState.customThemeDictionaries.firstOrNull {
+                                            it.id == uiState.lobbySelectedCustomThemeId
+                                        }
+                                        if (selectedCustom != null) {
+                                            tr(
+                                                R.string.theme_rule_banner,
+                                                selectedCustom.name,
+                                                selectedCustom.words.size,
+                                                uiState.lobbyThemeRackSize
+                                            )
+                                        } else {
+                                            tr(
+                                                R.string.theme_rule_banner,
+                                                tr(themeCategoryLabelRes(uiState.lobbyThemeCategory)),
+                                                com.competitivewords.core.engine.ThemeModeEngine.wordsFor(uiState.lobbyThemeCategory).size,
+                                                uiState.lobbyThemeRackSize
+                                            )
+                                        }
+                                    }
                                 }
                                 Text(
                                     summarySubtitle,
@@ -461,7 +482,32 @@ fun LobbyScreen(
                                             .testTag("lobby_variant_ffa")
                                     )
                                 }
-                                // 5 Isolated Strategic Modes below
+                                // In-Development Modes section below
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = tr(R.string.in_development_modes_title),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = tr(R.string.in_development_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -571,7 +617,25 @@ fun LobbyScreen(
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("lobby_variant_koth")
                                     )
-                                    Spacer(Modifier.weight(1f))
+                                    FilterChip(
+                                        selected = uiState.lobbyGameVariant == LobbyGameVariant.THEME_MODE,
+                                        enabled = canEditVariant,
+                                        onClick = { viewModel.setLobbyGameVariant(LobbyGameVariant.THEME_MODE) },
+                                        leadingIcon = {
+                                            Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tr(R.string.special_mode_theme_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lobby_variant_theme")
+                                    )
                                 }
                             }
 
@@ -752,6 +816,21 @@ fun LobbyScreen(
                                         text = tr(R.string.special_mode_koth_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                LobbyGameVariant.THEME_MODE -> {
+                                    ThemeModeSetupPanel(
+                                        selectedCategory = uiState.lobbyThemeCategory,
+                                        customThemes = uiState.customThemeDictionaries,
+                                        selectedCustomThemeId = uiState.lobbySelectedCustomThemeId,
+                                        selectedRackSize = uiState.lobbyThemeRackSize,
+                                        onSelectCategory = { viewModel.setLobbyThemeCategory(it) },
+                                        onSelectCustomTheme = { viewModel.selectLobbyCustomTheme(it) },
+                                        onSaveCustomTheme = { name, rawWords, editingId ->
+                                            viewModel.saveCustomThemeDictionary(name, rawWords, editingId)
+                                        },
+                                        onDeleteCustomTheme = { viewModel.deleteCustomThemeDictionary(it) },
+                                        onSelectRackSize = { viewModel.setLobbyThemeRackSize(it) }
                                     )
                                 }
                             }
@@ -2162,7 +2241,8 @@ fun LobbyScreen(
                                 LobbyGameVariant.DRAFT,
                                 LobbyGameVariant.BOMB_SQUARES,
                                 LobbyGameVariant.COOP_CROSSWORD,
-                                LobbyGameVariant.KING_OF_THE_HILL -> Unit
+                                LobbyGameVariant.KING_OF_THE_HILL,
+                                LobbyGameVariant.THEME_MODE -> Unit
                             }
                         },
                         enabled = uiState.lobbySeats.size in 2..4 && !needsMoreHumans,
@@ -2208,7 +2288,8 @@ fun LobbyScreen(
                     LobbyGameVariant.DRAFT,
                     LobbyGameVariant.BOMB_SQUARES,
                     LobbyGameVariant.COOP_CROSSWORD,
-                    LobbyGameVariant.KING_OF_THE_HILL -> Unit
+                    LobbyGameVariant.KING_OF_THE_HILL,
+                    LobbyGameVariant.THEME_MODE -> Unit
                 }
             },
             onDismiss = { showCapacityWarning = false }

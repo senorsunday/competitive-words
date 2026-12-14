@@ -505,9 +505,7 @@ private fun AppContent(
                             nav.navigate("speed_blitz")
                         },
                         onOpenSpecialMode = { kind ->
-                            if (kind != null) {
-                                vm.startSpecialMode(kind)
-                            }
+                            vm.openSpecialModeSetup(kind)
                             nav.navigate("special_mode")
                         },
                         onOpenFinishedMatch = { matchId -> nav.navigate("finished/$matchId") },
