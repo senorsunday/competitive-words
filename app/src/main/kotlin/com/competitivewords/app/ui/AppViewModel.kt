@@ -4915,6 +4915,18 @@ class AppViewModel(
     suspend fun generateLeaveCoachQuiz(lexiconId: String): RackPracticeEngine.LeaveCoachQuiz? =
         practiceAndBackup.generateLeaveCoachQuiz(lexiconId)
 
+    private var pendingPracticeWordDrill: WordBankEntry? = null
+
+    fun queuePracticeWordDrill(entry: WordBankEntry) {
+        pendingPracticeWordDrill = entry
+    }
+
+    fun consumePendingPracticeWordDrill(): WordBankEntry? {
+        val next = pendingPracticeWordDrill
+        pendingPracticeWordDrill = null
+        return next
+    }
+
     suspend fun generatePracticeChallengeForWord(
         lexiconId: String,
         entry: WordBankEntry
@@ -9385,6 +9397,13 @@ class AppViewModel(
     // ---------- Daily Gridlock (15x15 Row/Column Shift Challenge) ----------
 
     private var gridlockLexicon: CompositeLexicon? = null
+
+    fun openDailyGridlockMenu() {
+        _uiState.value = _uiState.value.copy(
+            gridlockSession = null,
+            gridlockLoading = false
+        )
+    }
 
     fun loadDailyGridlock(
         isoDate: String = LocalDate.now().toString(),

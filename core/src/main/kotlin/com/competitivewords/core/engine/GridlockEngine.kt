@@ -114,11 +114,7 @@ object GridlockEngine {
         val scoreDeltaFromStart: Int get() = currentEvaluation.totalScore - initialEvaluation.totalScore
         val wordsDeltaFromStart: Int get() = currentEvaluation.wordCount - initialEvaluation.wordCount
 
-        fun storageKey(): String = if (gridSizePreset == GridSizePreset.LARGE) {
-            isoDate
-        } else {
-            "${isoDate}_${gridSizePreset.size}"
-        }
+        fun storageKey(): String = storageKeyFor(isoDate, gridSizePreset)
 
         fun starsForScore(score: Int = currentEvaluation.totalScore): Int = when {
             score >= threeStarThreshold -> 3
@@ -127,6 +123,9 @@ object GridlockEngine {
             else -> 0
         }
     }
+
+    fun storageKeyFor(isoDate: String, sizePreset: GridSizePreset): String =
+        if (sizePreset == GridSizePreset.LARGE) isoDate else "${isoDate}_${sizePreset.size}"
 
     fun seedForDate(
         isoDate: String,

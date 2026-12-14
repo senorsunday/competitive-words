@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">%1$d×%2$d 環形 90°</string>
     <string name="gridlock_title">每日網格鎖</string>
     <string name="gridlock_subtitle">%1$s • 15×15 滑動挑戰</string>
-    <string name="gridlock_home_btn">每日網格鎖（15×15 滑動）</string>
+    <string name="gridlock_home_btn">每日格仔鎖（滑動行列）</string>
     <string name="gridlock_home_best">每日網格鎖 • %1$s（%2$d 分 • %3$d 詞）</string>
     <string name="gridlock_loading">正在建立今日 15×15 字母網格…</string>
     <string name="gridlock_stat_score">分數</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">開發緊嘅模式</string>
     <string name="in_development_badge">開發中</string>
     <string name="in_development_modes_sub">實驗性質模式 — 撳任何一個模式就可以開局前先設定選項。</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d 滑動</string>
+    <string name="gridlock_loading_sized">整緊今日 %1$d×%1$d 字母格仔…</string>
+    <string name="gridlock_pick_size_heading">揀格仔大細</string>
+    <string name="gridlock_menu_desc">每個格仔開局都會洗勻到零詞。唔限次數滑動行同列，砌出交叉嘅 3 字母或以上詞語。</string>
+    <string name="gridlock_size_small_desc">25 個字母 • 輕鬆快玩</string>
+    <string name="gridlock_size_medium_desc">100 個字母 • 平衡填字挑戰</string>
+    <string name="gridlock_size_large_desc">225 個字母 • 全盤馬拉松</string>
+    <string name="gridlock_menu_best_today">今日最佳：%1$s（%2$d 分 • %3$d 詞）</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">詞典查詢同生字簿</string>
+    <string name="word_lookup_home_btn">詞典查詢</string>
+    <string name="practice_tools_screen_title">練習工具</string>
+    <string name="practice_tools_home_btn">練習工具</string>
+    <string name="practice_tools_home_sub">手牌訓練 • 教練實驗室</string>
 </resources>
 

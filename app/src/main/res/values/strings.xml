@@ -1839,7 +1839,7 @@
     <!-- Daily Gridlock (15x15 Row/Column Shift Challenge) -->
     <string name="gridlock_title">Daily Gridlock</string>
     <string name="gridlock_subtitle">%1$s • 15×15 Shift</string>
-    <string name="gridlock_home_btn">Daily Gridlock (15×15 Shift)</string>
+    <string name="gridlock_home_btn">Daily Gridlock (Row &amp; Col Shift)</string>
     <string name="gridlock_home_best">Daily Gridlock • %1$s (%2$d pts • %3$d words)</string>
     <string name="gridlock_loading">Building today\'s 15×15 letter grid…</string>
     <string name="gridlock_stat_score">Score</string>
@@ -2220,6 +2220,23 @@
     <string name="in_development_modes_title">In-Development Modes</string>
     <string name="in_development_badge">In Development</string>
     <string name="in_development_modes_sub">Experimental modes — tap any mode to configure match options before playing.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Shift</string>
+    <string name="gridlock_loading_sized">Building today\'s %1$d×%1$d letter grid…</string>
+    <string name="gridlock_pick_size_heading">Choose Grid Size</string>
+    <string name="gridlock_menu_desc">Every grid starts shuffled with zero words. Slide rows and columns as many times as you like to build intersecting 3+ letter words.</string>
+    <string name="gridlock_size_small_desc">25 letters • Quick, bite-sized shift puzzle</string>
+    <string name="gridlock_size_medium_desc">100 letters • Balanced crossword challenge</string>
+    <string name="gridlock_size_large_desc">225 letters • Full-board marathon</string>
+    <string name="gridlock_menu_best_today">Today: %1$s (%2$d pts • %3$d words)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Word Lookup &amp; Bank</string>
+    <string name="word_lookup_home_btn">Word Lookup</string>
+    <string name="practice_tools_screen_title">Practice Tools</string>
+    <string name="practice_tools_home_btn">Practice Tools</string>
+    <string name="practice_tools_home_sub">Rack Trainer • Coach Lab</string>
 </resources>
 
 

@@ -452,6 +452,7 @@ private fun AppContent(
                         onOpenHistory = { nav.navigate("history") },
                         onOpenAchievements = { nav.navigate("achievements") },
                         onOpenStats = { nav.navigate("stats") },
+                        onOpenWordLookup = { nav.navigate("word_lookup") },
                         onOpenPractice = { nav.navigate("practice") },
                         onOpenGuide = { nav.navigate("guide") },
                         onOpenDuplicate = { nav.navigate("duplicate") },
@@ -485,7 +486,7 @@ private fun AppContent(
                             nav.navigate("daily_puzzle")
                         },
                         onOpenDailyGridlock = {
-                            vm.loadDailyGridlock()
+                            vm.openDailyGridlockMenu()
                             nav.navigate("daily_gridlock")
                         },
                         onOpenDailyBridge = {
@@ -545,8 +546,19 @@ private fun AppContent(
                         onBack = { nav.popBackStack() }
                     )
                 }
+                composable("word_lookup") {
+                    WordLookupScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onDrillWord = { entry ->
+                            vm.queuePracticeWordDrill(entry)
+                            nav.navigate("practice")
+                        },
+                        onBack = { nav.popBackStack() }
+                    )
+                }
                 composable("practice") {
-                    WordLookupAndPracticeScreen(
+                    PracticeToolsScreen(
                         uiState = uiState,
                         viewModel = vm,
                         onBack = { nav.popBackStack() }

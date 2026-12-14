@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Anello %1$d×%2$d 90°</string>
     <string name="gridlock_title">Gridlock del giorno</string>
     <string name="gridlock_subtitle">%1$s • Scorrimento 15×15</string>
-    <string name="gridlock_home_btn">Gridlock del giorno (15×15)</string>
+    <string name="gridlock_home_btn">Gridlock giornaliero (Sposta righe/col.)</string>
     <string name="gridlock_home_best">Gridlock del giorno • %1$s (%2$d pt • %3$d parole)</string>
     <string name="gridlock_loading">Creazione della griglia 15×15 di oggi…</string>
     <string name="gridlock_stat_score">Punti</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Modalità in sviluppo</string>
     <string name="in_development_badge">In sviluppo</string>
     <string name="in_development_modes_sub">Modalità sperimentali — tocca una modalità per configurare le opzioni prima di iniziare.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • Scorrimento %2$d×%2$d</string>
+    <string name="gridlock_loading_sized">Preparazione della griglia %1$d×%1$d di oggi…</string>
+    <string name="gridlock_pick_size_heading">Scegli la dimensione della griglia</string>
+    <string name="gridlock_menu_desc">Ogni griglia inizia mescolata con zero parole. Scorri righe e colonne quante volte vuoi per creare parole incrociate di 3+ lettere.</string>
+    <string name="gridlock_size_small_desc">25 lettere • Rompicapo veloce</string>
+    <string name="gridlock_size_medium_desc">100 lettere • Sfida equilibrata</string>
+    <string name="gridlock_size_large_desc">225 lettere • Maratona a tabellone intero</string>
+    <string name="gridlock_menu_best_today">Oggi: %1$s (%2$d pt • %3$d parole)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Dizionario e raccolta</string>
+    <string name="word_lookup_home_btn">Cerca parola</string>
+    <string name="practice_tools_screen_title">Strumenti di pratica</string>
+    <string name="practice_tools_home_btn">Pratica</string>
+    <string name="practice_tools_home_sub">Allenatore • Lab Coach</string>
 </resources>
 

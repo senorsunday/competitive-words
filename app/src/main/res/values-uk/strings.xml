@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Кільце %1$d×%2$d 90°</string>
     <string name="gridlock_title">Щоденний Грідлок</string>
     <string name="gridlock_subtitle">%1$s • Зсув 15×15</string>
-    <string name="gridlock_home_btn">Щоденний Грідлок (15×15)</string>
+    <string name="gridlock_home_btn">Щоденний Gridlock (Зсув рядків і стовпців)</string>
     <string name="gridlock_home_best">Щоденний Грідлок • %1$s (%2$d очк • %3$d слів)</string>
     <string name="gridlock_loading">Створення сьогоднішньої сітки 15×15…</string>
     <string name="gridlock_stat_score">Очки</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Режими в розробці</string>
     <string name="in_development_badge">У розробці</string>
     <string name="in_development_modes_sub">Експериментальні режими — торкніться будь-якого режиму, щоб налаштувати партію перед грою.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • Зсув %2$d×%2$d</string>
+    <string name="gridlock_loading_sized">Створюємо сьогоднішню сітку %1$d×%1$d…</string>
+    <string name="gridlock_pick_size_heading">Виберіть розмір сітки</string>
+    <string name="gridlock_menu_desc">Кожна сітка починається перемішаною без слів. Зсувайте рядки й стовпці скільки завгодно разів, щоб скласти перехресні слова від 3 літер.</string>
+    <string name="gridlock_size_small_desc">25 літер • Швидка головоломка</string>
+    <string name="gridlock_size_medium_desc">100 літер • Збалансований виклик</string>
+    <string name="gridlock_size_large_desc">225 літер • Марафон на всьому полі</string>
+    <string name="gridlock_menu_best_today">Сьогодні: %1$s (%2$d балів • %3$d слів)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Словник і банк слів</string>
+    <string name="word_lookup_home_btn">Перевірка слова</string>
+    <string name="practice_tools_screen_title">Інструменти тренування</string>
+    <string name="practice_tools_home_btn">Тренування</string>
+    <string name="practice_tools_home_sub">Тренажер • Лабораторія</string>
 </resources>
 

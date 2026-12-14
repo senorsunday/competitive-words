@@ -3,14 +3,18 @@ package com.competitivewords.app.ui
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -40,6 +44,7 @@ import com.competitivewords.app.R
 import com.competitivewords.core.engine.GridlockEngine
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Coord
+import java.time.LocalDate
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,10 +72,10 @@ fun GridlockScreen(
     }
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (uiState.gridlockSession == null && !uiState.gridlockLoading) {
-            viewModel.loadDailyGridlock()
-        }
+    val returnToMenuOnBack = session != null && !loading
+    BackHandler(enabled = returnToMenuOnBack) {
+        highlightedWord = null
+        viewModel.openDailyGridlockMenu()
     }
 
     // Clear highlighted word if it is no longer present on the current board
@@ -93,7 +98,7 @@ fun GridlockScreen(
                         )
                         if (session != null) {
                             Text(
-                                text = tr(R.string.gridlock_subtitle, session.isoDate),
+                                text = tr(R.string.gridlock_subtitle_sized, session.isoDate, session.gridSize),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -104,7 +109,14 @@ fun GridlockScreen(
                 },
                 navigationIcon = {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            if (returnToMenuOnBack) {
+                                highlightedWord = null
+                                viewModel.openDailyGridlockMenu()
+                            } else {
+                                onBack()
+                            }
+                        },
                         modifier = Modifier.size(48.dp).testTag("gridlock_back_btn")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
@@ -154,7 +166,7 @@ fun GridlockScreen(
             )
         }
     ) { pad ->
-        if (loading || session == null) {
+        if (loading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -167,12 +179,27 @@ fun GridlockScreen(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = tr(R.string.gridlock_loading),
+                        text = tr(R.string.gridlock_loading_sized, activeSizePreset.size),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            return@Scaffold
+        }
+
+        if (session == null) {
+            GridlockSizePickerMenu(
+                uiState = uiState,
+                highContrast = highContrast,
+                onSelectSize = { preset ->
+                    highlightedWord = null
+                    viewModel.loadDailyGridlock(sizePreset = preset)
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(pad)
+            )
             return@Scaffold
         }
 
@@ -1103,3 +1130,192 @@ private fun GridlockControlBar(
         }
     }
 }
+
+@Composable
+private fun GridlockSizePickerMenu(
+    uiState: AppUiState,
+    highContrast: Boolean,
+    onSelectSize: (GridlockEngine.GridSizePreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val todayIso = remember { LocalDate.now().toString() }
+    val sizeItems = listOf(
+        Triple(GridlockEngine.GridSizePreset.SMALL, R.string.gridlock_size_small, R.string.gridlock_size_small_desc),
+        Triple(GridlockEngine.GridSizePreset.MEDIUM, R.string.gridlock_size_medium, R.string.gridlock_size_medium_desc),
+        Triple(GridlockEngine.GridSizePreset.LARGE, R.string.gridlock_size_large, R.string.gridlock_size_large_desc)
+    )
+
+    AdaptiveScreenContainer(modifier = modifier) { metrics ->
+        CenteredReadableColumn {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp)
+                    .testTag("gridlock_size_picker_menu"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ElevatedCard(
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = AppIcons.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tr(R.string.gridlock_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = todayIso,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Text(
+                            text = tr(R.string.gridlock_menu_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Text(
+                    text = tr(R.string.gridlock_pick_size_heading),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                sizeItems.forEachIndexed { idx, (preset, titleRes, descRes) ->
+                    val storageKey = GridlockEngine.storageKeyFor(todayIso, preset)
+                    val stars = uiState.dailyProgress.gridlockStarsFor(storageKey)
+                    val bestScore = uiState.dailyProgress.gridlockBestScoreFor(storageKey)
+                    val bestWords = uiState.dailyProgress.gridlockBestWordsFor(storageKey)
+
+                    val accentColor = when (idx) {
+                        0 -> MaterialTheme.colorScheme.primary
+                        1 -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.tertiary
+                    }
+                    val onAccentColor = when (idx) {
+                        0 -> MaterialTheme.colorScheme.onPrimary
+                        1 -> MaterialTheme.colorScheme.onSecondary
+                        else -> MaterialTheme.colorScheme.onTertiary
+                    }
+                    val containerColor = when (idx) {
+                        0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+                    }
+
+                    OutlinedCard(
+                        border = BorderStroke(
+                            width = if (highContrast) 2.dp else 1.dp,
+                            color = accentColor.copy(alpha = 0.6f)
+                        ),
+                        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 84.dp)
+                            .testTag("gridlock_menu_size_${preset.size}")
+                            .clickable { onSelectSize(preset) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = accentColor,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.size(54.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${preset.size}×${preset.size}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = onAccentColor
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = tr(titleRes),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tr(descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tr(
+                                        R.string.gridlock_star_targets,
+                                        preset.oneStarGain,
+                                        preset.twoStarGain,
+                                        preset.threeStarGain
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (bestScore > 0) {
+                                    val starStr = "★".repeat(stars.coerceIn(0, 3)) + "☆".repeat((3 - stars).coerceIn(0, 3))
+                                    Text(
+                                        text = tr(R.string.gridlock_menu_best_today, starStr, bestScore, bestWords),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Anneau %1$d×%2$d 90°</string>
     <string name="gridlock_title">Gridlock du jour</string>
     <string name="gridlock_subtitle">%1$s • Glissement 15×15</string>
-    <string name="gridlock_home_btn">Gridlock du jour (Glissement 15×15)</string>
+    <string name="gridlock_home_btn">Gridlock quotidien (Glisser lignes/col.)</string>
     <string name="gridlock_home_best">Gridlock du jour • %1$s (%2$d pts • %3$d mots)</string>
     <string name="gridlock_loading">Préparation de la grille 15×15 du jour…</string>
     <string name="gridlock_stat_score">Score</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Modes en développement</string>
     <string name="in_development_badge">En développement</string>
     <string name="in_development_modes_sub">Modes expérimentaux — touchez un mode pour configurer la partie avant de jouer.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • Glissement %2$d×%2$d</string>
+    <string name="gridlock_loading_sized">Création de la grille %1$d×%1$d du jour…</string>
+    <string name="gridlock_pick_size_heading">Choisissez la taille de la grille</string>
+    <string name="gridlock_menu_desc">Chaque grille démarre mélangée sans aucun mot. Faites glisser lignes et colonnes autant que vous le souhaitez pour former des mots croisés de 3+ lettres.</string>
+    <string name="gridlock_size_small_desc">25 lettres • Casse-tête rapide</string>
+    <string name="gridlock_size_medium_desc">100 lettres • Défi équilibré</string>
+    <string name="gridlock_size_large_desc">225 lettres • Marathon grand plateau</string>
+    <string name="gridlock_menu_best_today">Aujourd\'hui : %1$s (%2$d pts • %3$d mots)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Dictionnaire &amp; carnet</string>
+    <string name="word_lookup_home_btn">Vérifier un mot</string>
+    <string name="practice_tools_screen_title">Outils d\'entraînement</string>
+    <string name="practice_tools_home_btn">Entraînement</string>
+    <string name="practice_tools_home_sub">Entraîneur • Labo Coach</string>
 </resources>
 

@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Anillo %1$d×%2$d 90°</string>
     <string name="gridlock_title">Gridlock Diario</string>
     <string name="gridlock_subtitle">%1$s • Desplazamiento 15×15</string>
-    <string name="gridlock_home_btn">Gridlock Diario (Desplazamiento 15×15)</string>
+    <string name="gridlock_home_btn">Gridlock diario (Desplazar filas y col.)</string>
     <string name="gridlock_home_best">Gridlock Diario • %1$s (%2$d pts • %3$d palabras)</string>
     <string name="gridlock_loading">Creando la cuadrícula 15×15 de hoy…</string>
     <string name="gridlock_stat_score">Puntos</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Modos en desarrollo</string>
     <string name="in_development_badge">En desarrollo</string>
     <string name="in_development_modes_sub">Modos experimentales: toca cualquier modo para configurar la partida antes de jugar.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Desplazamiento</string>
+    <string name="gridlock_loading_sized">Creando la cuadrícula %1$d×%1$d de hoy…</string>
+    <string name="gridlock_pick_size_heading">Elige el tamaño de la cuadrícula</string>
+    <string name="gridlock_menu_desc">Cada cuadrícula empieza mezclada con cero palabras. Desliza filas y columnas tantas veces como quieras para formar palabras cruzadas de 3+ letras.</string>
+    <string name="gridlock_size_small_desc">25 letras • Rompecabezas rápido</string>
+    <string name="gridlock_size_medium_desc">100 letras • Desafío equilibrado</string>
+    <string name="gridlock_size_large_desc">225 letras • Maratón en tablero completo</string>
+    <string name="gridlock_menu_best_today">Hoy: %1$s (%2$d pts • %3$d palabras)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Diccionario y banco</string>
+    <string name="word_lookup_home_btn">Consultar palabra</string>
+    <string name="practice_tools_screen_title">Herramientas de práctica</string>
+    <string name="practice_tools_home_btn">Práctica</string>
+    <string name="practice_tools_home_sub">Entrenador • Laboratorio Coach</string>
 </resources>
 

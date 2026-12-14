@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Pierścień %1$d×%2$d 90°</string>
     <string name="gridlock_title">Codzienny Gridlock</string>
     <string name="gridlock_subtitle">%1$s • Przesuwanka 15×15</string>
-    <string name="gridlock_home_btn">Codzienny Gridlock (15×15)</string>
+    <string name="gridlock_home_btn">Codzienny Gridlock (Przesuwaj wiersze)</string>
     <string name="gridlock_home_best">Codzienny Gridlock • %1$s (%2$d pkt • %3$d słów)</string>
     <string name="gridlock_loading">Tworzenie dzisiejszej siatki 15×15…</string>
     <string name="gridlock_stat_score">Wynik</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Tryby w trakcie rozwoju</string>
     <string name="in_development_badge">W rozwoju</string>
     <string name="in_development_modes_sub">Tryby eksperymentalne — wybierz dowolny tryb, aby skonfigurować grę przed startem.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • Przesuwanie %2$d×%2$d</string>
+    <string name="gridlock_loading_sized">Tworzenie dzisiejszej siatki %1$d×%1$d…</string>
+    <string name="gridlock_pick_size_heading">Wybierz rozmiar siatki</string>
+    <string name="gridlock_menu_desc">Każda siatka zaczyna się potasowana bez żadnego słowa. Przesuwaj wiersze i kolumny bez limitu, aby tworzyć krzyżujące się słowa 3+ liter.</string>
+    <string name="gridlock_size_small_desc">25 liter • Szybka łamigłówka</string>
+    <string name="gridlock_size_medium_desc">100 liter • Zbalansowane wyzwanie</string>
+    <string name="gridlock_size_large_desc">225 liter • Pełny maraton na planszy</string>
+    <string name="gridlock_menu_best_today">Dziś: %1$s (%2$d pkt • %3$d słów)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Słownik i bank słów</string>
+    <string name="word_lookup_home_btn">Sprawdź słowo</string>
+    <string name="practice_tools_screen_title">Narzędzia treningowe</string>
+    <string name="practice_tools_home_btn">Trening</string>
+    <string name="practice_tools_home_sub">Trener stojaka • Lab Trenera</string>
 </resources>
 

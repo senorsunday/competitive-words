@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">%1$d×%2$d-ring 90°</string>
     <string name="gridlock_title">Dagelijkse Gridlock</string>
     <string name="gridlock_subtitle">%1$s • 15×15 Schuiven</string>
-    <string name="gridlock_home_btn">Dagelijkse Gridlock (15×15)</string>
+    <string name="gridlock_home_btn">Dagelijks Gridlock (Rijen &amp; kolommen)</string>
     <string name="gridlock_home_best">Dagelijkse Gridlock • %1$s (%2$d ptn • %3$d woorden)</string>
     <string name="gridlock_loading">Het 15×15-letterraster van vandaag wordt gemaakt…</string>
     <string name="gridlock_stat_score">Score</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Modi in ontwikkeling</string>
     <string name="in_development_badge">In ontwikkeling</string>
     <string name="in_development_modes_sub">Experimentele modi — tik op een modus om opties in te stellen voordat je speelt.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Schuiven</string>
+    <string name="gridlock_loading_sized">Het %1$d×%1$d-letterraster van vandaag bouwen…</string>
+    <string name="gridlock_pick_size_heading">Kies rastergrootte</string>
+    <string name="gridlock_menu_desc">Elk raster begint geschud zonder woorden. Schuif rijen en kolommen zo vaak als je wilt om kruisende woorden van 3+ letters te maken.</string>
+    <string name="gridlock_size_small_desc">25 letters • Snelle puzzel</string>
+    <string name="gridlock_size_medium_desc">100 letters • Gebalanceerde uitdaging</string>
+    <string name="gridlock_size_large_desc">225 letters • Volledige bordmarathon</string>
+    <string name="gridlock_menu_best_today">Vandaag: %1$s (%2$d ptn • %3$d woorden)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Woordenboek &amp; woordenbank</string>
+    <string name="word_lookup_home_btn">Woord opzoeken</string>
+    <string name="practice_tools_screen_title">Oefentools</string>
+    <string name="practice_tools_home_btn">Oefentools</string>
+    <string name="practice_tools_home_sub">Rekje-trainer • Coach-Lab</string>
 </resources>
 

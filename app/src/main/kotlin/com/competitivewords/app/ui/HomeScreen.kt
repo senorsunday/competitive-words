@@ -67,6 +67,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenWordLookup: () -> Unit,
     onOpenPractice: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenDuplicate: () -> Unit,
@@ -1142,9 +1143,19 @@ fun HomeScreen(
             val todayThemeLabel = AppLocalization.dailyThemeLabel(res, todayTheme)
             val todayPuzzleStars = uiState.dailyProgress.puzzleStarsFor(todayIso)
             val todayPuzzleBest = uiState.dailyProgress.puzzleBestScoreFor(todayIso)
-            val todayGridlockStars = uiState.dailyProgress.gridlockStarsFor(todayIso)
-            val todayGridlockBestScore = uiState.dailyProgress.gridlockBestScoreFor(todayIso)
-            val todayGridlockBestWords = uiState.dailyProgress.gridlockBestWordsFor(todayIso)
+            val todayGridlockBestEntry = com.competitivewords.core.engine.GridlockEngine.GridSizePreset.entries
+                .map { preset ->
+                    val key = com.competitivewords.core.engine.GridlockEngine.storageKeyFor(todayIso, preset)
+                    Triple(
+                        uiState.dailyProgress.gridlockStarsFor(key),
+                        uiState.dailyProgress.gridlockBestScoreFor(key),
+                        uiState.dailyProgress.gridlockBestWordsFor(key)
+                    )
+                }
+                .maxWithOrNull(compareBy<Triple<Int, Int, Int>> { it.first }.thenBy { it.second })
+            val todayGridlockStars = todayGridlockBestEntry?.first ?: 0
+            val todayGridlockBestScore = todayGridlockBestEntry?.second ?: 0
+            val todayGridlockBestWords = todayGridlockBestEntry?.third ?: 0
             val todayBridgeStars = uiState.dailyProgress.bridgeStarsFor(todayIso)
             val todayBridgeBest = uiState.dailyProgress.bridgeBestScoreFor(todayIso)
             val todayBoardClearStars = uiState.dailyProgress.boardClearStarsFor(todayIso)
@@ -2029,22 +2040,52 @@ fun HomeScreen(
             ) {
                 HomeActionTile(
                     icon = Icons.Default.Search,
-                    title = tr(R.string.practice_home_btn),
+                    title = tr(R.string.word_lookup_home_btn),
                     subtitle = if (uiState.wordBank.isNotEmpty()) {
                         tr(R.string.wordbank_count, uiState.wordBank.size)
                     } else {
-                        tr(R.string.practice_tab_drill)
+                        tr(R.string.wordbank_title)
                     },
                     highContrast = highContrast,
-                    onClick = onOpenPractice,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    onClick = onOpenWordLookup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("tools_word_lookup_tile")
                 )
+                HomeActionTile(
+                    icon = AppIcons.School,
+                    title = tr(R.string.practice_tools_home_btn),
+                    subtitle = tr(R.string.practice_tools_home_sub),
+                    highContrast = highContrast,
+                    onClick = onOpenPractice,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("tools_practice_tools_tile")
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 HomeActionTile(
                     icon = AppIcons.HelpOutline,
                     title = tr(R.string.guide_home_btn),
                     subtitle = tr(R.string.guide_screen_title),
                     highContrast = highContrast,
                     onClick = onOpenGuide,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                HomeActionTile(
+                    icon = AppIcons.MenuBook,
+                    title = tr(R.string.home_dictionaries_title),
+                    subtitle = tr(R.string.home_dictionaries_sub, uiState.installedLexicons.size),
+                    highContrast = highContrast,
+                    onClick = onOpenLexicons,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
@@ -2056,14 +2097,6 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HomeActionTile(
-                    icon = AppIcons.MenuBook,
-                    title = tr(R.string.home_dictionaries_title),
-                    subtitle = tr(R.string.home_dictionaries_sub, uiState.installedLexicons.size),
-                    highContrast = highContrast,
-                    onClick = onOpenLexicons,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeActionTile(
                     icon = AppIcons.TextFields,
                     title = tr(R.string.home_display_size_title),
                     subtitle = if (uiState.accessibilitySettings.isEasyReadActive) tr(R.string.home_easy_read_on) else tr(R.string.home_text_size_contrast),
@@ -2071,20 +2104,20 @@ fun HomeScreen(
                     onClick = { showQuickDisplayDialog = true },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
+                HomeActionTile(
+                    icon = Icons.Default.Settings,
+                    title = tr(R.string.home_settings),
+                    subtitle = if (isGuestMode) {
+                        "${uiState.profile.displayName} • ${tr(R.string.guest_mode_badge)}"
+                    } else {
+                        uiState.authenticatedEmail?.takeIf { it.isNotBlank() } ?: uiState.profile.displayName
+                    },
+                    highContrast = highContrast,
+                    onClick = onOpenSettings,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
             }
 
-            HomeActionTile(
-                icon = Icons.Default.Settings,
-                title = tr(R.string.home_settings),
-                subtitle = if (isGuestMode) {
-                    "${uiState.profile.displayName} • ${tr(R.string.guest_mode_badge)}"
-                } else {
-                    uiState.authenticatedEmail?.takeIf { it.isNotBlank() } ?: uiState.profile.displayName
-                },
-                highContrast = highContrast,
-                onClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth()
-            )
             if (isGuestMode) {
                 GuestDisabledFeaturesCard(
                     onRequestSignIn = onRequestSignIn,

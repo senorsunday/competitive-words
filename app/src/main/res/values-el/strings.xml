@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">Δακτύλιος %1$d×%2$d 90°</string>
     <string name="gridlock_title">Ημερήσιο Gridlock</string>
     <string name="gridlock_subtitle">%1$s • Μετατόπιση 15×15</string>
-    <string name="gridlock_home_btn">Ημερήσιο Gridlock (15×15)</string>
+    <string name="gridlock_home_btn">Ημερήσιο Gridlock (Μετατόπιση γραμμών/στηλών)</string>
     <string name="gridlock_home_best">Ημερήσιο Gridlock • %1$s (%2$d π. • %3$d λέξεις)</string>
     <string name="gridlock_loading">Δημιουργία του σημερινού πλέγματος 15×15…</string>
     <string name="gridlock_stat_score">Βαθμοί</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Λειτουργίες υπό ανάπτυξη</string>
     <string name="in_development_badge">Υπό ανάπτυξη</string>
     <string name="in_development_modes_sub">Πειραματικές λειτουργίες — πατήστε οποιαδήποτε για να ρυθμίσετε επιλογές πριν παίξετε.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • Μετατόπιση %2$d×%2$d</string>
+    <string name="gridlock_loading_sized">Δημιουργία σημερινού πλέγματος %1$d×%1$d…</string>
+    <string name="gridlock_pick_size_heading">Επιλέξτε μέγεθος πλέγματος</string>
+    <string name="gridlock_menu_desc">Κάθε πλέγμα ξεκινά ανακατεμένο με μηδέν λέξεις. Σύρετε γραμμές και στήλες όσες φορές θέλετε για να σχηματίσετε διασταυρούμενες λέξεις 3+ γραμμάτων.</string>
+    <string name="gridlock_size_small_desc">25 γράμματα • Γρήγορος γρίφος</string>
+    <string name="gridlock_size_medium_desc">100 γράμματα • Ισορροπημένη πρόκληση</string>
+    <string name="gridlock_size_large_desc">225 γράμματα • Πλήρης μαραθώνιος</string>
+    <string name="gridlock_menu_best_today">Σήμερα: %1$s (%2$d π. • %3$d λέξεις)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Λεξικό &amp; τράπεζα λέξεων</string>
+    <string name="word_lookup_home_btn">Έλεγχος λέξης</string>
+    <string name="practice_tools_screen_title">Εργαλεία εξάσκησης</string>
+    <string name="practice_tools_home_btn">Εργαλεία εξάσκησης</string>
+    <string name="practice_tools_home_sub">Εξάσκηση • Εργαστήριο Coach</string>
 </resources>
 

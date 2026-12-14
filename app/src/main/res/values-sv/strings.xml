@@ -1837,7 +1837,7 @@
     <string name="shifty_ring_label">%1$d×%2$d-ring 90°</string>
     <string name="gridlock_title">Daglig Gridlock</string>
     <string name="gridlock_subtitle">%1$s • 15×15 Skjutpussel</string>
-    <string name="gridlock_home_btn">Daglig Gridlock (15×15)</string>
+    <string name="gridlock_home_btn">Daglig Gridlock (Skjut rader &amp; kol.)</string>
     <string name="gridlock_home_best">Daglig Gridlock • %1$s (%2$d p • %3$d ord)</string>
     <string name="gridlock_loading">Skapar dagens 15×15-bokstavsrutnät…</string>
     <string name="gridlock_stat_score">Poäng</string>
@@ -2211,5 +2211,22 @@
     <string name="in_development_modes_title">Lägen under utveckling</string>
     <string name="in_development_badge">Under utveckling</string>
     <string name="in_development_modes_sub">Experimentella lägen — tryck på ett läge för att konfigurera alternativ innan du spelar.</string>
+
+    <!-- Daily Gridlock Size Picker Menu -->
+    <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Skjut</string>
+    <string name="gridlock_loading_sized">Bygger dagens %1$d×%1$d-bokstavsrutnät…</string>
+    <string name="gridlock_pick_size_heading">Välj rutnätsstorlek</string>
+    <string name="gridlock_menu_desc">Varje rutnät börjar blandat med noll ord. Skjut rader och kolumner hur många gånger du vill för att skapa korsande ord på 3+ bokstäver.</string>
+    <string name="gridlock_size_small_desc">25 bokstäver • Snabbt pussel</string>
+    <string name="gridlock_size_medium_desc">100 bokstäver • Balanserad utmaning</string>
+    <string name="gridlock_size_large_desc">225 bokstäver • Fullstort brädmaraton</string>
+    <string name="gridlock_menu_best_today">Idag: %1$s (%2$d p • %3$d ord)</string>
+
+    <!-- Separated Word Lookup & Practice Tools Sections -->
+    <string name="word_lookup_screen_title">Ordbok &amp; ordbank</string>
+    <string name="word_lookup_home_btn">Slå upp ord</string>
+    <string name="practice_tools_screen_title">Övningsverktyg</string>
+    <string name="practice_tools_home_btn">Övningsverktyg</string>
+    <string name="practice_tools_home_sub">Ställtränare • Coach-Lab</string>
 </resources>
 
