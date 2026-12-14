@@ -63,7 +63,24 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        val roboRepoUrl =
+            providers
+                .gradleProperty("robolectric.dependency.repo.url")
+                .orElse("https://maven-central.storage-download.googleapis.com/maven2")
+                .get()
+        test.systemProperty("robolectric.dependency.repo.url", roboRepoUrl)
+        test.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+        // Generous heap prevents GC pauses under Robolectric + Compose + 172K-word lexicon.
+        // Keep a single fork so the ~14s Robolectric API 36 sandbox cold-start is paid only once.
+        test.maxHeapSize = "1536m"
+        test.maxParallelForks = 1
+      }
+    }
+  }
   lint { checkReleaseBuilds = false }
   packaging {
     jniLibs {

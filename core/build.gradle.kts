@@ -20,3 +20,8 @@ dependencies {
   testImplementation(libs.zstd.jni)
   testImplementation(libs.junit)
 }
+
+tasks.withType<Test>().configureEach {
+  maxHeapSize = "1g"
+  maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
+}

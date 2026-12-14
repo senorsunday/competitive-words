@@ -40,9 +40,10 @@ data class BestOfSeriesState(
 
     fun recordOutcome(matchId: String, humanWon: Boolean, isDraw: Boolean): BestOfSeriesState {
         if (matchId in recordedMatchIds || isComplete) return this
+        val effectiveHumanWin = humanWon && !isDraw
         return copy(
-            humanWins = humanWins + if (humanWon) 1 else 0,
-            opponentWins = opponentWins + if (!humanWon && !isDraw) 1 else 0,
+            humanWins = humanWins + if (effectiveHumanWin) 1 else 0,
+            opponentWins = opponentWins + if (!effectiveHumanWin && !isDraw) 1 else 0,
             draws = draws + if (isDraw) 1 else 0,
             recordedMatchIds = recordedMatchIds + matchId
         )

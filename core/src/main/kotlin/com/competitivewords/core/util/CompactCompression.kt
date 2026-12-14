@@ -85,14 +85,27 @@ object CompactCompression {
 
     private fun decompressZstd(body: ByteArray, maxOutputBytes: Int): ByteArray {
         require(zstdAvailable) { "Zstd native library unavailable for Zstd-compressed payload" }
-        val origSize = com.github.luben.zstd.Zstd.getFrameContentSize(body)
+        require(maxOutputBytes > 0) { "maxOutputBytes must be positive" }
+        val origSize = try {
+            com.github.luben.zstd.Zstd.getFrameContentSize(body)
+        } catch (e: Throwable) {
+            throw IllegalArgumentException("Malformed Zstd frame header: ${e.message}", e)
+        }
         if (origSize > 0L) {
             require(origSize <= maxOutputBytes) { "Zstd frame exceeds output limit ($origSize bytes)" }
-            return com.github.luben.zstd.Zstd.decompress(body, origSize.toInt())
+            return try {
+                com.github.luben.zstd.Zstd.decompress(body, origSize.toInt())
+            } catch (e: Throwable) {
+                throw IllegalArgumentException("Zstd decompression failed: ${e.message}", e)
+            }
         }
         // Fallback streaming/sized decompression when frame content size isn't stored
         val out = ByteArray(maxOutputBytes)
-        val actual = com.github.luben.zstd.Zstd.decompress(out, body)
+        val actual = try {
+            com.github.luben.zstd.Zstd.decompress(out, body)
+        } catch (e: Throwable) {
+            throw IllegalArgumentException("Zstd decompression failed: ${e.message}", e)
+        }
         require(!com.github.luben.zstd.Zstd.isError(actual)) {
             "Zstd decompression failed: ${com.github.luben.zstd.Zstd.getErrorName(actual)}"
         }

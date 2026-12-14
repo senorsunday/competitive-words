@@ -166,9 +166,11 @@ object ClearBagSolitaireEngine {
         val returned = session.rack.filter { it.id in swapSet }
         if (returned.isEmpty()) return session
         val drawCount = returned.size.coerceAtMost(session.remainingBag.size)
+        val actualReturned = returned.take(drawCount)
+        val actualSwapIds = actualReturned.map { it.id }.toSet()
         val drawn = session.remainingBag.take(drawCount)
-        val nextBag = (session.remainingBag.drop(drawCount) + returned).shuffled(Random(session.seed + session.turnsTaken * 37L + session.swapsRemaining))
-        val nextRack = session.rack.filter { it.id !in swapSet } + drawn
+        val nextBag = (session.remainingBag.drop(drawCount) + actualReturned).shuffled(Random(session.seed + session.turnsTaken * 37L + session.swapsRemaining))
+        val nextRack = session.rack.filter { it.id !in actualSwapIds } + drawn
         val nextState = session.matchState.copy(
             racks = mapOf(0 to nextRack),
             rackCounts = mapOf(0 to nextRack.size),

@@ -271,9 +271,11 @@ object DailyBridgeEngine {
         val toReturn = rack.filter { it.id in swapSet }
         if (toReturn.isEmpty()) return session
         val drawCount = toReturn.size.coerceAtMost(session.remainingPool.size)
+        val actualReturned = toReturn.take(drawCount)
+        val actualSwapIds = actualReturned.map { it.id }.toSet()
         val drawn = session.remainingPool.take(drawCount)
-        val remaining = (session.remainingPool.drop(drawCount) + toReturn).shuffled(Random(session.seed + session.playsMade * 31L + session.swapsRemaining))
-        val newRack = rack.filter { it.id !in swapSet } + drawn
+        val remaining = (session.remainingPool.drop(drawCount) + actualReturned).shuffled(Random(session.seed + session.playsMade * 31L + session.swapsRemaining))
+        val newRack = rack.filter { it.id !in actualSwapIds } + drawn
         val updatedState = session.matchState.copy(
             racks = mapOf(0 to newRack),
             rackCounts = mapOf(0 to newRack.size),

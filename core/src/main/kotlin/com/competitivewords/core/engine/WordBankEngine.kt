@@ -71,9 +71,13 @@ object WordBankEngine {
     }
 
     fun filter(entries: List<WordBankEntry>, query: String): List<WordBankEntry> {
-        val q = normalize(query)
-        if (q.isEmpty()) return entries
-        return entries.filter { it.word.contains(q, ignoreCase = true) || it.note.contains(query.trim(), ignoreCase = true) }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return entries
+        val q = normalize(trimmed)
+        return entries.filter {
+            (q.isNotEmpty() && it.word.contains(q, ignoreCase = true)) ||
+                it.note.contains(trimmed, ignoreCase = true)
+        }
     }
 
     fun dueForReview(

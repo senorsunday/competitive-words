@@ -116,11 +116,16 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Run core unit tests
-        run: ./gradlew :core:test --stacktrace
+      - name: Cache Robolectric Android SDK jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-sdk-${{ runner.os }}-
 
-      - name: Run app unit tests & assemble Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Run unit tests & assemble Debug APK
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Assemble Release APK & AAB (release tags only)
         if: startsWith(github.ref, 'refs/tags/v')

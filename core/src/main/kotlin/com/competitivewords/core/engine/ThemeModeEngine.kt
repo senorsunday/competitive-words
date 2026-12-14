@@ -79,7 +79,7 @@ object ThemeModeEngine {
     private val distributionCache = HashMap<Pair<ThemeCategory, Int>, TileDistribution>()
 
     private val TOKEN_SPLIT_REGEX = Regex("[\\s,;|/]+")
-    private val EDGE_PUNCT_REGEX = Regex("^[^A-Za-z]+|[^A-Za-z]+$")
+    private val EDGE_PUNCT_REGEX = Regex("^[^\\p{L}\\p{Nd}]+|[^\\p{L}\\p{Nd}]+$")
 
     fun sanitizeCustomName(raw: String): String =
         raw.trim().replace(Regex("\\s+"), " ").take(MAX_CUSTOM_NAME_LENGTH)

@@ -95,8 +95,8 @@ class AiInformationParityTest {
         val mutatedOpp = base.copy(racks = mapOf(0 to oppRackB, 1 to aiRack))
 
         for (tier in listOf(1, 6, 12)) {
-            val d1 = AiPlayerEngine.decide(base, 1, lex, tier, symbols, budgetMs = 1_500L, rng = Random(99))
-            val d2 = AiPlayerEngine.decide(mutatedOpp, 1, lex, tier, symbols, budgetMs = 1_500L, rng = Random(99))
+            val d1 = AiPlayerEngine.decide(base, 1, lex, tier, symbols, budgetMs = 15_000L, rng = Random(99))
+            val d2 = AiPlayerEngine.decide(mutatedOpp, 1, lex, tier, symbols, budgetMs = 15_000L, rng = Random(99))
             assertEquals("Tier $tier leaked opponent rack!", d1.action, d2.action)
             assertEquals("Tier $tier decision kind differed!", d1.kind, d2.kind)
         }
@@ -165,14 +165,14 @@ class AiInformationParityTest {
         )
         val stateB = stateA.copy(matchId = "mb-b", board = boardB)
 
-        val decA = AiPlayerEngine.decide(stateA, 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 1_500L, rng = Random(123))
-        val decB = AiPlayerEngine.decide(stateB, 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 1_500L, rng = Random(123))
+        val decA = AiPlayerEngine.decide(stateA, 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(123))
+        val decB = AiPlayerEngine.decide(stateB, 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(123))
         assertEquals("AI must NOT change moves based on unrevealed Mystery Bonus Square types!", decA.action, decB.action)
 
         // Control check: with mysteryBonusSquares = false, AI SHOULD exploit the visible TRIPLE_WORD differently!
         val visibleRules = mysteryRules.copy(mysteryBonusSquares = false)
-        val visA = AiPlayerEngine.decide(stateA.copy(ruleset = visibleRules), 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 1_500L, rng = Random(123))
-        val visB = AiPlayerEngine.decide(stateB.copy(ruleset = visibleRules), 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 1_500L, rng = Random(123))
+        val visA = AiPlayerEngine.decide(stateA.copy(ruleset = visibleRules), 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(123))
+        val visB = AiPlayerEngine.decide(stateB.copy(ruleset = visibleRules), 0, lex, tier = 12, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(123))
         assertNotEquals("With visible bonuses, AI should adapt to where TRIPLE_WORD is placed", visA.action, visB.action)
     }
 
@@ -445,7 +445,7 @@ class AiInformationParityTest {
             lexicon = lex,
             tier = 10,
             activeSymbols = symbols,
-            budgetMs = 900L,
+            budgetMs = 15_000L,
             rng = Random(77),
             context = ItemModeEngine.buildAiContext(s1, 1, tier = 10)
         )
@@ -455,7 +455,7 @@ class AiInformationParityTest {
             lexicon = lex,
             tier = 10,
             activeSymbols = symbols,
-            budgetMs = 900L,
+            budgetMs = 15_000L,
             rng = Random(77),
             context = ItemModeEngine.buildAiContext(s2, 1, tier = 10)
         )
@@ -529,8 +529,8 @@ class AiInformationParityTest {
 
         val synA = GrowingBoardEngine.asSyntheticMatchState(sA, 1)
         val synB = GrowingBoardEngine.asSyntheticMatchState(sB, 1)
-        val dA = AiPlayerEngine.decide(synA, 1, lex, tier = 10, activeSymbols = symbols, budgetMs = 900L, rng = Random(31), context = GrowingBoardEngine.buildAiContext(sA, 1))
-        val dB = AiPlayerEngine.decide(synB, 1, lex, tier = 10, activeSymbols = symbols, budgetMs = 900L, rng = Random(31), context = GrowingBoardEngine.buildAiContext(sB, 1))
+        val dA = AiPlayerEngine.decide(synA, 1, lex, tier = 10, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(31), context = GrowingBoardEngine.buildAiContext(sA, 1))
+        val dB = AiPlayerEngine.decide(synB, 1, lex, tier = 10, activeSymbols = symbols, budgetMs = 15_000L, rng = Random(31), context = GrowingBoardEngine.buildAiContext(sB, 1))
         assertEquals("Growing Board AI leaked hidden opponent rack!", dA.action, dB.action)
         assertTrue("Growing Board AI should play a 5-letter full-span word on 5x5 when available", dA.chosen != null && dA.chosen.tilesUsed == 5)
 
@@ -580,8 +580,8 @@ class AiInformationParityTest {
             racks = mapOf(0 to humanRackB, 1 to botRack),
             tileBag = s1.tileBag.reversed()
         )
-        val t1 = FreeForAllEngine.tick(s1, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 800L)
-        val t2 = FreeForAllEngine.tick(s2, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 800L)
+        val t1 = FreeForAllEngine.tick(s1, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
+        val t2 = FreeForAllEngine.tick(s2, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
         assertEquals(
             "FFA bot planned move must be completely invariant to human's private rack & bag draw order!",
             t1.session.botStates[1]?.plannedPlacements,

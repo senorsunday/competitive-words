@@ -185,7 +185,7 @@ object ReplayGifExporter {
         val gifFrames = ArrayList<AnimatedGifEncoder.GifFrame>(sampledPairs.size)
 
         val normalDelayCs = (options.frameDelayMs.coerceIn(300, 5000) / 10).coerceAtLeast(30)
-        val firstDelayCs = ((normalDelayCs * 75) / 100).coerceIn(40, normalDelayCs)
+        val firstDelayCs = ((normalDelayCs * 75) / 100).coerceIn(minOf(40, normalDelayCs), normalDelayCs)
         val endDelayCs = (options.endHoldMs.coerceIn(800, 8000) / 10).coerceAtLeast(80)
 
         try {
@@ -231,7 +231,7 @@ object ReplayGifExporter {
             width = gifWidth,
             height = gifHeight,
             frames = gifFrames,
-            loopCount = if (options.loopForever) 0 else 1
+            loopCount = if (options.loopForever) 0 else -1
         )
 
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }

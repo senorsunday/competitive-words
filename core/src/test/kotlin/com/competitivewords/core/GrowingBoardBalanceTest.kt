@@ -11,6 +11,8 @@ import com.competitivewords.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.random.Random
 
 /**
@@ -53,6 +55,8 @@ class GrowingBoardBalanceTest {
     @Test
     fun aiBelowLevel9LosesMostOfTheTimeWhileHighTierClimbs() {
         val lexicon = loadEnglishLexicon()
+        // Pre-warm the shared immutable trie once before dispatching parallel trials.
+        lexicon.root
         val seeds = listOf(101, 202, 303, 404)
 
         fun runSoloTrial(aiTier: Int, seed: Int, maxTurns: Int = 75): GrowingBoardEngine.GrowingBoardSession {
@@ -74,16 +78,29 @@ class GrowingBoardBalanceTest {
             return session
         }
 
+        data class TrialKey(val tier: Int, val seed: Int)
+        val sub9Tiers = listOf(5, 7, 8)
+        val allTrials = (sub9Tiers + 10).flatMap { tier -> seeds.map { seed -> TrialKey(tier, seed) } }
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+        val trialResults = try {
+            val futures = allTrials.associateWith { key ->
+                pool.submit(Callable { runSoloTrial(key.tier, key.seed) })
+            }
+            futures.mapValues { (_, future) -> future.get() }
+        } finally {
+            pool.shutdown()
+        }
+
         // Test AI below level 9 (levels 5, 7, 8)
         var sub9Wins = 0
         var sub9Total = 0
         val sub9Log = StringBuilder()
-        for (tier in listOf(5, 7, 8)) {
+        for (tier in sub9Tiers) {
             var tierWins = 0
             var scoreSum = 0
             var stageSum = 0
             for (seed in seeds) {
-                val res = runSoloTrial(tier, seed)
+                val res = trialResults.getValue(TrialKey(tier, seed))
                 sub9Total++
                 if (res.didClearChallenge()) {
                     sub9Wins++
@@ -95,12 +112,12 @@ class GrowingBoardBalanceTest {
             sub9Log.append("Lv$tier: wins=$tierWins/${seeds.size}, avgScore=${scoreSum / seeds.size}, avgStage=${stageSum.toDouble() / seeds.size}; ")
         }
 
-        // Test AI level 9 and 11
+        // Test AI level 10
         var lv10Wins = 0
         var lv10ScoreSum = 0
         var lv10StageSum = 0
         for (seed in seeds) {
-            val res = runSoloTrial(10, seed)
+            val res = trialResults.getValue(TrialKey(10, seed))
             if (res.didClearChallenge()) lv10Wins++
             lv10ScoreSum += (res.scores[0] ?: 0)
             lv10StageSum += res.sharedSlot().stageIndex

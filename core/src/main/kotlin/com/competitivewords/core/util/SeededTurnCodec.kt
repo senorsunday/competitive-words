@@ -529,7 +529,8 @@ object SeededTurnCodec {
             ruleset = baseRuleset,
             activeOverrides = activeOverrides,
             remainingClockMillis = if (clockMillis.isNotEmpty()) clockMillis else simState.remainingClockMillis,
-            bagSeed = bagSeed
+            bagSeed = bagSeed,
+            eloFrozen = (flags and FLAG_ELO_FROZEN) != 0
         )
         return MessageTurnCodec.DecodedTurn(state = finalState, remainingBagTiles = simBag)
     }

@@ -60,8 +60,8 @@ object AnimatedGifEncoder {
             out.write(rgb and 0xFF)
         }
 
-        // 4. NETSCAPE2.0 Application Extension for looping
-        if (frames.size > 1) {
+        // 4. NETSCAPE2.0 Application Extension for looping (negative loopCount = play once, omit extension)
+        if (frames.size > 1 && loopCount >= 0) {
             out.write(0x21) // Extension Introducer
             out.write(0xFF) // Application Extension Label
             out.write(0x0B) // Block size = 11
