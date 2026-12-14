@@ -16,51 +16,36 @@ import org.junit.Test
 
 class NewModesAndCrosswordTest {
 
-    private val testRef = LexiconRef("test-en", "en", "Test EN", "sha")
+    private val testRef = CoreTestFixtures.DEFAULT_LEXICON_REF
 
-    private fun testLexicon(): CompositeLexicon {
-        val words = setOf(
-            "CAT", "CATS", "AT", "TO", "TOP", "TOPS", "POT", "POTS", "STOP",
-            "STAR", "STARS", "ART", "ARTS", "RAT", "RATS", "TAR", "TARS",
-            "CAR", "CARS", "ARC", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA",
-            "SEA", "SEAT", "EAST", "STONE", "TONE", "ONE", "NET", "TEN",
-            "NOTE", "NOTES", "SET", "SAT", "SIT", "IT", "IS", "IN", "ON",
-            "NO", "SO", "OR", "AS", "AN", "AM", "DO", "DOG", "DOGS", "GOD",
-            "BRIDGE", "RIVER", "WATER", "EARTH", "LIGHT", "TRAIN", "TRAINS",
-            "RAIN", "RAINS", "PAIN", "PAINT", "PART", "PARTS", "TRAP", "TRAPS",
-            "RATE", "RATES", "LATE", "TALE", "TALES", "SALE", "SALT", "LAST",
-            "FAST", "CAST", "PAST", "MAST", "VAST", "EAST", "WEST", "NORTH", "SOUTH",
-            "WORD", "WORDS", "GAME", "GAMES", "PLAY", "PLAYS", "TILE", "TILES",
-            "BOARD", "SCORE", "CROWN", "BOMB", "DRAFT", "TEAM", "COOP", "LAND"
+    private val sharedLexicon: CompositeLexicon by lazy {
+        CoreTestFixtures.lexicon(
+            listOf(
+                "CAT", "CATS", "AT", "TO", "TOP", "TOPS", "POT", "POTS", "STOP",
+                "STAR", "STARS", "ART", "ARTS", "RAT", "RATS", "TAR", "TARS",
+                "CAR", "CARS", "ARC", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA",
+                "SEA", "SEAT", "EAST", "STONE", "TONE", "ONE", "NET", "TEN",
+                "NOTE", "NOTES", "SET", "SAT", "SIT", "IT", "IS", "IN", "ON",
+                "NO", "SO", "OR", "AS", "AN", "AM", "DO", "DOG", "DOGS", "GOD",
+                "BRIDGE", "RIVER", "WATER", "EARTH", "LIGHT", "TRAIN", "TRAINS",
+                "RAIN", "RAINS", "PAIN", "PAINT", "PART", "PARTS", "TRAP", "TRAPS",
+                "RATE", "RATES", "LATE", "TALE", "TALES", "SALE", "SALT", "LAST",
+                "FAST", "CAST", "PAST", "MAST", "VAST", "WEST", "NORTH", "SOUTH",
+                "WORD", "WORDS", "GAME", "GAMES", "PLAY", "PLAYS", "TILE", "TILES",
+                "BOARD", "SCORE", "CROWN", "BOMB", "DRAFT", "TEAM", "COOP", "LAND"
+            ),
+            splitDigraphs = false
         )
-        val ranks = words.associateWith { 1 }
-        val single = SingleLexicon(
-            ref = testRef,
-            language = LanguageRegistry.ENGLISH,
-            words = words,
-            wordRanks = ranks
-        )
-        return CompositeLexicon(listOf(single), splitDigraphs = false)
     }
 
-    private fun makeBoard(size: Int, tiles: Map<Coord, PlacedTile>): Board = Board(
-        width = size,
-        height = size,
-        topology = BoardTopology(),
-        bonusSquares = emptyMap(),
-        startZone = StartZone((size / 2)..(size / 2), (size / 2)..(size / 2)),
-        placedTiles = tiles
-    )
+    private fun testLexicon(): CompositeLexicon = sharedLexicon
 
-    private fun twoHumanSeats(): List<PlayerSeat> = listOf(
-        PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
-        PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN)
-    )
+    private fun makeBoard(size: Int, tiles: Map<Coord, PlacedTile>): Board =
+        CoreTestFixtures.makeBoard(size = size, tiles = tiles)
 
-    private fun humanVsBotSeats(): List<PlayerSeat> = listOf(
-        PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
-        PlayerSeat(1, "ai1", "Bot", PlayerKind.AI, aiTier = 5)
-    )
+    private fun twoHumanSeats(): List<PlayerSeat> = CoreTestFixtures.twoHumanSeats()
+
+    private fun humanVsBotSeats(): List<PlayerSeat> = CoreTestFixtures.humanVsBotSeats()
 
     // ==================== 1. Crossword Exporter with Hints ====================
 

@@ -17,16 +17,8 @@ import kotlin.random.Random
 
 class ThemeAndUpgradesTest {
 
-    private fun testLexicon(words: Collection<String>): CompositeLexicon {
-        val norm = words.map { it.uppercase() }.toSet()
-        val single = SingleLexicon(
-            ref = LexiconRef("test-en", "en", "Test EN", "sha"),
-            language = LanguageRegistry.ENGLISH,
-            words = norm,
-            wordRanks = norm.associateWith { 1 }
-        )
-        return CompositeLexicon(listOf(single), splitDigraphs = false)
-    }
+    private fun testLexicon(words: Collection<String>): CompositeLexicon =
+        CoreTestFixtures.lexicon(words, splitDigraphs = false)
 
     @Test
     fun themeMode_allSixCategoriesAreRichCleanAndEmpiricallyBalanced() {
@@ -278,8 +270,7 @@ class ThemeAndUpgradesTest {
             includeBlank = true,
             rng = Random(77)
         )
-        assertNotNull(bingoChallenge)
-        assertEquals(8, bingoChallenge!!.tiles.size)
+        assertEquals(8, bingoChallenge.tiles.size)
         assertTrue("includeBlank = true should include a blank tile", bingoChallenge.tiles.any { it.isBlank })
 
         val dumpChallenge = RackPracticeEngine.generateChallenge(
@@ -290,8 +281,7 @@ class ThemeAndUpgradesTest {
             includeBlank = false,
             rng = Random(88)
         )
-        assertNotNull(dumpChallenge)
-        assertTrue(dumpChallenge!!.validWords.isNotEmpty())
+        assertTrue(dumpChallenge.validWords.isNotEmpty())
 
         // Hook Master Drill
         val hookDrill = RackPracticeEngine.generateHookDrill(lex, rng = Random(99))

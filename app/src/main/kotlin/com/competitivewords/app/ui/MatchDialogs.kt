@@ -1447,7 +1447,7 @@ internal fun MatchSummaryDialog(
                                                         text = tr(
                                                             R.string.coach_leave_summary_line,
                                                             leaveReason,
-                                                            "$sign${String.format("%.1f", mp.leaveEquity)}"
+                                                            "$sign${String.format(java.util.Locale.US, "%.1f", mp.leaveEquity)}"
                                                         ),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.primary

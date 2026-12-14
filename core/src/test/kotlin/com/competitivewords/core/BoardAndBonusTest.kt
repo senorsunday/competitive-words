@@ -11,10 +11,7 @@ import org.junit.Test
 
 class BoardAndBonusTest {
 
-    private fun testLexicon(words: List<String>): CompositeLexicon {
-        val single = LexiconLoader.loadFromText("test-en", "en", "Test EN", words.joinToString("\n"))
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
-    }
+    private fun testLexicon(words: List<String>): CompositeLexicon = CoreTestFixtures.lexicon(words)
 
     @Test
     fun startZoneParityAcrossOddEvenAndExtremeBoards() {

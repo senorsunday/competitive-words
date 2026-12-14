@@ -247,7 +247,7 @@ fun GridlockScreen(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 40.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("gridlock_size_${preset.size}")
                             )
                         }
@@ -916,21 +916,24 @@ private fun GridlockBoardCanvas(
                     }
                 }
 
+                val selX = selectedCoord.x.coerceIn(0, n - 1)
+                val selY = selectedCoord.y.coerceIn(0, n - 1)
+
                 // Selected row & column subtle crosshair tint
                 drawRect(
                     color = laneTint,
-                    topLeft = Offset(originX, originY + selectedCoord.y * cellSize),
+                    topLeft = Offset(originX, originY + selY * cellSize),
                     size = Size(gridSpan, cellSize)
                 )
                 drawRect(
                     color = laneTint,
-                    topLeft = Offset(originX + selectedCoord.x * cellSize, originY),
+                    topLeft = Offset(originX + selX * cellSize, originY),
                     size = Size(cellSize, gridSpan)
                 )
 
                 // Selected cell crisp focus ring
-                val selLeft = originX + selectedCoord.x * cellSize + gap
-                val selTop = originY + selectedCoord.y * cellSize + gap
+                val selLeft = originX + selX * cellSize + gap
+                val selTop = originY + selY * cellSize + gap
                 val selSize = (cellSize - gap * 2f).coerceAtLeast(2f)
                 drawRoundRect(
                     color = selectedOutline,

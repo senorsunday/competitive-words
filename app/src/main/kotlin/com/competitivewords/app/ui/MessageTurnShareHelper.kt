@@ -254,6 +254,7 @@ fun MessageTurnSendDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
@@ -338,7 +339,7 @@ fun MessageTurnSendDialog(
                         clipboard.setText(AnnotatedString(activeSmsBody))
                         Toast.makeText(
                             context,
-                            context.getString(R.string.sms_turn_copied_toast),
+                            res.getString(R.string.sms_turn_copied_toast),
                             Toast.LENGTH_SHORT
                         ).show()
                         onDismiss()

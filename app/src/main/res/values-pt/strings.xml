@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Baixo consumo de dados, mas USB-C OTG ou tethering USB costuma fazer o aparelho anfitrião carregar o outro, descarregando mais rápido se a carga reversa estiver ativa.</string>
     <string name="mp_imp_usb_audio">Totalmente silencioso e sem emissões de radiofrequência (não interceptável por Wi-Fi ou Bluetooth).</string>
     <string name="mp_imp_usb_security">Evita interceptação sem fio, mas expõe a pilha USB física (falhas de driver, cabos não confiáveis ou ADB/MTP ativos). Use apenas dispositivos e cabos confiáveis. Quadros CRC-32 sem TLS adicional.</string>
-    <string name="mp_imp_usb_privacy">100% offline, sem conta ou permissões sem fio. P2P ao vivo com Mental Poker e Ed25519 (elegível Elo).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">100% offline, sem conta ou permissões sem fio. P2P ao vivo com Mental Poker e Ed25519 (elegível Elo).</string>
     <string name="mp_imp_lan_power">Consumo moderado: mantém o Wi-Fi ativo, executa descoberta local mDNS e sockets TCP diretos.</string>
     <string name="mp_imp_lan_audio">Silencioso (apenas rádio Wi-Fi local).</string>
     <string name="mp_imp_lan_security">Protocolos e chips Wi-Fi já tiveram vulnerabilidades sérias (como KRACK e FragAttacks). O tráfego TCP LAN não é criptografado e o mDNS anuncia seu nome—use apenas em Wi-Fi doméstico privado WPA3/WPA2, nunca em Wi-Fi público.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Arquiteto de pontes</string>
     <string name="ach_bridge_connector_desc">Conecte as âncoras Norte e Sul na Ponte Diária.</string>
     <string name="ach_board_clear_perfect_title">Varredura impecável</string>
-    <string name="ach_board_clear_perfect_desc">Limpe 100% do tabuleiro em Limpar Tabuleiro Diário.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Limpe 100% do tabuleiro em Limpar Tabuleiro Diário.</string>
     <string name="ach_clear_bag_victory_title">Mestre do saco vazio</string>
     <string name="ach_clear_bag_victory_desc">Esvazie todo o saco de peças no Solitário Esvaziar Saco.</string>
     <string name="ach_speed_blitz_150_title">Léxico relâmpago</string>

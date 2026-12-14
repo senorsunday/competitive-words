@@ -25,7 +25,9 @@ import com.competitivewords.app.R
 import com.competitivewords.core.engine.ThemeModeEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 /**
@@ -42,7 +44,9 @@ fun CustomThemeDictionaryDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
 
     var name by remember(initialDictionary?.id) {
         mutableStateOf(initialDictionary?.name.orEmpty())
@@ -84,42 +88,72 @@ fun CustomThemeDictionaryDialog(
         analyzingBalance = false
     }
 
-    // Zero-permission SAF text file import (.txt / plain text)
+    // Zero-permission SAF text file import (.txt / plain text) executed off the main thread with a strict 512 KB cap
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val bytes = stream.readBytes()
-                val limited = if (bytes.size > 512 * 1024) bytes.copyOf(512 * 1024) else bytes
-                String(limited, Charsets.UTF_8)
-            }.orEmpty()
-            val importedParsed = ThemeModeEngine.parseCustomWordInput(content)
-            if (importedParsed.words.isNotEmpty()) {
-                val merged = if (rawWords.isBlank()) {
-                    importedParsed.words.joinToString("\n")
-                } else {
-                    val combined = ThemeModeEngine.parseCustomWordInput("$rawWords\n$content")
-                    combined.words.joinToString("\n")
-                }
-                rawWords = merged
-                if (name.isBlank()) {
-                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { cursor ->
+        val currentRawWords = rawWords
+        val currentName = name
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val maxBytes = 512 * 1024
+                    val content = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        var remaining = maxBytes
+                        while (remaining > 0) {
+                            val read = stream.read(buffer, 0, minOf(buffer.size, remaining))
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            remaining -= read
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }.orEmpty()
+                    val importedParsed = ThemeModeEngine.parseCustomWordInput(content)
+                    val merged = if (importedParsed.words.isNotEmpty()) {
+                        if (currentRawWords.isBlank()) {
+                            importedParsed.words.joinToString("\n")
+                        } else {
+                            ThemeModeEngine.parseCustomWordInput("$currentRawWords\n$content")
+                                .words.joinToString("\n")
+                        }
+                    } else {
+                        null
+                    }
+                    val inferredName = if (importedParsed.words.isNotEmpty() && currentName.isBlank()) {
+                        val fileName = context.contentResolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
                             if (cursor.moveToFirst()) cursor.getString(0) else null
                         }
-                    val stem = fileName?.substringBeforeLast('.')?.replace('_', ' ')?.replace('-', ' ')
-                    if (!stem.isNullOrBlank()) {
-                        name = ThemeModeEngine.sanitizeCustomName(stem)
+                        fileName?.substringBeforeLast('.')?.replace('_', ' ')?.replace('-', ' ')
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { ThemeModeEngine.sanitizeCustomName(it) }
+                    } else {
+                        null
                     }
+                    Triple(importedParsed.words.size, merged, inferredName)
                 }
-                importFeedback = context.getString(R.string.custom_theme_import_ok, importedParsed.words.size)
-            } else {
-                importFeedback = context.getString(R.string.custom_theme_import_empty)
             }
-        }.onFailure {
-            importFeedback = context.getString(R.string.custom_theme_import_failed)
+            result.onSuccess { (count, merged, inferredName) ->
+                if (count > 0 && merged != null) {
+                    rawWords = merged
+                    if (name.isBlank() && !inferredName.isNullOrBlank()) {
+                        name = inferredName
+                    }
+                    importFeedback = res.getString(R.string.custom_theme_import_ok, count)
+                } else {
+                    importFeedback = res.getString(R.string.custom_theme_import_empty)
+                }
+            }.onFailure {
+                importFeedback = res.getString(R.string.custom_theme_import_failed)
+            }
         }
     }
 

@@ -1399,7 +1399,7 @@ internal fun FfaBotsSetupPanel(
             val shortSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 3, 2, botCount, applyJitter = false) / 100L) / 10.0
             val longSec = (FreeForAllEngine.computePlayDelayMs(aiTier, 7, 7, botCount, applyJitter = false) / 100L) / 10.0
             Text(
-                tr(R.string.ffa_ai_pacing_note, String.format("%.1f", shortSec), String.format("%.1f", longSec)),
+                tr(R.string.ffa_ai_pacing_note, String.format(java.util.Locale.US, "%.1f", shortSec), String.format(java.util.Locale.US, "%.1f", longSec)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1478,7 +1478,7 @@ private fun FreeForAllHudCard(
     val totalSec = (session.elapsedMillis / 1_000L).toInt()
     val min = totalSec / 60
     val sec = totalSec % 60
-    val elapsedLabel = String.format("%d:%02d", min, sec)
+    val elapsedLabel = String.format(java.util.Locale.US, "%d:%02d", min, sec)
 
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,

@@ -5,7 +5,6 @@ import com.competitivewords.core.ai.CommentaryCategory
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,10 +12,8 @@ import kotlin.random.Random
 
 class TileInspectionAndCommentaryTest {
 
-    private fun testLexicon(words: List<String>): CompositeLexicon {
-        val single = LexiconLoader.loadFromText("en", "en", "English", words.joinToString("\n"))
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
-    }
+    private fun testLexicon(words: List<String>): CompositeLexicon =
+        CoreTestFixtures.lexicon(words, splitDigraphs = true, id = "en")
 
     @Test
     fun tileInspectorShowsAllPlayersAndExactScoreCalculationAcrossTurns() {

@@ -192,7 +192,14 @@ class CloudTurnNotificationManager(private val context: Context) {
     }
 
     private fun postNotification(notificationId: Int, title: String, body: String) {
-        if (!hasNotificationPermission(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -211,8 +218,10 @@ class CloudTurnNotificationManager(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently by user
         }
     }
 }

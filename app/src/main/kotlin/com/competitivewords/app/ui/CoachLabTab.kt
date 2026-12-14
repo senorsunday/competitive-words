@@ -295,8 +295,8 @@ internal fun CoachLabTab(
                                     Text(
                                         text = tr(
                                             R.string.coach_leave_quiz_breakdown,
-                                            "$eqSign${"%.1f".format(opt.leaveEquity)}",
-                                            "%.1f".format(opt.totalEquity),
+                                            "$eqSign${String.format(java.util.Locale.US, "%.1f", opt.leaveEquity)}",
+                                            String.format(java.util.Locale.US, "%.1f", opt.totalEquity),
                                             reasonText
                                         ),
                                         style = MaterialTheme.typography.bodySmall,

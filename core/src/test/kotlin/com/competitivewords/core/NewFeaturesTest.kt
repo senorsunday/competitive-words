@@ -7,7 +7,6 @@ import com.competitivewords.core.engine.RackPracticeEngine
 import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.engine.WordBankEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.BonusSquareType
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.PlayerKind
@@ -25,10 +24,8 @@ import org.junit.Test
 
 class NewFeaturesTest {
 
-    private fun testLexicon(words: List<String>): CompositeLexicon = CompositeLexicon(
-        lexicons = listOf(LexiconLoader.loadFromText("en", "en", "English", words.joinToString("\n"))),
-        splitDigraphs = true
-    )
+    private fun testLexicon(words: List<String>): CompositeLexicon =
+        CoreTestFixtures.lexicon(words, splitDigraphs = true, id = "en")
 
     @Test
     fun mysteryBonusesPresetRoundTripsViaCodec() {

@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Χαμηλή κατανάλωση σύνδεσης, αλλά το USB-C OTG/tethering συχνά φορτίζει το άλλο κινητό από τη συσκευή-οικοδεσπότη, αδειάζοντας ταχύτερα τη μπαταρία της αν δεν κλείσει η αντίστροφη φόρτιση.</string>
     <string name="mp_imp_usb_audio">Εντελώς αθόρυβο χωρίς ασύρματες εκπομπές RF (δεν υποκλέπτεται μέσω Wi-Fi ή Bluetooth).</string>
     <string name="mp_imp_usb_security">Αποφεύγει την ασύρματη υποκλοπή, αλλά εκθέτει το φυσικό USB stack (σφάλματα οδηγών, μη έμπιστα καλώδια ή ενεργό ADB/MTP). Συνδέετε μόνο έμπιστες συσκευές και καλώδια. Πλαίσια CRC-32 χωρίς επιπλέον TLS.</string>
-    <string name="mp_imp_usb_privacy">Πλήρως εκτός σύνδεσης χωρίς λογαριασμό ή ασύρματες άδειες. Ζωντανό P2P με Mental Poker &amp; Ed25519 (με Elo).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">Πλήρως εκτός σύνδεσης χωρίς λογαριασμό ή ασύρματες άδειες. Ζωντανό P2P με Mental Poker &amp; Ed25519 (με Elo).</string>
     <string name="mp_imp_lan_power">Μέτρια κατανάλωση: κρατά ενεργό το Wi-Fi, εκτελεί τοπική ανακάλυψη mDNS και απευθείας TCP sockets.</string>
     <string name="mp_imp_lan_audio">Αθόρυβο (μόνο τοπικό Wi-Fi).</string>
     <string name="mp_imp_lan_security">Πρωτόκολλα και τσιπ Wi-Fi είχαν σημαντικές παλαιότερες ευπάθειες (όπως KRACK και FragAttacks). Η κίνηση LAN TCP δεν είναι κρυπτογραφημένη και το mDNS ανακοινώνει το όνομά σας—χρησιμοποιήστε μόνο σε έμπιστο ιδιωτικό WPA3/WPA2 Wi-Fi, ποτέ σε δημόσιο.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Αρχιτέκτονας γέφυρας</string>
     <string name="ach_bridge_connector_desc">Συνδέστε τον Βόρειο και Νότιο άξονα στην Καθημερινή γέφυρα.</string>
     <string name="ach_board_clear_perfect_title">Άψογος καθαρισμός</string>
-    <string name="ach_board_clear_perfect_desc">Καθαρίστε το 100% του ταμπλό στον Καθημερινό καθαρισμό.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Καθαρίστε το 100% του ταμπλό στον Καθημερινό καθαρισμό.</string>
     <string name="ach_clear_bag_victory_title">Κυρίαρχος άδειου σάκου</string>
     <string name="ach_clear_bag_victory_desc">Αδειάστε ολόκληρο τον σάκο πλακιδίων στη λειτουργία Άδειασε τον σάκο.</string>
     <string name="ach_speed_blitz_150_title">Αστραπιαίο λεξικό</string>

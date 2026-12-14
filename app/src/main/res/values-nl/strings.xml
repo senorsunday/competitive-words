@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Laag verbindingsverbruik, maar via USB-C OTG of USB-tethering laadt de host-telefoon vaak de andere telefoon op, waardoor de host-batterij sneller leegloopt tenzij omgekeerd laden uitstaat.</string>
     <string name="mp_imp_usb_audio">Volledig stil en zonder draadloze RF-signalen (niet af te luisteren via wifi of Bluetooth).</string>
     <string name="mp_imp_usb_security">Voorkomt draadloos meeluisteren, maar gebruikt de fysieke USB-stack (driverbugs, onbetrouwbare kabels of actief ADB/MTP). Gebruik alleen vertrouwde apparaten en kabels. CRC-32-frames zonder extra TLS.</string>
-    <string name="mp_imp_usb_privacy">Volledig offline zonder account of radiomachtigingen. Live P2P met Mental Poker &amp; Ed25519 (Elo-geschikt).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">Volledig offline zonder account of radiomachtigingen. Live P2P met Mental Poker &amp; Ed25519 (Elo-geschikt).</string>
     <string name="mp_imp_lan_power">Gemiddeld verbruik: houdt wifi actief, draait lokale mDNS-detectie en directe TCP-sockets.</string>
     <string name="mp_imp_lan_audio">Stil (alleen lokale wifi-radio).</string>
     <string name="mp_imp_lan_security">Wifi-protocollen en chips hadden grote historische kwetsbaarheden (zoals KRACK en FragAttacks). LAN-TCP-verkeer is niet versleuteld en mDNS zendt je lobbynaam uit—gebruik alleen op een vertrouwd privé-WPA3/WPA2-thuisnetwerk, nooit op openbare wifi.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Brugarchitect</string>
     <string name="ach_bridge_connector_desc">Verbind de Noord- en Zuidankers in Dagelijkse brug.</string>
     <string name="ach_board_clear_perfect_title">Brandschoon bord</string>
-    <string name="ach_board_clear_perfect_desc">Maak 100% van het bord leeg in Dagelijks bord leegmaken.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Maak 100% van het bord leeg in Dagelijks bord leegmaken.</string>
     <string name="ach_clear_bag_victory_title">Lege-zakmeester</string>
     <string name="ach_clear_bag_victory_desc">Maak de hele steenzak leeg in Zak leegmaken Solitaire.</string>
     <string name="ach_speed_blitz_150_title">Bliksemlexicon</string>

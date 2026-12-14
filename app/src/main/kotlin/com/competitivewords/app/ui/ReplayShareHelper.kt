@@ -247,6 +247,7 @@ fun ReplayExportDialog(
     onShareTextSummary: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val useWebRedirect = LocalUseWebRedirectLinks.current
@@ -257,17 +258,17 @@ fun ReplayExportDialog(
     var showGifOptionsDialog by remember { mutableStateOf(false) }
     val canExportReplay = entry.finalBoard != null
 
-    fun showSaveFeedback(res: DeviceSaveHelper.SaveResult) {
-        if (res.success) {
+    fun showSaveFeedback(result: DeviceSaveHelper.SaveResult) {
+        if (result.success) {
             Toast.makeText(
                 context,
-                context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
+                res.getString(R.string.export_saved_to_phone_toast, result.locationLabel),
                 Toast.LENGTH_LONG
             ).show()
         } else {
             Toast.makeText(
                 context,
-                context.getString(R.string.export_save_failed_toast),
+                res.getString(R.string.export_save_failed_toast),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -376,8 +377,14 @@ fun ReplayExportDialog(
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = {
-                            val res = ReplayShareHelper.saveInteractiveHtmlToPhone(context, entry)
-                            showSaveFeedback(res)
+                            busyWork = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    ReplayShareHelper.saveInteractiveHtmlToPhone(context, entry)
+                                }
+                                busyWork = false
+                                showSaveFeedback(result)
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -396,7 +403,16 @@ fun ReplayExportDialog(
                 ) {
                     OutlinedButton(
                         enabled = !busyWork,
-                        onClick = { showSaveFeedback(ReplayShareHelper.saveTextReportToPhone(context, entry)) },
+                        onClick = {
+                            busyWork = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    ReplayShareHelper.saveTextReportToPhone(context, entry)
+                                }
+                                busyWork = false
+                                showSaveFeedback(result)
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -407,7 +423,16 @@ fun ReplayExportDialog(
                     }
                     OutlinedButton(
                         enabled = !busyWork,
-                        onClick = { showSaveFeedback(ReplayShareHelper.saveTurnLogCsvToPhone(context, entry)) },
+                        onClick = {
+                            busyWork = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    ReplayShareHelper.saveTurnLogCsvToPhone(context, entry)
+                                }
+                                busyWork = false
+                                showSaveFeedback(result)
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -418,7 +443,16 @@ fun ReplayExportDialog(
                     }
                     OutlinedButton(
                         enabled = !busyWork,
-                        onClick = { showSaveFeedback(ReplayShareHelper.saveMatchJsonToPhone(context, entry)) },
+                        onClick = {
+                            busyWork = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    ReplayShareHelper.saveMatchJsonToPhone(context, entry)
+                                }
+                                busyWork = false
+                                showSaveFeedback(result)
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -490,8 +524,14 @@ fun ReplayExportDialog(
                     FilledTonalButton(
                         enabled = !busyWork,
                         onClick = {
-                            ReplayShareHelper.shareInteractiveHtml(context, entry)
-                            onDismiss()
+                            busyWork = true
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    ReplayShareHelper.shareInteractiveHtml(context, entry)
+                                }
+                                busyWork = false
+                                onDismiss()
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -555,7 +595,7 @@ fun ReplayExportDialog(
                             clipboard.setText(AnnotatedString(ReplayShareHelper.formatRichTextReport(entry)))
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.export_text_report_copied_toast),
+                                res.getString(R.string.export_text_report_copied_toast),
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
@@ -608,7 +648,7 @@ fun ReplayExportDialog(
                                     clipboard.setText(AnnotatedString(code))
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.replay_code_copied_toast),
+                                        res.getString(R.string.replay_code_copied_toast),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }

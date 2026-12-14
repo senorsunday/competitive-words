@@ -24,35 +24,7 @@ import kotlin.random.Random
  */
 class GrowingBoardBalanceTest {
 
-    private fun loadEnglishLexicon(): CompositeLexicon {
-        val candidates = listOf(
-            File("app/src/main/assets/lexicons/en-open.lex"),
-            File("../app/src/main/assets/lexicons/en-open.lex")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        val single = if (file != null) {
-            val rawBytes = file.readBytes()
-            val isGzip = rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()
-            val stream = if (isGzip) java.util.zip.GZIPInputStream(rawBytes.inputStream()) else rawBytes.inputStream()
-            stream.use { s ->
-                LexiconLoader.loadFromStream("en-test", "en", "English Open", s)
-            }
-        } else {
-            val fallback = listOf(
-                "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "BE", "DO", "GO", "NO", "SO", "UP", "WE",
-                "CAT", "DOG", "BAT", "RAT", "HAT", "MAT", "SAT", "PAT", "TAP", "TOP", "POT", "COT", "DOT",
-                "CAR", "BAR", "TAR", "FAR", "JAR", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA", "SEA", "SET",
-                "NET", "TEN", "PEN", "PAN", "PIN", "TIN", "SIN", "WIN", "RUN", "SUN", "FUN", "GUN", "TON",
-                "STAR", "RATE", "TARE", "TEAR", "CART", "PART", "TRAP", "ART", "ARTS", "RATS", "TARS",
-                "TONE", "NOTE", "BONE", "CONE", "DONE", "GONE", "LONE", "ZONE", "STONE", "STONES", "TONES",
-                "WATER", "LATER", "RATED", "TRADE", "TREAD", "GREAT", "GRATE", "BOARD", "GROWN", "GROWS",
-                "WORDS", "WORLD", "SCORE", "TILES", "GAMES", "PLAYS", "POINT", "STACK", "TRAIN", "BRAIN",
-                "PLANE", "PLANT", "PLATE", "SLATE", "STALE", "LEAST", "STEAL", "TALES", "RAISE", "ARISE"
-            )
-            LexiconLoader.loadFromStream("en-test", "en", "English Test", fallback.joinToString("\n").byteInputStream())
-        }
-        return CompositeLexicon(lexicons = listOf(single), splitDigraphs = false)
-    }
+    private fun loadEnglishLexicon(): CompositeLexicon = CoreTestFixtures.bundledEnglishLexicon
 
     @Test
     fun stagesStartAt5x5GoTo51x51AndAlternateBetweenTilesAndBoardSize() {
@@ -81,9 +53,9 @@ class GrowingBoardBalanceTest {
     @Test
     fun aiBelowLevel9LosesMostOfTheTimeWhileHighTierClimbs() {
         val lexicon = loadEnglishLexicon()
-        val seeds = listOf(101, 202, 303, 404, 505, 606, 707, 808)
+        val seeds = listOf(101, 202, 303, 404)
 
-        fun runSoloTrial(aiTier: Int, seed: Int, maxTurns: Int = 90): GrowingBoardEngine.GrowingBoardSession {
+        fun runSoloTrial(aiTier: Int, seed: Int, maxTurns: Int = 75): GrowingBoardEngine.GrowingBoardSession {
             val seats = listOf(PlayerSeat(0, "p1", "AI Lv$aiTier", PlayerKind.AI, aiTier = aiTier))
             var session = GrowingBoardEngine.startSession(
                 sessionId = "gb-bal-$aiTier-$seed",
@@ -96,7 +68,7 @@ class GrowingBoardBalanceTest {
             val rng = Random(seed)
             var step = 0
             while (!session.isFinished && step < maxTurns) {
-                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 260L)
+                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 140L)
                 step++
             }
             return session

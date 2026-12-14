@@ -5,7 +5,6 @@ import com.competitivewords.core.engine.RulesetPresets
 import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import com.competitivewords.core.util.MessageTurnCodec
 import com.competitivewords.core.util.RulesetCodec
@@ -14,15 +13,10 @@ import org.junit.Test
 
 class ShiftyBoardEngineTest {
 
-    private fun testLexicon(words: List<String>): CompositeLexicon {
-        val single = LexiconLoader.loadFromText("en", "en", "English", words.joinToString("\n"))
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
-    }
+    private fun testLexicon(words: List<String>): CompositeLexicon =
+        CoreTestFixtures.lexicon(words, splitDigraphs = true, id = "en")
 
-    private fun twoSeats(): List<PlayerSeat> = listOf(
-        PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
-        PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
-    )
+    private fun twoSeats(): List<PlayerSeat> = CoreTestFixtures.twoHumanSeats()
 
     private fun shiftyPreset(): Ruleset =
         RulesetPresets.allPresets().first { it.id == RulesetPresets.PresetId.SHIFTY_BOARD }.ruleset

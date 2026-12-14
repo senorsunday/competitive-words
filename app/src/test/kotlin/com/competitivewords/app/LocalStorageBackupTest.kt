@@ -20,8 +20,7 @@ import kotlin.random.Random
 
 class LocalStorageBackupTest {
 
-    private fun tempRepo(): LocalStorageRepository =
-        LocalStorageRepository(Files.createTempDirectory("cw-storage-test").toFile())
+    private fun tempRepo(): LocalStorageRepository = AppTestFixtures.tempStorageRepo()
 
     @Test
     fun backupExportImportRoundTripPreservesProfileRulesetsHistoryWordBankDuplicateStatsAndInitialBag() {

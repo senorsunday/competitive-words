@@ -14,7 +14,6 @@ import com.competitivewords.core.engine.ItemType
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
 import org.junit.Assert.*
@@ -30,19 +29,23 @@ import kotlin.random.Random
  */
 class AiInformationParityTest {
 
-    private fun testLexicon(): CompositeLexicon {
-        val words = listOf(
-            "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "OR", "OF", "TA", "ZA", "QI", "XI", "EX", "OX", "OI", "IO", "AX",
-            "CAT", "CAR", "RAT", "TAR", "ART", "EAR", "ARE", "ERA", "ATE", "EAT", "TEA", "SAT", "SET", "NET", "TEN",
-            "ZAX", "ZAP", "QAT", "QUA", "WAX", "VOW", "FAX", "TAX", "MAX", "BOX", "FOX", "DOG", "DOT", "TOP", "POT",
-            "CART", "RATE", "TEAR", "STAR", "RATS", "ARTS", "CAST", "EAST", "SEAT", "NEAT", "REST", "SENT", "RENT",
-            "CATS", "CARS", "TARS", "EARS", "TEAS", "DOGS", "TOPS", "POTS",
-            "STARE", "CRATE", "TRACE", "CARES", "RATES", "TEARS", "REACT", "SCARE", "CARTS", "START", "SMART",
-            "QUARTZ", "ZEBRA", "JAZZ", "FIZZ", "QUIZ", "CRATES", "TRACES", "MASTER", "STREAM", "CREATES", "STARTER"
+    private val sharedLexicon: CompositeLexicon by lazy {
+        CoreTestFixtures.lexicon(
+            listOf(
+                "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "OR", "OF", "TA", "ZA", "QI", "XI", "EX", "OX", "OI", "IO", "AX",
+                "CAT", "CAR", "RAT", "TAR", "ART", "EAR", "ARE", "ERA", "ATE", "EAT", "TEA", "SAT", "SET", "NET", "TEN",
+                "ZAX", "ZAP", "QAT", "QUA", "WAX", "VOW", "FAX", "TAX", "MAX", "BOX", "FOX", "DOG", "DOT", "TOP", "POT",
+                "CART", "RATE", "TEAR", "STAR", "RATS", "ARTS", "CAST", "EAST", "SEAT", "NEAT", "REST", "SENT", "RENT",
+                "CATS", "CARS", "TARS", "EARS", "TEAS", "DOGS", "TOPS", "POTS",
+                "STARE", "CRATE", "TRACE", "CARES", "RATES", "TEARS", "REACT", "SCARE", "CARTS", "START", "SMART",
+                "QUARTZ", "ZEBRA", "JAZZ", "FIZZ", "QUIZ", "CRATES", "TRACES", "MASTER", "STREAM", "CREATES", "STARTER"
+            ),
+            splitDigraphs = true,
+            id = "en"
         )
-        val single = LexiconLoader.loadFromText("en", "en", "English", words.joinToString("\n"))
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
     }
+
+    private fun testLexicon(): CompositeLexicon = sharedLexicon
 
     private val symbols: List<String> = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
 
@@ -121,17 +124,17 @@ class AiInformationParityTest {
         )
         val seedTile = listOf(PlacedTile(Coord(4, 4), Tile(1, "A", 1), 1))
 
-        // Board A hides a huge TRIPLE_WORD to the right of center; Board B hides it to the left instead.
+        // Same 4 bonus coordinates on both boards: Board A hides TW+TL horizontally, Board B hides TW+TL vertically.
         val boardA = Board(
             width = 9,
             height = 9,
             topology = BoardTopology(),
             startZone = StartZone.forDimensions(9, 9),
             bonusSquares = mapOf(
-                Coord(5, 4) to BonusSquareType.TRIPLE_WORD,
-                Coord(6, 4) to BonusSquareType.TRIPLE_LETTER,
-                Coord(3, 4) to BonusSquareType.DOUBLE_LETTER,
-                Coord(4, 3) to BonusSquareType.DOUBLE_WORD
+                Coord(3, 4) to BonusSquareType.TRIPLE_WORD,
+                Coord(5, 4) to BonusSquareType.TRIPLE_LETTER,
+                Coord(4, 3) to BonusSquareType.DOUBLE_LETTER,
+                Coord(4, 5) to BonusSquareType.DOUBLE_LETTER
             )
         ).withPlacements(seedTile)
         val boardB = Board(
@@ -140,10 +143,10 @@ class AiInformationParityTest {
             topology = BoardTopology(),
             startZone = StartZone.forDimensions(9, 9),
             bonusSquares = mapOf(
+                Coord(3, 4) to BonusSquareType.DOUBLE_LETTER,
                 Coord(5, 4) to BonusSquareType.DOUBLE_LETTER,
-                Coord(6, 4) to BonusSquareType.NONE,
-                Coord(3, 4) to BonusSquareType.TRIPLE_WORD,
-                Coord(4, 5) to BonusSquareType.TRIPLE_WORD
+                Coord(4, 3) to BonusSquareType.TRIPLE_WORD,
+                Coord(4, 5) to BonusSquareType.TRIPLE_LETTER
             )
         ).withPlacements(seedTile)
 

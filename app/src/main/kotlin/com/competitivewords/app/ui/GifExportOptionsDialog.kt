@@ -40,6 +40,7 @@ fun GifExportOptionsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val scope = rememberCoroutineScope()
     val totalPlays = entry.playTurnRecords.size.coerceAtLeast(1)
     val orderedSeats = remember(entry.playerNamesBySeat) {
@@ -281,13 +282,13 @@ fun GifExportOptionsDialog(
                                     enabled = !busy && startPlay > 0,
                                     onClick = { startPlay = (startPlay - 1).coerceAtLeast(0) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) { Text("−") }
                                 OutlinedButton(
                                     enabled = !busy && startPlay < endPlay,
                                     onClick = { startPlay = (startPlay + 1).coerceAtMost(endPlay) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) { Text("+") }
                             }
                         }
@@ -305,13 +306,13 @@ fun GifExportOptionsDialog(
                                     enabled = !busy && endPlay > startPlay,
                                     onClick = { endPlay = (endPlay - 1).coerceAtLeast(startPlay) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) { Text("−") }
                                 OutlinedButton(
                                     enabled = !busy && endPlay < totalPlays,
                                     onClick = { endPlay = (endPlay + 1).coerceAtMost(totalPlays) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 ) { Text("+") }
                             }
                         }
@@ -376,7 +377,7 @@ fun GifExportOptionsDialog(
                             onClick = {
                                 busy = true
                                 scope.launch {
-                                    val res = withContext(Dispatchers.Default) {
+                                    val saveResult = withContext(Dispatchers.Default) {
                                         val gifFile = runCatching {
                                             ReplayGifExporter.generateReplayGifFile(
                                                 context = context,
@@ -392,16 +393,16 @@ fun GifExportOptionsDialog(
                                         }
                                     }
                                     busy = false
-                                    if (res.success) {
+                                    if (saveResult.success) {
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
+                                            res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),
                                             Toast.LENGTH_LONG
                                         ).show()
                                     } else {
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.export_save_failed_toast),
+                                            res.getString(R.string.export_save_failed_toast),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -436,7 +437,7 @@ fun GifExportOptionsDialog(
                                     } else {
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.replay_export_gif_error),
+                                            res.getString(R.string.replay_export_gif_error),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }

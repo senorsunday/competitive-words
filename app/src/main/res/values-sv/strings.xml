@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Låg länkförbrukning, men USB-C OTG eller USB-delning gör ofta att värdtelefonen laddar den andra telefonen och tömmer batteriet snabbare om inte omvänd laddning stängs av.</string>
     <string name="mp_imp_usb_audio">Helt tyst och utan trådlösa RF-signaler (kan inte avlyssnas via Wi-Fi eller Bluetooth).</string>
     <string name="mp_imp_usb_security">Undviker trådlös avlyssning, men exponerar fysiska USB-stacken (drivrutinsbuggar, opålitliga kablar eller aktiv ADB/MTP). Anslut bara betrodda enheter och kablar. CRC-32-ramar utan extra TLS.</string>
-    <string name="mp_imp_usb_privacy">Helt offline utan konto eller trådlösa behörigheter. Live-P2P med Mental Poker &amp; Ed25519 (Elo-giltigt).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">Helt offline utan konto eller trådlösa behörigheter. Live-P2P med Mental Poker &amp; Ed25519 (Elo-giltigt).</string>
     <string name="mp_imp_lan_power">Måttlig förbrukning: håller Wi-Fi aktivt, kör lokal mDNS-sökning och direkta TCP-anslutningar.</string>
     <string name="mp_imp_lan_audio">Tyst (endast lokal Wi-Fi-radio).</string>
     <string name="mp_imp_lan_security">Wi-Fi-protokoll och kretsar har haft allvarliga historiska sårbarheter (som KRACK och FragAttacks). LAN-TCP-trafik är okrypterad och mDNS sänder ut ditt lobbynamn—använd endast i betrott privat WPA3/WPA2-hemmanätverk, aldrig publikt Wi-Fi.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Broarkitekt</string>
     <string name="ach_bridge_connector_desc">Koppla ihop nord- och sydankarna i Daglig bro.</string>
     <string name="ach_board_clear_perfect_title">Fläckfri rensning</string>
-    <string name="ach_board_clear_perfect_desc">Rensa 100% av brädet i Daglig brädrensning.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Rensa 100% av brädet i Daglig brädrensning.</string>
     <string name="ach_clear_bag_victory_title">Påsmästare</string>
     <string name="ach_clear_bag_victory_desc">Töm hela brickpåsen i Töm påsen-patiens.</string>
     <string name="ach_speed_blitz_150_title">Blixtlexikon</string>

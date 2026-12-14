@@ -329,6 +329,7 @@ fun WordSearchExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val onPuzzleExported = LocalOnPuzzleExported.current
@@ -427,7 +428,7 @@ fun WordSearchExportDialog(
                             onClick = {
                                 exportingPng = true
                                 scope.launch {
-                                    val res = withContext(Dispatchers.Default) {
+                                    val saveResult = withContext(Dispatchers.Default) {
                                         WordSearchExportHelper.savePuzzlePngToPhone(
                                             context = context,
                                             entry = entry,
@@ -436,17 +437,17 @@ fun WordSearchExportDialog(
                                         )
                                     }
                                     exportingPng = false
-                                    if (res.success) {
+                                    if (saveResult.success) {
                                         onPuzzleExported()
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
+                                            res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),
                                             Toast.LENGTH_LONG
                                         ).show()
                                     } else {
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.word_search_export_error),
+                                            res.getString(R.string.word_search_export_error),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -464,20 +465,26 @@ fun WordSearchExportDialog(
                         FilledTonalButton(
                             enabled = !exportingPng,
                             onClick = {
-                                val res = WordSearchExportHelper.savePuzzleHtmlToPhone(context, entry, puzzle)
-                                if (res.success) {
-                                    onPuzzleExported()
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.word_search_export_error),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                exportingPng = true
+                                scope.launch {
+                                    val saveResult = withContext(Dispatchers.IO) {
+                                        WordSearchExportHelper.savePuzzleHtmlToPhone(context, entry, puzzle)
+                                    }
+                                    exportingPng = false
+                                    if (saveResult.success) {
+                                        onPuzzleExported()
+                                        Toast.makeText(
+                                            context,
+                                            res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            res.getString(R.string.word_search_export_error),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             },
                             modifier = Modifier
@@ -512,7 +519,7 @@ fun WordSearchExportDialog(
                                 } else {
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.word_search_export_error),
+                                        res.getString(R.string.word_search_export_error),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -545,9 +552,15 @@ fun WordSearchExportDialog(
                     FilledTonalButton(
                         enabled = !exportingPng,
                         onClick = {
-                            WordSearchExportHelper.sharePuzzleHtml(context, entry, puzzle)
-                            onPuzzleExported()
-                            onDismiss()
+                            exportingPng = true
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    WordSearchExportHelper.sharePuzzleHtml(context, entry, puzzle)
+                                }
+                                exportingPng = false
+                                onPuzzleExported()
+                                onDismiss()
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -590,7 +603,7 @@ fun WordSearchExportDialog(
                                 onPuzzleExported()
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.word_search_copied_toast),
+                                    res.getString(R.string.word_search_copied_toast),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },

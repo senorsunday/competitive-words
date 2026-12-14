@@ -380,6 +380,7 @@ fun CrosswordExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val onPuzzleExported = LocalOnPuzzleExported.current
@@ -670,7 +671,7 @@ fun CrosswordExportDialog(
                         onClick = {
                             renderingPng = true
                             scope.launch {
-                                val res = withContext(Dispatchers.Default) {
+                                val saveResult = withContext(Dispatchers.Default) {
                                     CrosswordExportHelper.saveCrosswordPngToPhone(
                                         context = context,
                                         entry = entry,
@@ -681,15 +682,15 @@ fun CrosswordExportDialog(
                                     )
                                 }
                                 renderingPng = false
-                                if (res.success) {
+                                if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
+                                        res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 } else {
-                                    Toast.makeText(context, context.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -705,22 +706,28 @@ fun CrosswordExportDialog(
                     FilledTonalButton(
                         enabled = !renderingPng,
                         onClick = {
-                            val res = CrosswordExportHelper.saveCrosswordHtmlToPhone(
-                                context = context,
-                                entry = entry,
-                                puzzle = puzzle,
-                                hintStyle = hintStyle,
-                                customHints = customHints
-                            )
-                            if (res.success) {
-                                onPuzzleExported()
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.export_saved_to_phone_toast, res.locationLabel),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                Toast.makeText(context, context.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                            renderingPng = true
+                            scope.launch {
+                                val saveResult = withContext(Dispatchers.IO) {
+                                    CrosswordExportHelper.saveCrosswordHtmlToPhone(
+                                        context = context,
+                                        entry = entry,
+                                        puzzle = puzzle,
+                                        hintStyle = hintStyle,
+                                        customHints = customHints
+                                    )
+                                }
+                                renderingPng = false
+                                if (saveResult.success) {
+                                    onPuzzleExported()
+                                    Toast.makeText(
+                                        context,
+                                        res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         modifier = Modifier
@@ -754,7 +761,7 @@ fun CrosswordExportDialog(
                             if (ok) {
                                 onPuzzleExported()
                             } else {
-                                Toast.makeText(context, context.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
@@ -780,17 +787,23 @@ fun CrosswordExportDialog(
                 FilledTonalButton(
                     enabled = !renderingPng,
                     onClick = {
-                        val ok = CrosswordExportHelper.shareCrosswordHtml(
-                            context = context,
-                            entry = entry,
-                            puzzle = puzzle,
-                            hintStyle = hintStyle,
-                            customHints = customHints
-                        )
-                        if (ok) {
-                            onPuzzleExported()
-                        } else {
-                            Toast.makeText(context, context.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                        renderingPng = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                CrosswordExportHelper.shareCrosswordHtml(
+                                    context = context,
+                                    entry = entry,
+                                    puzzle = puzzle,
+                                    hintStyle = hintStyle,
+                                    customHints = customHints
+                                )
+                            }
+                            renderingPng = false
+                            if (ok) {
+                                onPuzzleExported()
+                            } else {
+                                Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     modifier = Modifier
@@ -832,7 +845,7 @@ fun CrosswordExportDialog(
                             val text = CrosswordExporter.formatPlainText(puzzle, hintStyle, customHints, showAnswerKey)
                             clipboard.setText(AnnotatedString(text))
                             onPuzzleExported()
-                            Toast.makeText(context, context.getString(R.string.crossword_copied_toast), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, res.getString(R.string.crossword_copied_toast), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier
                             .weight(1f)

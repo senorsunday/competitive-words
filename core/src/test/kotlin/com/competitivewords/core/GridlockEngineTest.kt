@@ -12,17 +12,8 @@ import org.junit.Test
 
 class GridlockEngineTest {
 
-    private fun testLexicon(vararg words: String): CompositeLexicon {
-        val norm = words.map { it.uppercase() }.toSet()
-        val ranks = norm.associateWith { 1 }
-        val single = SingleLexicon(
-            ref = LexiconRef("test-en", "en", "Test EN", "sha"),
-            language = LanguageRegistry.ENGLISH,
-            words = norm,
-            wordRanks = ranks
-        )
-        return CompositeLexicon(listOf(single), splitDigraphs = false)
-    }
+    private fun testLexicon(vararg words: String): CompositeLexicon =
+        CoreTestFixtures.lexicon(*words, splitDigraphs = false)
 
     private fun gridFromRows(rows: List<String>): List<List<GridlockEngine.GridCell>> {
         val pointsMap = LanguageRegistry.ENGLISH.distribution.specs

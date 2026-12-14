@@ -12,7 +12,6 @@ import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.tiles.LanguageRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.util.zip.GZIPInputStream
 import kotlin.random.Random
 
@@ -22,23 +21,7 @@ import kotlin.random.Random
  */
 class BundledLexiconTest {
 
-    private fun loadBundledComposite(): CompositeLexicon {
-        val candidates = listOf(
-            File("src/main/assets/lexicons/en-open.lex"),
-            File("app/src/main/assets/lexicons/en-open.lex")
-        )
-        val lexFile = candidates.firstOrNull { it.exists() }
-        assertTrue(
-            "Expected full compressed ENABLE1 lexicon at ${candidates.joinToString { it.absolutePath }}",
-            lexFile != null
-        )
-        val single = lexFile!!.inputStream().use { raw ->
-            GZIPInputStream(raw).use { gz ->
-                LexiconLoader.loadFromStream("en-open", "en", "English (ENABLE1 Open)", gz)
-            }
-        }
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
-    }
+    private fun loadBundledComposite(): CompositeLexicon = AppTestFixtures.bundledEnglishLexicon
 
     @Test
     fun bundledEnglishLexiconAcceptsPluralsAndCommonSuffixes() {
@@ -153,9 +136,9 @@ class BundledLexiconTest {
             Tile(4, "N", 1), Tile(5, "E", 1), Tile(6, "R", 1), Tile(7, "A", 1)
         )
         for (tier in listOf(1, 5, 9, 12)) {
-            // Brand-new cold CompositeLexicon on every tier, with a very short 150ms search budget:
-            // previously, lazy buildTrie() consumed the entire budget and caused AI to swap/skip Turn 1!
-            val coldComposite = loadBundledComposite()
+            // Brand-new cold CompositeLexicon on every tier (reusing parsed SingleLexicon to avoid redundant
+            // gzip I/O while still exercising cold lazy trie construction under a tight 150ms search budget).
+            val coldComposite = CompositeLexicon(listOf(AppTestFixtures.bundledEnglishSingleLexicon), splitDigraphs = true)
             val seats = listOf(
                 PlayerSeat(0, "ai0", "AI", PlayerKind.AI, aiTier = tier, aiRunnerPeerId = "local"),
                 PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
@@ -210,11 +193,7 @@ class BundledLexiconTest {
             StarterCase("yue-hanzi-starter.lex", "yue-hanzi", listOf("香港", "飲茶", "一天", "一家"), 500)
         )
         for (c in cases) {
-            val candidates = listOf(
-                File("src/main/assets/lexicons/${c.assetName}"),
-                File("app/src/main/assets/lexicons/${c.assetName}")
-            )
-            val file = candidates.firstOrNull { it.exists() }
+            val file = AppTestFixtures.resolveAssetFile("lexicons/${c.assetName}")
             assertTrue("Missing bundled starter lexicon ${c.assetName}", file != null)
             val single = file!!.inputStream().use { raw ->
                 GZIPInputStream(raw).use { gz ->

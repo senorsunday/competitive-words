@@ -6,13 +6,8 @@ import com.competitivewords.app.firebase.RoomMemberEntry
 import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.BoardCoordinateMapper
 import com.competitivewords.app.ui.FirebaseSessionCoordinator
-import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.MatchState
-import com.competitivewords.core.model.PlayerKind
-import com.competitivewords.core.model.PlayerSeat
-import com.competitivewords.core.model.Ruleset
-import com.competitivewords.core.tiles.LanguageRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -22,25 +17,8 @@ import kotlin.math.abs
 
 class CloudAndCoordinatorTest {
 
-    private fun sampleMatchState(): MatchState {
-        val ruleset = Ruleset.classic()
-        val seats = listOf(
-            PlayerSeat(0, "peer-device-a", "Alice", PlayerKind.HUMAN),
-            PlayerSeat(1, "peer-device-b", "Bob", PlayerKind.HUMAN)
-        )
-        val fullBag = LanguageRegistry.resolveTileDistribution(ruleset).expandToBagTiles()
-        val rack0 = fullBag.take(7)
-        val rack1 = fullBag.drop(7).take(7)
-        val remaining = fullBag.drop(14)
-        return MatchEngine.createInitialState(
-            matchId = "cloud-test-match-1",
-            ruleset = ruleset,
-            seats = seats,
-            initialRacks = mapOf(0 to rack0, 1 to rack1),
-            initialRackCounts = mapOf(0 to rack0.size, 1 to rack1.size),
-            remainingBagCount = remaining.size
-        )
-    }
+    private fun sampleMatchState(): MatchState =
+        AppTestFixtures.sampleMatchState("cloud-test-match-1")
 
     @Test
     fun resolveLocalSeatIndexMatchesSameDevicePeerAndCrossDeviceUid() {

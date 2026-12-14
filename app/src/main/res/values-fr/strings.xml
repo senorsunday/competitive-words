@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Faible consommation réseau, mais l\'USB-C OTG / partage USB fait souvent recharger l\'autre téléphone par l\'hôte, vidant sa batterie plus vite sauf si la charge inversée est désactivée.</string>
     <string name="mp_imp_usb_audio">Totalement silencieux et sans aucune émission radio (impossible à écouter en Wi-Fi ou Bluetooth).</string>
     <string name="mp_imp_usb_security">Évite l\'écoute sans fil, mais expose la pile USB physique (bugs pilotes, câbles douteux ou ADB/MTP activé). N\'utilisez que des appareils et câbles fiables. Paquets CRC-32 sans TLS supplémentaire.</string>
-    <string name="mp_imp_usb_privacy">100 % hors ligne sans compte ni permission radio. P2P en direct avec Mental Poker &amp; Ed25519 (éligible Elo).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">100 % hors ligne sans compte ni permission radio. P2P en direct avec Mental Poker &amp; Ed25519 (éligible Elo).</string>
     <string name="mp_imp_lan_power">Consommation modérée : garde le Wi-Fi actif, exécute la découverte mDNS locale et maintient des sockets TCP directs.</string>
     <string name="mp_imp_lan_audio">Silencieux (radio Wi-Fi locale uniquement).</string>
     <string name="mp_imp_lan_security">Les protocoles et puces Wi-Fi ont connu des failles historiques majeures (KRACK, FragAttacks). Le trafic TCP local n\'est pas chiffré et mDNS diffuse votre nom—utilisez uniquement un Wi-Fi domestique privé WPA3/WPA2, jamais un Wi-Fi public.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Architecte du pont</string>
     <string name="ach_bridge_connector_desc">Reliez les ancrages Nord et Sud dans le Pont du jour.</string>
     <string name="ach_board_clear_perfect_title">Nettoyage impeccable</string>
-    <string name="ach_board_clear_perfect_desc">Videz 100% du plateau dans Plateau net du jour.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Videz 100% du plateau dans Plateau net du jour.</string>
     <string name="ach_clear_bag_victory_title">Maître du sac vide</string>
     <string name="ach_clear_bag_victory_desc">Videz tout le sac de lettres en Solitaire vider le sac.</string>
     <string name="ach_speed_blitz_150_title">Lexique éclair</string>

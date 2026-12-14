@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Bajo consumo del enlace, aunque USB-C OTG o anclaje USB suele cargar el otro teléfono desde el anfitrión, agotando antes su batería si no se desactiva la carga inversa.</string>
     <string name="mp_imp_usb_audio">Totalmente silencioso y sin emisiones de radiofrecuencia (imposible de interceptar por Wi-Fi o Bluetooth).</string>
     <string name="mp_imp_usb_security">Elimina el rastreo inalámbrico, pero expone la pila USB física (fallos de controladores, cables no confiables o ADB/MTP activos). Usa solo dispositivos y cables confiables. Paquetes CRC-32 sin TLS adicional.</string>
-    <string name="mp_imp_usb_privacy">100 % sin conexión, sin cuenta ni permisos inalámbricos. Sincronización P2P en vivo con Mental Poker y Ed25519 (apto para Elo).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">100 % sin conexión, sin cuenta ni permisos inalámbricos. Sincronización P2P en vivo con Mental Poker y Ed25519 (apto para Elo).</string>
     <string name="mp_imp_lan_power">Consumo moderado: mantiene activo el Wi-Fi, ejecuta descubrimiento local mDNS y sockets TCP directos.</string>
     <string name="mp_imp_lan_audio">Silencioso (solo radio Wi-Fi local).</string>
     <string name="mp_imp_lan_security">Los estándares y chips Wi-Fi han sufrido vulnerabilidades históricas graves (como KRACK y FragAttacks). El tráfico TCP local no está cifrado y mDNS anuncia tu nombre en la red—úsalo solo en Wi-Fi doméstico privado WPA3/WPA2, nunca en redes públicas.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Arquitecto de puentes</string>
     <string name="ach_bridge_connector_desc">Conecta los anclajes Norte y Sur en Puente diario.</string>
     <string name="ach_board_clear_perfect_title">Barrido impecable</string>
-    <string name="ach_board_clear_perfect_desc">Limpia el 100% del tablero en Limpiar tablero diario.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Limpia el 100% del tablero en Limpiar tablero diario.</string>
     <string name="ach_clear_bag_victory_title">Bolsa vacía</string>
     <string name="ach_clear_bag_victory_desc">Vacía toda la bolsa de fichas en Solitario vaciar bolsa.</string>
     <string name="ach_speed_blitz_150_title">Léxico relámpago</string>

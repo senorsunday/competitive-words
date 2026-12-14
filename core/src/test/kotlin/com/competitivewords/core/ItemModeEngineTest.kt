@@ -10,7 +10,6 @@ import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.ScoreBreakdownBuilder
 import com.competitivewords.core.engine.ScoreEntryKind
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,16 +22,20 @@ import kotlin.random.Random
  */
 class ItemModeEngineTest {
 
-    private fun testLexicon(): CompositeLexicon {
-        val words = listOf(
-            "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "BE", "DO", "GO", "NO", "SO", "UP", "WE",
-            "CAT", "BAT", "RAT", "HAT", "MAT", "SAT", "PAT", "CAR", "BAR", "TAR", "DOG", "TAG", "TAB",
-            "CATS", "BATS", "RATS", "HATS", "MATS", "STAR", "RATE", "TARE", "TEAR", "CART", "PART",
-            "STONE", "TONE", "NOTE", "ATE", "EAT", "TEA", "SEA", "SET", "NET", "TEN", "TAN", "PAN", "CAP"
+    private val sharedLexicon: CompositeLexicon by lazy {
+        CoreTestFixtures.lexicon(
+            listOf(
+                "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "BE", "DO", "GO", "NO", "SO", "UP", "WE",
+                "CAT", "BAT", "RAT", "HAT", "MAT", "SAT", "PAT", "CAR", "BAR", "TAR", "DOG", "TAG", "TAB",
+                "CATS", "BATS", "RATS", "HATS", "MATS", "STAR", "RATE", "TARE", "TEAR", "CART", "PART",
+                "STONE", "TONE", "NOTE", "ATE", "EAT", "TEA", "SEA", "SET", "NET", "TEN", "TAN", "PAN", "CAP"
+            ),
+            splitDigraphs = false,
+            id = "en-item-test"
         )
-        val single = LexiconLoader.loadFromStream("en-item-test", "en", "Test", words.joinToString("\n").byteInputStream())
-        return CompositeLexicon(listOf(single), splitDigraphs = false)
     }
+
+    private fun testLexicon(): CompositeLexicon = sharedLexicon
 
     private fun withItem(
         session: ItemModeEngine.ItemModeSession,

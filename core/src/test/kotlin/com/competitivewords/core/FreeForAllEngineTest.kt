@@ -26,31 +26,7 @@ import kotlin.random.Random
  */
 class FreeForAllEngineTest {
 
-    private fun loadTestLexicon(): CompositeLexicon {
-        val candidates = listOf(
-            File("app/src/main/assets/lexicons/en-open.lex"),
-            File("../app/src/main/assets/lexicons/en-open.lex")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        val single = if (file != null) {
-            val rawBytes = file.readBytes()
-            val isGzip = rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()
-            val stream = if (isGzip) java.util.zip.GZIPInputStream(rawBytes.inputStream()) else rawBytes.inputStream()
-            stream.use { s -> LexiconLoader.loadFromStream("en-ffa", "en", "English Open", s) }
-        } else {
-            val fallback = listOf(
-                "AT", "TO", "IN", "ON", "AN", "AS", "IT", "IS", "BE", "DO", "GO", "NO", "SO", "UP", "WE",
-                "CAT", "DOG", "BAT", "RAT", "HAT", "MAT", "SAT", "PAT", "TAP", "TOP", "POT", "COT", "DOT",
-                "CAR", "BAR", "TAR", "FAR", "ARE", "EAR", "ERA", "ATE", "EAT", "TEA", "SEA", "SET", "NET",
-                "TEN", "PEN", "PAN", "PIN", "TIN", "SIN", "WIN", "RUN", "SUN", "FUN", "TON", "OAT", "OATS",
-                "CATS", "BATS", "RATS", "HATS", "MATS", "PATS", "TAPS", "TOPS", "POTS", "COTS", "DOTS",
-                "STAR", "RATE", "TARE", "TEAR", "CART", "PART", "TRAP", "ART", "ARTS", "TONE", "NOTE",
-                "STONE", "STONES", "WATER", "LATER", "RATED", "TRADE", "GREAT", "SLATE", "STALE", "STEAL"
-            )
-            LexiconLoader.loadFromStream("en-ffa", "en", "English Test", fallback.joinToString("\n").byteInputStream())
-        }
-        return CompositeLexicon(lexicons = listOf(single), splitDigraphs = false)
-    }
+    private fun loadTestLexicon(): CompositeLexicon = CoreTestFixtures.bundledEnglishLexicon
 
     @Test
     fun playDelayScalesStrictlyWithWordLengthTilesPlacedTierAndBotCount() {

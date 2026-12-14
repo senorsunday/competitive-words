@@ -1363,7 +1363,7 @@
     <string name="mp_imp_usb_power">Consumo di rete basso, ma USB-C OTG o tethering USB fa spesso ricaricare l\'altro telefono dall\'host, scaricandolo prima se non disattivi la ricarica inversa.</string>
     <string name="mp_imp_usb_audio">Completamente silenzioso e senza emissioni radio RF (non intercettabile via Wi-Fi o Bluetooth).</string>
     <string name="mp_imp_usb_security">Evita lo sniffing wireless, ma espone lo stack USB fisico (bug driver, cavi non fidati o ADB/MTP attivi). Collega solo dispositivi e cavi fidati. Frame CRC-32 senza TLS aggiuntivo.</string>
-    <string name="mp_imp_usb_privacy">Totalmente offline senza account o permessi wireless. P2P live con Mental Poker ed Ed25519 (valido Elo).</string>
+    <string name="mp_imp_usb_privacy" formatted="false">Totalmente offline senza account o permessi wireless. P2P live con Mental Poker ed Ed25519 (valido Elo).</string>
     <string name="mp_imp_lan_power">Consumo moderato: mantiene attivo il Wi-Fi, esegue ricerca locale mDNS e socket TCP diretti.</string>
     <string name="mp_imp_lan_audio">Silenzioso (solo radio Wi-Fi locale).</string>
     <string name="mp_imp_lan_security">Protocolli e chip Wi-Fi hanno avuto gravi vulnerabilità storiche (KRACK, FragAttacks). Il traffico TCP LAN è in chiaro e mDNS annuncia il tuo nome—usa solo Wi-Fi domestico privato WPA3/WPA2, mai Wi-Fi pubblici.</string>
@@ -2061,7 +2061,7 @@
     <string name="ach_bridge_connector_title">Architetto del ponte</string>
     <string name="ach_bridge_connector_desc">Collega gli ancoraggi Nord e Sud nel Ponte del giorno.</string>
     <string name="ach_board_clear_perfect_title">Pulizia impeccabile</string>
-    <string name="ach_board_clear_perfect_desc">Svuota il 100% della plancia in Svuota plancia del giorno.</string>
+    <string name="ach_board_clear_perfect_desc" formatted="false">Svuota il 100% della plancia in Svuota plancia del giorno.</string>
     <string name="ach_clear_bag_victory_title">Maestro del sacchetto vuoto</string>
     <string name="ach_clear_bag_victory_desc">Svuota l\'intero sacchetto in Solitario svuota sacchetto.</string>
     <string name="ach_speed_blitz_150_title">Lessico lampo</string>
