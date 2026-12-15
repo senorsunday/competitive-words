@@ -1687,10 +1687,11 @@ fun ProfileAndSettingsScreen(
                             value = signalingUrl,
                             onValueChange = { raw ->
                                 val clean = raw.replace("\r", "").replace("\n", "").trim()
-                                signalingUrl = clean
-                                viewModel.updateNetworkSettings(
+                                val saved = viewModel.updateNetworkSettings(
                                     uiState.networkSettings.copy(signalingServerUrl = clean)
                                 )
+                                // Only show the draft as saved when storage accepted it.
+                                signalingUrl = if (saved) clean else uiState.networkSettings.signalingServerUrl
                             },
                             label = { Text(tr(R.string.settings_signaling_url)) },
                             supportingText = { Text(tr(R.string.settings_saved_auto)) },

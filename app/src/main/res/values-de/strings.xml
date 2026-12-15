@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Bestenlisten</string>
     <string name="pgs_cloud_save_btn">Cloud-Sicherung</string>
     <string name="pgs_cloud_restore_btn">Aus Cloud laden</string>
-    <string name="pgs_cloud_save_ok">Sicherung in Google Play Spiele Cloud gespeichert.</string>
+    <string name="pgs_cloud_save_ok">Sicherung gespeichert. Google Play Spiele lädt sie in die Cloud hoch, sobald es möglich ist.</string>
+    <string name="settings_signaling_url_save_failed">Die URL des Signalisierungsservers konnte nicht gespeichert werden. Die Änderung wurde nicht übernommen.</string>
     <string name="pgs_cloud_restore_ok">%1$d Bereiche aus Play Spiele Cloud wiederhergestellt.</string>
     <string name="pgs_cloud_empty">Noch keine Cloud-Sicherung für dieses Konto vorhanden.</string>
     <string name="pgs_error">Play Spiele nicht verfügbar: %1$s</string>

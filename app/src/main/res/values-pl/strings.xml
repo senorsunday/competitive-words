@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Rankingi</string>
     <string name="pgs_cloud_save_btn">Zapisz w chmurze</string>
     <string name="pgs_cloud_restore_btn">Przywróć z chmury</string>
-    <string name="pgs_cloud_save_ok">Kopia zapisana w chmurze Gier Play.</string>
+    <string name="pgs_cloud_save_ok">Kopia zapisana. Gry Play prześlą ją do chmury, gdy będzie to możliwe.</string>
+    <string name="settings_signaling_url_save_failed">Nie udało się zapisać adresu URL serwera sygnalizacyjnego. Zmiana nie została zachowana.</string>
     <string name="pgs_cloud_restore_ok">Przywrócono %1$d sekcji z chmury Gier Play.</string>
     <string name="pgs_cloud_empty">Brak kopii w chmurze dla tego konta.</string>
     <string name="pgs_error">Gry Play niedostępne: %1$s</string>

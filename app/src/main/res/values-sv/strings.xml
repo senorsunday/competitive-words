@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Topplistor</string>
     <string name="pgs_cloud_save_btn">Molnspara</string>
     <string name="pgs_cloud_restore_btn">Molnåterställ</string>
-    <string name="pgs_cloud_save_ok">Säkerhetskopia sparad i Play Spel-molnet.</string>
+    <string name="pgs_cloud_save_ok">Säkerhetskopian sparades. Play Spel laddar upp den till molnet så snart det går.</string>
+    <string name="settings_signaling_url_save_failed">Det gick inte att spara signalserverns URL. Ändringen behölls inte.</string>
     <string name="pgs_cloud_restore_ok">Återställde %1$d delar från Play Spel-molnet.</string>
     <string name="pgs_cloud_empty">Ingen molnsäkerhetskopia hittades ännu.</string>
     <string name="pgs_error">Play Spel inte tillgängligt: %1$s</string>

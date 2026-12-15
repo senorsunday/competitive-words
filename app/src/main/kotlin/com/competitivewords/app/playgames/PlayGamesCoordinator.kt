@@ -221,7 +221,8 @@ class PlayGamesCoordinator(
                             snapshot.snapshotContents.writeBytes(jsonPayload.toByteArray(Charsets.UTF_8))
                         }
                     }
-                    if (writeResult.isFailure) {
+                    // writeBytes reports a disk failure by returning false, not only by throwing.
+                    if (writeResult.getOrNull() != true) {
                         try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                         updateStatus(currentStatus.copy(cloudSyncInProgress = false))
                         onResult(false, writeResult.exceptionOrNull()?.localizedMessage)

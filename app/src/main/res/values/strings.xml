@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Leaderboards</string>
     <string name="pgs_cloud_save_btn">Cloud Save</string>
     <string name="pgs_cloud_restore_btn">Cloud Restore</string>
-    <string name="pgs_cloud_save_ok">Saved backup to Cloud.</string>
+    <string name="pgs_cloud_save_ok">Backup saved. Play Games will upload it to the cloud when it can.</string>
+    <string name="settings_signaling_url_save_failed">Couldn\'t save the signaling server URL. Your change was not kept.</string>
     <string name="pgs_cloud_restore_ok">Restored %1$d sections from Cloud.</string>
     <string name="pgs_cloud_empty">No cloud backup found for this account yet.</string>
     <string name="pgs_error">Play Games unavailable: %1$s</string>

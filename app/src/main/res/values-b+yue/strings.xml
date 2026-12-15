@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">排行榜</string>
     <string name="pgs_cloud_save_btn">雲端儲存</string>
     <string name="pgs_cloud_restore_btn">雲端還原</string>
-    <string name="pgs_cloud_save_ok">已將備份儲存到 Google Play 遊戲雲端。</string>
+    <string name="pgs_cloud_save_ok">已儲存備份。Google Play 遊戲會喺可以嘅時候上載到雲端。</string>
+    <string name="settings_signaling_url_save_failed">儲存唔到信令伺服器網址，改動冇保留。</string>
     <string name="pgs_cloud_restore_ok">已從 Play 遊戲雲端還原 %1$d 項資料。</string>
     <string name="pgs_cloud_empty">呢個帳戶仲未有雲端備份。</string>
     <string name="pgs_error">Play 遊戲暫時未能使用：%1$s</string>

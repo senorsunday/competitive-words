@@ -57,8 +57,17 @@ internal fun CoachLabTab(
         loadingQuiz = true
         selectedQuizIdx = null
         scope.launch {
-            leaveQuiz = viewModel.generateLeaveCoachQuiz(selectedLexId)
-            loadingQuiz = false
+            try {
+                leaveQuiz = viewModel.generateLeaveCoachQuiz(selectedLexId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Dictionary read failed: leave the quiz empty so the screen offers a new attempt.
+                android.util.Log.w("CoachLab", "Could not load leave quiz", e)
+                leaveQuiz = null
+            } finally {
+                loadingQuiz = false
+            }
         }
     }
 
@@ -68,8 +77,16 @@ internal fun CoachLabTab(
         pickedHooks = emptySet()
         hookChecked = false
         scope.launch {
-            hookDrill = viewModel.generateHookDrill(selectedLexId)
-            loadingHook = false
+            try {
+                hookDrill = viewModel.generateHookDrill(selectedLexId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("CoachLab", "Could not load hook drill", e)
+                hookDrill = null
+            } finally {
+                loadingHook = false
+            }
         }
     }
 

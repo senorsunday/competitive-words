@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Ranglijsten</string>
     <string name="pgs_cloud_save_btn">Cloudopslag</string>
     <string name="pgs_cloud_restore_btn">Cloudherstel</string>
-    <string name="pgs_cloud_save_ok">Back-up opgeslagen in Play Games Cloud.</string>
+    <string name="pgs_cloud_save_ok">Back-up opgeslagen. Play Games uploadt deze naar de cloud zodra dat kan.</string>
+    <string name="settings_signaling_url_save_failed">De URL van de signaleringsserver kon niet worden opgeslagen. Je wijziging is niet bewaard.</string>
     <string name="pgs_cloud_restore_ok">%1$d secties hersteld uit Play Games Cloud.</string>
     <string name="pgs_cloud_empty">Nog geen cloudback-up gevonden voor dit account.</string>
     <string name="pgs_error">Play Games niet beschikbaar: %1$s</string>

@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Лидеры</string>
     <string name="pgs_cloud_save_btn">Сохранить в облако</string>
     <string name="pgs_cloud_restore_btn">Загрузить из облака</string>
-    <string name="pgs_cloud_save_ok">Копия сохранена в облаке Play Игр.</string>
+    <string name="pgs_cloud_save_ok">Копия сохранена. Play Игры загрузят её в облако, как только смогут.</string>
+    <string name="settings_signaling_url_save_failed">Не удалось сохранить URL сервера сигнализации. Изменение не сохранено.</string>
     <string name="pgs_cloud_restore_ok">Восстановлено разделов из облака: %1$d.</string>
     <string name="pgs_cloud_empty">Облачная копия для этого аккаунта пока не найдена.</string>
     <string name="pgs_error">Play Игры недоступны: %1$s</string>

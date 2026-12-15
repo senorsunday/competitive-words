@@ -940,9 +940,16 @@ class AppViewModel(
         }
     }
 
-    fun updateNetworkSettings(settings: NetworkSettings) {
-        storage.saveNetworkSettings(settings)
+    /** Returns false (and keeps the previous settings) when storage refuses the write. */
+    fun updateNetworkSettings(settings: NetworkSettings): Boolean {
+        val saved = runCatching { storage.saveNetworkSettings(settings) }
+        if (saved.isFailure) {
+            android.util.Log.w("AppViewModel", "Could not save network settings", saved.exceptionOrNull())
+            postStatus(res().getString(R.string.settings_signaling_url_save_failed))
+            return false
+        }
         _uiState.value = _uiState.value.copy(networkSettings = settings)
+        return true
     }
 
     fun selectRuleset(ruleset: Ruleset) {
@@ -3142,7 +3149,8 @@ class AppViewModel(
         synchronized(hostStateLock) {
             val built = soloModesCoordinator.buildSolitaireMatch(
                 profile = _uiState.value.profile,
-                ruleset = rulesetOverride ?: _uiState.value.activeRuleset
+                ruleset = rulesetOverride ?: _uiState.value.activeRuleset,
+                installedLexicons = _uiState.value.installedLexicons
             )
             applyBuiltSoloBundle(
                 bundle = built,

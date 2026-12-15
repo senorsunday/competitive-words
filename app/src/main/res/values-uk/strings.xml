@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Рейтинги</string>
     <string name="pgs_cloud_save_btn">Зберегти в хмару</string>
     <string name="pgs_cloud_restore_btn">Відновити з хмари</string>
-    <string name="pgs_cloud_save_ok">Копію збережено у хмарі Play Ігор.</string>
+    <string name="pgs_cloud_save_ok">Копію збережено. Play Ігри завантажать її в хмару, щойно зможуть.</string>
+    <string name="settings_signaling_url_save_failed">Не вдалося зберегти URL-адресу сервера сигналізації. Зміну не збережено.</string>
     <string name="pgs_cloud_restore_ok">Відновлено розділів із хмари: %1$d.</string>
     <string name="pgs_cloud_empty">Хмарну копію для цього облікового запису ще не знайдено.</string>
     <string name="pgs_error">Play Ігри недоступні: %1$s</string>

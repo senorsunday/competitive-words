@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">排行榜</string>
     <string name="pgs_cloud_save_btn">云端保存</string>
     <string name="pgs_cloud_restore_btn">云端恢复</string>
-    <string name="pgs_cloud_save_ok">已将备份保存到 Google Play 游戏云端。</string>
+    <string name="pgs_cloud_save_ok">已保存备份。Google Play 游戏会在可以时将其上传到云端。</string>
+    <string name="settings_signaling_url_save_failed">无法保存信令服务器网址，更改未保留。</string>
     <string name="pgs_cloud_restore_ok">已从 Play 游戏云端恢复 %1$d 项数据。</string>
     <string name="pgs_cloud_empty">此账号暂无云端备份。</string>
     <string name="pgs_error">Play 游戏不可用：%1$s</string>

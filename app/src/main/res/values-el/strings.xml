@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Κατατάξεις</string>
     <string name="pgs_cloud_save_btn">Αποθήκευση Cloud</string>
     <string name="pgs_cloud_restore_btn">Επαναφορά Cloud</string>
-    <string name="pgs_cloud_save_ok">Το αντίγραφο αποθηκεύτηκε στο Play Games Cloud.</string>
+    <string name="pgs_cloud_save_ok">Το αντίγραφο αποθηκεύτηκε. Το Play Games θα το ανεβάσει στο cloud μόλις μπορέσει.</string>
+    <string name="settings_signaling_url_save_failed">Δεν ήταν δυνατή η αποθήκευση της διεύθυνσης URL του διακομιστή σηματοδότησης. Η αλλαγή δεν διατηρήθηκε.</string>
     <string name="pgs_cloud_restore_ok">Επαναφέρθηκαν %1$d ενότητες από το Play Games Cloud.</string>
     <string name="pgs_cloud_empty">Δεν βρέθηκε ακόμη αντίγραφο cloud για αυτόν τον λογαριασμό.</string>
     <string name="pgs_error">Μη διαθέσιμο Play Games: %1$s</string>

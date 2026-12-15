@@ -457,8 +457,15 @@ object ReplayGifExporter {
             val orderedSeats = entry.playerNamesBySeat.entries
                 .sortedBy { it.key }
                 .take(4)
+            // The final frame shows settled scores (after end-of-game rack adjustments), which can
+            // change the winner relative to the running play scores.
+            val displayScores: Map<Int, Int> = if (isMatchFinalFrame && entry.finalScores.isNotEmpty()) {
+                entry.finalScores
+            } else {
+                frame.scoresBySeat
+            }
             val topFinalScore = if (isMatchFinalFrame) {
-                orderedSeats.maxOfOrNull { frame.scoresBySeat[it.key] ?: 0 } ?: 0
+                orderedSeats.maxOfOrNull { displayScores[it.key] ?: 0 } ?: 0
             } else Int.MIN_VALUE
 
             val pillBg = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -485,7 +492,7 @@ object ReplayGifExporter {
                 val pillW = (totalWidth - gap * (orderedSeats.size - 1)) / orderedSeats.size
                 orderedSeats.forEachIndexed { idx, (seat, name) ->
                     val palette = paletteForSeat(seat)
-                    val score = frame.scoresBySeat[seat] ?: 0
+                    val score = displayScores[seat] ?: 0
                     val left = 16f + idx * (pillW + gap)
                     val rect = RectF(left, 42f, left + pillW, 80f)
                     val isActor = frame.activeRecord?.seatIndex == seat
@@ -670,9 +677,10 @@ object ReplayGifExporter {
             "—"
         }
         val finalText = if (isMatchFinalFrame) {
-            val ranked = entry.playerNamesBySeat.entries.sortedByDescending { frame.scoresBySeat[it.key] ?: 0 }
-            val topScore = ranked.firstOrNull()?.let { frame.scoresBySeat[it.key] ?: 0 } ?: 0
-            val winners = ranked.filter { (frame.scoresBySeat[it.key] ?: 0) == topScore }
+            val settled = entry.finalScores.ifEmpty { frame.scoresBySeat }
+            val ranked = entry.playerNamesBySeat.entries.sortedByDescending { settled[it.key] ?: 0 }
+            val topScore = ranked.firstOrNull()?.let { settled[it.key] ?: 0 } ?: 0
+            val winners = ranked.filter { (settled[it.key] ?: 0) == topScore }
             val winnerTag = if (winners.size > 1) {
                 "TIE ($topScore)"
             } else {

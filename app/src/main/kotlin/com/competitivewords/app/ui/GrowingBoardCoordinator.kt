@@ -404,9 +404,10 @@ internal class GrowingBoardCoordinator(
             if (persistEveryTick) slotStorage.saveSession(session)
             return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
         }
-        slotStorage.deleteSlot(session.slotKey)
         val entry = buildHistoryEntryForSlot(session)
+        // Save the replay first: if that write fails, the resume slot is still there.
         val updatedHistory = storage.saveMatchHistoryEntry(entry)
+        slotStorage.deleteSlot(session.slotKey)
         val slot = session.sharedSlot()
         val finalScore = when (session.mode) {
             GrowingBoardMode.COOPERATIVE -> session.teamScore()

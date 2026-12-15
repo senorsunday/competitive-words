@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Marcadores</string>
     <string name="pgs_cloud_save_btn">Guardar en nube</string>
     <string name="pgs_cloud_restore_btn">Restaurar nube</string>
-    <string name="pgs_cloud_save_ok">Copia guardada en la nube de Play Juegos.</string>
+    <string name="pgs_cloud_save_ok">Copia guardada. Play Juegos la subirá a la nube cuando pueda.</string>
+    <string name="settings_signaling_url_save_failed">No se pudo guardar la URL del servidor de señalización. El cambio no se conservó.</string>
     <string name="pgs_cloud_restore_ok">Se restauraron %1$d secciones desde Play Juegos.</string>
     <string name="pgs_cloud_empty">Aún no hay copia en la nube para esta cuenta.</string>
     <string name="pgs_error">Play Juegos no disponible: %1$s</string>

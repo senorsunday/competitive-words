@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Classements</string>
     <string name="pgs_cloud_save_btn">Sauvegarde cloud</string>
     <string name="pgs_cloud_restore_btn">Restaurer cloud</string>
-    <string name="pgs_cloud_save_ok">Sauvegarde enregistrée sur Play Jeux Cloud.</string>
+    <string name="pgs_cloud_save_ok">Sauvegarde enregistrée. Play Jeux l\'enverra dans le cloud dès que possible.</string>
+    <string name="settings_signaling_url_save_failed">Impossible d\'enregistrer l\'URL du serveur de signalisation. La modification n\'a pas été conservée.</string>
     <string name="pgs_cloud_restore_ok">%1$d sections restaurées depuis Play Jeux Cloud.</string>
     <string name="pgs_cloud_empty">Aucune sauvegarde cloud trouvée pour ce compte.</string>
     <string name="pgs_error">Play Jeux indisponible : %1$s</string>

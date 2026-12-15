@@ -695,7 +695,8 @@
     <string name="pgs_leaderboards_btn">Placares</string>
     <string name="pgs_cloud_save_btn">Salvar nuvem</string>
     <string name="pgs_cloud_restore_btn">Restaurar nuvem</string>
-    <string name="pgs_cloud_save_ok">Backup salvo na nuvem do Play Games.</string>
+    <string name="pgs_cloud_save_ok">Backup salvo. O Play Games vai enviá-lo para a nuvem assim que possível.</string>
+    <string name="settings_signaling_url_save_failed">Não foi possível salvar o URL do servidor de sinalização. A alteração não foi mantida.</string>
     <string name="pgs_cloud_restore_ok">%1$d seções restauradas da nuvem do Play Games.</string>
     <string name="pgs_cloud_empty">Nenhum backup na nuvem encontrado para esta conta.</string>
     <string name="pgs_error">Play Games indisponível: %1$s</string>
