@@ -170,17 +170,16 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-            export KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
-            export STORE_PASSWORD="$RELEASE_STORE_PASSWORD"
-            export KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
-          else
-            keytool -genkeypair -v -keystore "$RUNNER_TEMP/ci-upload.jks" -storepass ci-temp-pass -alias upload -keypass ci-temp-pass -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CI Build,O=CompetitiveWords,C=US"
-            export KEYSTORE_PATH="$RUNNER_TEMP/ci-upload.jks"
-            export STORE_PASSWORD="ci-temp-pass"
-            export KEY_PASSWORD="ci-temp-pass"
+          # Tagged releases must be signed with the registered upload key; a throwaway key would produce
+          # an AAB that Play rejects.
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are missing; refusing to sign a tagged release with a temporary key."
+            exit 1
           fi
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
+          export STORE_PASSWORD="$RELEASE_STORE_PASSWORD"
+          export KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
           ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload Debug APK

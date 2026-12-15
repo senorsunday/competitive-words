@@ -247,7 +247,14 @@ object UhfAcousticModem {
     fun demodulateBuffer(samples: ShortArray, band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC): List<DecodedFrame> {
         val demod = StreamDemodulator(band)
         val frames = mutableListOf<DecodedFrame>()
-        demod.feed(samples, onFrame = { frames.add(it) })
+        // Feed bounded slices so a long recording is never trimmed before sync detection.
+        val slice = band.symbolSamples * 64
+        var offset = 0
+        while (offset < samples.size) {
+            val end = minOf(samples.size, offset + slice)
+            demod.feed(samples.copyOfRange(offset, end), onFrame = { frames.add(it) })
+            offset = end
+        }
         // Flush tail with silence guard so the final frame can finish cleanly
         demod.feed(ShortArray(band.symbolSamples * 2), onFrame = { frames.add(it) })
         return frames

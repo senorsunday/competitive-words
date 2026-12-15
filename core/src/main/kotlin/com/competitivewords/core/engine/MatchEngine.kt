@@ -921,12 +921,14 @@ object MatchEngine {
         } else {
             state.activeSeatIndex
         }
-        return state.copy(
+        val next = state.copy(
             resignedSeats = newResigned,
             activeSeatIndex = nextSeat,
             turnHistory = state.turnHistory + record,
             turnNumber = state.turnNumber + 1
         )
+        // The next player gets a fresh per-turn clock; an off-turn resignation leaves the active clock alone.
+        return if (nextSeat != state.activeSeatIndex) resetPerTurnClockIfNeeded(next) else next
     }
 
     /**

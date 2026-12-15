@@ -66,6 +66,14 @@ def detect_lang_code(filename: str) -> str:
     return stem.split("-")[0].split(".")[0]
 
 
+MAX_WORD_LENGTH = 64
+
+
+def utf16_len(text: str) -> int:
+    """Length in UTF-16 code units, matching Kotlin's String.length."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def build_packs(source_dir: Path, out_dir: Path, base_url: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     packs = []
@@ -89,8 +97,13 @@ def build_packs(source_dir: Path, out_dir: Path, base_url: str) -> None:
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
-            token = normalize_word(line.split()[0], strip_accents, preserved)
-            if len(token) >= 2 and token.isalpha():
+            raw_word = line.split()[0]
+            # Mirror the app's limits (LexiconEngine.MAX_WORD_LENGTH, measured in UTF-16 code units) so the
+            # app's checksum of the parsed pack matches the manifest.
+            if utf16_len(raw_word) > MAX_WORD_LENGTH * 2:
+                continue
+            token = normalize_word(raw_word, strip_accents, preserved)
+            if 2 <= utf16_len(token) <= MAX_WORD_LENGTH and token.isalpha():
                 words.add(token)
 
         sorted_words = sorted(words)

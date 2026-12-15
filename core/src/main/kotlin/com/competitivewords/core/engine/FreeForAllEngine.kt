@@ -938,7 +938,7 @@ object FreeForAllEngine {
         val newRack = remainingRack + drawn
 
         var updatedBoard = boardAfterSteals.copy(placedTiles = updatedTiles.toMap())
-        val updatedRacks = session.racks + (seatIndex to newRack)
+        var updatedRacks = session.racks + (seatIndex to newRack)
         val newScore = (session.scores[seatIndex] ?: 0) + preview.totalScore
         val updatedScores = session.scores + (seatIndex to newScore)
         val actorSeat = session.seats.firstOrNull { it.seatIndex == seatIndex }
@@ -1050,6 +1050,12 @@ object FreeForAllEngine {
             }
         }
 
+        // A milestone refill can add tiles after the rack was topped up from an empty bag: draw them now.
+        val shortfall = session.ruleset.rackSize - newRack.size
+        if (shortfall > 0 && bagMutable.isNotEmpty()) {
+            updatedRacks = updatedRacks + (seatIndex to newRack + drawFromBag(bagMutable, shortfall))
+        }
+
         val nextVersion = session.boardVersion + 1
         var nextSession = session.copy(
             ruleset = session.ruleset.copy(boardWidth = updatedBoard.width, boardHeight = updatedBoard.height),
@@ -1067,7 +1073,7 @@ object FreeForAllEngine {
         )
 
         // Check if the player emptied their rack with an empty bag -> instant out-of-tiles finish!
-        if (newRack.isEmpty() && bagMutable.isEmpty()) {
+        if (updatedRacks[seatIndex].isNullOrEmpty() && bagMutable.isEmpty()) {
             nextSession = finalizeSession(nextSession, "$actorName went out!", wentOutSeatIndex = seatIndex)
             return TickResult(
                 session = nextSession,

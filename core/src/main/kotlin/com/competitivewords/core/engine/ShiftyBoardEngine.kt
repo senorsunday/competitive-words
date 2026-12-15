@@ -244,6 +244,18 @@ object ShiftyBoardEngine {
      * Lists all valid concentric square rings centered on the board's center (from smallest
      * symmetric size—`2×2` on even dimensions, `3×3` on odd dimensions—up to `min(W, H)`).
      */
+    /** First valid ring (smallest size, top-left first) anywhere on [board], or null if none exists. */
+    private fun anyValidRing(board: Board, maxSize: Int): Triple<Int, Int, Int>? {
+        for (size in 2..maxSize) {
+            for (minY in 0..(board.height - size)) {
+                for (minX in 0..(board.width - size)) {
+                    if (isRingValid(board, minX, minY, size)) return Triple(minX, minY, size)
+                }
+            }
+        }
+        return null
+    }
+
     fun centerRingSpecs(board: Board): List<Triple<Int, Int, Int>> {
         val maxSize = minOf(board.width, board.height)
         if (maxSize < 2) return emptyList()
@@ -379,8 +391,8 @@ object ShiftyBoardEngine {
             }
         }
         if (bySize.isEmpty()) {
-            // Fallback to any valid ring on board
-            val centerFallback = centerRingSpecs(board).firstOrNull() ?: return null
+            // Fallback: a centred ring, else any valid ring anywhere on the board
+            val centerFallback = centerRingSpecs(board).firstOrNull() ?: anyValidRing(board, maxSize) ?: return null
             return ScheduledBoardShift(
                 axis = Axis.HORIZONTAL,
                 index = centerFallback.second,

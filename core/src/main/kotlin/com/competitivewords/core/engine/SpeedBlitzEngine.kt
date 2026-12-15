@@ -158,7 +158,8 @@ object SpeedBlitzEngine {
         }
 
         val rawNextState = MatchEngine.applyPlayWords(
-            state = session.matchState,
+            // The queue may have just been refilled, so the base engine must see its current size.
+            state = session.matchState.copy(remainingBagCount = queue.size),
             seatIndex = 0,
             action = action,
             lexicon = lexicon,

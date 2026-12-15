@@ -5,6 +5,8 @@ on:
     branches: ["main"]
     paths:
       - "docs/**"
+      - "app/src/main/assets/lexicons/**"
+      - "scripts/build-lexicon-packs.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -33,10 +35,24 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload docs/ artifact
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The app fetches /competitive-words/lexicons/manifest.json and its packs from this site.
+      - name: Stage docs and build the lexicon catalog
+        run: |
+          mkdir -p _site
+          cp -R docs/. _site/
+          python3 scripts/build-lexicon-packs.py app/src/main/assets/lexicons _site/lexicons \
+            "https://senorsunday.github.io/competitive-words/lexicons"
+          test -f _site/lexicons/manifest.json
+
+      - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment
