@@ -205,7 +205,13 @@ object AiPlayerEngine {
 
         val startNs = System.nanoTime()
         val deadlineNs = startNs + budgetMs * 1_000_000L
-        val searchShare = if (profile.lookaheadMoves > 0 || profile.endgameSkill >= 3) 0.55 else 0.85
+        val searchShare = when (coachMode) {
+            RackLeaveEvaluator.CoachMode.MAX_POINTS,
+            RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
+            RackLeaveEvaluator.CoachMode.BINGO_HUNTER -> 1.0
+            RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL -> 0.70
+            null -> if (profile.lookaheadMoves > 0 || profile.endgameSkill >= 3) 0.55 else 0.85
+        }
         val searchDeadlineNs = startNs + (budgetMs * searchShare * 1_000_000L).toLong()
 
         val englishValues = publicState.ruleset.languageCodes == listOf("en") &&
@@ -387,7 +393,11 @@ object AiPlayerEngine {
 
         if (coachMode == RackLeaveEvaluator.CoachMode.MAX_POINTS) {
             val bestRaw = candidates.maxWith(
-                compareBy<ScoredCandidate> { it.rawScore + it.modeBonusValue }.thenBy { it.leaveValue }
+                compareBy<ScoredCandidate> { it.rawScore + it.modeBonusValue }
+                    .thenBy { it.leaveValue }
+                    .thenBy { it.words.firstOrNull().orEmpty() }
+                    .thenBy { it.action.placements.firstOrNull()?.coord?.y ?: 0 }
+                    .thenBy { it.action.placements.firstOrNull()?.coord?.x ?: 0 }
             )
             return AiDecision(
                 bestRaw.action,
@@ -399,7 +409,11 @@ object AiPlayerEngine {
         }
         if (coachMode == RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE) {
             val bestStrategic = candidates.maxWith(
-                compareBy<ScoredCandidate> { it.equity }.thenBy { it.rawScore }
+                compareBy<ScoredCandidate> { it.equity }
+                    .thenBy { it.rawScore }
+                    .thenBy { it.words.firstOrNull().orEmpty() }
+                    .thenBy { it.action.placements.firstOrNull()?.coord?.y ?: 0 }
+                    .thenBy { it.action.placements.firstOrNull()?.coord?.x ?: 0 }
             )
             return AiDecision(
                 bestStrategic.action,

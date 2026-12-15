@@ -1,6 +1,7 @@
 package com.competitivewords.core.engine
 
 import com.competitivewords.core.ai.AiPlayerEngine
+import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
@@ -176,8 +177,9 @@ object DailyPuzzleEngine {
                 lexicon = lexicon,
                 tier = 8,
                 activeSymbols = activeSymbols,
-                budgetMs = 150L,
-                rng = Random(seed + step * 97L)
+                budgetMs = 2_000L,
+                rng = Random(seed + step * 97L),
+                coachMode = RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE
             )
             val play = decision.action as? TurnAction.PlayWords
             if (play != null) {
@@ -226,8 +228,9 @@ object DailyPuzzleEngine {
                 lexicon = lexicon,
                 tier = 12,
                 activeSymbols = activeSymbols,
-                budgetMs = 420L,
-                rng = Random(seed + 1000L + attempt * 31L)
+                budgetMs = 2_500L,
+                rng = Random(seed + 1000L + attempt * 31L),
+                coachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
             )
             val chosen = decision.chosen
             if (chosen != null && (bestCandidate == null || chosen.rawScore > bestCandidate.rawScore)) {
