@@ -402,7 +402,7 @@ object ReplayCodec {
                     val sub = reader.readSubMessage()
                     var axis = Axis.HORIZONTAL
                     var index = 0
-                    var dir = ShiftDirection.RIGHT
+                    var dir = ShiftDirection.LEFT
                     var afterTurn = 0
                     var kind = ShiftKind.LINE
                     var ringMinX = 0
@@ -415,7 +415,7 @@ object ReplayCodec {
                         when (sub.fieldNumber(st)) {
                             1 -> axis = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
                             2 -> index = sub.readUInt32()
-                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.LEFT }
                             4 -> afterTurn = sub.readUInt32()
                             5 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
                             6 -> ringMinX = sub.readUInt32()

@@ -272,7 +272,8 @@ object DuplicateMatchEngine {
             )
         )
         val aiAction = aiDecision.action
-        val aiValid = (aiAction as? TurnAction.PlayWords)?.let { play ->
+        val aiPlay = aiAction as? TurnAction.PlayWords
+        val aiValid = aiPlay?.let { play ->
             MatchEngine.previewPlay(syntheticAi, 1, play, lexicon) as? MatchEngine.MovePreviewResult.Valid
         }
         val aiScore = aiValid?.totalScore ?: 0
@@ -293,7 +294,7 @@ object DuplicateMatchEngine {
 
         val chosenPlay: TurnAction.PlayWords? = when {
             useHumanOnMaster && humanAction is TurnAction.PlayWords -> humanAction
-            !useHumanOnMaster && aiValid != null -> aiAction
+            !useHumanOnMaster && aiValid != null -> aiPlay
             else -> null
         }
         val chosenValid: MatchEngine.MovePreviewResult.Valid? = when {

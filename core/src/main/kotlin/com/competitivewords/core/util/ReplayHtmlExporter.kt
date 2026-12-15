@@ -326,7 +326,7 @@ render();
             replay.playTurnRecords.any { (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true }
         sb.append("\"frames\":[")
         sb.append(
-            frames.joinToString(",") { frame ->
+            frames.withIndex().joinToString(",") { (frameIndex, frame) ->
                 val rec = frame.activeRecord
                 val caption = if (rec == null) {
                     "Start of game (${replay.boardWidth}×${replay.boardHeight})"
@@ -342,7 +342,9 @@ render();
                         is TurnAction.Resign -> "#${rec.turnNumber} $actor resigned"
                     }
                 }
-                val scoresJson = frame.scoresBySeat.entries.joinToString(",") { (k, v) -> "\"$k\":$v" }
+                val isFinalFrame = frameIndex == frames.lastIndex && frames.size > 1
+                val frameScores = if (isFinalFrame && replay.finalScores.isNotEmpty()) replay.finalScores else frame.scoresBySeat
+                val scoresJson = frameScores.entries.joinToString(",") { (k, v) -> "\"$k\":$v" }
                 val hi = frame.highlightedTurnNumber ?: -1
                 val delta = rec?.scoreDelta ?: 0
                 val frameTilesField = if (includePerFrameTiles) {
@@ -375,24 +377,5 @@ render();
         }
     }
 
-    /** Escapes JSON strings and breaks `</script>` sequences so embedded script data is always XSS-safe. */
-    private fun jsonString(s: String): String = buildString(s.length + 2) {
-        append('"')
-        for (ch in s) {
-            when (ch) {
-                '\\' -> append("\\\\")
-                '"' -> append("\\\"")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                '<' -> append("\\u003C")
-                '>' -> append("\\u003E")
-                '&' -> append("\\u0026")
-                '\u2028' -> append("\\u2028")
-                '\u2029' -> append("\\u2029")
-                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
-            }
-        }
-        append('"')
-    }
+    private fun jsonString(s: String): String = ScriptSafeJson.quote(s)
 }

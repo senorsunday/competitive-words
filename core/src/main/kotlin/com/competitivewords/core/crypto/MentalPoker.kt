@@ -42,7 +42,7 @@ object MentalPokerGroup {
     fun mapTileIdToGroupElement(matchId: String, tileId: Int): BigInteger {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("CW-TILE-v1:$matchId:$tileId".toByteArray(Charsets.UTF_8))
-        val h = BigInteger(1, digest).mod(P.subtract(BigInteger.TWO)).add(BigInteger.TWO)
+        val h = BigInteger(1, digest).mod(P.subtract(BigInteger.valueOf(2L))).add(BigInteger.valueOf(2L))
         // Squaring projects uniformly into the prime-order subgroup QR_p (order Q)
         return h.multiply(h).mod(P)
     }
@@ -50,14 +50,14 @@ object MentalPokerGroup {
     fun randomExponent(rng: SecureRandom = SecureRandom()): BigInteger {
         while (true) {
             val candidate = BigInteger(256, rng)
-            if (candidate >= BigInteger.TWO && candidate < Q) {
+            if (candidate >= BigInteger.valueOf(2L) && candidate < Q) {
                 return candidate
             }
         }
     }
 
     fun requireValidGroupElement(element: BigInteger) {
-        require(element >= BigInteger.TWO && element < P.subtract(BigInteger.ONE)) {
+        require(element >= BigInteger.valueOf(2L) && element < P.subtract(BigInteger.ONE)) {
             "Mental Poker group element out of range"
         }
         require(element.modPow(Q, P) == BigInteger.ONE) {

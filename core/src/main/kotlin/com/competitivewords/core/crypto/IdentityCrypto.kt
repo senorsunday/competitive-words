@@ -110,8 +110,8 @@ object Ed25519 {
     private fun pointAdd(p1: Point, p2: Point): Point {
         val a = p1.y.subtract(p1.x).multiply(p2.y.subtract(p2.x)).mod(P)
         val b = p1.y.add(p1.x).multiply(p2.y.add(p2.x)).mod(P)
-        val c = BigInteger.TWO.multiply(p1.t).multiply(p2.t).multiply(D).mod(P)
-        val d = BigInteger.TWO.multiply(p1.z).multiply(p2.z).mod(P)
+        val c = BigInteger.valueOf(2L).multiply(p1.t).multiply(p2.t).multiply(D).mod(P)
+        val d = BigInteger.valueOf(2L).multiply(p1.z).multiply(p2.z).mod(P)
         val e = b.subtract(a).mod(P)
         val f = d.subtract(c).mod(P)
         val g = d.add(c).mod(P)

@@ -344,9 +344,5 @@ render();
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
-    private fun jsonEscape(s: String): String = s
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
-        .replace("\r", "")
+    private fun jsonEscape(s: String): String = ScriptSafeJson.escape(s)
 }
