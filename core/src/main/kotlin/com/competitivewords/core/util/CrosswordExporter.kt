@@ -349,19 +349,27 @@ object CrosswordExporter {
     ): String = buildString {
         appendLine("${puzzle.title} — Crossword (${puzzle.width}×${puzzle.height})")
         appendLine()
+        // Fixed-width cells: blank cells show their clue number so each clue maps to its run, and the
+        // answer key shows whole tile symbols (e.g. "CH") rather than only their first letter.
+        val cellWidth = maxOf(
+            1,
+            puzzle.cellNumbers.values.maxOfOrNull { it.toString().length } ?: 1,
+            if (includeAnswerKey) puzzle.cellLetters.values.maxOfOrNull { it.length } ?: 1 else 1
+        )
         for (y in 0 until puzzle.height) {
             val rowText = (0 until puzzle.width).joinToString(" ") { x ->
                 val c = Coord(x, y)
                 val letter = puzzle.cellLetters[c]
-                if (letter == null) {
+                val cell = if (letter == null) {
                     "■"
                 } else if (includeAnswerKey) {
-                    letter.take(1)
+                    letter
                 } else {
-                    "_"
+                    puzzle.cellNumbers[c]?.toString() ?: "_"
                 }
+                cell.padEnd(cellWidth)
             }
-            appendLine(rowText)
+            appendLine(rowText.trimEnd())
         }
         if (puzzle.acrossEntries.isNotEmpty()) {
             appendLine()
@@ -506,10 +514,12 @@ for(let y=0;y<H;y++){
     if(!info){const b=document.createElement('div');b.className='blk';gridEl.appendChild(b);continue;}
     const d=document.createElement('div');d.className='cell';
     if(info.n>0){const s=document.createElement('span');s.className='num';s.textContent=info.n;d.appendChild(s);}
-    const inp=document.createElement('input');inp.className='inp';inp.maxLength=1;inp.autocomplete='off';
+    // Multi-letter tiles (e.g. Spanish CH) take their full symbol; single letters advance after one key.
+    const need=[...info.a].length;
+    const inp=document.createElement('input');inp.className='inp';inp.maxLength=Math.max(1,need);inp.autocomplete='off';
     inp.addEventListener('focus',()=>{if(selCoord===k)return;selCoord=k;updateHighlight();});
     inp.addEventListener('click',()=>{if(selCoord===k){dir=dir==='A'?'D':'A';}else{selCoord=k;}updateHighlight();});
-    inp.addEventListener('input',()=>{checked=false;inp.value=inp.value.toUpperCase().slice(-1);if(inp.value)step(1);updateHighlight();});
+    inp.addEventListener('input',()=>{checked=false;const v=[...inp.value.toUpperCase()];inp.value=v.slice(-Math.max(1,need)).join('');if(v.length>=need)step(1);updateHighlight();});
     inp.addEventListener('keydown',ev=>{
       if(ev.key==='Backspace'&&!inp.value){ev.preventDefault();step(-1);}
       else if(ev.key==='ArrowRight'){ev.preventDefault();dir='A';moveDelta(1,0);}
@@ -562,7 +572,15 @@ function updateHighlight(){
 }
 document.getElementById('btnHint').onclick=()=>{if(!selCoord)return;const info=cellMap.get(selCoord);if(info){inputs.get(selCoord).value=info.a;checked=false;updateHighlight();}};
 document.getElementById('btnCheck').onclick=()=>{checked=true;updateHighlight();};
-document.getElementById('btnAns').onclick=()=>{showAns=!showAns;checked=false;document.getElementById('btnAns').textContent=showAns?'Hide Answers':'Show Answers';if(!showAns){for(const inp of inputs.values())inp.value='';}updateHighlight();};
+// Save the solver's own entries while the key is shown and put them back when it's hidden.
+let savedEntries=null;
+document.getElementById('btnAns').onclick=()=>{
+  if(!showAns){savedEntries=new Map();for(const [k,inp] of inputs)savedEntries.set(k,inp.value);}
+  showAns=!showAns;checked=false;
+  document.getElementById('btnAns').textContent=showAns?'Hide Answers':'Show Answers';
+  if(!showAns){for(const [k,inp] of inputs)inp.value=savedEntries?(savedEntries.get(k)||''):'';savedEntries=null;}
+  updateHighlight();
+};
 document.getElementById('btnPrint').onclick=()=>window.print();
 </script>
 </body>
