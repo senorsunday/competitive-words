@@ -225,11 +225,45 @@ internal fun MatchRackAndActionsPanel(
         }
     }
     var showPlayConfirmDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(showPlayConfirmDialog) {
-        onPlayConfirmVisibleChanged(showPlayConfirmDialog)
+    var showSwapConfirmDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(showPlayConfirmDialog, showSwapConfirmDialog) {
+        onPlayConfirmVisibleChanged(showPlayConfirmDialog || showSwapConfirmDialog)
     }
     DisposableEffect(Unit) {
         onDispose { onPlayConfirmVisibleChanged(false) }
+    }
+
+    if (showSwapConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showSwapConfirmDialog = false },
+            modifier = Modifier.testTag("match_confirm_swap_dialog"),
+            title = { Text(tr(R.string.a11y_confirm_swap_title), fontWeight = FontWeight.Bold) },
+            text = { Text(tr(R.string.a11y_confirm_swap_body, selectedSwapIds.size)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSwapConfirmDialog = false
+                        onHapticConfirm()
+                        viewModel.swapAllOrSelectedTiles(selectedSwapIds.toList())
+                        onSetSwapMode(false)
+                        onSetSelectedSwapIds(emptySet())
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("match_confirm_swap_ok")
+                ) {
+                    Text(tr(R.string.match_btn_swap_count, selectedSwapIds.size))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSwapConfirmDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     if (match.status == MatchStatus.FINISHED) {
@@ -673,9 +707,13 @@ internal fun MatchRackAndActionsPanel(
                         ) { Text(tr(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         Button(
                             onClick = {
-                                viewModel.swapAllOrSelectedTiles(selectedSwapIds.toList())
-                                onSetSwapMode(false)
-                                onSetSelectedSwapIds(emptySet())
+                                if (accessibility.confirmPassAndSwap || accessibility.confirmBeforePlay) {
+                                    showSwapConfirmDialog = true
+                                } else {
+                                    viewModel.swapAllOrSelectedTiles(selectedSwapIds.toList())
+                                    onSetSwapMode(false)
+                                    onSetSelectedSwapIds(emptySet())
+                                }
                             },
                             enabled = selectedSwapIds.isNotEmpty(),
                             modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp)

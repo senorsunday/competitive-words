@@ -1,8 +1,12 @@
 package com.competitivewords.app.ui
 
+import android.content.res.Resources
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -11,9 +15,15 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -25,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.core.model.*
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class VisualCueKind {
@@ -146,6 +157,209 @@ fun describeBoardSummary(match: MatchState, seatIndex: Int): String {
         else -> ""
     }
     return "Turn ${match.turnNumber}. ${turnSeat.displayName} to play. Scores: $scores. $tileCount tiles on board, $bagCount in bag.$lastSummary"
+}
+
+/**
+ * Resolves the preferred [Locale] for Android TextToSpeech based on the user's selected app language.
+ */
+fun ttsLocaleForAppLanguage(appLanguageCode: String, fallback: Locale = Locale.getDefault()): Locale {
+    val code = appLanguageCode.trim().lowercase(Locale.ROOT)
+    if (code.isEmpty()) return fallback
+    return when (code) {
+        "zh" -> Locale.SIMPLIFIED_CHINESE
+        "yue" -> Locale.forLanguageTag("yue-HK")
+        else -> Locale.forLanguageTag(code)
+    }
+}
+
+/**
+ * Applies the preferred language locale to [TextToSpeech], falling back gracefully if the voice pack
+ * is unavailable on the device.
+ */
+fun applyTtsLocale(tts: TextToSpeech?, appLanguageCode: String, fallback: Locale = Locale.getDefault()) {
+    val engine = tts ?: return
+    val target = ttsLocaleForAppLanguage(appLanguageCode, fallback)
+    val res = engine.setLanguage(target)
+    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+        if (appLanguageCode.equals("yue", ignoreCase = true)) {
+            val hk = engine.setLanguage(Locale.TRADITIONAL_CHINESE)
+            if (hk != TextToSpeech.LANG_MISSING_DATA && hk != TextToSpeech.LANG_NOT_SUPPORTED) return
+        }
+        engine.setLanguage(fallback)
+    }
+}
+
+/**
+ * Reusable locale-aware TextToSpeech speaker hook shared across all game modes.
+ */
+@Composable
+internal fun rememberLocalizedTtsSpeaker(
+    enabled: Boolean,
+    speechRate: Float,
+    appLanguageCode: String
+): (String) -> Unit {
+    val context = LocalContext.current
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+
+    DisposableEffect(context, enabled, appLanguageCode) {
+        if (!enabled) {
+            ttsEngine?.stop()
+            ttsEngine?.shutdown()
+            ttsEngine = null
+            ttsReady = false
+            onDispose { }
+        } else {
+            var localTts: TextToSpeech? = null
+            localTts = TextToSpeech(context.applicationContext) { status ->
+                val ok = status == TextToSpeech.SUCCESS
+                if (ok) {
+                    applyTtsLocale(localTts, appLanguageCode)
+                }
+                ttsReady = ok
+            }
+            ttsEngine = localTts
+            onDispose {
+                localTts.stop()
+                localTts.shutdown()
+                ttsEngine = null
+                ttsReady = false
+            }
+        }
+    }
+
+    return remember(ttsEngine, ttsReady, speechRate) {
+        { text: String ->
+            if (ttsReady && text.isNotBlank()) {
+                ttsEngine?.setSpeechRate(speechRate.coerceIn(0.5f, 1.75f))
+                ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cw_a11y_${System.nanoTime()}")
+            }
+        }
+    }
+}
+
+/**
+ * Localized bonus square description for TalkBack and TextToSpeech across all 14 app languages.
+ */
+fun describeBonusType(res: Resources, bonus: BonusSquareType, mystery: Boolean = false): String {
+    if (mystery && bonus != BonusSquareType.NONE && bonus != BonusSquareType.BLOCKED) {
+        return res.getString(R.string.a11y_tts_bonus_mystery)
+    }
+    return when (bonus) {
+        BonusSquareType.TRIPLE_WORD -> res.getString(R.string.a11y_tts_bonus_tw)
+        BonusSquareType.DOUBLE_WORD -> res.getString(R.string.a11y_tts_bonus_dw)
+        BonusSquareType.QUADRUPLE_LETTER -> res.getString(R.string.a11y_tts_bonus_ql)
+        BonusSquareType.TRIPLE_LETTER -> res.getString(R.string.a11y_tts_bonus_tl)
+        BonusSquareType.DOUBLE_LETTER -> res.getString(R.string.a11y_tts_bonus_dl)
+        BonusSquareType.BLOCKED -> res.getString(R.string.a11y_tts_blocked_square)
+        BonusSquareType.NONE -> ""
+    }
+}
+
+/**
+ * Localized board square description for TalkBack and TextToSpeech across all 14 app languages.
+ */
+fun describeBoardSquare(
+    res: Resources,
+    board: Board,
+    draftMap: Map<Coord, DraftPlacement>,
+    coord: Coord,
+    isLastMove: Boolean = false,
+    mysteryBonusSquares: Boolean = false
+): String {
+    val label = squareCoordinateLabel(coord)
+    val bonus = board.bonusAt(coord)
+    val parts = mutableListOf(label)
+
+    if (bonus == BonusSquareType.BLOCKED) {
+        parts += res.getString(R.string.a11y_tts_blocked_square)
+        return parts.joinToString(", ")
+    }
+
+    val draft = draftMap[coord]
+    val placed = board.tileAt(coord)
+
+    when {
+        draft != null -> {
+            val letter = (draft.assignedBlankSymbol ?: draft.tile.symbol).ifBlank { res.getString(R.string.a11y_tts_blank) }
+            parts += if (draft.tile.isBlank) {
+                res.getString(R.string.a11y_tts_draft_blank_tile, letter, draft.tile.points)
+            } else {
+                res.getString(R.string.a11y_tts_draft_tile, letter, draft.tile.points)
+            }
+        }
+        placed != null -> {
+            val letter = placed.tile.effectiveSymbol.ifBlank { res.getString(R.string.a11y_tts_blank) }
+            parts += if (placed.tile.isBlank) {
+                res.getString(R.string.a11y_tts_placed_blank_tile, letter, placed.tile.points)
+            } else {
+                res.getString(R.string.a11y_tts_placed_tile, letter, placed.tile.points)
+            }
+            if (isLastMove) {
+                parts += res.getString(R.string.a11y_tts_last_play_tag)
+            }
+        }
+        else -> {
+            val bonusDesc = describeBonusType(res, bonus, mystery = mysteryBonusSquares)
+            if (bonusDesc.isNotEmpty()) parts += bonusDesc
+            if (board.isEmpty() && board.startZone.contains(coord)) {
+                parts += res.getString(R.string.a11y_tts_start_square)
+            }
+            parts += res.getString(R.string.a11y_tts_empty_square)
+        }
+    }
+
+    return parts.joinToString(", ")
+}
+
+/**
+ * Localized spoken rack summary across all 14 app languages.
+ */
+fun describeRack(res: Resources, rack: List<Tile>): String {
+    if (rack.isEmpty()) return res.getString(R.string.a11y_tts_rack_empty)
+    val items = rack.joinToString(", ") { tile ->
+        if (tile.isBlank) {
+            res.getString(R.string.a11y_tts_rack_blank_item)
+        } else {
+            res.getString(R.string.a11y_tts_rack_tile_item, tile.symbol, tile.points)
+        }
+    }
+    return res.getString(R.string.a11y_tts_rack_summary, rack.size, items)
+}
+
+/**
+ * Localized spoken board & match summary across all 14 app languages.
+ */
+fun describeBoardSummary(res: Resources, match: MatchState, seatIndex: Int): String {
+    val turnSeat = match.activePlayerSeat
+    val youLabel = res.getString(R.string.a11y_tts_you_label)
+    val scores = match.seats.joinToString(", ") { s ->
+        val label = if (s.seatIndex == seatIndex) youLabel else s.displayName
+        "$label ${match.scores[s.seatIndex] ?: 0}"
+    }
+    val tileCount = match.board.placedTiles.size
+    val bagCount = match.remainingBagCount
+    val base = res.getString(
+        R.string.a11y_tts_board_summary,
+        match.turnNumber,
+        turnSeat.displayName,
+        scores,
+        tileCount,
+        bagCount
+    )
+    val lastTurn = match.turnHistory.lastOrNull()
+    val lastSummary = when (val act = lastTurn?.action) {
+        is TurnAction.PlayWords -> {
+            val actor = match.seats.firstOrNull { it.seatIndex == lastTurn.seatIndex }?.displayName ?: youLabel
+            val words = lastTurn.formedWords.joinToString(" + ") { it.displayLabel() }.ifBlank { "?" }
+            val coord = act.placements.firstOrNull()?.coord?.let { squareCoordinateLabel(it) }.orEmpty()
+            " " + res.getString(R.string.a11y_tts_last_play_words, actor, words, coord, lastTurn.scoreDelta)
+        }
+        is TurnAction.Pass -> " " + res.getString(R.string.a11y_tts_last_play_pass)
+        is TurnAction.TileSwap -> " " + res.getString(R.string.a11y_tts_last_play_swap, act.tileIds.size)
+        else -> ""
+    }
+    return base + lastSummary
 }
 
 /**
@@ -500,3 +714,81 @@ internal fun AccessibleBoardNavigatorPanel(
         }
     }
 }
+
+/**
+ * Accessible Keyboard & Switch Access Shortcuts Guide dialog reachable from Match and Settings.
+ */
+@Composable
+internal fun KeyboardShortcutsDialog(onDismiss: () -> Unit) {
+    val shortcuts = listOf(
+        tr(R.string.a11y_shortcut_arrows_key) to tr(R.string.a11y_shortcut_arrows_desc),
+        tr(R.string.a11y_shortcut_type_key) to tr(R.string.a11y_shortcut_type_desc),
+        tr(R.string.a11y_shortcut_space_key) to tr(R.string.a11y_shortcut_space_desc),
+        tr(R.string.a11y_shortcut_enter_key) to tr(R.string.a11y_shortcut_enter_desc),
+        tr(R.string.a11y_shortcut_backspace_key) to tr(R.string.a11y_shortcut_backspace_desc),
+        tr(R.string.a11y_shortcut_esc_key) to tr(R.string.a11y_shortcut_esc_desc),
+        tr(R.string.a11y_shortcut_anchor_key) to tr(R.string.a11y_shortcut_anchor_desc),
+        tr(R.string.a11y_shortcut_last_play_key) to tr(R.string.a11y_shortcut_last_play_desc),
+        tr(R.string.a11y_shortcut_read_rack_key) to tr(R.string.a11y_shortcut_read_rack_desc),
+        tr(R.string.a11y_shortcut_read_board_key) to tr(R.string.a11y_shortcut_read_board_desc)
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("keyboard_shortcuts_dialog"),
+        title = {
+            Text(
+                tr(R.string.a11y_shortcuts_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    tr(R.string.a11y_shortcuts_dialog_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                shortcuts.forEach { (keyCombo, desc) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                keyCombo,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            desc,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("keyboard_shortcuts_close_btn")
+            ) {
+                Text(tr(R.string.action_close))
+            }
+        }
+    )
+}
+

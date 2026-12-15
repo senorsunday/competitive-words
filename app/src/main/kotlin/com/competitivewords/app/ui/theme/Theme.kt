@@ -59,6 +59,14 @@ enum class ColorVisionPalette {
     MONOCHROME
 }
 
+enum class AccessibilityPreset {
+    LOW_VISION,
+    SCREEN_READER,
+    MOTOR_ONE_HANDED,
+    DEAF_HOH,
+    FOCUS_CALM
+}
+
 data class AccessibilitySettings(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
@@ -92,6 +100,10 @@ data class AccessibilitySettings(
     val visualAudioCues: Boolean = false,
     val soloTimerMultiplier: Float = 1.0f, // 1.0f (Standard), 1.5f (Relaxed), 2.0f (Extended), 0f (Untimed)
     val respectSystemAccessibility: Boolean = true,
+    val simplifiedTileFaces: Boolean = false,
+    val autoZoomToCursor: Boolean = false,
+    val thickBoardGridlines: Boolean = false,
+    val confirmPassAndSwap: Boolean = false,
     val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
@@ -110,6 +122,8 @@ data class AccessibilitySettings(
             showBoardCoordinates = true,
             reduceMotion = true,
             largeTouchTargets = true,
+            simplifiedTileFaces = true,
+            thickBoardGridlines = true,
             readingFont = if (readingFont == ReadingFont.DEFAULT) ReadingFont.HYPERLEGIBLE else readingFont
         )
     } else {
@@ -118,7 +132,60 @@ data class AccessibilitySettings(
             fontScaleMultiplier = 1.0f,
             readingFont = ReadingFont.DEFAULT,
             reduceMotion = false,
-            largeTouchTargets = false
+            largeTouchTargets = false,
+            simplifiedTileFaces = false,
+            thickBoardGridlines = false
+        )
+    }
+
+    /** Applies a curated goal-based accessibility profile while preserving visual themes and app language. */
+    fun applyPreset(preset: AccessibilityPreset): AccessibilitySettings = when (preset) {
+        AccessibilityPreset.LOW_VISION -> copy(
+            highContrast = true,
+            fontScaleMultiplier = maxOf(fontScaleMultiplier, 1.5f),
+            readingFont = ReadingFont.HYPERLEGIBLE,
+            showBonusPatterns = true,
+            showBoardCoordinates = true,
+            emphasizeLastMoveTiles = true,
+            simplifiedTileFaces = true,
+            thickBoardGridlines = true,
+            autoZoomToCursor = true,
+            largeTouchTargets = true,
+            showZoomControls = true
+        )
+        AccessibilityPreset.SCREEN_READER -> copy(
+            showAccessibleNavigator = true,
+            announceTurnsAloud = true,
+            tapTileFirstMode = true,
+            showBoardCoordinates = true,
+            largeTouchTargets = true,
+            confirmBeforePlay = true,
+            confirmPassAndSwap = true,
+            reduceMotion = true
+        )
+        AccessibilityPreset.MOTOR_ONE_HANDED -> copy(
+            largeTouchTargets = true,
+            tapTileFirstMode = true,
+            enableDragAndDrop = false,
+            confirmBeforePlay = true,
+            confirmPassAndSwap = true,
+            autoZoomToCursor = true,
+            soloTimerMultiplier = if (soloTimerMultiplier == 1.0f) 1.5f else soloTimerMultiplier
+        )
+        AccessibilityPreset.DEAF_HOH -> copy(
+            visualAudioCues = true,
+            enableSoundEffects = false,
+            enableHaptics = true,
+            showTurnSummaryBanner = true,
+            emphasizeLastMoveTiles = true
+        )
+        AccessibilityPreset.FOCUS_CALM -> copy(
+            distractionFreeHud = true,
+            reduceMotion = true,
+            enableAiMessages = false,
+            enableSoundEffects = false,
+            soloTimerMultiplier = 0f,
+            readingFont = if (readingFont == ReadingFont.DEFAULT) ReadingFont.DYSLEXIA_FRIENDLY else readingFont
         )
     }
 

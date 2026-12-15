@@ -133,6 +133,14 @@ fun FreeForAllScreen(
     var showCollisionBanner by remember { mutableStateOf(false) }
     var rackOrderIds by remember(session?.sessionId) { mutableStateOf<List<Int>>(emptyList()) }
     var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
+    var selectedTapTileId by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
+    var showFfaPlayConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    var showFfaSwapConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    val speakFfa = rememberLocalizedTtsSpeaker(
+        enabled = a11y.announceTurnsAloud || a11y.showAccessibleNavigator,
+        speechRate = a11y.speechRate,
+        appLanguageCode = a11y.appLanguageCode
+    )
 
     // Center cursor when session starts or board resizes
     LaunchedEffect(session?.sessionId, session?.board?.width) {
@@ -528,6 +536,20 @@ fun FreeForAllScreen(
                                 return@InteractiveBoardCanvas
                             }
                             if (!isActive || effectiveBoard.isBlocked(coord)) return@InteractiveBoardCanvas
+                            val tapTile = if (a11y.tapTileFirstMode && !swapMode) {
+                                remainingRack.firstOrNull { it.id == selectedTapTileId }
+                            } else null
+                            if (tapTile != null) {
+                                cursor = coord
+                                selectedTapTileId = null
+                                if (tapTile.isBlank) {
+                                    pendingBlank = coord to tapTile
+                                } else {
+                                    viewModel.placeFreeForAllDraft(coord, tapTile, null)
+                                    advanceCursorFrom(coord)
+                                }
+                                return@InteractiveBoardCanvas
+                            }
                             if (cursor == coord) {
                                 axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
                                 stepDir = 1
@@ -581,6 +603,72 @@ fun FreeForAllScreen(
                         }
                     } else null
                 )
+
+                if (a11y.visualAudioCues && !session.isFinished && isActive) {
+                    val ffaCue: Pair<String, VisualCueKind>? = when (preview) {
+                        is MatchEngine.MovePreviewResult.Invalid -> preview.reason to VisualCueKind.ERROR_ALERT
+                        is MatchEngine.MovePreviewResult.Valid -> tr(
+                            R.string.match_preview_valid,
+                            preview.formedWords.joinToString(" + ") { it.displayLabel() },
+                            preview.totalScore
+                        ) to VisualCueKind.VALID_PLAY
+                        else -> null
+                    }
+                    ffaCue?.let { (text, kind) ->
+                        VisualAudioCueBanner(
+                            cueText = text,
+                            kind = kind,
+                            highContrast = a11y.highContrast,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                if (a11y.showAccessibleNavigator && !session.isFinished && isActive) {
+                    val lastMoveCoords = remember(session.turnHistory) {
+                        val lastPlay = session.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.action as? TurnAction.PlayWords
+                        lastPlay?.placements?.map { it.coord }?.toSet().orEmpty()
+                    }
+                    val lastMoveCenter = lastMoveCoords.firstOrNull()
+                    val squareDesc = describeBoardSquare(res, effectiveBoard, draftMap, cursor, cursor in lastMoveCoords)
+                    AccessibleBoardNavigatorPanel(
+                        squareDescription = squareDesc,
+                        directionLabel = AppLocalization.cursorDirectionLabel(res, axis, stepDir),
+                        hasLastMove = lastMoveCenter != null,
+                        largeTouchTargets = a11y.largeTouchTargets,
+                        highContrast = a11y.highContrast,
+                        onStep = { dx, dy ->
+                            val nextCoord = stepBoardCursor(effectiveBoard, cursor, dx, dy)
+                            cursor = nextCoord
+                            if (a11y.announceTurnsAloud) {
+                                speakFfa(describeBoardSquare(res, effectiveBoard, draftMap, nextCoord, nextCoord in lastMoveCoords))
+                            }
+                        },
+                        onToggleDirection = {
+                            axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                            stepDir = 1
+                        },
+                        onJumpNextAnchor = {
+                            findNextAnchorSquare(effectiveBoard, cursor)?.let { anchor ->
+                                cursor = anchor
+                                speakFfa(describeBoardSquare(res, effectiveBoard, draftMap, anchor, anchor in lastMoveCoords))
+                            }
+                        },
+                        onJumpLastPlay = {
+                            lastMoveCenter?.let { target ->
+                                cursor = target
+                                speakFfa(describeBoardSquare(res, effectiveBoard, draftMap, target, isLastMove = true))
+                            }
+                        },
+                        onReadSquare = { speakFfa(squareDesc) },
+                        onReadRack = { speakFfa(describeRack(res, remainingRack)) },
+                        onReadBoardSummary = {
+                            val synthetic = FreeForAllEngine.asSyntheticMatchState(session, localSeatIndex)
+                            speakFfa(describeBoardSummary(res, synthetic, localSeatIndex))
+                        },
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
         }
 
@@ -634,18 +722,35 @@ fun FreeForAllScreen(
                     }
 
                     val tilesToShow = if (swapMode) orderedRack else remainingRack
+                    val tileSizeDp = if (a11y.largeTouchTargets) 56.dp else 48.dp
+                    val tileGapDp = if (a11y.largeTouchTargets) 10.dp else 6.dp
+                    val actionBtnSize = if (a11y.largeTouchTargets) 56.dp else 48.dp
+                    if (a11y.tapTileFirstMode && !a11y.distractionFreeHud && !swapMode) {
+                        val tapTileSelected = remainingRack.firstOrNull { it.id == selectedTapTileId }
+                        Text(
+                            text = if (tapTileSelected != null) {
+                                tr(R.string.a11y_tap_tile_first_selected_hint, if (tapTileSelected.isBlank) "?" else tapTileSelected.symbol)
+                            } else {
+                                tr(R.string.a11y_tap_tile_first_idle_hint)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     @Composable
                     fun RenderTile(tile: Tile) {
                         val isSelectedForSwap = swapMode && tile.id in selectedSwapIds
+                        val isSelectedForTap = !swapMode && a11y.tapTileFirstMode && selectedTapTileId == tile.id
+                        val isHighlighted = isSelectedForSwap || isSelectedForTap
                         Surface(
-                            color = if (isSelectedForSwap) MaterialTheme.colorScheme.primaryContainer else BoardPalette.tileFaceColor(a11y.tileTheme),
+                            color = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer else BoardPalette.tileFaceColor(a11y.tileTheme),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
-                                width = if (isSelectedForSwap) 2.5.dp else 1.5.dp,
-                                color = if (isSelectedForSwap) MaterialTheme.colorScheme.primary else BoardPalette.tileBorderColor(a11y.tileTheme)
+                                width = if (isHighlighted) 3.dp else 1.5.dp,
+                                color = if (isHighlighted) MaterialTheme.colorScheme.primary else BoardPalette.tileBorderColor(a11y.tileTheme)
                             ),
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(tileSizeDp)
                                 .clickable(enabled = !busy) {
                                     if (swapMode) {
                                         selectedSwapIds = if (tile.id in selectedSwapIds) {
@@ -653,6 +758,8 @@ fun FreeForAllScreen(
                                         } else {
                                             selectedSwapIds + tile.id
                                         }
+                                    } else if (a11y.tapTileFirstMode) {
+                                        selectedTapTileId = if (selectedTapTileId == tile.id) null else tile.id
                                     } else {
                                         val target = findNextPlaceableCoord(cursor)
                                         if (target != null) {
@@ -666,18 +773,18 @@ fun FreeForAllScreen(
                                     }
                                 }
                         ) {
-                            val tileText = if (isSelectedForSwap) MaterialTheme.colorScheme.onPrimaryContainer else BoardPalette.tileTextColor(a11y.tileTheme)
+                            val tileText = if (isHighlighted) MaterialTheme.colorScheme.onPrimaryContainer else BoardPalette.tileTextColor(a11y.tileTheme)
                             Box(Modifier.fillMaxSize()) {
                                 Text(
                                     text = if (tile.isBlank) "?" else tile.symbol,
-                                    fontSize = 19.sp,
+                                    fontSize = if (a11y.largeTouchTargets) 22.sp else 19.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tileText,
                                     modifier = Modifier.align(Alignment.Center)
                                 )
                                 Text(
                                     text = tile.points.toString(),
-                                    fontSize = 9.sp,
+                                    fontSize = if (a11y.largeTouchTargets) 11.sp else 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tileText,
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp)
@@ -689,18 +796,80 @@ fun FreeForAllScreen(
                     if (useFlowRack) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(tileGapDp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(tileGapDp)
                         ) {
                             tilesToShow.forEach { RenderTile(it) }
                         }
                     } else {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(tileGapDp, Alignment.CenterHorizontally)
                         ) {
                             tilesToShow.forEach { RenderTile(it) }
                         }
+                    }
+
+                    if (showFfaPlayConfirm) {
+                        val validPreview = preview as? MatchEngine.MovePreviewResult.Valid
+                        AlertDialog(
+                            onDismissRequest = { showFfaPlayConfirm = false },
+                            title = { Text(tr(R.string.match_confirm_play_title), fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    if (validPreview != null) {
+                                        tr(
+                                            R.string.match_confirm_play_body,
+                                            validPreview.formedWords.joinToString(" + ") { it.displayLabel() },
+                                            validPreview.totalScore
+                                        )
+                                    } else {
+                                        tr(R.string.match_confirm_play_review)
+                                    }
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showFfaPlayConfirm = false
+                                        viewModel.submitFreeForAllPlay()
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.gb_play_btn)) }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showFfaPlayConfirm = false },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.action_cancel)) }
+                            }
+                        )
+                    }
+                    if (showFfaSwapConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showFfaSwapConfirm = false },
+                            title = { Text(tr(R.string.a11y_confirm_swap_title), fontWeight = FontWeight.Bold) },
+                            text = { Text(tr(R.string.a11y_confirm_swap_body, selectedSwapIds.size)) },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showFfaSwapConfirm = false
+                                        viewModel.submitFreeForAllSwap(selectedSwapIds.toList())
+                                        swapMode = false
+                                        selectedSwapIds = emptySet()
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.gb_swap_confirm_btn, selectedSwapIds.size)) }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showFfaSwapConfirm = false },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.action_cancel)) }
+                            }
+                        )
                     }
 
                     if (swapMode) {
@@ -712,28 +881,29 @@ fun FreeForAllScreen(
                                     swapMode = false
                                     selectedSwapIds = emptySet()
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize)
                             ) {
                                 Text(tr(R.string.action_cancel), maxLines = 1)
                             }
                             Button(
                                 onClick = {
-                                    viewModel.submitFreeForAllSwap(selectedSwapIds.toList())
-                                    swapMode = false
-                                    selectedSwapIds = emptySet()
+                                    if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                        showFfaSwapConfirm = true
+                                    } else {
+                                        viewModel.submitFreeForAllSwap(selectedSwapIds.toList())
+                                        swapMode = false
+                                        selectedSwapIds = emptySet()
+                                    }
                                 },
                                 enabled = swapCount in 1..maxSwappable && !busy,
-                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("ffa_confirm_swap_btn")
+                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_confirm_swap_btn")
                             ) {
                                 Text(tr(R.string.gb_swap_confirm_btn, swapCount), maxLines = 1)
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        @Composable
+                        fun FfaSecondaryActions() {
                             OutlinedButton(
                                 onClick = {
                                     val removed = viewModel.undoLastFreeForAllDraft()
@@ -741,7 +911,7 @@ fun FreeForAllScreen(
                                 },
                                 enabled = drafts.isNotEmpty() && !busy,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.size(48.dp).testTag("ffa_undo_btn")
+                                modifier = Modifier.size(actionBtnSize).testTag("ffa_undo_btn")
                             ) {
                                 Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                             }
@@ -754,7 +924,7 @@ fun FreeForAllScreen(
                                     },
                                     enabled = !busy,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier.size(48.dp).testTag("ffa_clear_btn")
+                                    modifier = Modifier.size(actionBtnSize).testTag("ffa_clear_btn")
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = tr(R.string.match_btn_clear), modifier = Modifier.size(20.dp))
                                 }
@@ -767,16 +937,41 @@ fun FreeForAllScreen(
                                 },
                                 enabled = canSwap && !busy,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.size(48.dp).testTag("ffa_swap_btn")
+                                modifier = Modifier.size(actionBtnSize).testTag("ffa_swap_btn")
                             ) {
                                 Icon(AppIcons.SwapHoriz, contentDescription = tr(R.string.gb_swap_btn), modifier = Modifier.size(20.dp))
                             }
-                            Button(
-                                onClick = { viewModel.submitFreeForAllPlay() },
-                                enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("ffa_play_btn")
-                            ) {
-                                Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val onFfaPlayClick: () -> Unit = {
+                            if (a11y.confirmBeforePlay) {
+                                showFfaPlayConfirm = true
+                            } else {
+                                viewModel.submitFreeForAllPlay()
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (a11y.leftHandedControls) {
+                                Button(
+                                    onClick = onFfaPlayClick,
+                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_play_btn")
+                                ) {
+                                    Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                FfaSecondaryActions()
+                            } else {
+                                FfaSecondaryActions()
+                                Button(
+                                    onClick = onFfaPlayClick,
+                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("ffa_play_btn")
+                                ) {
+                                    Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }

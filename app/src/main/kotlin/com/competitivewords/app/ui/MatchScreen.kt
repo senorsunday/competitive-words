@@ -307,11 +307,18 @@ fun MatchScreen(
     val lastTurnRecap = remember(match.turnHistory, match.seats) {
         match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats) }
     }
-    val speakTurn = rememberTurnAnnouncementSpeaker(accessibility.announceTurnsAloud || accessibility.showAccessibleNavigator)
+    val speakTurn = rememberLocalizedTtsSpeaker(
+        enabled = accessibility.announceTurnsAloud || accessibility.showAccessibleNavigator,
+        speechRate = accessibility.speechRate,
+        appLanguageCode = accessibility.appLanguageCode
+    )
     var pendingTurnRecap by remember(match.matchId) { mutableStateOf<TurnRecapInfo?>(null) }
     var playConfirmDialogVisible by remember(match.matchId) { mutableStateOf(false) }
-    LaunchedEffect(pendingTurnRecap, playConfirmDialogVisible) {
-        viewModel.setAccessibilityDialogClockPause(pendingTurnRecap != null || playConfirmDialogVisible)
+    var showKeyboardShortcutsDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(pendingTurnRecap, playConfirmDialogVisible, showPassConfirmDialog, showKeyboardShortcutsDialog) {
+        viewModel.setAccessibilityDialogClockPause(
+            pendingTurnRecap != null || playConfirmDialogVisible || showPassConfirmDialog || showKeyboardShortcutsDialog
+        )
     }
     DisposableEffect(match.matchId) {
         onDispose { viewModel.setAccessibilityDialogClockPause(false) }
@@ -1120,6 +1127,7 @@ fun MatchScreen(
         if (!accessibility.showAccessibleNavigator || match.status != MatchStatus.IN_PROGRESS || isPrivacyHandoffPending) return
         val cursorCoord = uiState.selectedCursor ?: Coord(effectiveBoard.width / 2, effectiveBoard.height / 2)
         val squareDesc = describeBoardSquare(
+            res = res,
             board = effectiveBoard,
             draftMap = draftMap,
             coord = cursorCoord,
@@ -1140,6 +1148,7 @@ fun MatchScreen(
                 if (accessibility.announceTurnsAloud) {
                     speakTurn(
                         describeBoardSquare(
+                            res = res,
                             board = effectiveBoard,
                             draftMap = draftMap,
                             coord = nextCoord,
@@ -1160,6 +1169,7 @@ fun MatchScreen(
                     viewModel.jumpCursorTo(anchor)
                     speakTurn(
                         describeBoardSquare(
+                            res = res,
                             board = effectiveBoard,
                             draftMap = draftMap,
                             coord = anchor,
@@ -1176,6 +1186,7 @@ fun MatchScreen(
                     focusOnCoord(target, maxOf(defaultScale * 1.7f, 1.8f))
                     speakTurn(
                         describeBoardSquare(
+                            res = res,
                             board = effectiveBoard,
                             draftMap = draftMap,
                             coord = target,
@@ -1191,18 +1202,26 @@ fun MatchScreen(
             },
             onReadRack = {
                 hapticTick()
-                speakTurn(describeRack(activeRack))
+                speakTurn(describeRack(res, activeRack))
             },
             onReadBoardSummary = {
                 hapticTick()
-                speakTurn(describeBoardSummary(match, visibleSeatIndex))
+                speakTurn(describeBoardSummary(res, match, visibleSeatIndex))
             },
             modifier = modifier
         )
     }
 
+    LaunchedEffect(uiState.selectedCursor, accessibility.autoZoomToCursor) {
+        if (accessibility.autoZoomToCursor && match.status == MatchStatus.IN_PROGRESS && !isPrivacyHandoffPending) {
+            uiState.selectedCursor?.let { target ->
+                focusOnCoord(target, maxOf(scale, defaultScale * 1.65f, 1.65f))
+            }
+        }
+    }
+
     val keyboardFocusRequester = remember { FocusRequester() }
-    val anyModalOpen = showOverrideDialog || showHelpDialog || showPassConfirmDialog ||
+    val anyModalOpen = showOverrideDialog || showHelpDialog || showPassConfirmDialog || showKeyboardShortcutsDialog ||
         showBagHistoryDialog || showDraftBreakdownDialog || showWebHostDialog ||
         showSmsSendTurnDialog || showSmsImportTurnDialog || showNfcTurnDialog || uiState.pendingBlankCoord != null ||
         uiState.pendingAmbiguousLoop != null || uiState.inspectedTile != null ||
@@ -1220,12 +1239,88 @@ fun MatchScreen(
             .focusRequester(keyboardFocusRequester)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (anyModalOpen || swapMode || ev.type != KeyEventType.KeyDown ||
-                    ev.isCtrlPressed || ev.isAltPressed || ev.isMetaPressed
-                ) {
+                if (anyModalOpen || swapMode || ev.type != KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent false
+                }
+                if (ev.isCtrlPressed && !ev.isAltPressed && !ev.isMetaPressed && ev.key == Key.Z) {
+                    if (viewModel.recallLastDraftTile()) {
+                        hapticTick()
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+                if (ev.isAltPressed && !ev.isCtrlPressed && !ev.isMetaPressed) {
+                    return@onPreviewKeyEvent when (ev.key) {
+                        Key.N -> {
+                            val anchor = findNextAnchorSquare(effectiveBoard, uiState.selectedCursor)
+                            if (anchor != null) {
+                                hapticTick()
+                                viewModel.jumpCursorTo(anchor)
+                                speakTurn(
+                                    describeBoardSquare(
+                                        res = res,
+                                        board = effectiveBoard,
+                                        draftMap = draftMap,
+                                        coord = anchor,
+                                        isLastMove = anchor in lastMoveCoords,
+                                        mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+                                    )
+                                )
+                                true
+                            } else false
+                        }
+                        Key.L -> {
+                            lastPlayCenterCoord?.let { target ->
+                                hapticTick()
+                                viewModel.jumpCursorTo(target)
+                                focusOnCoord(target, maxOf(defaultScale * 1.7f, 1.8f))
+                                speakTurn(
+                                    describeBoardSquare(
+                                        res = res,
+                                        board = effectiveBoard,
+                                        draftMap = draftMap,
+                                        coord = target,
+                                        isLastMove = true,
+                                        mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+                                    )
+                                )
+                                true
+                            } ?: false
+                        }
+                        Key.R -> {
+                            hapticTick()
+                            speakTurn(describeRack(res, activeRack))
+                            true
+                        }
+                        Key.B -> {
+                            hapticTick()
+                            speakTurn(describeBoardSummary(res, match, visibleSeatIndex))
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                if (ev.isCtrlPressed || ev.isAltPressed || ev.isMetaPressed) {
                     return@onPreviewKeyEvent false
                 }
                 when (ev.key) {
+                    Key.F1 -> { showKeyboardShortcutsDialog = true; true }
+                    Key.PageDown -> {
+                        val anchor = findNextAnchorSquare(effectiveBoard, uiState.selectedCursor)
+                        if (anchor != null) {
+                            hapticTick()
+                            viewModel.jumpCursorTo(anchor)
+                            true
+                        } else false
+                    }
+                    Key.PageUp -> {
+                        lastPlayCenterCoord?.let { target ->
+                            hapticTick()
+                            viewModel.jumpCursorTo(target)
+                            focusOnCoord(target, maxOf(defaultScale * 1.7f, 1.8f))
+                            true
+                        } ?: false
+                    }
                     Key.DirectionLeft -> { viewModel.moveCursorBy(-1, 0); true }
                     Key.DirectionRight -> { viewModel.moveCursorBy(1, 0); true }
                     Key.DirectionUp -> { viewModel.moveCursorBy(0, -1); true }
@@ -1253,7 +1348,10 @@ fun MatchScreen(
                     }
                     else -> {
                         val cp = ev.utf16CodePoint
-                        if (isLocalTurn && cp > 0 && Character.isLetter(cp)) {
+                        if (cp == '?'.code) {
+                            showKeyboardShortcutsDialog = true
+                            true
+                        } else if (isLocalTurn && cp > 0 && Character.isLetter(cp)) {
                             val placed = viewModel.typeSymbolFromKeyboard(cp.toChar().toString())
                             if (placed) hapticTick()
                             placed
@@ -1446,6 +1544,15 @@ fun MatchScreen(
                                         }
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.a11y_shortcuts_menu_item)) },
+                                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                    onClick = {
+                                        showMatchOverflowMenu = false
+                                        showKeyboardShortcutsDialog = true
+                                    },
+                                    modifier = Modifier.testTag("match_keyboard_shortcuts_menu_item")
+                                )
                                 DropdownMenuItem(
                                     text = { Text(tr(R.string.guide_home_btn)) },
                                     leadingIcon = { Icon(AppIcons.MenuBook, contentDescription = null) },
@@ -2616,6 +2723,10 @@ fun MatchScreen(
             onOpenQrTurnScan = { showQrTurnScanDialog = true },
             onDismiss = { showChangeSyncMethodDialog = false }
         )
+    }
+
+    if (showKeyboardShortcutsDialog) {
+        KeyboardShortcutsDialog(onDismiss = { showKeyboardShortcutsDialog = false })
     }
 }
 

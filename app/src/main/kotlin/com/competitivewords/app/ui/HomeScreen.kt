@@ -40,6 +40,7 @@ import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.firebase.RoomStatus
 import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.AccessibilityPreset
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.core.ai.AiDifficulty
@@ -2269,7 +2270,7 @@ fun HomeScreen(
                         }
                         IconButton(
                             onClick = { showQuickDisplayDialog = true },
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(48.dp).testTag("home_accessibility_button")
                         ) {
                             Icon(AppIcons.TextFields, contentDescription = tr(R.string.home_display_btn))
                         }
@@ -2519,6 +2520,32 @@ fun HomeScreen(
                         }
                     }
 
+                    HorizontalDivider()
+                    Text(tr(R.string.settings_a11y_presets_heading), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        tr(R.string.settings_a11y_presets_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val presetItems = listOf(
+                        AccessibilityPreset.LOW_VISION to tr(R.string.settings_preset_low_vision),
+                        AccessibilityPreset.SCREEN_READER to tr(R.string.settings_preset_screen_reader),
+                        AccessibilityPreset.MOTOR_ONE_HANDED to tr(R.string.settings_preset_motor),
+                        AccessibilityPreset.DEAF_HOH to tr(R.string.settings_preset_deaf_hoh),
+                        AccessibilityPreset.FOCUS_CALM to tr(R.string.settings_preset_focus_calm)
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((preset, label) in presetItems) {
+                            AssistChip(
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.applyPreset(preset)) },
+                                label = { Text(label) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("home_preset_${preset.name.lowercase()}")
+                            )
+                        }
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
@@ -2531,6 +2558,17 @@ fun HomeScreen(
                         Text(tr(R.string.home_high_contrast), fontWeight = FontWeight.SemiBold)
                     }
                 }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showQuickDisplayDialog = false
+                        onOpenSettings()
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("home_all_a11y_settings_btn")
+                ) { Text(tr(R.string.home_all_a11y_settings_btn)) }
             },
             confirmButton = {
                 Button(

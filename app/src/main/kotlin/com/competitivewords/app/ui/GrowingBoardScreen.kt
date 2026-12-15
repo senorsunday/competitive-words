@@ -173,6 +173,14 @@ fun GrowingBoardScreen(
         mutableStateOf<List<Int>>(emptyList())
     }
     var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
+    var selectedTapTileId by remember(session?.sessionId, session?.turnNumber) { mutableStateOf<Int?>(null) }
+    var showGbPlayConfirm by remember(session?.sessionId, session?.turnNumber) { mutableStateOf(false) }
+    var showGbSwapConfirm by remember(session?.sessionId, session?.turnNumber) { mutableStateOf(false) }
+    val speakGb = rememberLocalizedTtsSpeaker(
+        enabled = a11y.announceTurnsAloud || a11y.showAccessibleNavigator,
+        speechRate = a11y.speechRate,
+        appLanguageCode = a11y.appLanguageCode
+    )
 
     // Pass-and-play privacy handoff cover: hides board + rack & pauses timer until manually unpaused
     // Applies ONLY to local single-device Pass & Play (never multi-device network sessions)
@@ -963,6 +971,20 @@ fun GrowingBoardScreen(
                             }
                             if (!isHumanTurn) return@InteractiveBoardCanvas
                             if (effectiveBoard.isBlocked(coord)) return@InteractiveBoardCanvas
+                            val tapTile = if (a11y.tapTileFirstMode && !swapMode) {
+                                remainingRack.firstOrNull { it.id == selectedTapTileId }
+                            } else null
+                            if (tapTile != null) {
+                                cursor = coord
+                                selectedTapTileId = null
+                                if (tapTile.isBlank) {
+                                    pendingBlank = coord to tapTile
+                                } else {
+                                    viewModel.placeGrowingBoardDraft(coord, tapTile, null)
+                                    advanceCursorFrom(coord)
+                                }
+                                return@InteractiveBoardCanvas
+                            }
                             if (cursor == coord) {
                                 axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
                                 stepDir = 1
@@ -1016,6 +1038,80 @@ fun GrowingBoardScreen(
                         }
                     } else null
                 )
+
+                if (a11y.visualAudioCues && !session.isFinished && isHumanTurn) {
+                    val gbCue: Pair<String, VisualCueKind>? = when {
+                        decayActive && seatDecaySec in 1..15 -> tr(R.string.a11y_visual_cue_low_clock, seatDecaySec) to VisualCueKind.LOW_CLOCK
+                        preview is MatchEngine.MovePreviewResult.Invalid -> preview.reason to VisualCueKind.ERROR_ALERT
+                        preview is MatchEngine.MovePreviewResult.Valid -> tr(
+                            R.string.match_preview_valid,
+                            preview.formedWords.joinToString(" + ") { it.displayLabel() },
+                            preview.totalScore
+                        ) to VisualCueKind.VALID_PLAY
+                        else -> tr(R.string.a11y_visual_cue_your_turn) to VisualCueKind.TURN_READY
+                    }
+                    gbCue?.let { (text, kind) ->
+                        VisualAudioCueBanner(
+                            cueText = text,
+                            kind = kind,
+                            highContrast = a11y.highContrast,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                if (a11y.showAccessibleNavigator && !session.isFinished && isHumanTurn) {
+                    val lastMoveCoords = remember(displaySlot.turnHistory) {
+                        val lastPlay = displaySlot.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.action as? TurnAction.PlayWords
+                        lastPlay?.placements?.map { it.coord }?.toSet().orEmpty()
+                    }
+                    val lastMoveCenter = lastMoveCoords.firstOrNull()
+                    val squareDesc = describeBoardSquare(
+                        res = res,
+                        board = effectiveBoard,
+                        draftMap = draftMap,
+                        coord = cursor,
+                        isLastMove = cursor in lastMoveCoords
+                    )
+                    AccessibleBoardNavigatorPanel(
+                        squareDescription = squareDesc,
+                        directionLabel = AppLocalization.cursorDirectionLabel(res, axis, stepDir),
+                        hasLastMove = lastMoveCenter != null,
+                        largeTouchTargets = a11y.largeTouchTargets,
+                        highContrast = a11y.highContrast,
+                        onStep = { dx, dy ->
+                            val nextCoord = stepBoardCursor(effectiveBoard, cursor, dx, dy)
+                            cursor = nextCoord
+                            if (a11y.announceTurnsAloud) {
+                                speakGb(describeBoardSquare(res, effectiveBoard, draftMap, nextCoord, nextCoord in lastMoveCoords))
+                            }
+                        },
+                        onToggleDirection = {
+                            axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                            stepDir = 1
+                        },
+                        onJumpNextAnchor = {
+                            findNextAnchorSquare(effectiveBoard, cursor)?.let { anchor ->
+                                cursor = anchor
+                                speakGb(describeBoardSquare(res, effectiveBoard, draftMap, anchor, anchor in lastMoveCoords))
+                            }
+                        },
+                        onJumpLastPlay = {
+                            lastMoveCenter?.let { target ->
+                                cursor = target
+                                speakGb(describeBoardSquare(res, effectiveBoard, draftMap, target, isLastMove = true))
+                            }
+                        },
+                        onReadSquare = { speakGb(squareDesc) },
+                        onReadRack = { speakGb(describeRack(res, remainingRack)) },
+                        onReadBoardSummary = {
+                            val synthetic = GrowingBoardEngine.asSyntheticMatchState(session, displayBoundarySeat)
+                                .copy(turnHistory = displaySlot.turnHistory)
+                            speakGb(describeBoardSummary(res, synthetic, displayBoundarySeat))
+                        },
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
         }
 
@@ -1145,22 +1241,39 @@ fun GrowingBoardScreen(
                     }
 
                     val tilesToShow = if (swapMode) orderedActiveRack else remainingRack
+                    val tileSizeDp = if (a11y.largeTouchTargets) 56.dp else 48.dp
+                    val tileGapDp = if (a11y.largeTouchTargets) 10.dp else 6.dp
+                    val actionBtnSize = if (a11y.largeTouchTargets) 56.dp else 48.dp
+                    if (a11y.tapTileFirstMode && !a11y.distractionFreeHud && !swapMode) {
+                        val tapTileSelected = remainingRack.firstOrNull { it.id == selectedTapTileId }
+                        Text(
+                            text = if (tapTileSelected != null) {
+                                tr(R.string.a11y_tap_tile_first_selected_hint, if (tapTileSelected.isBlank) "?" else tapTileSelected.symbol)
+                            } else {
+                                tr(R.string.a11y_tap_tile_first_idle_hint)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     @Composable
                     fun RenderRackTile(tile: Tile) {
                         val isSelectedForSwap = swapMode && tile.id in selectedSwapIds
+                        val isSelectedForTap = !swapMode && a11y.tapTileFirstMode && selectedTapTileId == tile.id
+                        val isHighlighted = isSelectedForSwap || isSelectedForTap
                         Surface(
-                            color = if (isSelectedForSwap) {
+                            color = if (isHighlighted) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 BoardPalette.tileFaceColor(a11y.tileTheme)
                             },
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
-                                width = if (isSelectedForSwap) 2.5.dp else 1.5.dp,
-                                color = if (isSelectedForSwap) MaterialTheme.colorScheme.primary else BoardPalette.tileBorderColor(a11y.tileTheme)
+                                width = if (isHighlighted) 3.dp else 1.5.dp,
+                                color = if (isHighlighted) MaterialTheme.colorScheme.primary else BoardPalette.tileBorderColor(a11y.tileTheme)
                             ),
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(tileSizeDp)
                                 .clickable(enabled = !busy) {
                                     if (swapMode) {
                                         selectedSwapIds = if (tile.id in selectedSwapIds) {
@@ -1168,6 +1281,8 @@ fun GrowingBoardScreen(
                                         } else {
                                             selectedSwapIds + tile.id
                                         }
+                                    } else if (a11y.tapTileFirstMode) {
+                                        selectedTapTileId = if (selectedTapTileId == tile.id) null else tile.id
                                     } else {
                                         val target = findNextPlaceableCoord(cursor)
                                         if (target != null) {
@@ -1181,7 +1296,7 @@ fun GrowingBoardScreen(
                                     }
                                 }
                         ) {
-                            val tileText = if (isSelectedForSwap) {
+                            val tileText = if (isHighlighted) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 BoardPalette.tileTextColor(a11y.tileTheme)
@@ -1189,14 +1304,14 @@ fun GrowingBoardScreen(
                             Box(Modifier.fillMaxSize()) {
                                 Text(
                                     text = if (tile.isBlank) "?" else tile.symbol,
-                                    fontSize = 19.sp,
+                                    fontSize = if (a11y.largeTouchTargets) 22.sp else 19.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tileText,
                                     modifier = Modifier.align(Alignment.Center)
                                 )
                                 Text(
                                     text = tile.points.toString(),
-                                    fontSize = 9.sp,
+                                    fontSize = if (a11y.largeTouchTargets) 11.sp else 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tileText,
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp)
@@ -1208,18 +1323,80 @@ fun GrowingBoardScreen(
                     if (useFlowRack) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(tileGapDp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(tileGapDp)
                         ) {
                             tilesToShow.forEach { tile -> RenderRackTile(tile) }
                         }
                     } else {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(tileGapDp, Alignment.CenterHorizontally)
                         ) {
                             tilesToShow.forEach { tile -> RenderRackTile(tile) }
                         }
+                    }
+
+                    if (showGbPlayConfirm) {
+                        val validPreview = preview as? MatchEngine.MovePreviewResult.Valid
+                        AlertDialog(
+                            onDismissRequest = { showGbPlayConfirm = false },
+                            title = { Text(tr(R.string.match_confirm_play_title), fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    if (validPreview != null) {
+                                        tr(
+                                            R.string.match_confirm_play_body,
+                                            validPreview.formedWords.joinToString(" + ") { it.displayLabel() },
+                                            validPreview.totalScore
+                                        )
+                                    } else {
+                                        tr(R.string.match_confirm_play_review)
+                                    }
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showGbPlayConfirm = false
+                                        viewModel.submitGrowingBoardPlay()
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.gb_play_btn)) }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showGbPlayConfirm = false },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.action_cancel)) }
+                            }
+                        )
+                    }
+                    if (showGbSwapConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showGbSwapConfirm = false },
+                            title = { Text(tr(R.string.a11y_confirm_swap_title), fontWeight = FontWeight.Bold) },
+                            text = { Text(tr(R.string.a11y_confirm_swap_body, selectedSwapIds.size)) },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showGbSwapConfirm = false
+                                        viewModel.submitGrowingBoardSwap(selectedSwapIds.toList())
+                                        swapMode = false
+                                        selectedSwapIds = emptySet()
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.gb_swap_confirm_btn, selectedSwapIds.size)) }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showGbSwapConfirm = false },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) { Text(tr(R.string.action_cancel)) }
+                            }
+                        )
                     }
 
                     if (swapMode) {
@@ -1234,18 +1411,22 @@ fun GrowingBoardScreen(
                                     swapMode = false
                                     selectedSwapIds = emptySet()
                                 },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize)
                             ) {
                                 Text(tr(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Button(
                                 onClick = {
-                                    viewModel.submitGrowingBoardSwap(selectedSwapIds.toList())
-                                    swapMode = false
-                                    selectedSwapIds = emptySet()
+                                    if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                        showGbSwapConfirm = true
+                                    } else {
+                                        viewModel.submitGrowingBoardSwap(selectedSwapIds.toList())
+                                        swapMode = false
+                                        selectedSwapIds = emptySet()
+                                    }
                                 },
                                 enabled = swapCount in 1..maxSwappable && !busy,
-                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("gb_confirm_swap_btn")
+                                modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_confirm_swap_btn")
                             ) {
                                 Text(
                                     tr(R.string.gb_swap_confirm_btn, swapCount),
@@ -1255,11 +1436,8 @@ fun GrowingBoardScreen(
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        @Composable
+                        fun GbSecondaryActions() {
                             OutlinedButton(
                                 onClick = {
                                     val removedCoord = viewModel.undoLastGrowingBoardDraft()
@@ -1269,7 +1447,7 @@ fun GrowingBoardScreen(
                                 },
                                 enabled = drafts.isNotEmpty() && !busy,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.size(48.dp).testTag("gb_undo_btn")
+                                modifier = Modifier.size(actionBtnSize).testTag("gb_undo_btn")
                             ) {
                                 Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
                             }
@@ -1282,7 +1460,7 @@ fun GrowingBoardScreen(
                                     },
                                     enabled = !busy,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier.size(48.dp).testTag("gb_clear_all_btn")
+                                    modifier = Modifier.size(actionBtnSize).testTag("gb_clear_all_btn")
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = tr(R.string.match_btn_clear), modifier = Modifier.size(20.dp))
                                 }
@@ -1295,19 +1473,48 @@ fun GrowingBoardScreen(
                                 },
                                 enabled = canSwap && !busy,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.size(48.dp).testTag("gb_swap_btn")
+                                modifier = Modifier.size(actionBtnSize).testTag("gb_swap_btn")
                             ) {
                                 Icon(AppIcons.SwapHoriz, contentDescription = tr(R.string.gb_swap_btn), modifier = Modifier.size(20.dp))
                             }
-                            Button(
-                                onClick = { viewModel.submitGrowingBoardPlay() },
-                                enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gb_play_btn")
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val onGbPlayClick: () -> Unit = {
+                            if (a11y.confirmBeforePlay) {
+                                showGbPlayConfirm = true
+                            } else {
+                                viewModel.submitGrowingBoardPlay()
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (a11y.leftHandedControls) {
+                                Button(
+                                    onClick = onGbPlayClick,
+                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_play_btn")
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                GbSecondaryActions()
+                            } else {
+                                GbSecondaryActions()
+                                Button(
+                                    onClick = onGbPlayClick,
+                                    enabled = preview is MatchEngine.MovePreviewResult.Valid && !busy,
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionBtnSize).testTag("gb_play_btn")
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text(tr(R.string.gb_play_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }

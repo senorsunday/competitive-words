@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.AccessibilityPreset
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.BoardTheme
 import com.competitivewords.app.ui.theme.ColorVisionPalette
@@ -83,6 +84,7 @@ fun ProfileAndSettingsScreen(
     var showMultiplayerGuide by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showKeyboardShortcutsDialog by remember { mutableStateOf(false) }
     var showClearLocalDataDialog by remember { mutableStateOf(false) }
 
     if (showMultiplayerGuide) {
@@ -294,6 +296,39 @@ fun ProfileAndSettingsScreen(
                                     tr(R.string.settings_easy_read_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+
+                    // Goal-Based One-Tap Accessibility Presets
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            tr(R.string.settings_a11y_presets_heading),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            tr(R.string.settings_a11y_presets_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val presetChips = listOf(
+                            AccessibilityPreset.LOW_VISION to tr(R.string.settings_preset_low_vision),
+                            AccessibilityPreset.SCREEN_READER to tr(R.string.settings_preset_screen_reader),
+                            AccessibilityPreset.MOTOR_ONE_HANDED to tr(R.string.settings_preset_motor),
+                            AccessibilityPreset.DEAF_HOH to tr(R.string.settings_preset_deaf_hoh),
+                            AccessibilityPreset.FOCUS_CALM to tr(R.string.settings_preset_focus_calm)
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((preset, label) in presetChips) {
+                                AssistChip(
+                                    onClick = { viewModel.updateAccessibilitySettings(a11y.applyPreset(preset)) },
+                                    label = { Text(label) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_preset_${preset.name.lowercase()}")
                                 )
                             }
                         }
@@ -872,6 +907,70 @@ fun ProfileAndSettingsScreen(
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
                     ) {
                         Switch(
+                            checked = a11y.simplifiedTileFaces,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(simplifiedTileFaces = it)) },
+                            modifier = Modifier.testTag("settings_simplified_tiles_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_simplified_tiles_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_simplified_tiles_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.thickBoardGridlines,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(thickBoardGridlines = it)) },
+                            modifier = Modifier.testTag("settings_thick_gridlines_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_thick_gridlines_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_thick_gridlines_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.autoZoomToCursor,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(autoZoomToCursor = it)) },
+                            modifier = Modifier.testTag("settings_auto_zoom_cursor_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_auto_zoom_cursor_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_auto_zoom_cursor_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.confirmPassAndSwap,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(confirmPassAndSwap = it)) },
+                            modifier = Modifier.testTag("settings_confirm_pass_swap_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_confirm_pass_swap_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_confirm_pass_swap_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
                             checked = a11y.respectSystemAccessibility,
                             onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(respectSystemAccessibility = it)) },
                             modifier = Modifier.testTag("settings_respect_system_a11y_switch")
@@ -884,6 +983,18 @@ fun ProfileAndSettingsScreen(
                     }
 
                     OutlinedButton(
+                        onClick = { showKeyboardShortcutsDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_keyboard_shortcuts_btn")
+                    ) {
+                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.a11y_shortcuts_menu_item))
+                    }
+
+                    OutlinedButton(
                         onClick = { viewModel.updateAccessibilitySettings(a11y.withAccessibilityDefaultsReset()) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -893,6 +1004,10 @@ fun ProfileAndSettingsScreen(
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(tr(R.string.settings_reset_a11y_btn))
+                    }
+
+                    if (showKeyboardShortcutsDialog) {
+                        KeyboardShortcutsDialog(onDismiss = { showKeyboardShortcutsDialog = false })
                     }
 
                     HorizontalDivider()

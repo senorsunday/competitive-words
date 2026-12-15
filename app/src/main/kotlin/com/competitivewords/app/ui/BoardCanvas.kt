@@ -476,6 +476,8 @@ internal fun InteractiveBoardCanvas(
     val colorVisionPalette = accessibility.colorVisionPalette
     val drawBonusPatterns = accessibility.showBonusPatterns || colorVisionPalette == ColorVisionPalette.MONOCHROME
     val showBoardCoordinates = accessibility.showBoardCoordinates
+    val simplifiedTiles = accessibility.simplifiedTileFaces
+    val thickGrid = accessibility.thickBoardGridlines
     val canvasTypeface = remember(context, accessibility.readingFont) {
         when (accessibility.readingFont) {
             ReadingFont.HYPERLEGIBLE -> runCatching { ResourcesCompat.getFont(context, R.font.atkinson_hyperlegible) }.getOrNull()
@@ -575,8 +577,12 @@ internal fun InteractiveBoardCanvas(
             textAlign = android.graphics.Paint.Align.CENTER
             if (canvasTypeface != null) typeface = canvasTypeface
         }
-        val gridColor = BoardPalette.gridLineColor(isDark, highContrast, boardTheme)
-        val gridStroke = maxOf(if (highContrast) 2.2f else 1.2f, cell * if (highContrast) 0.032f else 0.02f)
+        val gridColor = BoardPalette.gridLineColor(isDark, highContrast || thickGrid, boardTheme)
+        val gridStroke = when {
+            thickGrid -> maxOf(if (highContrast) 3.4f else 2.6f, cell * 0.055f)
+            highContrast -> maxOf(2.2f, cell * 0.032f)
+            else -> maxOf(1.2f, cell * 0.02f)
+        }
 
         var selectedSquareRect: Pair<Offset, Boolean>? = null // topLeft + isBonus
         var dragHoverRect: Offset? = null
@@ -875,19 +881,54 @@ internal fun InteractiveBoardCanvas(
                             drawCircle(color = Color(0xFFFFD600), radius = pipR * 0.52f, center = pipCenter)
                         }
                     }
+                    val isBlankTile = draft?.tile?.isBlank == true || (draft == null && committed?.isBlank == true)
+                    if (isBlankTile && !isGhost) {
+                        val blankInset = inset + maxOf(2.2f, cell * 0.065f)
+                        val blankDash = PathEffect.dashPathEffect(
+                            floatArrayOf(maxOf(4f, cell * 0.10f), maxOf(3f, cell * 0.07f)),
+                            0f
+                        )
+                        val blankInkHex = if (isCommittedStandard) BoardPalette.tileTextHex(tileTheme) else BoardPalette.TILE_TEXT_HEX
+                        val blankStroke = if (simplifiedTiles || drawBonusPatterns || highContrast) {
+                            maxOf(2.2f, cell * 0.055f)
+                        } else {
+                            maxOf(1.4f, cell * 0.038f)
+                        }
+                        drawRect(
+                            color = Color(blankInkHex).copy(alpha = 0.72f * alpha),
+                            topLeft = Offset(left + blankInset, top + blankInset),
+                            size = Size((cell - blankInset * 2f).coerceAtLeast(2f), (cell - blankInset * 2f).coerceAtLeast(2f)),
+                            style = Stroke(width = blankStroke, pathEffect = blankDash)
+                        )
+                    }
                     if (cell >= 16f) {
                         val inkHex = if (isCommittedStandard) BoardPalette.tileTextHex(tileTheme) else BoardPalette.TILE_TEXT_HEX
                         val rInk = ((inkHex shr 16) and 0xFF).toInt()
                         val gInk = ((inkHex shr 8) and 0xFF).toInt()
                         val bInk = (inkHex and 0xFF).toInt()
                         textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), rInk, gInk, bInk)
-                        textPaint.textSize = cell * 0.56f
-                        textPaint.isFakeBoldText = true
-                        drawContext.canvas.nativeCanvas.drawText(symbol, left + cell / 2f, top + cell * 0.68f, textPaint)
-                        if (points != null && cell >= 24f) {
-                            textPaint.textSize = cell * 0.27f
+                        if (simplifiedTiles) {
+                            textPaint.textSize = cell * if (symbol.length > 1) 0.56f else 0.68f
                             textPaint.isFakeBoldText = true
-                            drawContext.canvas.nativeCanvas.drawText(points.toString(), left + cell * 0.80f, top + cell * 0.89f, textPaint)
+                            drawContext.canvas.nativeCanvas.drawText(symbol, left + cell / 2f, top + cell * 0.74f, textPaint)
+                        } else {
+                            textPaint.textSize = cell * 0.56f
+                            textPaint.isFakeBoldText = true
+                            drawContext.canvas.nativeCanvas.drawText(symbol, left + cell / 2f, top + cell * 0.68f, textPaint)
+                            if (points != null && cell >= 24f) {
+                                textPaint.textSize = cell * 0.27f
+                                textPaint.isFakeBoldText = true
+                                drawContext.canvas.nativeCanvas.drawText(points.toString(), left + cell * 0.80f, top + cell * 0.89f, textPaint)
+                            }
+                        }
+                        if (isBlankTile && !isGhost && cell >= 22f) {
+                            // Subtle corner blank pip so played blank tiles are distinct even in simplified mode
+                            val pipR = maxOf(2.2f, cell * 0.065f)
+                            drawCircle(
+                                color = Color(inkHex).copy(alpha = 0.82f * alpha),
+                                radius = pipR,
+                                center = Offset(left + inset + pipR * 1.9f, top + cell - inset - pipR * 1.9f)
+                            )
                         }
                         // Reverse-word reading direction cue (← or ↑) on the leading tile of newly played reversed words
                         val revArrow = if (!isGhost && isLastMove) lastReversedArrows[coord] else null

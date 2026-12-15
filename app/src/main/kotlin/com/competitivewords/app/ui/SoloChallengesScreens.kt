@@ -32,14 +32,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.engine.ClearBagSolitaireEngine
 import com.competitivewords.core.engine.DailyBoardClearEngine
 import com.competitivewords.core.engine.DailyBridgeEngine
@@ -69,14 +74,17 @@ fun InteractiveMiniBoardCanvas(
     crownCenter: Coord? = null,
     isDark: Boolean = false
 ) {
+    val a11y = LocalAccessibilitySettings.current
     val draftMap = remember(drafts) { drafts.associateBy { it.coord } }
-    val bgEmpty = if (isDark) Color(0xFF1F242C) else Color(0xFFF6F2E9)
-    val gridLine = if (isDark) Color(0xFF333B47) else Color(0xFFD4CEC1)
-    val tileFill = if (isDark) Color(0xFFF1E3C2) else Color(0xFFFFF6DE)
-    val draftFill = Color(0xFFDBEAFE)
+    val bgEmpty = BoardPalette.bonusColor(BonusSquareType.NONE, isDark, a11y.highContrast, a11y.boardTheme, a11y.colorVisionPalette)
+    val gridLine = BoardPalette.gridLineColor(isDark, a11y.highContrast || a11y.thickBoardGridlines, a11y.boardTheme)
+    val gridStrokePx = if (a11y.thickBoardGridlines) 2.8f else if (a11y.highContrast) 1.8f else 1f
+    val tileFill = BoardPalette.tileFaceColor(a11y.tileTheme)
+    val tileBorderDefault = BoardPalette.tileBorderColor(a11y.tileTheme)
+    val draftFill = BoardPalette.TileFaceDraft
     val draftBorder = Color(0xFF1D4ED8)
-    val tileTextArgb = 0xFF1A1D21.toInt()
-    val ptsTextArgb = 0xFF475569.toInt()
+    val tileTextArgb = BoardPalette.tileTextColor(a11y.tileTheme).toArgb()
+    val ptsTextArgb = tileTextArgb
     val territoryColors = remember {
         listOf(
             Color(0xFF10B981), // Seat 0 Emerald
@@ -125,7 +133,7 @@ fun InteractiveMiniBoardCanvas(
         val ox = (size.width - cell * board.width) / 2f
         val oy = (size.height - cell * board.height) / 2f
 
-        letterPaint.textSize = (cell * 0.54f).coerceIn(10f, 32f)
+        letterPaint.textSize = (cell * if (a11y.simplifiedTileFaces) 0.64f else 0.54f).coerceIn(10f, 36f)
         ptsPaint.textSize = (cell * 0.24f).coerceIn(7f, 13f)
         bonusPaint.textSize = (cell * 0.30f).coerceIn(8f, 16f)
         val letterFm = letterPaint.fontMetrics
@@ -144,10 +152,13 @@ fun InteractiveMiniBoardCanvas(
                     inCrown && c == crownCenter -> Color(0xFFD97706)
                     inCrown && bonus == BonusSquareType.DOUBLE_WORD -> Color(0xFFF59E0B)
                     inCrown -> Color(0xFFFDE68A)
-                    bonus == BonusSquareType.TRIPLE_WORD -> Color(0xFFDC2626)
-                    bonus == BonusSquareType.DOUBLE_WORD -> Color(0xFFEC4899)
-                    bonus == BonusSquareType.TRIPLE_LETTER -> Color(0xFF2563EB)
-                    bonus == BonusSquareType.DOUBLE_LETTER -> Color(0xFF0EA5E9)
+                    bonus != BonusSquareType.NONE -> BoardPalette.bonusColor(
+                        bonus,
+                        isDark,
+                        a11y.highContrast,
+                        a11y.boardTheme,
+                        a11y.colorVisionPalette
+                    )
                     isCenterStart -> Color(0xFFF59E0B).copy(alpha = 0.35f)
                     else -> bgEmpty
                 }
@@ -156,7 +167,7 @@ fun InteractiveMiniBoardCanvas(
                     color = gridLine,
                     topLeft = Offset(left, top),
                     size = Size(cell, cell),
-                    style = Stroke(width = 1f)
+                    style = Stroke(width = gridStrokePx)
                 )
 
                 // Bomb countdown badge on empty cells
@@ -230,13 +241,14 @@ fun InteractiveMiniBoardCanvas(
                         size = Size(cell - pad * 2f, cell - pad * 2f),
                         cornerRadius = CornerRadius(cell * 0.16f)
                     )
+                    val isBlankTile = if (isDraft) draft.tile.isBlank else placed!!.tile.isBlank
                     val border = when {
                         c in peelSelectedCoords -> Color(0xFFDC2626)
                         isDraft -> draftBorder
                         c in northAnchorCoords -> Color(0xFF047857)
                         c in southAnchorCoords -> Color(0xFF1D4ED8)
                         ownerSeat != null -> territoryColors[ownerSeat % territoryColors.size]
-                        else -> Color(0xFFB8A682)
+                        else -> tileBorderDefault
                     }
                     drawRoundRect(
                         color = border,
@@ -245,15 +257,28 @@ fun InteractiveMiniBoardCanvas(
                         cornerRadius = CornerRadius(cell * 0.16f),
                         style = Stroke(width = if (isDraft || c in peelSelectedCoords || ownerSeat != null) 2.5f else 1.2f)
                     )
-                    letterPaint.color = tileTextArgb
+                    if (isBlankTile) {
+                        val bPad = pad + maxOf(2f, cell * 0.06f)
+                        drawRoundRect(
+                            color = Color(tileTextArgb).copy(alpha = 0.72f),
+                            topLeft = Offset(left + bPad, top + bPad),
+                            size = Size((cell - bPad * 2f).coerceAtLeast(2f), (cell - bPad * 2f).coerceAtLeast(2f)),
+                            cornerRadius = CornerRadius(cell * 0.12f),
+                            style = Stroke(
+                                width = 1.6f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 3f), 0f)
+                            )
+                        )
+                    }
+                    letterPaint.color = if (isDraft) BoardPalette.TILE_TEXT_HEX.toInt() else tileTextArgb
                     drawContext.canvas.nativeCanvas.drawText(
                         sym,
                         left + cell / 2f,
                         top + cell * 0.50f - (letterFm.ascent + letterFm.descent) / 2f,
                         letterPaint
                     )
-                    if (cell >= 26f && pts > 0) {
-                        ptsPaint.color = ptsTextArgb
+                    if (!a11y.simplifiedTileFaces && cell >= 26f && pts > 0) {
+                        ptsPaint.color = if (isDraft) BoardPalette.TILE_TEXT_HEX.toInt() else ptsTextArgb
                         drawContext.canvas.nativeCanvas.drawText(
                             pts.toString(),
                             left + cell - pad - 2f,
@@ -262,6 +287,26 @@ fun InteractiveMiniBoardCanvas(
                         )
                     }
                 }
+            }
+        }
+        if (a11y.showBoardCoordinates && cell >= 16f) {
+            bonusPaint.textSize = (cell * 0.24f).coerceIn(8f, 12f)
+            bonusPaint.color = if (isDark) 0xFFE2E8F0.toInt() else 0xFF1E293B.toInt()
+            for (x in 0 until board.width) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    boardColumnLabel(x),
+                    ox + x * cell + cell * 0.5f,
+                    oy + bonusPaint.textSize,
+                    bonusPaint
+                )
+            }
+            for (y in 0 until board.height) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    (y + 1).toString(),
+                    ox + bonusPaint.textSize * 0.7f,
+                    oy + y * cell + cell * 0.62f,
+                    bonusPaint
+                )
             }
         }
     }
@@ -276,27 +321,37 @@ fun TactileRackBar(
     onSelectTile: (Tile) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val a11y = LocalAccessibilitySettings.current
+    val res = LocalAppResources.current
     val available = remember(rack, placedIds) { rack.filterNot { it.id in placedIds } }
-    val compactTiles = rack.size > 7
-    val tileSize = if (compactTiles) 42.dp else 46.dp
-    val symbolSize = if (compactTiles) 17.sp else 19.sp
+    val tileSize = if (a11y.largeTouchTargets) 56.dp else 48.dp
+    val tileGap = if (a11y.largeTouchTargets) 10.dp else 6.dp
+    val symbolSize = if (a11y.largeTouchTargets) 22.sp else 19.sp
     FlowRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (compactTiles) 5.dp else 6.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(tileGap, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(tileGap)
     ) {
         for (tile in available) {
             val isSelected = tile.id == selectedTileId
+            val tileA11yDesc = if (tile.isBlank) {
+                res.getString(R.string.a11y_tts_rack_blank_item)
+            } else {
+                res.getString(R.string.a11y_tts_rack_tile_item, tile.symbol, tile.points)
+            }
+            val faceColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else BoardPalette.tileFaceColor(a11y.tileTheme)
+            val inkColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else BoardPalette.tileTextColor(a11y.tileTheme)
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color(0xFFFFF6DE),
+                color = faceColor,
                 border = BorderStroke(
-                    width = if (isSelected) 2.5.dp else 1.dp,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFFB8A682)
+                    width = if (isSelected) 3.dp else 1.5.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else BoardPalette.tileBorderColor(a11y.tileTheme)
                 ),
                 shadowElevation = if (isSelected) 4.dp else 1.dp,
                 modifier = Modifier
                     .size(tileSize)
+                    .semantics { contentDescription = tileA11yDesc }
                     .clickable { onSelectTile(tile) }
                     .testTag("solo_rack_tile_${tile.id}")
             ) {
@@ -305,15 +360,15 @@ fun TactileRackBar(
                         text = if (tile.isBlank) "★" else tile.symbol,
                         fontSize = symbolSize,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF1A1D21),
+                        color = inkColor,
                         modifier = Modifier.align(Alignment.Center)
                     )
                     if (tile.points > 0) {
                         Text(
                             text = tile.points.toString(),
-                            fontSize = 10.sp,
+                            fontSize = if (a11y.largeTouchTargets) 11.sp else 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF475569),
+                            color = inkColor,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 3.dp, bottom = 1.dp)
@@ -332,6 +387,8 @@ fun BlankSymbolChooserDialog(
     onChoose: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val a11y = LocalAccessibilitySettings.current
+    val btnSize = if (a11y.largeTouchTargets) 56.dp else 48.dp
     val symbols = remember(languageCode) {
         LanguageRegistry.get(languageCode).distribution.nonBlankSymbols.distinct()
     }
@@ -348,7 +405,7 @@ fun BlankSymbolChooserDialog(
                     FilledTonalButton(
                         onClick = { onChoose(sym) },
                         contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(btnSize)
                     ) {
                         Text(sym, fontWeight = FontWeight.Bold)
                     }
@@ -357,9 +414,95 @@ fun BlankSymbolChooserDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr(R.string.action_cancel)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text(tr(R.string.action_cancel))
+            }
         }
     )
+}
+
+/**
+ * Shared accessible Visual Cue Banner + Accessible Board Navigator for Solo Challenge modes.
+ */
+@Composable
+private fun SoloAccessibilitySupportPanel(
+    board: Board,
+    drafts: List<DraftPlacement>,
+    rack: List<Tile>,
+    preview: MatchEngine.MovePreviewResult?,
+    lowClockSeconds: Int? = null,
+    onPlaceSelectedAt: ((Coord) -> Unit)? = null
+) {
+    val a11y = LocalAccessibilitySettings.current
+    val res = LocalAppResources.current
+    val speak = rememberLocalizedTtsSpeaker(
+        enabled = a11y.announceTurnsAloud || a11y.showAccessibleNavigator,
+        speechRate = a11y.speechRate,
+        appLanguageCode = a11y.appLanguageCode
+    )
+    val draftMap = remember(drafts) { drafts.associateBy { it.coord } }
+    var cursor by remember(board.width, board.height) { mutableStateOf(Coord(board.width / 2, board.height / 2)) }
+    var axis by remember { mutableStateOf(Axis.HORIZONTAL) }
+
+    if (a11y.visualAudioCues) {
+        val cuePair: Pair<String, VisualCueKind>? = when {
+            lowClockSeconds != null && lowClockSeconds in 1..15 ->
+                tr(R.string.a11y_visual_cue_low_clock, lowClockSeconds) to VisualCueKind.LOW_CLOCK
+            preview is MatchEngine.MovePreviewResult.Invalid ->
+                preview.reason to VisualCueKind.ERROR_ALERT
+            preview is MatchEngine.MovePreviewResult.Valid ->
+                tr(
+                    R.string.match_preview_valid,
+                    preview.formedWords.joinToString(" + ") { it.word },
+                    preview.totalScore
+                ) to VisualCueKind.VALID_PLAY
+            else -> null
+        }
+        cuePair?.let { (text, kind) ->
+            VisualAudioCueBanner(
+                cueText = text,
+                kind = kind,
+                highContrast = a11y.highContrast
+            )
+        }
+    }
+
+    if (a11y.showAccessibleNavigator) {
+        val squareDesc = describeBoardSquare(res, board, draftMap, cursor)
+        AccessibleBoardNavigatorPanel(
+            squareDescription = squareDesc,
+            directionLabel = AppLocalization.cursorDirectionLabel(res, axis, 1),
+            hasLastMove = false,
+            largeTouchTargets = a11y.largeTouchTargets,
+            highContrast = a11y.highContrast,
+            onStep = { dx, dy ->
+                val next = stepBoardCursor(board, cursor, dx, dy)
+                cursor = next
+                if (a11y.announceTurnsAloud) {
+                    speak(describeBoardSquare(res, board, draftMap, next))
+                }
+            },
+            onToggleDirection = {
+                if (onPlaceSelectedAt != null && board.placedTiles[cursor] == null && !draftMap.containsKey(cursor)) {
+                    onPlaceSelectedAt(cursor)
+                } else {
+                    axis = if (axis == Axis.HORIZONTAL) Axis.VERTICAL else Axis.HORIZONTAL
+                }
+            },
+            onJumpNextAnchor = {
+                findNextAnchorSquare(board, cursor)?.let { anchor ->
+                    cursor = anchor
+                    speak(describeBoardSquare(res, board, draftMap, anchor))
+                }
+            },
+            onJumpLastPlay = {},
+            onReadSquare = { speak(squareDesc) },
+            onReadRack = { speak(describeRack(res, rack.filter { t -> drafts.none { it.tile.id == t.id } })) },
+            onReadBoardSummary = {
+                speak("${board.placedTiles.size} / ${board.width * board.height}. $squareDesc")
+            }
+        )
+    }
 }
 
 // =========================================================================
@@ -579,6 +722,15 @@ fun DailyBridgeScreen(
             }
 
             if (!session.isFinished) {
+                val bridgeA11y = LocalAccessibilitySettings.current
+                val bridgeBtnHeight = if (bridgeA11y.largeTouchTargets) 56.dp else 48.dp
+                var showBridgePlayConfirm by remember { mutableStateOf(false) }
+                SoloAccessibilitySupportPanel(
+                    board = session.matchState.board,
+                    drafts = drafts,
+                    rack = session.rack,
+                    preview = preview
+                )
                 TactileRackBar(
                     rack = session.rack,
                     placedIds = drafts.map { it.tile.id }.toSet(),
@@ -586,14 +738,46 @@ fun DailyBridgeScreen(
                     onSelectTile = { t -> selectedTileId = if (selectedTileId == t.id) null else t.id }
                 )
 
+                if (showBridgePlayConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showBridgePlayConfirm = false },
+                        title = { Text(tr(R.string.match_confirm_play_title), fontWeight = FontWeight.Bold) },
+                        text = { Text(tr(R.string.match_confirm_play_review)) },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showBridgePlayConfirm = false
+                                    viewModel.playDailyBridge(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                                    drafts = emptyList()
+                                    selectedTileId = null
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(tr(R.string.match_play_word)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showBridgePlayConfirm = false }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                                Text(tr(R.string.action_cancel))
+                            }
+                        }
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         enabled = drafts.isNotEmpty(),
+                        onClick = { drafts = drafts.dropLast(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.size(bridgeBtnHeight).testTag("bridge_undo_btn")
+                    ) {
+                        Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
+                    }
+                    OutlinedButton(
+                        enabled = drafts.isNotEmpty(),
                         onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bridgeBtnHeight)
                     ) {
                         Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -605,20 +789,24 @@ fun DailyBridgeScreen(
                             viewModel.swapDailyBridgeTiles(swapIds)
                             selectedTileId = null
                         },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bridgeBtnHeight)
                     ) {
                         Text(tr(R.string.bridge_swap_btn, session.swapsRemaining), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         enabled = preview is MatchEngine.MovePreviewResult.Valid,
                         onClick = {
-                            viewModel.playDailyBridge(
-                                drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
-                            )
-                            drafts = emptyList()
-                            selectedTileId = null
+                            if (bridgeA11y.confirmBeforePlay) {
+                                showBridgePlayConfirm = true
+                            } else {
+                                viewModel.playDailyBridge(
+                                    drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
+                                )
+                                drafts = emptyList()
+                                selectedTileId = null
+                            }
                         },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("bridge_play_btn")
+                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = bridgeBtnHeight).testTag("bridge_play_btn")
                     ) {
                         Icon(Icons.Default.Check, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -1012,6 +1200,15 @@ fun ClearBagSolitaireScreen(
             }
 
             if (!session.isFinished) {
+                val bagA11y = LocalAccessibilitySettings.current
+                val bagBtnHeight = if (bagA11y.largeTouchTargets) 56.dp else 48.dp
+                var showBagPlayConfirm by remember { mutableStateOf(false) }
+                SoloAccessibilitySupportPanel(
+                    board = session.matchState.board,
+                    drafts = drafts,
+                    rack = session.rack,
+                    preview = preview
+                )
                 TactileRackBar(
                     rack = session.rack,
                     placedIds = drafts.map { it.tile.id }.toSet(),
@@ -1019,14 +1216,46 @@ fun ClearBagSolitaireScreen(
                     onSelectTile = { t -> selectedTileId = if (selectedTileId == t.id) null else t.id }
                 )
 
+                if (showBagPlayConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showBagPlayConfirm = false },
+                        title = { Text(tr(R.string.match_confirm_play_title), fontWeight = FontWeight.Bold) },
+                        text = { Text(tr(R.string.match_confirm_play_review)) },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showBagPlayConfirm = false
+                                    viewModel.playClearBag(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                                    drafts = emptyList()
+                                    selectedTileId = null
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(tr(R.string.match_play_word)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showBagPlayConfirm = false }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                                Text(tr(R.string.action_cancel))
+                            }
+                        }
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         enabled = drafts.isNotEmpty(),
+                        onClick = { drafts = drafts.dropLast(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.size(bagBtnHeight).testTag("clear_bag_undo_btn")
+                    ) {
+                        Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
+                    }
+                    OutlinedButton(
+                        enabled = drafts.isNotEmpty(),
                         onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bagBtnHeight)
                     ) { Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     OutlinedButton(
                         enabled = session.swapsRemaining > 0 && session.remainingBag.isNotEmpty(),
@@ -1036,21 +1265,25 @@ fun ClearBagSolitaireScreen(
                             viewModel.swapClearBagTiles(ids)
                             selectedTileId = null
                         },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = bagBtnHeight)
                     ) { Text(tr(R.string.bridge_swap_btn, session.swapsRemaining), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Button(
                         enabled = preview is MatchEngine.MovePreviewResult.Valid,
                         onClick = {
-                            viewModel.playClearBag(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
-                            drafts = emptyList()
-                            selectedTileId = null
+                            if (bagA11y.confirmBeforePlay) {
+                                showBagPlayConfirm = true
+                            } else {
+                                viewModel.playClearBag(drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) })
+                                drafts = emptyList()
+                                selectedTileId = null
+                            }
                         },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("clear_bag_play_btn")
+                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = bagBtnHeight).testTag("clear_bag_play_btn")
                     ) { Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
                 TextButton(
                     onClick = { drafts = emptyList(); viewModel.finishClearBagEarly() },
-                    modifier = Modifier.align(Alignment.End)
+                    modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp)
                 ) {
                     Text(tr(R.string.clear_bag_finish_early))
                 }
@@ -1276,6 +1509,15 @@ fun SpeedBlitzScreen(
             }
 
             if (!session.isFinished && !session.isPaused) {
+                val blitzA11y = LocalAccessibilitySettings.current
+                val blitzBtnHeight = if (blitzA11y.largeTouchTargets) 56.dp else 48.dp
+                SoloAccessibilitySupportPanel(
+                    board = session.matchState.board,
+                    drafts = drafts,
+                    rack = session.rack,
+                    preview = preview,
+                    lowClockSeconds = (session.remainingMillis / 1000L).toInt().takeIf { blitzA11y.soloTimerMultiplier > 0.01f }
+                )
                 when (preview) {
                     is MatchEngine.MovePreviewResult.Valid -> {
                         Text(
@@ -1288,7 +1530,9 @@ fun SpeedBlitzScreen(
                         Text(preview.reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     else -> {
-                        Text(tr(R.string.blitz_how_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        if (!blitzA11y.distractionFreeHud) {
+                            Text(tr(R.string.blitz_how_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
 
@@ -1305,12 +1549,20 @@ fun SpeedBlitzScreen(
                 ) {
                     OutlinedButton(
                         enabled = drafts.isNotEmpty(),
+                        onClick = { drafts = drafts.dropLast(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.size(blitzBtnHeight).testTag("blitz_undo_btn")
+                    ) {
+                        Icon(AppIcons.Undo, contentDescription = tr(R.string.match_btn_undo), modifier = Modifier.size(20.dp))
+                    }
+                    OutlinedButton(
+                        enabled = drafts.isNotEmpty(),
                         onClick = { drafts = emptyList(); selectedTileId = null },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = blitzBtnHeight)
                     ) { Text(tr(R.string.match_recall), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     OutlinedButton(
                         onClick = { drafts = emptyList(); selectedTileId = null; viewModel.dumpSpeedBlitzRack() },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = blitzBtnHeight)
                     ) { Text(tr(R.string.blitz_dump_rack_btn), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Button(
                         enabled = preview is MatchEngine.MovePreviewResult.Valid,
@@ -1319,7 +1571,7 @@ fun SpeedBlitzScreen(
                             drafts = emptyList()
                             selectedTileId = null
                         },
-                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = 48.dp).testTag("blitz_play_btn")
+                        modifier = Modifier.weight(1.3f).defaultMinSize(minHeight = blitzBtnHeight).testTag("blitz_play_btn")
                     ) { Text(tr(R.string.match_play_word), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }

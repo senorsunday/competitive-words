@@ -1488,6 +1488,10 @@ class LocalStorageRepository(
                     }
                 },
                 respectSystemAccessibility = o.optBoolean("respectSystemAccessibility", true),
+                simplifiedTileFaces = o.optBoolean("simplifiedTileFaces", false),
+                autoZoomToCursor = o.optBoolean("autoZoomToCursor", false),
+                thickBoardGridlines = o.optBoolean("thickBoardGridlines", false),
+                confirmPassAndSwap = o.optBoolean("confirmPassAndSwap", false),
                 appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
@@ -1528,6 +1532,10 @@ class LocalStorageRepository(
             put("visualAudioCues", settings.visualAudioCues)
             put("soloTimerMultiplier", settings.soloTimerMultiplier.toDouble())
             put("respectSystemAccessibility", settings.respectSystemAccessibility)
+            put("simplifiedTileFaces", settings.simplifiedTileFaces)
+            put("autoZoomToCursor", settings.autoZoomToCursor)
+            put("thickBoardGridlines", settings.thickBoardGridlines)
+            put("confirmPassAndSwap", settings.confirmPassAndSwap)
             put("appLanguage", settings.appLanguageCode)
         }
         writeAtomic(file, o.toString(2))
