@@ -2369,6 +2369,7 @@
     <string name="settings_auto_zoom_cursor_desc">Automatically center and zoom the board onto the active cursor as you navigate or place tiles.</string>
     <string name="settings_confirm_pass_swap_title">Confirm Pass &amp; Tile Swap</string>
     <string name="settings_confirm_pass_swap_desc">Ask for confirmation before passing your turn or swapping tiles to prevent accidental taps.</string>
+    <string name="practice_dictionary_load_failed">Couldn\'t read this dictionary. Try again or choose another one.</string>
 </resources>
 
 

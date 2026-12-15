@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Centreert en zoomt het bord automatisch op de actieve cursor bij navigeren of plaatsen.</string>
     <string name="settings_confirm_pass_swap_title">Passen &amp; ruilen bevestigen</string>
     <string name="settings_confirm_pass_swap_desc">Vraagt om bevestiging vóór het passen of ruilen van stenen om per ongeluk tikken te voorkomen.</string>
+    <string name="practice_dictionary_load_failed">Dit woordenboek kon niet worden gelezen. Probeer het opnieuw of kies een ander.</string>
 </resources>
 

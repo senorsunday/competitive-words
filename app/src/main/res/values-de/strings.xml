@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Zentriert und zoomt das Brett beim Navigieren oder Legen automatisch auf den Cursor.</string>
     <string name="settings_confirm_pass_swap_title">Passen &amp; Tauschen bestätigen</string>
     <string name="settings_confirm_pass_swap_desc">Fragt vor dem Passen oder Steintausch nach, um versehentliche Tipps zu vermeiden.</string>
+    <string name="practice_dictionary_load_failed">Dieses Wörterbuch konnte nicht gelesen werden. Versuche es erneut oder wähle ein anderes.</string>
 </resources>
 

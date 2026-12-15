@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Centra y acerca automáticamente el tablero en el cursor activo al navegar o colocar fichas.</string>
     <string name="settings_confirm_pass_swap_title">Confirmar pase y cambio de fichas</string>
     <string name="settings_confirm_pass_swap_desc">Pide confirmación antes de pasar turno o cambiar fichas para evitar toques accidentales.</string>
+    <string name="practice_dictionary_load_failed">No se pudo leer este diccionario. Inténtalo de nuevo o elige otro.</string>
 </resources>
 

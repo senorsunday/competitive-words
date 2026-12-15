@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Automatycznie centruje i przybliża planszę na aktywny kursor podczas nawigacji.</string>
     <string name="settings_confirm_pass_swap_title">Potwierdzaj pas i wymianę</string>
     <string name="settings_confirm_pass_swap_desc">Pyta o potwierdzenie przed pasem lub wymianą płytek, by uniknąć przypadkowych kliknięć.</string>
+    <string name="practice_dictionary_load_failed">Nie udało się odczytać tego słownika. Spróbuj ponownie lub wybierz inny.</string>
 </resources>
 

@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Κεντράρει και μεγεθύνει αυτόματα το ταμπλό στον ενεργό δρομέα κατά την πλοήγηση.</string>
     <string name="settings_confirm_pass_swap_title">Επιβεβαίωση πάσο &amp; ανταλλαγής</string>
     <string name="settings_confirm_pass_swap_desc">Ζητά επιβεβαίωση πριν από πάσο ή ανταλλαγή πλακιδίων για αποφυγή τυχαίων πατημάτων.</string>
+    <string name="practice_dictionary_load_failed">Δεν ήταν δυνατή η ανάγνωση αυτού του λεξικού. Δοκίμασε ξανά ή διάλεξε άλλο.</string>
 </resources>
 

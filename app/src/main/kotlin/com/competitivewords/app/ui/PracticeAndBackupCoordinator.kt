@@ -110,11 +110,17 @@ internal class PracticeAndBackupCoordinator(
 
     suspend fun exportBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val json = storage.exportBackupJson()
+            val bytes = storage.exportBackupJson().toByteArray(Charsets.UTF_8)
+            // Check against the same limit Restore enforces, before touching the destination file,
+            // so export never produces a backup this app can't read back.
+            require(bytes.size <= MAX_BACKUP_IMPORT_BYTES) {
+                "Backup is too large to restore (${bytes.size / (1024 * 1024)} MB; limit 10 MB). " +
+                    "Clear some match history and try again."
+            }
             val out = requireNotNull(context.contentResolver.openOutputStream(uri)) {
                 "Unable to open destination file"
             }
-            out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            out.use { it.write(bytes) }
         }
     }
 

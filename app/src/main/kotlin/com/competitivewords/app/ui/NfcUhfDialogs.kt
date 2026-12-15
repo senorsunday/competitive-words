@@ -91,12 +91,16 @@ fun NfcJoinAndHandoffDialog(
     val res = LocalAppResources.current
 
     DisposableEffect(mode, outboundPayloadText, outboundDeepLinkUri, activity, nfcEnabled) {
+        // Results from the NFC manager are posted to the main thread and can arrive after this
+        // reader session ended (dialog closed or mode switched); ignore those.
+        var sessionActive = true
         if (nfcSupported && nfcEnabled) {
             when (mode) {
                 NfcDialogMode.BROADCAST_HCE -> {
                     activity?.let { NfcJoinManager.stopReaderMode(it) }
                     NfcHcePayloadStore.setPayloadText(outboundPayloadText) {
                         activity?.runOnUiThread {
+                            if (!sessionActive) return@runOnUiThread
                             feedbackIsError = false
                             feedbackMessage = res.getString(R.string.nfc_hce_sent_status)
                         }
@@ -109,6 +113,7 @@ fun NfcJoinAndHandoffDialog(
                             activity = act,
                             writeUriPayload = null,
                             onPayloadRead = { payload ->
+                                if (!sessionActive) return@startReaderMode
                                 val ok = onPayloadReceived(payload)
                                 if (ok) {
                                     onDismiss()
@@ -118,8 +123,10 @@ fun NfcJoinAndHandoffDialog(
                                 }
                             },
                             onError = {
-                                feedbackIsError = true
-                                feedbackMessage = res.getString(R.string.nfc_read_error)
+                                if (sessionActive) {
+                                    feedbackIsError = true
+                                    feedbackMessage = res.getString(R.string.nfc_read_error)
+                                }
                             }
                         )
                     }
@@ -132,12 +139,16 @@ fun NfcJoinAndHandoffDialog(
                             writeUriPayload = outboundDeepLinkUri,
                             onPayloadRead = {},
                             onTagWritten = {
-                                feedbackIsError = false
-                                feedbackMessage = res.getString(R.string.nfc_tag_written_status)
+                                if (sessionActive) {
+                                    feedbackIsError = false
+                                    feedbackMessage = res.getString(R.string.nfc_tag_written_status)
+                                }
                             },
                             onError = {
-                                feedbackIsError = true
-                                feedbackMessage = res.getString(R.string.nfc_write_error)
+                                if (sessionActive) {
+                                    feedbackIsError = true
+                                    feedbackMessage = res.getString(R.string.nfc_write_error)
+                                }
                             }
                         )
                     }
@@ -145,6 +156,7 @@ fun NfcJoinAndHandoffDialog(
             }
         }
         onDispose {
+            sessionActive = false
             NfcHcePayloadStore.clear()
             activity?.let { NfcJoinManager.stopReaderMode(it) }
         }
@@ -266,7 +278,8 @@ fun UhfJoinDialog(
     onSelectBand: (UhfAcousticModem.UhfBand) -> Unit,
     outboundInvite: JoinInviteCodec.JoinInvite,
     onInviteReceived: (JoinInviteCodec.JoinInvite) -> Unit,
-    onTurnBytesReceived: (ByteArray) -> Unit,
+    /** Returns true only when the turn was imported; the dialog ACKs and closes only then. */
+    onTurnBytesReceived: (ByteArray) -> Boolean,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -294,10 +307,15 @@ fun UhfJoinDialog(
                     }
                 }
                 UhfAcousticModem.PacketType.TURN_STATE -> {
-                    transceiver.stopListening()
-                    transceiver.transmitAck(packet.packetId, selectedBand)
-                    onTurnBytesReceived(packet.payload)
-                    onDismiss()
+                    if (onTurnBytesReceived(packet.payload)) {
+                        transceiver.stopListening()
+                        transceiver.transmitAck(packet.packetId, selectedBand)
+                        onDismiss()
+                    } else {
+                        // Not imported (stale or unreadable): keep listening and don't ACK.
+                        feedbackIsError = true
+                        feedbackMessage = res.getString(R.string.uhf_decode_error)
+                    }
                 }
                 UhfAcousticModem.PacketType.ACK -> {
                     feedbackIsError = false

@@ -1895,13 +1895,15 @@ fun LobbyScreen(
                             onTurnBytesReceived = { bytes ->
                                 val isItemBytes = com.competitivewords.app.firebase.ItemModeSessionCodec.decodeCompactBytes(bytes) != null
                                 val isGbBytes = com.competitivewords.app.firebase.GrowingBoardSessionCodec.decodeCompactBytes(bytes) != null
-                                if (viewModel.importUhfTurnBytes(bytes)) {
+                                val imported = viewModel.importUhfTurnBytes(bytes)
+                                if (imported) {
                                     when {
                                         isItemBytes -> onItemModeMatchStarted()
                                         isGbBytes -> onGrowingBoardMatchStarted()
                                         else -> onMatchStarted()
                                     }
                                 }
+                                imported
                             },
                             onDismiss = { showUhfJoinDialog = false }
                         )

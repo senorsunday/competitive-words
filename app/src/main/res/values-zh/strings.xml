@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">导航或落子时自动将棋盘居中并放大到当前光标位置。</string>
     <string name="settings_confirm_pass_swap_title">跳过与换牌二次确认</string>
     <string name="settings_confirm_pass_swap_desc">跳过回合或换牌前弹出确认框，防止误触。</string>
+    <string name="practice_dictionary_load_failed">无法读取此词典。请重试或选择其他词典。</string>
 </resources>
 

@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Centraliza e aproxima automaticamente o tabuleiro no cursor ativo ao navegar ou jogar.</string>
     <string name="settings_confirm_pass_swap_title">Confirmar passar e trocar peças</string>
     <string name="settings_confirm_pass_swap_desc">Pede confirmação antes de passar a vez ou trocar peças para evitar toques acidentais.</string>
+    <string name="practice_dictionary_load_failed">Não foi possível ler este dicionário. Tente novamente ou escolha outro.</string>
 </resources>
 

@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Centre et zoome automatiquement le plateau sur le curseur actif lors de la navigation.</string>
     <string name="settings_confirm_pass_swap_title">Confirmer passe et échange</string>
     <string name="settings_confirm_pass_swap_desc">Demande une confirmation avant de passer votre tour ou d\'échanger des lettres.</string>
+    <string name="practice_dictionary_load_failed">Impossible de lire ce dictionnaire. Réessaie ou choisis-en un autre.</string>
 </resources>
 

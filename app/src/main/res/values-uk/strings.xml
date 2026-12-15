@@ -2359,5 +2359,6 @@
     <string name="settings_auto_zoom_cursor_desc">Автоматично центрує й наближає дошку до активного курсора під час навігації.</string>
     <string name="settings_confirm_pass_swap_title">Підтверджувати пас і обмін</string>
     <string name="settings_confirm_pass_swap_desc">Запитує підтвердження перед пасом або обміном фішок від випадкових натискань.</string>
+    <string name="practice_dictionary_load_failed">Не вдалося прочитати цей словник. Спробуйте ще раз або виберіть інший.</string>
 </resources>
 

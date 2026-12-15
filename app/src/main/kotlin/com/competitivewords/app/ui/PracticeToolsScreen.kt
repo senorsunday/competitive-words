@@ -63,6 +63,29 @@ fun PracticeToolsScreen(
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
     var feedbackPositive by remember { mutableStateOf(true) }
     var revealTop by remember { mutableStateOf(false) }
+    // One owner for rack loads: a newer request cancels the older one, so only the latest result
+    // can set the rack or clear loadingRack.
+    var rackJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val practiceRes = LocalAppResources.current
+
+    fun launchRackLoad(load: suspend () -> RackPracticeEngine.PracticeChallenge?) {
+        rackJob?.cancel()
+        rackJob = scope.launch {
+            try {
+                challenge = load()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("PracticeTools", "Could not load practice rack", e)
+                feedbackPositive = false
+                feedbackMsg = practiceRes.getString(R.string.practice_dictionary_load_failed)
+            } finally {
+                if (rackJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) {
+                    loadingRack = false
+                }
+            }
+        }
+    }
 
     LaunchedEffect(blitzMode, blitzRunning) {
         if (blitzMode && blitzRunning) {
@@ -92,14 +115,13 @@ fun PracticeToolsScreen(
         foundWords = emptyList()
         guessInput = ""
         feedbackMsg = null
-        scope.launch {
-            challenge = viewModel.generatePracticeChallenge(
+        launchRackLoad {
+            viewModel.generatePracticeChallenge(
                 lexiconId = lexId,
                 mode = mode,
                 rackSize = rackSize,
                 includeBlank = includeBlank
             )
-            loadingRack = false
         }
     }
 
@@ -118,10 +140,7 @@ fun PracticeToolsScreen(
         foundWords = emptyList()
         guessInput = ""
         feedbackMsg = null
-        scope.launch {
-            challenge = viewModel.generatePracticeChallengeForWord(targetLexId, entry)
-            loadingRack = false
-        }
+        launchRackLoad { viewModel.generatePracticeChallengeForWord(targetLexId, entry) }
     }
 
     // Consume any word-drill request sent from Personal Word Bank, otherwise auto-load an initial rack
@@ -461,7 +480,18 @@ fun PracticeToolsScreen(
                                 Button(
                                     onClick = {
                                         scope.launch {
-                                            val eval = viewModel.evaluatePracticeGuess(selectedLexId, ch, guessInput)
+                                            val eval = try {
+                                                viewModel.evaluatePracticeGuess(selectedLexId, ch, guessInput)
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                feedbackPositive = false
+                                                feedbackMsg = res.getString(R.string.practice_dictionary_load_failed)
+                                                return@launch
+                                            }
+                                            // The rack changed (new rack or Blitz round) while this guess was
+                                            // being checked: the result belongs to the old rack.
+                                            if (challenge !== ch) return@launch
                                             if (eval.isValid) {
                                                 val item = RackPracticeEngine.ScoredPracticeWord(
                                                     word = eval.normalizedWord,
