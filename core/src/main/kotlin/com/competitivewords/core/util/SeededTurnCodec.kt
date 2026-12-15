@@ -130,6 +130,7 @@ object SeededTurnCodec {
                 ruleset.customTileDistribution == base.customTileDistribution &&
                 ruleset.rackSize == base.rackSize &&
                 ruleset.fullRackBonus == base.fullRackBonus &&
+                ruleset.scorelessTurnsMultiplier == base.scorelessTurnsMultiplier &&
                 ruleset.minBagSizeForSwap == base.minBagSizeForSwap &&
                 ruleset.matchClock == base.matchClock &&
                 ruleset.wordOverrides.addedWords == base.wordOverrides.addedWords &&

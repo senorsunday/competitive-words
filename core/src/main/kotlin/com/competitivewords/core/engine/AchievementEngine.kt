@@ -187,7 +187,9 @@ data class AchievementProgress(
     val clampedCurrent: Int get() = if (isUnlocked) targetValue else currentValue.coerceIn(0, targetValue)
     val progressFraction: Float
         get() = if (isUnlocked) 1f else (clampedCurrent.toFloat() / targetValue.toFloat()).coerceIn(0f, 1f)
-    val progressPercent: Int get() = (progressFraction * 100f).toInt().coerceIn(0, 100)
+    // Integer math: float division turns e.g. 5,300/10,000 into 52.99…% and shows 52.
+    val progressPercent: Int
+        get() = if (isUnlocked || targetValue <= 0) 100 else (clampedCurrent.toLong() * 100 / targetValue).toInt().coerceIn(0, 100)
     val isInProgress: Boolean get() = !isUnlocked && clampedCurrent > 0
 }
 

@@ -33,6 +33,8 @@ object RulesetCodec {
         format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
     ): String = ShareLinkFormat.buildLink("ruleset", code, format)
 
+    private const val MAX_SCORELESS_TURNS_MULTIPLIER = 10
+    private const val MAX_FULL_RACK_BONUS = 1_000
     private const val FLAG_FREE_PLAY = 1 shl 0
     private const val FLAG_OVERRIDE_LOCK = 1 shl 1
     private const val FLAG_REV_H = 1 shl 2
@@ -136,6 +138,10 @@ object RulesetCodec {
         if (ruleset.shiftyIntervalTurns in 2..12) {
             writeUInt32(32, ruleset.shiftyIntervalTurns)
         }
+        // Older codes omit this and decode with the model default of 2.
+        if (ruleset.scorelessTurnsMultiplier != 2) {
+            writeUInt32(33, ruleset.scorelessTurnsMultiplier.coerceIn(1, MAX_SCORELESS_TURNS_MULTIPLIER), omitIfDefault = false)
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray, newId: String = UUID.randomUUID().toString()): Ruleset {
@@ -171,6 +177,7 @@ object RulesetCodec {
         var densityTwMilli: Int? = null
         val customTileSpecs = ArrayList<TileSpec>()
         var shiftyIntervalTurns = 0
+        var scorelessTurnsMultiplier = 2
 
         val bonusKinds = BonusLayoutKind.entries
         val geoPatterns = GeometricPattern.entries
@@ -213,7 +220,8 @@ object RulesetCodec {
                 12 -> disableAutoScale = reader.readBool()
                 13 -> targetBag = reader.readUInt32().coerceIn(12, 10_000)
                 14 -> rackSize = reader.readUInt32().coerceIn(3, 12)
-                15 -> fullRackBonus = reader.readUInt32().coerceAtLeast(0)
+                // Bounded so a full-rack play can't overflow the Int score.
+                15 -> fullRackBonus = reader.readUInt32().coerceIn(0, MAX_FULL_RACK_BONUS)
                 16 -> minSwap = reader.readUInt32().coerceAtLeast(1)
                 17 -> clockMode = clockModes.getOrElse(reader.readUInt32()) { MatchClockMode.NONE }
                 18 -> perTurnSec = reader.readUInt32().coerceIn(15, 300)
@@ -267,6 +275,7 @@ object RulesetCodec {
                     val v = reader.readUInt32()
                     shiftyIntervalTurns = if (v in 2..12) v else 0
                 }
+                33 -> scorelessTurnsMultiplier = reader.readUInt32().coerceIn(1, MAX_SCORELESS_TURNS_MULTIPLIER)
                 else -> reader.skipField(wire)
             }
         }
@@ -341,7 +350,8 @@ object RulesetCodec {
             shiftyIntervalTurns = shiftyIntervalTurns,
             shiftyLineShiftsEnabled = (flags and FLAG_SHIFTY_NO_LINES) == 0,
             shiftyRingRotationEnabled = (flags and FLAG_SHIFTY_RING) != 0,
-            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0
+            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0,
+            scorelessTurnsMultiplier = scorelessTurnsMultiplier
         )
     }
 

@@ -15,6 +15,9 @@ import com.competitivewords.core.model.*
  * End-Game rack scoring, and Ed25519 Turn signing/verification.
  */
 object MatchEngine {
+    /** Upper bound for one play's score; keeps cumulative Int scores far from overflow. */
+    const val MAX_SINGLE_PLAY_SCORE = 1_000_000
+
 
     enum class InvalidMoveCode {
         MATCH_NOT_IN_PROGRESS,
@@ -492,7 +495,9 @@ object MatchEngine {
         } else {
             0
         }
-        val total = formedWords.sumOf { it.score } + fullRackBonus
+        // Summed as Long and capped, so an extreme imported bonus can't wrap to a negative score.
+        val total = (formedWords.sumOf { it.score.toLong() } + fullRackBonus)
+            .coerceIn(-MAX_SINGLE_PLAY_SCORE.toLong(), MAX_SINGLE_PLAY_SCORE.toLong()).toInt()
         return MovePreviewResult.Valid(
             formedWords = formedWords,
             fullRackBonusAwarded = fullRackBonus,
@@ -1068,11 +1073,16 @@ object MatchEngine {
 
     fun verifyTurnSignature(matchId: String, record: TurnRecord): Boolean {
         if (record.signatureHex.length != 128 || record.playerId.length != 64) return false
-        return Ed25519.verify(
-            message = canonicalTurnPayload(matchId, record),
-            signature = record.signatureHex.hexToBytes(),
-            publicKey = record.playerId.hexToBytes()
-        )
+        val isHex = { s: String -> s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
+        // Malformed hex is an invalid signature, not an exception for the caller to handle.
+        if (!isHex(record.signatureHex) || !isHex(record.playerId)) return false
+        return runCatching {
+            Ed25519.verify(
+                message = canonicalTurnPayload(matchId, record),
+                signature = record.signatureHex.hexToBytes(),
+                publicKey = record.playerId.hexToBytes()
+            )
+        }.getOrDefault(false)
     }
 
     private fun nextActiveSeat(state: MatchState, fromSeat: Int): Int {

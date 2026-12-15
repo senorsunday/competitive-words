@@ -210,6 +210,9 @@ object ProtoWire {
             while (shift < 64) {
                 require(pos < end) { "Truncated varint in protobuf stream" }
                 val b = data[pos++].toInt() and 0xFF
+                // The tenth byte has room for only the top bit of a 64-bit value; anything more
+                // would be silently shifted away and yield a smaller, wrong number.
+                if (shift == 63) require((b and 0x7E) == 0) { "Malformed varint (> 64 bits)" }
                 result = result or ((b and 0x7F).toLong() shl shift)
                 if ((b and 0x80) == 0) return result
                 shift += 7
