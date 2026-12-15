@@ -57,6 +57,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = entry.finalBoard,
             rows = ranked,
+            rankByScore = true,
             highlightLine = highlight,
             footerNote = entry.endReason,
             boardTheme = boardTheme,
@@ -114,6 +115,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = match.board,
             rows = ranked,
+            rankByScore = true,
             highlightLine = highlight,
             footerNote = "${match.turnHistory.size} turns",
             boardTheme = boardTheme,
@@ -160,7 +162,8 @@ object ShareCardRenderer {
         highlightLine: String,
         footerNote: String,
         boardTheme: BoardTheme,
-        tileTheme: TileTheme
+        tileTheme: TileTheme,
+        rankByScore: Boolean = false
     ): Bitmap {
         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Bitmap.createBitmap(
@@ -259,10 +262,12 @@ object ShareCardRenderer {
 
         val maxRows = rows.take(4)
         maxRows.forEachIndexed { idx, (label, pts) ->
-            rowBgPaint.color = if (idx == 0) 0xFF1F5347.toInt() else 0xFF13332C.toInt()
+            // Match standings share a rank on equal scores (1, 1, 3); other cards keep their row order.
+            val rank = if (rankByScore) 1 + rows.count { it.second > pts } else idx + 1
+            rowBgPaint.color = if (rank == 1) 0xFF1F5347.toInt() else 0xFF13332C.toInt()
             val rowRect = RectF(64f, y, CARD_WIDTH - 64f, y + 68f)
             canvas.drawRoundRect(rowRect, 16f, 16f, rowBgPaint)
-            val prefix = if (idx == 0) "★ " else "#${idx + 1} "
+            val prefix = if (rank == 1) "★ " else "#$rank "
             canvas.drawText(truncateText("$prefix$label", 26), 90f, y + 46f, namePaint)
             canvas.drawText("$pts pts", CARD_WIDTH - 90f, y + 47f, scorePaint)
             y += 80f

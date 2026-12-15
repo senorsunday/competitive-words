@@ -391,7 +391,7 @@ class SecurityHardeningTest {
             assertEquals(0, NfcHcePayloadStore.activePayload.size)
         } finally {
             NfcHcePayloadStore.clear()
-            NfcHcePayloadStore.clockMs = { System.currentTimeMillis() }
+            NfcHcePayloadStore.clockMs = { System.nanoTime() / 1_000_000L }
         }
     }
 

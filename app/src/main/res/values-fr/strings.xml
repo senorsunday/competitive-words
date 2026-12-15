@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Récupérer des cases d\'objet (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Empiler des tuiles avec Empileur (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Utiliser %2$d objets différents (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Taux d\'apparition : %1$d%% · Utilisé %2$d×</string>
+    <string name="item_vault_drop_rate_line">Taux d\'apparition : %1$s%% · Utilisé %2$d×</string>
     <string name="item_vault_drop_balance_note">Les taux baissent selon la puissance de l\'objet et votre fréquence d\'utilisation.</string>
     <string name="item_locked_mystery_name">Objet mystère</string>
     <string name="item_locked_mystery_desc">Accomplissez les paliers ci-dessous pour révéler cet objet.</string>

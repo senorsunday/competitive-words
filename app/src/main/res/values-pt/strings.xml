@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Colete casas de item (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Empilhe peças com Empilhador (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Use %2$d itens diferentes (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Taxa de drop: %1$d%% · Usado %2$d×</string>
+    <string name="item_vault_drop_rate_line">Taxa de drop: %1$s%% · Usado %2$d×</string>
     <string name="item_vault_drop_balance_note">As taxas de drop diminuem conforme o poder do item e a frequência de uso.</string>
     <string name="item_locked_mystery_name">Item misterioso</string>
     <string name="item_locked_mystery_desc">Conclua as metas abaixo para revelar este item.</string>

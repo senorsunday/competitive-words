@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Ta föremålsrutor (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Stapla brickor med Brickstaplare (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Använd %2$d olika föremål (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Chans: %1$d%% · Använt %2$d×</string>
+    <string name="item_vault_drop_rate_line">Chans: %1$s%% · Använt %2$d×</string>
     <string name="item_vault_drop_balance_note">Dropchansen minskar med föremålets styrka och hur ofta du använder det.</string>
     <string name="item_locked_mystery_name">Hemligt föremål</string>
     <string name="item_locked_mystery_desc">Slutför milstolparna nedan för att avslöja detta föremål.</string>

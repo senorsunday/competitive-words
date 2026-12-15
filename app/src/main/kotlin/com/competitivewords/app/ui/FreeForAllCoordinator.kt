@@ -39,7 +39,9 @@ internal class FreeForAllCoordinator(
     )
 
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
-        val key = ruleset.lexiconRefs.joinToString(",") { it.id }
+        val splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
+        // The split setting changes tokenization, so it is part of the cache key.
+        val key = ruleset.lexiconRefs.joinToString(",") { it.id } + "|split=" + splitDigraphs
         val existing = cachedLexicon
         if (existing != null && cachedLangKey == key) return existing
         val loaded = lexiconRepo.buildCompositeLexicon(

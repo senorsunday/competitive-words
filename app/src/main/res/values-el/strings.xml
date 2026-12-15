@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Διεκδικήστε τετράγωνα αντικειμένων (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Στοιβάξτε πλακίδια με Στοίβαξη (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Χρησιμοποιήστε %2$d διαφορετικά αντικείμενα (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Πιθανότητα: %1$d%% · Χρήσεις %2$d×</string>
+    <string name="item_vault_drop_rate_line">Πιθανότητα: %1$s%% · Χρήσεις %2$d×</string>
     <string name="item_vault_drop_balance_note">Οι πιθανότητες μειώνονται ανάλογα με την ισχύ του αντικειμένου και τη συχνότητα χρήσης του.</string>
     <string name="item_locked_mystery_name">Μυστηριώδες αντικείμενο</string>
     <string name="item_locked_mystery_desc">Ολοκληρώστε τους στόχους παρακάτω για να αποκαλύψετε αυτό το αντικείμενο.</string>

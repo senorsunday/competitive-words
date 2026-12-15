@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Raccogli caselle oggetto (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Sovrapponi tessere con Impilatore (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Usa %2$d oggetti diversi (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Frequenza: %1$d%% · Usato %2$d×</string>
+    <string name="item_vault_drop_rate_line">Frequenza: %1$s%% · Usato %2$d×</string>
     <string name="item_vault_drop_balance_note">La frequenza diminuisce in base alla potenza dell\'oggetto e a quanto spesso lo usi.</string>
     <string name="item_locked_mystery_name">Oggetto misterioso</string>
     <string name="item_locked_mystery_desc">Completa i traguardi qui sotto per rivelare questo oggetto.</string>

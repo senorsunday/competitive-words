@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Reclama casillas de objeto (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Apila fichas con Apilador (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Usa %2$d objetos distintos (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Probabilidad: %1$d%% · Usado %2$d×</string>
+    <string name="item_vault_drop_rate_line">Probabilidad: %1$s%% · Usado %2$d×</string>
     <string name="item_vault_drop_balance_note">La probabilidad baja según el poder del objeto y cuántas veces lo uses.</string>
     <string name="item_locked_mystery_name">Objeto misterioso</string>
     <string name="item_locked_mystery_desc">Completa los hitos de abajo para revelar este objeto.</string>

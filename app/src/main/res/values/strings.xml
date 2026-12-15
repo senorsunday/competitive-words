@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Claim Item Drop squares (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Stack tiles with Tile Stacker (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Use %2$d different items (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Drop rate: %1$d%% · Used %2$d×</string>
+    <string name="item_vault_drop_rate_line">Drop rate: %1$s%% · Used %2$d×</string>
     <string name="item_vault_drop_balance_note">Drop rates scale inversely with item power and how often you use each item.</string>
     <string name="item_locked_mystery_name">Mystery Item</string>
     <string name="item_locked_mystery_desc">Complete the milestones below to reveal this item.</string>

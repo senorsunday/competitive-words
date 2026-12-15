@@ -22,7 +22,8 @@ object NfcHcePayloadStore {
     const val MAX_HCE_PAYLOAD_BYTES: Int = 32 * 1024
 
     @Volatile
-    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+    // Monotonic: wall-clock changes must not extend or cut short the payload lifetime.
+    internal var clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 
     @Volatile
     private var storedPayload: ByteArray = ByteArray(0)

@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">Займіть клітинки предметів (%1$d/%2$d)</string>
     <string name="item_req_stacked_tiles">Накладіть плитки Накладачем (%1$d/%2$d)</string>
     <string name="item_req_distinct_items">Використайте %2$d різних предметів (%1$d/%2$d)</string>
-    <string name="item_vault_drop_rate_line">Шанс: %1$d%% · Використано %2$d×</string>
+    <string name="item_vault_drop_rate_line">Шанс: %1$s%% · Використано %2$d×</string>
     <string name="item_vault_drop_balance_note">Шанс випадіння нижчий для сильних і часто використовуваних предметів.</string>
     <string name="item_locked_mystery_name">Таємничий предмет</string>
     <string name="item_locked_mystery_desc">Виконайте цілі нижче, щоб відкрити цей предмет.</string>

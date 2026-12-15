@@ -309,7 +309,14 @@ internal fun ItemVaultDialog(
                                 )
                             }
                             if (unlocked) {
-                                val pct = ((dropProbabilities[type] ?: 0.0) * 100.0).toInt().coerceIn(1, 100)
+                                val rawPct = ((dropProbabilities[type] ?: 0.0) * 100.0).coerceIn(0.0, 100.0)
+                                // Show one decimal below 1% instead of rounding a rare drop up to 1%.
+                                val pct = java.text.NumberFormat.getNumberInstance(
+                                    LocalAppResources.current.configuration.locales[0]
+                                ).apply {
+                                    maximumFractionDigits = if (rawPct > 0.0 && rawPct < 1.0) 1 else 0
+                                    minimumFractionDigits = 0
+                                }.format(if (rawPct > 0.0 && rawPct < 0.1) 0.1 else rawPct)
                                 val usedCount = progress.usageCount(type)
                                 Text(
                                     text = tr(R.string.item_vault_drop_rate_line, pct, usedCount),

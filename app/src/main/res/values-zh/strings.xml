@@ -1678,7 +1678,7 @@
     <string name="item_req_drops_claimed">占领道具掉落格（%1$d/%2$d）</string>
     <string name="item_req_stacked_tiles">用叠放器叠放字母块（%1$d/%2$d）</string>
     <string name="item_req_distinct_items">使用 %2$d 种不同道具（%1$d/%2$d）</string>
-    <string name="item_vault_drop_rate_line">掉落率：%1$d%% · 已用 %2$d 次</string>
+    <string name="item_vault_drop_rate_line">掉落率：%1$s%% · 已用 %2$d 次</string>
     <string name="item_vault_drop_balance_note">掉落率与道具强度及你使用该道具的频率成反比。</string>
     <string name="item_locked_mystery_name">神秘道具</string>
     <string name="item_locked_mystery_desc">完成下方里程碑即可揭晓此道具。</string>
