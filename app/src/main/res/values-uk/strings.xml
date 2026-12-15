@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">Ключ ідентичності в цій копії захищено парольною фразою.</string>
     <string name="backup_passphrase_restore_title">Введіть парольну фразу копії</string>
     <string name="backup_passphrase_wrong">Неправильна парольна фраза. Спробуйте ще раз.</string>
+    <string name="ffa_finished_tie">Нічия: %1$s (%2$d оч.)</string>
 </resources>
 

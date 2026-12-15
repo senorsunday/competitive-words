@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">Το κλειδί ταυτότητας αυτού του αντιγράφου προστατεύεται με συνθηματικό.</string>
     <string name="backup_passphrase_restore_title">Εισαγωγή συνθηματικού αντιγράφου</string>
     <string name="backup_passphrase_wrong">Λάθος συνθηματικό. Δοκιμάστε ξανά.</string>
+    <string name="ffa_finished_tie">Ισοπαλία: %1$s (%2$d πόντοι)</string>
 </resources>
 

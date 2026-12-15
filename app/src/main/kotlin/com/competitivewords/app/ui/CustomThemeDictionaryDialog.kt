@@ -108,6 +108,8 @@ fun CustomThemeDictionaryDialog(
                             out.write(buffer, 0, read)
                             remaining -= read
                         }
+                        // Importing a prefix would silently drop words (or cut one in half), so reject the file.
+                        require(stream.read() < 0) { "Dictionary file is larger than 512 KB" }
                         out.toString(Charsets.UTF_8.name())
                     }.orEmpty()
                     val importedParsed = ThemeModeEngine.parseCustomWordInput(content)

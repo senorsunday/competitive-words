@@ -77,7 +77,8 @@ fun ProfileAndSettingsScreen(
     onBack: () -> Unit
 ) {
     var displayName by remember(uiState.profile.displayName) { mutableStateOf(uiState.profile.displayName) }
-    var signalingUrl by remember { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
+    // Keyed to the applied URL so a restored backup or other change refreshes the draft.
+    var signalingUrl by remember(uiState.networkSettings.signalingServerUrl) { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
     var showAdvancedTechnical by remember { mutableStateOf(false) }
     var showQuickPlayDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }

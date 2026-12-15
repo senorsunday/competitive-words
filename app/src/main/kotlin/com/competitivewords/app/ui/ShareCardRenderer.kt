@@ -371,8 +371,13 @@ object ShareCardRenderer {
     private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String) {
         try {
             val outFile = safeShareCardFile(context.cacheDir, fileName)
-            FileOutputStream(outFile).use { fos ->
+            val encoded = FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+            if (!encoded) {
+                // A partial PNG must not be shared.
+                outFile.delete()
+                return
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {

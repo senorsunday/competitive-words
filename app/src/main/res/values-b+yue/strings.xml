@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">呢個備份嘅身份密鑰受密碼保護。</string>
     <string name="backup_passphrase_restore_title">輸入備份密碼</string>
     <string name="backup_passphrase_wrong">密碼唔啱，請再試。</string>
+    <string name="ffa_finished_tie">打和：%1$s（%2$d 分）</string>
 </resources>
 

@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">La clave de identidad de esta copia está protegida con una contraseña.</string>
     <string name="backup_passphrase_restore_title">Introduce la contraseña de la copia</string>
     <string name="backup_passphrase_wrong">La contraseña no es correcta. Inténtalo de nuevo.</string>
+    <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
 </resources>
 

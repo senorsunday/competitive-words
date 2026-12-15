@@ -1836,6 +1836,8 @@ internal fun FreeForAllFinishedCard(
 ) {
     val sorted = session.seats.sortedByDescending { session.scores[it.seatIndex] ?: 0 }
     val winner = sorted.firstOrNull()
+    val topScore = winner?.let { session.scores[it.seatIndex] ?: 0 }
+    val leaders = sorted.filter { (session.scores[it.seatIndex] ?: 0) == topScore }
     ElevatedCard(
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         modifier = Modifier.fillMaxWidth().testTag("ffa_finished_card")
@@ -1849,7 +1851,11 @@ internal fun FreeForAllFinishedCard(
             )
             if (winner != null) {
                 Text(
-                    text = tr(R.string.ffa_finished_winner, winner.displayName, session.scores[winner.seatIndex] ?: 0),
+                    text = if (leaders.size > 1) {
+                        tr(R.string.ffa_finished_tie, leaders.joinToString(", ") { it.displayName }, topScore ?: 0)
+                    } else {
+                        tr(R.string.ffa_finished_winner, winner.displayName, topScore ?: 0)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -1858,7 +1864,10 @@ internal fun FreeForAllFinishedCard(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                sorted.forEachIndexed { rank, seat ->
+                sorted.forEach { seat ->
+                    // Equal scores share a rank (1, 1, 3).
+                    val seatScore = session.scores[seat.seatIndex] ?: 0
+                    val rank = sorted.count { (session.scores[it.seatIndex] ?: 0) > seatScore }
                     val pen = session.endgameRackPenalties[seat.seatIndex] ?: 0
                     val penPart = if (pen > 0) " · ${tr(R.string.gb_endgame_rack_penalty, pen)}" else ""
                     Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(8.dp)) {

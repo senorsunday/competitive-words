@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">De identiteitssleutel van deze back-up is beveiligd met een wachtwoord.</string>
     <string name="backup_passphrase_restore_title">Wachtwoord van back-up invoeren</string>
     <string name="backup_passphrase_wrong">Dat wachtwoord is onjuist. Probeer het opnieuw.</string>
+    <string name="ffa_finished_tie">Gelijkspel: %1$s (%2$d ptn)</string>
 </resources>
 

@@ -2380,6 +2380,7 @@
     <string name="backup_passphrase_restore_body">This backup’s identity key is protected with a passphrase.</string>
     <string name="backup_passphrase_restore_title">Enter backup passphrase</string>
     <string name="backup_passphrase_wrong">That passphrase is wrong. Try again.</string>
+    <string name="ffa_finished_tie">Tie: %1$s (%2$d pts)</string>
 </resources>
 
 

@@ -282,10 +282,18 @@ object CrosswordExportHelper {
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
         val suffix = if (includeAnswerKey) "key" else "puzzle"
         val outFile = File(dir, "crossword_${safeName}_$suffix.png")
-        FileOutputStream(outFile).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        val encoded = try {
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+        } finally {
+            bmp.recycle()
         }
-        bmp.recycle()
+        if (!encoded) {
+            // A partial PNG must not be shared.
+            outFile.delete()
+            error("PNG encoding failed")
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"

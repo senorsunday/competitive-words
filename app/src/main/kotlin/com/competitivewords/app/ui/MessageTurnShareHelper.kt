@@ -77,8 +77,12 @@ object MessageTurnShareHelper {
             val safeId = match.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifEmpty { "turn" }
             val outFile = File(dir, "turn_${safeId}_t${match.turnNumber}.png")
             try {
-                FileOutputStream(outFile).use { fos ->
+                val encoded = FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                if (!encoded) {
+                    outFile.delete()
+                    error("PNG encoding failed")
                 }
             } finally {
                 bmp.recycle()

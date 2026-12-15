@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">La clé d’identité de cette sauvegarde est protégée par une phrase secrète.</string>
     <string name="backup_passphrase_restore_title">Saisir la phrase secrète de la sauvegarde</string>
     <string name="backup_passphrase_wrong">Phrase secrète incorrecte. Réessayez.</string>
+    <string name="ffa_finished_tie">Égalité : %1$s (%2$d pts)</string>
 </resources>
 

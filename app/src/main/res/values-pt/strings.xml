@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">A chave de identidade deste backup está protegida por senha.</string>
     <string name="backup_passphrase_restore_title">Digite a senha do backup</string>
     <string name="backup_passphrase_wrong">Senha incorreta. Tente novamente.</string>
+    <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
 </resources>
 

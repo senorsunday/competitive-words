@@ -2370,5 +2370,6 @@
     <string name="backup_passphrase_restore_body">Der Identitätsschlüssel dieser Sicherung ist mit einem Passwort geschützt.</string>
     <string name="backup_passphrase_restore_title">Passwort der Sicherung eingeben</string>
     <string name="backup_passphrase_wrong">Das Passwort ist falsch. Versuch es noch einmal.</string>
+    <string name="ffa_finished_tie">Unentschieden: %1$s (%2$d Pkt.)</string>
 </resources>
 
