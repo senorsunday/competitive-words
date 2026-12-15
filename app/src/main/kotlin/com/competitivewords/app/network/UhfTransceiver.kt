@@ -235,6 +235,10 @@ class UhfTransceiver(
             _status.value = _status.value.copy(isTransmitting = true)
             try {
                 playPcmBurst(burst)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _status.value = _status.value.copy(lastError = t.message ?: "AUDIO_TX_ERROR")
             } finally {
                 _status.value = _status.value.copy(isTransmitting = false)
             }
@@ -306,7 +310,8 @@ class UhfTransceiver(
             while (written < samples.size) {
                 val count = minOf(2048, samples.size - written)
                 val res = track.write(samples, written, count, AudioTrack.WRITE_BLOCKING)
-                if (res <= 0) break
+                // A failed write leaves the frame incomplete; report it rather than claiming the burst was sent.
+                if (res <= 0) throw java.io.IOException("AUDIO_WRITE_FAILED ($res)")
                 written += res
             }
             // Wait for audio pipeline to drain cleanly

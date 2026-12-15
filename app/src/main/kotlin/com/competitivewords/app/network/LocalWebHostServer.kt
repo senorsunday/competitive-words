@@ -178,11 +178,18 @@ class LocalWebHostServer(
                     } catch (_: Exception) {
                         break
                     }
+                    // Track from acceptance so stop() also closes sockets still waiting in the queue.
+                    activeClientSockets.add(client)
                     try {
                         clientExecutor.execute { handleClient(client) }
                     } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        activeClientSockets.remove(client)
                         try { client.close() } catch (_: Throwable) {}
                     }
+                }
+                // Stopped or superseded while this loop owned the socket: don't leave it listening.
+                if (startGeneration.get() != gen) {
+                    try { ss.close() } catch (_: Throwable) {}
                 }
             } catch (e: Exception) {
                 try { ss?.close() } catch (_: Throwable) {}
@@ -209,6 +216,16 @@ class LocalWebHostServer(
             try { c.close() } catch (_: Throwable) {}
         }
         pinFailuresByIp.clear()
+    }
+
+    /**
+     * Stops the server and retires its thread pools. Call when this instance is discarded (including
+     * after a failed start); it can't be started again afterwards.
+     */
+    fun close() {
+        stop()
+        acceptExecutor.shutdownNow()
+        clientExecutor.shutdownNow()
     }
 
     private fun openServerSocket(preferredPort: Int, bindAddress: java.net.InetAddress?): ServerSocket {

@@ -14,7 +14,7 @@ internal class WebHostLifecycleCoordinator(
     private val application: Application
 ) {
     private val stateVersion = AtomicLong(1L)
-    private var server: LocalWebHostServer? = null
+    @Volatile private var server: LocalWebHostServer? = null
 
     val currentVersion: Long get() = stateVersion.get()
 
@@ -40,27 +40,47 @@ internal class WebHostLifecycleCoordinator(
         val htmlBytesProvider: () -> ByteArray = {
             application.assets.open("web/index.html").use { it.readBytes() }
         }
+        existing?.close()
         val created = LocalWebHostServer(htmlBytesProvider, bridge)
         server = created
         created.start(
             preferredPort = 8080,
             bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
             onStarted = { _, urls ->
-                LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
-                onLive(urls, false)
-                bumpStateVersion()
+                // Ignore a start that finished after Stop, or after a newer start replaced this server.
+                val current = synchronized(this) {
+                    (server === created).also { live ->
+                        if (live) LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
+                    }
+                }
+                if (current) {
+                    onLive(urls, false)
+                    bumpStateVersion()
+                } else {
+                    created.close()
+                }
             },
             onError = { err ->
-                LocalWebHostService.stop(application)
-                onError(err)
+                val current = synchronized(this) {
+                    (server === created).also { live ->
+                        if (live) {
+                            server = null
+                            LocalWebHostService.stop(application)
+                        }
+                    }
+                }
+                created.close()
+                if (current) onError(err)
             }
         )
     }
 
     fun stop() {
-        LocalWebHostService.onStopRequested = null
-        LocalWebHostService.stop(application)
-        server?.stop()
-        server = null
+        val discarded = synchronized(this) {
+            LocalWebHostService.onStopRequested = null
+            LocalWebHostService.stop(application)
+            server.also { server = null }
+        }
+        discarded?.close()
     }
 }

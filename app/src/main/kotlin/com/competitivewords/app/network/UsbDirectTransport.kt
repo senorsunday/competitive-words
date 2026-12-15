@@ -163,8 +163,8 @@ class UsbDirectTransport(
         running = true
 
         connectedUsbAccessory()?.let { acc ->
-            if (usbManager?.hasPermission(acc) == true) {
-                openAccessoryStream(acc)
+            // Permission doesn't guarantee a descriptor; fall through to TCP if the accessory won't open.
+            if (usbManager?.hasPermission(acc) == true && openAccessoryStream(acc)) {
                 return
             }
         }
@@ -197,8 +197,9 @@ class UsbDirectTransport(
         }
     }
 
-    private fun openAccessoryStream(accessory: UsbAccessory) {
-        val fd = runCatching { usbManager?.openAccessory(accessory) }.getOrNull() ?: return
+    /** Returns false when the accessory couldn't be opened, so callers can try another path. */
+    private fun openAccessoryStream(accessory: UsbAccessory): Boolean {
+        val fd = runCatching { usbManager?.openAccessory(accessory) }.getOrNull() ?: return false
         accessoryFd = fd
         val input = DataInputStream(FileInputStream(fd.fileDescriptor))
         val output = DataOutputStream(FileOutputStream(fd.fileDescriptor))
@@ -236,6 +237,7 @@ class UsbDirectTransport(
                 connectionListener?.invoke(knownPeerId, false)
             }
         }
+        return true
     }
 
     private fun handleTcpPeerSocket(socket: Socket) {
