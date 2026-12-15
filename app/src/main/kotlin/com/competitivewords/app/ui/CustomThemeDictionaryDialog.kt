@@ -93,7 +93,6 @@ fun CustomThemeDictionaryDialog(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val currentRawWords = rawWords
         val currentName = name
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -112,16 +111,7 @@ fun CustomThemeDictionaryDialog(
                         out.toString(Charsets.UTF_8.name())
                     }.orEmpty()
                     val importedParsed = ThemeModeEngine.parseCustomWordInput(content)
-                    val merged = if (importedParsed.words.isNotEmpty()) {
-                        if (currentRawWords.isBlank()) {
-                            importedParsed.words.joinToString("\n")
-                        } else {
-                            ThemeModeEngine.parseCustomWordInput("$currentRawWords\n$content")
-                                .words.joinToString("\n")
-                        }
-                    } else {
-                        null
-                    }
+                    val imported = importedParsed.words.takeIf { it.isNotEmpty() }?.joinToString("\n")
                     val inferredName = if (importedParsed.words.isNotEmpty() && currentName.isBlank()) {
                         val fileName = context.contentResolver.query(
                             uri,
@@ -138,12 +128,18 @@ fun CustomThemeDictionaryDialog(
                     } else {
                         null
                     }
-                    Triple(importedParsed.words.size, merged, inferredName)
+                    Triple(importedParsed.words.size, imported, inferredName)
                 }
             }
-            result.onSuccess { (count, merged, inferredName) ->
-                if (count > 0 && merged != null) {
-                    rawWords = merged
+            result.onSuccess { (count, imported, inferredName) ->
+                if (count > 0 && imported != null) {
+                    // Merge into the draft as it is now, so edits made during the read are kept.
+                    val current = rawWords
+                    rawWords = if (current.isBlank()) {
+                        imported
+                    } else {
+                        ThemeModeEngine.parseCustomWordInput("$current\n$imported").words.joinToString("\n")
+                    }
                     if (name.isBlank() && !inferredName.isNullOrBlank()) {
                         name = inferredName
                     }

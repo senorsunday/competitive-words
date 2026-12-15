@@ -53,6 +53,7 @@ import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.board.BoardPattern
+import kotlinx.coroutines.launch
 import com.competitivewords.core.board.BoardPatternCodec
 import com.competitivewords.core.board.BoardPatternTransforms
 import com.competitivewords.core.board.BonusLayoutGenerator
@@ -65,6 +66,27 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 private enum class PatternExportFormat { COMPACT, ASCII, JSON }
+
+private data class LayoutHistoryEntry(
+    val width: Int,
+    val height: Int,
+    val kind: BonusLayoutKind,
+    val overrides: Map<Coord, BonusSquareType>
+)
+
+/** Largest pattern text accepted from a file or paste (a 100×100 ASCII grid is about 10 KB). */
+private const val MAX_PATTERN_INPUT_CHARS = 256 * 1024
+
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8 * 1024)
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n <= 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
 
 private const val MAX_PATTERN_HISTORY = 40
 
@@ -101,8 +123,10 @@ fun BonusLayoutControlsSection(
     var selectedBrush by remember { mutableStateOf(BonusSquareType.DOUBLE_WORD) }
     var symmetryMode by remember { mutableStateOf(PaintSymmetryMode.FOUR_WAY) }
     var selectedCoord by remember(width, height) { mutableStateOf(Coord(width / 2, height / 2)) }
-    var undoStack by remember { mutableStateOf<List<Map<Coord, BonusSquareType>>>(emptyList()) }
-    var redoStack by remember { mutableStateOf<List<Map<Coord, BonusSquareType>>>(emptyList()) }
+    // History entries hold dimensions and layout kind with the overrides, so undoing a rotate,
+    // resize import or Customize restores a board the overrides actually fit.
+    var undoStack by remember { mutableStateOf<List<LayoutHistoryEntry>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<LayoutHistoryEntry>>(emptyList()) }
     var showFullStudio by remember { mutableStateOf(false) }
     var showExportPattern by remember { mutableStateOf(false) }
     var showImportPattern by remember { mutableStateOf(false) }
@@ -114,9 +138,18 @@ fun BonusLayoutControlsSection(
         return BoardPattern(boardName, width, height, previewBonuses).toCustomOverrides()
     }
 
+    fun currentHistoryEntry(overrides: Map<Coord, BonusSquareType> = customOverrides) =
+        LayoutHistoryEntry(width, height, bonusKind, overrides)
+
     fun pushUndoSnapshot(snapshot: Map<Coord, BonusSquareType>) {
-        undoStack = (undoStack + listOf(snapshot)).takeLast(MAX_PATTERN_HISTORY)
+        undoStack = (undoStack + listOf(currentHistoryEntry(snapshot))).takeLast(MAX_PATTERN_HISTORY)
         redoStack = emptyList()
+    }
+
+    fun restoreHistoryEntry(entry: LayoutHistoryEntry) {
+        if (entry.width != width || entry.height != height) onWidthHeightChange(entry.width, entry.height)
+        if (entry.kind != bonusKind) onBonusKindChange(entry.kind)
+        onCustomOverridesChange(entry.overrides)
     }
 
     fun applyOverridesWithUndo(next: Map<Coord, BonusSquareType>) {
@@ -126,16 +159,16 @@ fun BonusLayoutControlsSection(
 
     fun performUndo() {
         val prev = undoStack.lastOrNull() ?: return
-        redoStack = (redoStack + listOf(customOverrides)).takeLast(MAX_PATTERN_HISTORY)
+        redoStack = (redoStack + listOf(currentHistoryEntry())).takeLast(MAX_PATTERN_HISTORY)
         undoStack = undoStack.dropLast(1)
-        onCustomOverridesChange(prev)
+        restoreHistoryEntry(prev)
     }
 
     fun performRedo() {
         val next = redoStack.lastOrNull() ?: return
-        undoStack = (undoStack + listOf(customOverrides)).takeLast(MAX_PATTERN_HISTORY)
+        undoStack = (undoStack + listOf(currentHistoryEntry())).takeLast(MAX_PATTERN_HISTORY)
         redoStack = redoStack.dropLast(1)
-        onCustomOverridesChange(next)
+        restoreHistoryEntry(next)
     }
 
     fun paintAt(
@@ -1599,22 +1632,32 @@ private fun ImportBoardPatternDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val parsedPattern = remember(rawText) {
-        if (rawText.isBlank()) null
+        // Reject oversized pasted text before the codec allocates for it.
+        if (rawText.isBlank() || rawText.length > MAX_PATTERN_INPUT_CHARS) null
         else runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
     }
+    val importScope = rememberCoroutineScope()
 
     val openFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val loaded = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (!loaded.isNullOrBlank()) {
-                rawText = loaded
-                errorMsg = null
-            } else {
-                errorMsg = res.getString(R.string.pattern_import_error)
+            importScope.launch {
+                // Read a bounded prefix off the main thread; anything larger can't be a valid board.
+                val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val bytes = stream.readNBytesCompat(MAX_PATTERN_INPUT_CHARS + 1)
+                            if (bytes.size > MAX_PATTERN_INPUT_CHARS) null else bytes.toString(Charsets.UTF_8)
+                        }
+                    }.getOrNull()
+                }
+                if (!loaded.isNullOrBlank()) {
+                    rawText = loaded
+                    errorMsg = null
+                } else {
+                    errorMsg = res.getString(R.string.pattern_import_error)
+                }
             }
         }
     }

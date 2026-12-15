@@ -5276,6 +5276,9 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(duplicateLoading = true)
         viewModelScope.launch {
             val result = duplicateCoordinator.resolveRound(session, draftsSnapshot, isPass)
+            // New (or leaving) replaced the session while this round resolved: drop the stale result
+            // instead of overwriting the new match and its drafts.
+            if (_uiState.value.duplicateSession !== session) return@launch
             if (result == null) {
                 _uiState.value = _uiState.value.copy(duplicateLoading = false)
                 return@launch
