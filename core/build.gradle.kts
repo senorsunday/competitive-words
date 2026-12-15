@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -23,5 +24,12 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
   maxHeapSize = "1g"
-  maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
+  maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+  testLogging {
+    events("failed")
+    exceptionFormat = TestExceptionFormat.FULL
+    showCauses = true
+    showExceptions = true
+    showStackTraces = true
+  }
 }

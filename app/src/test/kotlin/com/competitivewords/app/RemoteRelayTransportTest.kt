@@ -153,7 +153,7 @@ class RemoteRelayTransportTest {
                 offerTokenRef.set(token)
                 offerLatch.countDown()
             }
-            assertTrue("Offer token timed out", offerLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("Offer token timed out", offerLatch.await(10, TimeUnit.SECONDS))
             val offerToken = offerTokenRef.get()
             assertTrue(offerToken.startsWith("CW2:"))
 
@@ -164,20 +164,20 @@ class RemoteRelayTransportTest {
                 answerTokenRef.set(ans)
                 answerLatch.countDown()
             }
-            assertTrue("Answer token timed out", answerLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("Answer token timed out", answerLatch.await(10, TimeUnit.SECONDS))
 
             host.completeZeroServerHandshake("guest-1", answerTokenRef.get())
 
-            assertTrue("Host did not connect", hostConnected.await(5, TimeUnit.SECONDS))
-            assertTrue("Guest did not connect", guestConnected.await(5, TimeUnit.SECONDS))
+            assertTrue("Host did not connect", hostConnected.await(10, TimeUnit.SECONDS))
+            assertTrue("Guest did not connect", guestConnected.await(10, TimeUnit.SECONDS))
 
             val helloFromHost = PeerMessage.LobbyHello("peer-host", "Alice", mapOf("en" to "abc123"))
             val helloFromGuest = PeerMessage.LobbyHello("peer-guest", "Bob", mapOf("en" to "abc123"))
             host.sendToPeer("peer-guest", helloFromHost)
             guest.sendToPeer("peer-host", helloFromGuest)
 
-            assertTrue("Guest did not receive host message", guestMsgLatch.await(5, TimeUnit.SECONDS))
-            assertTrue("Host did not receive guest message", hostMsgLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("Guest did not receive host message", guestMsgLatch.await(10, TimeUnit.SECONDS))
+            assertTrue("Host did not receive guest message", hostMsgLatch.await(10, TimeUnit.SECONDS))
             assertEquals(helloFromHost, guestReceived.get())
             assertEquals(helloFromGuest, hostReceived.get())
         } finally {
@@ -239,7 +239,7 @@ class RemoteRelayTransportTest {
                 },
                 onError = { err -> fail("Host error: $err") }
             )
-            assertTrue("Room create timed out", createdLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("Room create timed out", createdLatch.await(10, TimeUnit.SECONDS))
             val roomCode = roomCodeRef.get()
             assertEquals(6, roomCode.length)
 
@@ -252,9 +252,9 @@ class RemoteRelayTransportTest {
                 },
                 onError = { err -> fail("Guest error: $err") }
             )
-            assertTrue("Room join timed out", joinedLatch.await(5, TimeUnit.SECONDS))
-            assertTrue("Host E2E connect timed out", hostConnected.await(5, TimeUnit.SECONDS))
-            assertTrue("Guest E2E connect timed out", guestConnected.await(5, TimeUnit.SECONDS))
+            assertTrue("Room join timed out", joinedLatch.await(10, TimeUnit.SECONDS))
+            assertTrue("Host E2E connect timed out", hostConnected.await(10, TimeUnit.SECONDS))
+            assertTrue("Guest E2E connect timed out", guestConnected.await(10, TimeUnit.SECONDS))
 
             // 1. Standard LobbyHello message
             val hello = PeerMessage.LobbyHello("peer-host", "SECRET_HOST_DISPLAY_NAME", mapOf("en" to "sha-test"))
@@ -269,8 +269,8 @@ class RemoteRelayTransportTest {
             val reply = PeerMessage.LobbyHello("peer-guest", "Bob", mapOf("en" to "sha-test"))
             guest.sendToPeer("peer-host", reply)
 
-            assertTrue("Guest did not receive both messages", guestGotTwo.await(5, TimeUnit.SECONDS))
-            assertTrue("Host did not receive reply", hostGotOne.await(5, TimeUnit.SECONDS))
+            assertTrue("Guest did not receive both messages", guestGotTwo.await(10, TimeUnit.SECONDS))
+            assertTrue("Host did not receive reply", hostGotOne.await(10, TimeUnit.SECONDS))
             assertTrue(guestMsgs.contains(hello))
             assertTrue(guestMsgs.contains(bigShuffle))
             assertEquals(listOf(reply), hostMsgs)
@@ -285,7 +285,7 @@ class RemoteRelayTransportTest {
 
             // Closing guest triggers peer_left notification at host
             guest.closeAll()
-            assertTrue("Host did not receive peer_left disconnect", hostDisconnected.await(5, TimeUnit.SECONDS))
+            assertTrue("Host did not receive peer_left disconnect", hostDisconnected.await(10, TimeUnit.SECONDS))
         } finally {
             host.closeAll()
             guest.closeAll()

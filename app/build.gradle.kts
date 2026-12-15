@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
   alias(libs.plugins.android.application)
@@ -78,6 +79,13 @@ android {
         // Keep a single fork so the ~14s Robolectric API 36 sandbox cold-start is paid only once.
         test.maxHeapSize = "1536m"
         test.maxParallelForks = 1
+        test.testLogging {
+          events("failed")
+          exceptionFormat = TestExceptionFormat.FULL
+          showCauses = true
+          showExceptions = true
+          showStackTraces = true
+        }
       }
     }
   }

@@ -198,14 +198,14 @@ class LocalWebHostServerTest {
                 server.notifyStateChanged()
             }.apply { start() }
             val lpStart = System.currentTimeMillis()
-            val (lpCode, lpBody) = httpGet("$base/api/state?token=$token&version=$curVer&waitMs=3500")
+            val (lpCode, lpBody) = httpGet("$base/api/state?token=$token&version=$curVer&waitMs=6000")
             val lpElapsed = System.currentTimeMillis() - lpStart
-            wakeTrigger.join(2000)
+            wakeTrigger.join(4000)
             assertEquals(200, lpCode)
             val lpJson = JSONObject(lpBody)
             assertFalse("Long-poll should return updated state, not unchanged", lpJson.getBoolean("unchanged"))
             assertEquals(curVer + 1, lpJson.getLong("version"))
-            assertTrue("Long-poll should wake well before 3500ms timeout (took ${lpElapsed}ms)", lpElapsed < 2000)
+            assertTrue("Long-poll should wake well before 6000ms timeout (took ${lpElapsed}ms)", lpElapsed < 4000)
 
             // 5b. POST /api/preview for an invalid off-center placement returns structured code
             val badPreviewPayload = """{

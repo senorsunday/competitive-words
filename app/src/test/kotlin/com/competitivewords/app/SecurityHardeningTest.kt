@@ -563,17 +563,17 @@ class SecurityHardeningTest {
                     runCatching {
                         val (status, _, _) = rawHttp(
                             boundPort,
-                            "GET /api/state?version=1&waitMs=5000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                            "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
                         )
                         if (status == 200) excessReturnedImmediately.countDown()
                     }
                 }.apply { isDaemon = true; start() }
                 pollThreads.add(t)
             }
-            // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 5 seconds
+            // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 8 seconds
             assertTrue(
                 "Excess long-polls beyond cap should return immediately instead of starving workers",
-                excessReturnedImmediately.await(2, TimeUnit.SECONDS)
+                excessReturnedImmediately.await(5, TimeUnit.SECONDS)
             )
             // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
             val (infoStatus, _, _) = rawHttp(

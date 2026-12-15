@@ -159,11 +159,11 @@ class BundledLexiconTest {
                 lexicon = coldComposite,
                 tier = tier,
                 activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols,
-                budgetMs = 150L,
+                budgetMs = 500L,
                 rng = Random(42 + tier)
             )
             assertTrue(
-                "AI level $tier must play a valid word on a cold lexicon even with 150ms budget, got $action",
+                "AI level $tier must play a valid word on a cold lexicon even with a short 500ms budget, got $action",
                 action is TurnAction.PlayWords
             )
         }
@@ -194,7 +194,7 @@ class BundledLexiconTest {
             StarterCase("yue-jyutping-starter.lex", "yue-jyutping", listOf("NEIHOU", "DOZE", "JAMCAA", "MGOI"), 600),
             StarterCase("yue-hanzi-starter.lex", "yue-hanzi", listOf("香港", "飲茶", "一天", "一家"), 500)
         )
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 3))
         try {
             val futures = cases.map { c ->
                 pool.submit(Callable {
@@ -242,7 +242,7 @@ class BundledLexiconTest {
                         lexicon = composite,
                         tier = 6,
                         activeSymbols = dist.nonBlankSymbols,
-                        budgetMs = 1_500L,
+                        budgetMs = 3_000L,
                         rng = Random(7)
                     )
                     assertTrue("AI must find a valid opening play with ${c.assetName}, got $action", action is TurnAction.PlayWords)

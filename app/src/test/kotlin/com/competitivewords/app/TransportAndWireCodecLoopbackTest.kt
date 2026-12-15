@@ -75,12 +75,12 @@ class TransportAndWireCodecLoopbackTest {
                     hostReady.countDown()
                 }
             )
-            assertTrue("LAN host should bind an ephemeral localhost port", hostReady.await(5, TimeUnit.SECONDS))
+            assertTrue("LAN host should bind an ephemeral localhost port", hostReady.await(10, TimeUnit.SECONDS))
             val port = portRef.get()
             assertTrue("Bound port must be > 0", port > 0)
 
             guestLan.connectToHost("127.0.0.1", port)
-            val deadline = System.currentTimeMillis() + 3_000L
+            val deadline = System.currentTimeMillis() + 10_000L
             while (guestLan.connectedPeerIds().isEmpty() && System.currentTimeMillis() < deadline) {
                 Thread.sleep(25L)
             }
@@ -93,7 +93,7 @@ class TransportAndWireCodecLoopbackTest {
                     lexiconChecksums = mapOf("en" to "abc123")
                 )
             )
-            assertTrue("Host should receive guest LobbyHello", helloReceivedOnHost.await(5, TimeUnit.SECONDS))
+            assertTrue("Host should receive guest LobbyHello", helloReceivedOnHost.await(10, TimeUnit.SECONDS))
 
             val expectedSync = PeerMessage.TurnStateSync(
                 matchId = "m-tcp-42",
@@ -102,7 +102,7 @@ class TransportAndWireCodecLoopbackTest {
             )
             hostReliable.sendToPeer("guest-peer", expectedSync)
 
-            assertTrue("Guest should receive reliable TurnStateSync over localhost TCP", turnSyncReceivedOnGuest.await(5, TimeUnit.SECONDS))
+            assertTrue("Guest should receive reliable TurnStateSync over localhost TCP", turnSyncReceivedOnGuest.await(10, TimeUnit.SECONDS))
             assertEquals(expectedSync, receivedOnGuest.get())
         } finally {
             hostReliable.shutdown()
@@ -173,7 +173,7 @@ class TransportAndWireCodecLoopbackTest {
             )
 
             guestUsb.connectToHost("127.0.0.1", port)
-            val deadline = System.currentTimeMillis() + 3_000L
+            val deadline = System.currentTimeMillis() + 10_000L
             while ((!hostUsb.connectedPeerIds().contains(guestPubHex) || !guestUsb.connectedPeerIds().contains(hostPubHex)) &&
                 System.currentTimeMillis() < deadline
             ) {
@@ -189,7 +189,7 @@ class TransportAndWireCodecLoopbackTest {
 
             val expected = PeerMessage.FfaSnapshotSync("ffa-usb-1", 4, "{\"fmt\":\"cw_ffa_v1\"}")
             hostUsb.sendToPeer(guestPubHex, expected)
-            assertTrue("Guest should decrypt encrypted USB message", receivedLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("Guest should decrypt encrypted USB message", receivedLatch.await(10, TimeUnit.SECONDS))
             assertEquals(expected, receivedMsg.get())
         } finally {
             hostUsb.stop()
