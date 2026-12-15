@@ -611,10 +611,15 @@ data class MatchState(
     val eloFreezeReason: String? = null,
     val pendingSeatChangeProposal: SeatChangeProposal? = null,
     val handicapLastTriggeredTurnBySeat: Map<Int, Int> = emptyMap(),
-    val nextHandicapTileId: Int = 100_000,
+    val nextHandicapTileId: Int = FIRST_HANDICAP_TILE_ID,
     val pendingBoardShift: ScheduledBoardShift? = null,
     val lastBoardShift: ExecutedBoardShift? = null,
     val shiftHistory: List<ExecutedBoardShift> = emptyList()
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
+
+    companion object {
+        /** ID given to the first handicap blank; later grants count up from here. */
+        const val FIRST_HANDICAP_TILE_ID: Int = 100_000
+    }
 }

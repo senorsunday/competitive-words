@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Sfida Lv.%1$d</string>
     <string name="ladder_all_cleared">Tutti i 12 livelli IA superati!</string>
     <string name="series_best_of_3_btn">Al meglio di 3</string>
-    <string name="series_scoreboard">Al meglio di %1$d  •  Tu %2$d – %3$d IA</string>
+    <string name="series_scoreboard">Vince chi arriva a %1$d  •  Tu %2$d – %3$d IA</string>
     <string name="series_won_banner">Serie vinta! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Serie conclusa (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Condividi link</string>

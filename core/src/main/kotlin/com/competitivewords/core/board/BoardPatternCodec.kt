@@ -254,6 +254,7 @@ object BoardPatternTransforms {
                 val priority = listOf(
                     BonusSquareType.DOUBLE_LETTER,
                     BonusSquareType.TRIPLE_LETTER,
+                    BonusSquareType.QUADRUPLE_LETTER,
                     BonusSquareType.DOUBLE_WORD,
                     BonusSquareType.TRIPLE_WORD,
                     BonusSquareType.BLOCKED
@@ -340,7 +341,8 @@ object BoardPatternCodec {
         val w = pattern.width
         val h = pattern.height
         val totalCells = w * h
-        // Pack 2 cells per byte (4 bits per cell: 0=NONE, 1=2L, 2=3L, 3=2W, 4=3W, 5=BLOCKED)
+        // Pack 2 cells per byte (4 bits per cell, the BonusSquareType ordinal: 0=NONE, 1=2L, 2=3L, 3=4L, 4=2W, 5=3W, 6=BLOCKED).
+        // The ordinal is part of the wire format, so new BonusSquareType entries must be appended.
         val nibbleGrid = ByteArray((totalCells + 1) / 2)
         for (y in 0 until h) {
             for (x in 0 until w) {

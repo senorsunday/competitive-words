@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">挑戰 %1$d 級</string>
     <string name="ladder_all_cleared">全部 12 級電腦都攻克晒！</string>
     <string name="series_best_of_3_btn">三盤兩勝</string>
-    <string name="series_scoreboard">%1$d盤賽  •  你 %2$d – %3$d 電腦</string>
+    <string name="series_scoreboard">先贏%1$d盤  •  你 %2$d – %3$d 電腦</string>
     <string name="series_won_banner">系列賽贏咗！(%1$d – %2$d)</string>
     <string name="series_lost_banner">系列賽結束 (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">分享連結</string>

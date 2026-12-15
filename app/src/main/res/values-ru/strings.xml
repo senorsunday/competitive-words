@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Вызов Ур.%1$d</string>
     <string name="ladder_all_cleared">Все 12 уровней ИИ покорены!</string>
     <string name="series_best_of_3_btn">До 2 побед</string>
-    <string name="series_scoreboard">Серия из %1$d  •  Вы %2$d – %3$d ИИ</string>
+    <string name="series_scoreboard">До %1$d побед  •  Вы %2$d – %3$d ИИ</string>
     <string name="series_won_banner">Победа в серии! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Серия завершена (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Поделиться ссылкой</string>

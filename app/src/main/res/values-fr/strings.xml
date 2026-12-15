@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Défier Nv.%1$d</string>
     <string name="ladder_all_cleared">Les 12 niveaux d\'IA vaincus !</string>
     <string name="series_best_of_3_btn">Meilleur des 3</string>
-    <string name="series_scoreboard">Meilleur des %1$d  •  Vous %2$d – %3$d IA</string>
+    <string name="series_scoreboard">Premier à %1$d victoires  •  Vous %2$d – %3$d IA</string>
     <string name="series_won_banner">Série remportée ! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Série terminée (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Partager le lien</string>

@@ -1768,7 +1768,7 @@ fun MatchScreen(
                                     series.isComplete ->
                                         tr(R.string.series_lost_banner, series.humanWins, series.opponentWins)
                                     else ->
-                                        tr(R.string.series_scoreboard, series.bestOfTotal, series.humanWins, series.opponentWins)
+                                        tr(R.string.series_scoreboard, series.targetWins, series.humanWins, series.opponentWins)
                                 }
                                 Text(
                                     text = seriesLabel,

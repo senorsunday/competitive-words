@@ -1217,7 +1217,14 @@ private fun GridlockSizePickerMenu(
                 )
 
                 sizeItems.forEachIndexed { idx, (preset, titleRes, descRes) ->
-                    val storageKey = GridlockEngine.storageKeyFor(todayIso, preset)
+                    val storageKey = GridlockEngine.storageKeyFor(
+                        todayIso,
+                        preset,
+                        resolveGridlockLanguage(
+                            uiState.installedLexicons,
+                            uiState.activeRuleset.languageCodes.firstOrNull() ?: "en"
+                        )
+                    )
                     val stars = uiState.dailyProgress.gridlockStarsFor(storageKey)
                     val bestScore = uiState.dailyProgress.gridlockBestScoreFor(storageKey)
                     val bestWords = uiState.dailyProgress.gridlockBestWordsFor(storageKey)
@@ -1322,3 +1329,14 @@ private fun GridlockSizePickerMenu(
     }
 }
 
+
+/**
+ * Language the Daily Gridlock puzzle is generated in: the ruleset's first language when a matching
+ * dictionary is installed, otherwise the first installed dictionary's language.
+ */
+internal fun resolveGridlockLanguage(
+    installed: List<com.competitivewords.core.model.LexiconRef>,
+    preferredLanguageCode: String
+): String =
+    (installed.firstOrNull { it.languageCode.equals(preferredLanguageCode, ignoreCase = true) }
+        ?: installed.firstOrNull())?.languageCode ?: "en"

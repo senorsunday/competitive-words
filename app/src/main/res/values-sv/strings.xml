@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Utmana Nv.%1$d</string>
     <string name="ladder_all_cleared">Alla 12 AI-nivåer besegrade!</string>
     <string name="series_best_of_3_btn">Bäst av 3</string>
-    <string name="series_scoreboard">Bäst av %1$d  •  Du %2$d – %3$d AI</string>
+    <string name="series_scoreboard">Först till %1$d vinster  •  Du %2$d – %3$d AI</string>
     <string name="series_won_banner">Serieseger! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Serie avslutad (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Dela länk</string>

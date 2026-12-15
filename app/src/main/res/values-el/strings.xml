@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Πρόκληση Επ.%1$d</string>
     <string name="ladder_all_cleared">Και τα 12 επίπεδα ΤΝ κατακτήθηκαν!</string>
     <string name="series_best_of_3_btn">Στις 2 νίκες</string>
-    <string name="series_scoreboard">Σειρά %1$d  •  Εσείς %2$d – %3$d ΤΝ</string>
+    <string name="series_scoreboard">Πρώτος στις %1$d νίκες  •  Εσείς %2$d – %3$d ΤΝ</string>
     <string name="series_won_banner">Νίκη στη σειρά! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Η σειρά ολοκληρώθηκε (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Κοινοποίηση συνδέσμου</string>

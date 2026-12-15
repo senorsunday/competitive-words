@@ -862,6 +862,8 @@ object RackPracticeEngine {
             val bestIdx = shuffled.indices.maxByOrNull { shuffled[it].totalEquity } ?: 0
             val secondBestEq = shuffled.filterIndexed { i, _ -> i != bestIdx }.maxOf { it.totalEquity }
             val spread = shuffled[bestIdx].totalEquity - secondBestEq
+            // A tie would mark an equally good answer wrong, so only keep quizzes with one best option.
+            if (spread <= 1e-9) return@repeat
             val hasTradeoff = bestEquityOpt.word != bestRawOpt.word
 
             val quiz = LeaveCoachQuiz(rack = rack, options = shuffled, bestOptionIndex = bestIdx)

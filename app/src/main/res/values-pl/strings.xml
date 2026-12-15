@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Wyzwij Poz.%1$d</string>
     <string name="ladder_all_cleared">Wszystkie 12 poziomów AI pokonane!</string>
     <string name="series_best_of_3_btn">Do 2 wygranych</string>
-    <string name="series_scoreboard">Seria do %1$d  •  Ty %2$d – %3$d AI</string>
+    <string name="series_scoreboard">Do %1$d zwycięstw  •  Ty %2$d – %3$d AI</string>
     <string name="series_won_banner">Zwycięstwo w serii! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Seria zakończona (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Udostępnij link</string>

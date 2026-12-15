@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Challenge Lv.%1$d</string>
     <string name="ladder_all_cleared">All 12 AI Levels Conquered!</string>
     <string name="series_best_of_3_btn">Best of 3</string>
-    <string name="series_scoreboard">Best of %1$d  •  You %2$d – %3$d AI</string>
+    <string name="series_scoreboard">First to %1$d wins  •  You %2$d – %3$d AI</string>
     <string name="series_won_banner">Series Victory! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Series Complete (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Share Link</string>

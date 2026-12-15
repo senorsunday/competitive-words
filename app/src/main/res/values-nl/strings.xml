@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Daag Niv.%1$d uit</string>
     <string name="ladder_all_cleared">Alle 12 AI-niveaus verslagen!</string>
     <string name="series_best_of_3_btn">Best of 3</string>
-    <string name="series_scoreboard">Best of %1$d  •  Jij %2$d – %3$d AI</string>
+    <string name="series_scoreboard">Eerst naar %1$d overwinningen  •  Jij %2$d – %3$d AI</string>
     <string name="series_won_banner">Serie gewonnen! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Serie afgerond (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Link delen</string>

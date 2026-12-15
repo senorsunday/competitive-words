@@ -74,7 +74,8 @@ internal class PracticeAndBackupCoordinator(
     ): RackPracticeEngine.PracticeChallenge =
         withContext(Dispatchers.Default) {
             val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
-            val rackSize = maxOf(7, entry.word.length.coerceAtMost(9))
+            // Size the rack to hold the whole target word (the practice rack wraps), up to a board width.
+            val rackSize = maxOf(7, entry.word.length.coerceAtMost(MAX_STUDY_RACK_SIZE))
             val rack = WordBankEngine.buildStudyRack(entry = entry, ruleset = ruleset, rackSize = rackSize)
             val words = RackPracticeEngine.findAllRackWords(rack, composite)
             RackPracticeEngine.PracticeChallenge(
@@ -149,6 +150,7 @@ internal class PracticeAndBackupCoordinator(
     }
 
     companion object {
+        private const val MAX_STUDY_RACK_SIZE = 15
         private const val MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024
     }
 }

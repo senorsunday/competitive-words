@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Desafiar Nv.%1$d</string>
     <string name="ladder_all_cleared">Todos os 12 níveis da IA vencidos!</string>
     <string name="series_best_of_3_btn">Melhor de 3</string>
-    <string name="series_scoreboard">Melhor de %1$d  •  Você %2$d – %3$d IA</string>
+    <string name="series_scoreboard">Primeiro a %1$d vitórias  •  Você %2$d – %3$d IA</string>
     <string name="series_won_banner">Vitória na série! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Série encerrada (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Compartilhar link</string>

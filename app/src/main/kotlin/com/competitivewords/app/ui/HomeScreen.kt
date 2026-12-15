@@ -1146,7 +1146,11 @@ fun HomeScreen(
             val todayPuzzleBest = uiState.dailyProgress.puzzleBestScoreFor(todayIso)
             val todayGridlockBestEntry = com.competitivewords.core.engine.GridlockEngine.GridSizePreset.entries
                 .map { preset ->
-                    val key = com.competitivewords.core.engine.GridlockEngine.storageKeyFor(todayIso, preset)
+                    val key = com.competitivewords.core.engine.GridlockEngine.storageKeyFor(
+                        todayIso,
+                        preset,
+                        resolveGridlockLanguage(uiState.installedLexicons, dailyLang)
+                    )
                     Triple(
                         uiState.dailyProgress.gridlockStarsFor(key),
                         uiState.dailyProgress.gridlockBestScoreFor(key),

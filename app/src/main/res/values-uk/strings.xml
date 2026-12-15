@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Виклик Рів.%1$d</string>
     <string name="ladder_all_cleared">Усі 12 рівнів ШІ підкорено!</string>
     <string name="series_best_of_3_btn">До 2 перемог</string>
-    <string name="series_scoreboard">Серія з %1$d  •  Ви %2$d – %3$d ШІ</string>
+    <string name="series_scoreboard">До %1$d перемог  •  Ви %2$d – %3$d ШІ</string>
     <string name="series_won_banner">Перемога в серії! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Серію завершено (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Поділитися посиланням</string>

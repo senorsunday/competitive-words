@@ -526,7 +526,7 @@ object SpecialModesEngine {
         val defusedCounts = session.bombsDefusedBySeat.toMutableMap()
         defusedCounts[seat] = (defusedCounts[seat] ?: 0) + defusedNow
 
-        val (afterBoard, afterBombs, blastedCoords, detonatedCount) = tickAndDetonateBombs(
+        val (afterBoard, afterBombs, blastedCoords, detonatedCount, removedTileCount) = tickAndDetonateBombs(
             board = nextState.board,
             bombs = bombs,
             turnNumber = nextState.turnNumber,
@@ -539,7 +539,7 @@ object SpecialModesEngine {
 
         val msg = buildList {
             if (defusedNow > 0) add("Defused $defusedNow bomb${if (defusedNow > 1) "s" else ""}! (+${defusedNow * BOMB_DEFUSE_BONUS} pts)")
-            if (detonatedCount > 0) add("BOOM! $detonatedCount bomb${if (detonatedCount > 1) "s" else ""} blasted ${blastedCoords.size} tiles (-${detonatedCount * BOMB_BLAST_PENALTY} pts)")
+            if (detonatedCount > 0) add("BOOM! $detonatedCount bomb${if (detonatedCount > 1) "s" else ""} blasted $removedTileCount tile${if (removedTileCount == 1) "" else "s"} (-${detonatedCount * BOMB_BLAST_PENALTY} pts)")
         }.joinToString(" • ").ifBlank { null }
 
         return session.copy(
@@ -556,7 +556,8 @@ object SpecialModesEngine {
         val board: Board,
         val remainingBombs: Map<Coord, Int>,
         val blastedCoords: Set<Coord>,
-        val detonatedCount: Int
+        val detonatedCount: Int,
+        val removedTileCount: Int = 0
     )
 
     private fun tickAndDetonateBombs(
@@ -609,7 +610,7 @@ object SpecialModesEngine {
             }
         }
 
-        return BombTickOutcome(updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size)
+        return BombTickOutcome(updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size, blastedTiles.size)
     }
 
     private fun spawnInitialBombs(board: Board, rng: Random): Map<Coord, Int> {

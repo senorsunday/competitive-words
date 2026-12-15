@@ -114,7 +114,7 @@ object GridlockEngine {
         val scoreDeltaFromStart: Int get() = currentEvaluation.totalScore - initialEvaluation.totalScore
         val wordsDeltaFromStart: Int get() = currentEvaluation.wordCount - initialEvaluation.wordCount
 
-        fun storageKey(): String = storageKeyFor(isoDate, gridSizePreset)
+        fun storageKey(): String = storageKeyFor(isoDate, gridSizePreset, languageCode)
 
         fun starsForScore(score: Int = currentEvaluation.totalScore): Int = when {
             score >= threeStarThreshold -> 3
@@ -124,8 +124,15 @@ object GridlockEngine {
         }
     }
 
-    fun storageKeyFor(isoDate: String, sizePreset: GridSizePreset): String =
-        if (sizePreset == GridSizePreset.LARGE) isoDate else "${isoDate}_${sizePreset.size}"
+    /**
+     * Progress key for one daily puzzle. Each language has its own grid, so non-English puzzles
+     * carry a language suffix. English keeps the original key so earlier results stay attached to it.
+     */
+    fun storageKeyFor(isoDate: String, sizePreset: GridSizePreset, languageCode: String = "en"): String {
+        val base = if (sizePreset == GridSizePreset.LARGE) isoDate else "${isoDate}_${sizePreset.size}"
+        val lang = languageCode.lowercase()
+        return if (lang == "en") base else "${base}_$lang"
+    }
 
     fun seedForDate(
         isoDate: String,

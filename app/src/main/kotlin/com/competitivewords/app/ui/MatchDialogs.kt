@@ -1276,7 +1276,7 @@ internal fun MatchSummaryDialog(
                                 activeSeries.isComplete ->
                                     tr(R.string.series_lost_banner, activeSeries.humanWins, activeSeries.opponentWins)
                                 else ->
-                                    tr(R.string.series_scoreboard, activeSeries.bestOfTotal, activeSeries.humanWins, activeSeries.opponentWins)
+                                    tr(R.string.series_scoreboard, activeSeries.targetWins, activeSeries.humanWins, activeSeries.opponentWins)
                             }
                             Text(
                                 text = seriesText,

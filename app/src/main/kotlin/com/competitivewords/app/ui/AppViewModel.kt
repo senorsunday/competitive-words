@@ -9514,7 +9514,7 @@ class AppViewModel(
             val installed = _uiState.value.installedLexicons
             val matchingRefs = installed.filter { it.languageCode.equals(langCode, ignoreCase = true) }
                 .ifEmpty { installed.take(1) }
-            val resolvedLang = matchingRefs.firstOrNull()?.languageCode ?: "en"
+            val resolvedLang = resolveGridlockLanguage(installed, langCode)
             val lex = lexiconRepo.buildCompositeLexicon(
                 lexiconIds = matchingRefs.map { it.id },
                 splitDigraphs = false,

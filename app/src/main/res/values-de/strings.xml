@@ -679,7 +679,7 @@
     <string name="ladder_challenge_next">Stufe %1$d fordern</string>
     <string name="ladder_all_cleared">Alle 12 KI-Stufen besiegt!</string>
     <string name="series_best_of_3_btn">Best of 3</string>
-    <string name="series_scoreboard">Best of %1$d  •  Du %2$d – %3$d KI</string>
+    <string name="series_scoreboard">Wer zuerst %1$d Siege hat  •  Du %2$d – %3$d KI</string>
     <string name="series_won_banner">Seriensieg! (%1$d – %2$d)</string>
     <string name="series_lost_banner">Serie beendet (%1$d – %2$d)</string>
     <string name="ruleset_share_link_btn">Link teilen</string>
