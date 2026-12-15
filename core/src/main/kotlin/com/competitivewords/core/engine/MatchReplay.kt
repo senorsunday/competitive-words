@@ -265,7 +265,9 @@ object MatchReplay {
         totalTurns: Int,
         endReason: String,
         playRecords: List<TurnRecord> = emptyList(),
-        finalBoard: Board? = null
+        finalBoard: Board? = null,
+        rackSize: Int = 7,
+        fullRackBonus: Int = 50
     ): String = buildString {
         appendLine("🏆 Competitive Words — $rulesetName ($boardSizeLabel $topologyLabel)")
         val ranked = playerNamesBySeat.entries.sortedByDescending { finalScores[it.key] ?: 0 }
@@ -296,7 +298,10 @@ object MatchReplay {
             rec.formedWords.map { fw -> fw to actor }
         }
         val longestWord = allWords.maxByOrNull { it.first.word.length }?.first?.word
-        val bingos = playRecords.count { (it.action as? TurnAction.PlayWords)?.placements?.size?.let { n -> n >= 7 } == true }
+        // Same rule as the live match: a full rack, and only when the full-rack bonus is on.
+        val bingos = if (fullRackBonus <= 0) 0 else playRecords.count {
+            (it.action as? TurnAction.PlayWords)?.placements?.size?.let { n -> n >= rackSize } == true
+        }
 
         if (highestWord.isNotBlank() && highestWordScore > 0) {
             appendLine("Best Word: $highestWord (+$highestWordScore pts)")
