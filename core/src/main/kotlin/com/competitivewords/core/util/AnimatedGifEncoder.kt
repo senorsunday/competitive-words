@@ -35,7 +35,10 @@ object AnimatedGifEncoder {
         require(width in 1..65535 && height in 1..65535) { "Invalid GIF dimensions: ${width}x$height" }
         require(frames.isNotEmpty()) { "At least one frame is required" }
 
-        val out = ByteArrayOutputStream(width * height / 2 * frames.size.coerceAtLeast(1))
+        // Size the initial buffer from a Long estimate so large frames cannot overflow Int,
+        // and cap it; the stream grows as needed.
+        val estimate = width.toLong() * height.toLong() / 2L * frames.size.toLong()
+        val out = ByteArrayOutputStream(estimate.coerceIn(1024L, 4L * 1024L * 1024L).toInt())
 
         // 1. Header: GIF89a
         out.write('G'.code)

@@ -1700,6 +1700,9 @@ class AppViewModel(
                     return WebActionResult(false, error = res().getString(R.string.status_min_bag_for_swap, match.ruleset.minBagSizeForSwap))
                 }
                 val rack = match.racks[seat].orEmpty()
+                if (tileIds.any { id -> rack.none { it.id == id } }) {
+                    return WebActionResult(false, error = "Selected tiles are no longer on your rack")
+                }
                 val returned = rack.filter { it.id in tileIds }
                 localBagTiles = ArrayDeque(shuffleBagAfterSwap(match, returned))
                 val replacements = drawFromLocalBag(returned.size)

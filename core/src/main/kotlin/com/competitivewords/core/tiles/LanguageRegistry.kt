@@ -27,7 +27,7 @@ data class LanguageProfile(
      * Mandarin Pinyin strips tone marks (ĀÁǍÀ->A, ǕǗǙǛ->Ü) while preserving Ü.
      */
     fun normalizeWord(raw: String): String {
-        val upper = raw.trim().uppercase()
+        val upper = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC).uppercase()
         if (!stripVowelAccents) return upper
         val preserveUmlautU = 'Ü' in preservedDiacritics
         val sb = StringBuilder(upper.length)

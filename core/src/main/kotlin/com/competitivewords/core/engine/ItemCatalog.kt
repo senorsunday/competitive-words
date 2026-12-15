@@ -479,7 +479,9 @@ object ItemUnlockFeatDetector {
         val words = turnRecord?.formedWords.orEmpty()
         val upperWords = words.map { it.word.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
         val longest = upperWords.maxOfOrNull { it.length } ?: 0
-        val score = maxOf(turnRecord?.scoreDelta ?: 0, fallbackScoreDelta)
+        // Use the best individual word score; the turn total can include several words and the
+        // full-rack bonus, which would unlock word-score requirements no single word met.
+        val score = words.maxOfOrNull { it.score }?.coerceAtLeast(0) ?: 0
         val palindromes = upperWords.count { isPalindromeWord(it) }
         val doubleLetter = upperWords.any { hasDoubleLetter(it) }
         val placedTiles = placedCoords.mapNotNull { boardAfterPlay.tileAt(it)?.tile }
