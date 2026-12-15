@@ -503,6 +503,13 @@ test("Async match snapshots: members save/advance/rematch snapshots; rollback an
     )
   );
 
+  // A delayed save for a different match than the room's current one is rejected
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_old", 2, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(1200))
+    )
+  );
+
   // Spoofed updatedByUid rejected
   await assertFails(
     roomBob.collection("snapshots").doc("latest").set(
@@ -606,6 +613,33 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
 
   await assertSucceeds(
     aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").set(validMsg)
+  );
+
+  // Reliable-transport envelope and ACK frames, as the cloud lobby sends them
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 2,
+      payload: { t: "rel", seq: 1, crc: "1a2b3c4d", p: "eyJ0IjoiaGVsbG8ifQ" },
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 3,
+      payload: { t: "ack", seq: 1, ok: true },
+    })
+  );
+  // An envelope with extra fields is still refused
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel_bad").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 4,
+      payload: { t: "rel", seq: 2, crc: "00", p: "x", extra: "y" },
+    })
   );
 
   await assertSucceeds(

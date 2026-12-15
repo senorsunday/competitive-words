@@ -299,7 +299,9 @@
             "ov_prop",
             "ov_vote",
             "end_reveal",
-            "reaction"
+            "reaction",
+            "rel",
+            "ack"
           ],
           "description": "Wire protocol message type or safe sportsmanship reaction."
         },

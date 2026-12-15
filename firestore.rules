@@ -140,8 +140,18 @@ service cloud.firestore {
         && data.messageType in [
           'hello', 'ruleset', 'mp_shuffle', 'mp_lock', 'mp_draw',
           'mp_swap_rm', 'mp_swap_sh', 'mp_swap_lk', 'turn',
-          'resign', 'ov_prop', 'ov_vote', 'end_reveal', 'reaction'
+          'resign', 'ov_prop', 'ov_vote', 'end_reveal', 'reaction',
+          // ReliablePeerTransport wraps every cloud-lobby message in 'rel' and answers with 'ack'.
+          'rel', 'ack'
         ]
+        && (
+          data.messageType != 'rel'
+          || (
+            data.payload.keys().hasOnly(['t', 'seq', 'crc', 'p'])
+            && data.payload.p is string && data.payload.p.size() <= 900000
+          )
+        )
+        && (data.messageType != 'ack' || data.payload.keys().hasOnly(['t', 'seq', 'ok']))
         && data.clientSeq is int && data.clientSeq >= 1
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
         && data.payload is map && data.payload.keys().size() >= 1 && data.payload.keys().size() <= 40
@@ -209,10 +219,16 @@ service cloud.firestore {
         && request.resource.data.members[0].uid == request.auth.uid
         && isValidTimestamp(request.resource.data.createdAt);
 
+      // One roster entry per remaining UID: same count, every entry names a remaining UID, and no
+      // UID appears twice (so a departure can't swap a guest's entry for a copy of another one).
       function remainingMembersMatchUids(members, uids) {
-        return (members.size() < 1 || members[0].uid in uids)
+        return members.size() == uids.size()
+          && uids.toSet().size() == uids.size()
+          && (members.size() < 1 || members[0].uid in uids)
           && (members.size() < 2 || members[1].uid in uids)
-          && (members.size() < 3 || members[2].uid in uids);
+          && (members.size() < 3 || members[2].uid in uids)
+          && (members.size() < 2 || members[0].uid != members[1].uid)
+          && (members.size() < 3 || (members[0].uid != members[2].uid && members[1].uid != members[2].uid));
       }
 
       function canUpdateRoom(old, next) {
@@ -353,7 +369,10 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
-          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          // Every snapshot write must be for the room's current match (getAfter covers a batched rematch),
+          // so a delayed save from an earlier match can't overwrite the new one.
+          && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId;
 
         allow update: if isSignedIn()
           && isValidId(roomId)
@@ -364,6 +383,7 @@ service cloud.firestore {
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
           && (
             (request.resource.data.matchId == resource.data.matchId && request.resource.data.turnNumber >= resource.data.turnNumber)
             || (
