@@ -71,6 +71,7 @@ object SeededTurnCodec {
     private const val MAX_OVERRIDE_WORDS = 500
     private const val MAX_TURNS = 2_000
     private const val MAX_SHORT_STRING_BYTES = 256
+    private const val MAX_MATCH_ID_CHARS = 64
 
     /**
      * Attempts to encode [state] into ultra-compact bit-packed shared-seed bytes + Zstd-22.
@@ -91,7 +92,12 @@ object SeededTurnCodec {
             check.state.scores != state.scores ||
             check.remainingBagTiles.size != remainingBagTiles.size ||
             check.state.pendingBoardShift != state.pendingBoardShift ||
-            check.state.lastBoardShift != state.lastBoardShift
+            check.state.lastBoardShift != state.lastBoardShift ||
+            check.state.matchId != state.matchId ||
+            // A replay can match the scores and bag size but still deal different tiles (e.g. a swap replayed
+            // in a different rack order), so the racks and the ordered bag must match too.
+            state.seats.any { seat -> rackKey(check.state.racks[seat.seatIndex]) != rackKey(state.racks[seat.seatIndex]) } ||
+            check.remainingBagTiles.map { tileKey(it) } != remainingBagTiles.map { tileKey(it) }
         ) {
             return null
         }
@@ -588,10 +594,15 @@ object SeededTurnCodec {
         return out
     }
 
-    private fun compactMatchId(id: String): String {
-        val clean = id.replace("-", "").trim()
-        return clean.take(8).ifBlank { "cwmatch1" }
-    }
+    /**
+     * The full match ID is kept so importers can run their same-match stale-turn checks. IDs longer than
+     * the field allows can't round-trip, and [tryEncodeCompressedBytes] then falls back to the full-state format.
+     */
+    private fun compactMatchId(id: String): String = id.trim().take(MAX_MATCH_ID_CHARS).ifBlank { "cwmatch1" }
+
+    private fun tileKey(t: Tile): String = (if (t.isBlank) "?" else "") + t.symbol + ":" + t.points
+
+    private fun rackKey(rack: List<Tile>?): List<String> = rack.orEmpty().map { tileKey(it) }.sorted()
 
     private fun normalizeSeats(seats: List<PlayerSeat>): List<PlayerSeat> =
         seats.map { it.copy(playerId = it.playerId.take(16), displayName = it.displayName.take(20)) }

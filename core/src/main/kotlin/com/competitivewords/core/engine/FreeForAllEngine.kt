@@ -737,7 +737,7 @@ object FreeForAllEngine {
             val humanSeats = current.seats.filter { it.kind == PlayerKind.HUMAN }
             val anyHumanCanPlay = humanSeats.any { seat ->
                 val syn = asSyntheticMatchState(current, seat.seatIndex)
-                AiPlayerEngine.hasAnyLegalPlay(syn, seat.seatIndex, lexicon, symbols, budgetMs = 250L)
+                AiPlayerEngine.hasAnyLegalPlay(syn, seat.seatIndex, lexicon, symbols, budgetMs = 250L, timeoutMeansPlayable = true)
             }
             if (!anyHumanCanPlay) {
                 current = finalizeSession(current, "No legal moves remaining")

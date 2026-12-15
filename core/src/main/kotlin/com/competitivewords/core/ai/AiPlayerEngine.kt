@@ -136,15 +136,18 @@ object AiPlayerEngine {
     ): TurnAction = decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, rng, style, context = context).action
 
     /**
-     * Fast, deterministic check for whether [seatIndex] has at least one legal word placement
-     * on [state.board] using their current rack. Does not expose move details or hints.
+     * Fast check for whether [seatIndex] has at least one legal word placement on [state.board] using their
+     * current rack. Does not expose move details or hints. When the time budget runs out before any move is
+     * found the answer is unknown; [timeoutMeansPlayable] decides how that is reported. Callers that would end
+     * the match on `false` pass `true` so an unfinished search never ends a game.
      */
     fun hasAnyLegalPlay(
         state: MatchState,
         seatIndex: Int,
         lexicon: CompositeLexicon,
         activeSymbols: List<String>,
-        budgetMs: Long = 900L
+        budgetMs: Long = 900L,
+        timeoutMeansPlayable: Boolean = false
     ): Boolean {
         val publicState = sanitizeStateForSeat(state, seatIndex)
         val rack = publicState.racks[seatIndex].orEmpty()
@@ -175,7 +178,9 @@ object AiPlayerEngine {
             preferWordsmith = false,
             maxFinalists = 16
         )
-        return genResult.candidates.isNotEmpty()
+        if (genResult.candidates.isNotEmpty()) return true
+        // No move found: conclusive only if the deadline did not stop the search.
+        return timeoutMeansPlayable && genResult.timedOut
     }
 
     fun decide(
@@ -495,7 +500,7 @@ object AiPlayerEngine {
             !context.cooperative &&
             profile.endgameSkill >= 2 &&
             situation.scorelessTurnWouldEndGame &&
-            situation.projectedFinalLead(rack) > 0
+            situation.guaranteedFinalLead(rack) > 0
         ) {
             return AiDecision(TurnAction.Pass, DecisionKind.CLOSE_OUT_PASS, null, totalFound, "Passing ends the game with a win")
         }
@@ -783,6 +788,20 @@ object AiPlayerEngine {
         private val opponentRackCounts: Map<Int, Int>
     ) {
         /** Estimated final margin if the game ended now (each player loses their own rack points). */
+        /**
+         * Worst-case final lead after a match-ending pass: each opponent is assumed to hold the lowest-value
+         * unseen tiles, so a positive result proves the win. With no unseen-tile information, no deduction is assumed.
+         */
+        fun guaranteedFinalLead(myRack: List<Tile>): Int {
+            val mine = myScore - myRack.sumOf { it.points }
+            val cheapestFirst = unseen.map { it.points }.sorted()
+            val bestOpp = opponentScores.maxOfOrNull { (seat, score) ->
+                val count = opponentRackCounts[seat] ?: 0
+                score - cheapestFirst.take(count).sum()
+            } ?: return 0
+            return mine - bestOpp
+        }
+
         fun projectedFinalLead(myRack: List<Tile>): Double {
             val avgUnseen = if (unseen.isNotEmpty()) unseenPoints.toDouble() / unseen.size else 1.7
             val mine = myScore - myRack.sumOf { it.points }
@@ -969,7 +988,12 @@ object AiPlayerEngine {
             }
         }
 
-        data class GenerationResult(val candidates: List<ScoredCandidate>, val totalRawFound: Int)
+        data class GenerationResult(
+            val candidates: List<ScoredCandidate>,
+            val totalRawFound: Int,
+            /** True when the deadline stopped the search, so an empty result is inconclusive. */
+            val timedOut: Boolean = false
+        )
         data class BestReply(val score: Int, val usesAllTiles: Boolean)
 
         private class CrossInfo(
@@ -1023,13 +1047,13 @@ object AiPlayerEngine {
             maxFinalists: Int
         ): GenerationResult {
             run(anchors, allAnchors)
-            if (rawResults.isEmpty()) return GenerationResult(emptyList(), 0)
+            if (rawResults.isEmpty()) return GenerationResult(emptyList(), 0, timedOut = hitDeadline)
             val finalists = selectRawFinalists(rawResults, stratifiedForTarget, preferWordsmith, maxFinalists)
             val verified = ArrayList<ScoredCandidate>(finalists.size)
             for (raw in finalists) {
                 materialize(raw)?.let { verified.add(it) }
             }
-            return GenerationResult(verified, rawResults.size)
+            return GenerationResult(verified, rawResults.size, timedOut = hitDeadline)
         }
 
         fun bestReplyScore(anchors: List<Coord>): BestReply {
@@ -1053,7 +1077,12 @@ object AiPlayerEngine {
             }
         }
 
-        private fun timeUp() = System.nanoTime() >= deadlineNs
+        private var hitDeadline = false
+
+        private fun timeUp(): Boolean {
+            if (System.nanoTime() >= deadlineNs) hitDeadline = true
+            return hitDeadline
+        }
         private fun offsetCapReached() = offsetAdded >= perOffsetCap || (!trackOnlyBest && rawResults.size >= rawGlobalCap)
 
         private fun generateAt(anchor: Coord, axis: Axis, stepDir: Int) {
