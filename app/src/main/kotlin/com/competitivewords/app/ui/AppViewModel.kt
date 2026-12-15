@@ -152,6 +152,7 @@ data class AppUiState(
     val draftBlankExchanges: List<BlankExchange> = emptyList(),
     val livePreview: MatchEngine.MovePreviewResult? = null,
     val selectedCursor: Coord? = null,
+    val selectedRackTileId: Int? = null,
     val cursorAxis: Axis = Axis.HORIZONTAL,
     val cursorStepDir: Int = 1,
     val pendingBlankCoord: Pair<Coord, Tile>? = null,
@@ -502,6 +503,33 @@ class AppViewModel(
     private var activeLanHostPort: Int = 0
     private var remoteTransport: RemoteRelayTransport? = null
     private var clockTickerJob: Job? = null
+    @Volatile
+    private var accessibilityDialogClockPaused: Boolean = false
+
+    fun setAccessibilityDialogClockPause(paused: Boolean) {
+        accessibilityDialogClockPaused = paused
+    }
+
+    fun selectRackTileForTap(tileId: Int?) {
+        val current = _uiState.value.selectedRackTileId
+        _uiState.value = _uiState.value.copy(
+            selectedRackTileId = if (tileId != null && current == tileId) null else tileId,
+            statusMessage = null
+        )
+    }
+
+    fun jumpCursorTo(coord: Coord) {
+        val match = _uiState.value.activeMatch ?: return
+        val board = match.board
+        val clamped = Coord(
+            coord.x.coerceIn(0, board.width - 1),
+            coord.y.coerceIn(0, board.height - 1)
+        )
+        _uiState.value = _uiState.value.copy(
+            selectedCursor = clamped,
+            statusMessage = null
+        )
+    }
     private var reactionDismissJob: Job? = null
 
     init {
@@ -3192,12 +3220,24 @@ class AppViewModel(
         }
         synchronized(hostStateLock) {
             val curState = _uiState.value
-            val ruleset = rulesetOverride ?: when (curState.lobbyGameVariant) {
+            val baseRuleset = rulesetOverride ?: when (curState.lobbyGameVariant) {
                 LobbyGameVariant.SHIFTY -> buildIsolatedShiftyRuleset(curState)
                 else -> curState.activeRuleset.copy(shiftyIntervalTurns = 0)
             }
             val mode = _uiState.value.connectionMode
             val seats = _uiState.value.lobbySeats.takeIf { it.size in 2..4 } ?: defaultLobbySeats(_uiState.value.profile)
+            val isSoloLocalMatch = mode == ConnectionMode.PASS_AND_PLAY &&
+                seats.count { it.kind == PlayerKind.HUMAN } <= 1
+            val ruleset = if (isSoloLocalMatch) {
+                baseRuleset.copy(
+                    matchClock = applySoloTimerMultiplier(
+                        clock = baseRuleset.matchClock,
+                        multiplier = curState.accessibilitySettings.soloTimerMultiplier
+                    )
+                )
+            } else {
+                baseRuleset
+            }
             if (mode != ConnectionMode.PASS_AND_PLAY && seats.count { it.kind == PlayerKind.HUMAN } < 2) {
                 val isSameRoom = mode == ConnectionMode.LAN_WIFI ||
                     mode == ConnectionMode.LOCAL_WEB_HOST ||
@@ -3689,6 +3729,25 @@ class AppViewModel(
             return
         }
 
+        // Tap-Tile-First accessibility mode: if a rack tile is selected, tapping any open square places it directly
+        val selectedTileId = _uiState.value.selectedRackTileId
+        if (_uiState.value.accessibilitySettings.tapTileFirstMode &&
+            selectedTileId != null &&
+            match != null &&
+            isLocalHumansTurn(match)
+        ) {
+            val seat = visibleLocalSeatIndex(match)
+            val draftIds = _uiState.value.draftPlacements.map { it.tile.id }.toSet()
+            val selectedTile = match.racks[seat].orEmpty().firstOrNull { it.id == selectedTileId && it.id !in draftIds }
+            if (selectedTile != null) {
+                _uiState.value = _uiState.value.copy(selectedRackTileId = null, selectedCursor = coord)
+                placeRackTileAtCoord(selectedTile, coord, advanceCursor = false)
+                return
+            } else {
+                _uiState.value = _uiState.value.copy(selectedRackTileId = null)
+            }
+        }
+
         val drafts = _uiState.value.draftPlacements
         val lockedAxis = lockedDraftAxis(drafts)
         val prev = _uiState.value.selectedCursor
@@ -4047,6 +4106,7 @@ class AppViewModel(
             draftPlacements = emptyList(),
             draftBlankExchanges = emptyList(),
             selectedCursor = startCoord,
+            selectedRackTileId = null,
             livePreview = null,
             pendingAmbiguousLoop = null,
             statusMessage = null
@@ -4702,8 +4762,8 @@ class AppViewModel(
                         stopTicker = true
                         return@synchronized
                     }
-                    // Pause clock during pass-and-play privacy handoff or AI thinking
-                    if (state.handoffSeatName != null || current.activePlayerSeat.kind == PlayerKind.AI) {
+                    // Pause clock during pass-and-play privacy handoff, AI thinking, or accessibility confirmation/recap dialogs
+                    if (state.handoffSeatName != null || current.activePlayerSeat.kind == PlayerKind.AI || accessibilityDialogClockPaused) {
                         return@synchronized
                     }
                     val prevSeat = current.activePlayerSeat
@@ -5294,6 +5354,12 @@ class AppViewModel(
             growingBoardBlankExchanges = emptyList(),
             growingBoardPreview = null
         )
+        val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
+        val effectiveHardDecay = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && hardModeDecay && soloMultiplier <= 0.01f) {
+            false
+        } else {
+            hardModeDecay
+        }
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = growingBoardCoordinator.startSession(
                 mode = mode,
@@ -5303,11 +5369,21 @@ class AppViewModel(
                 humanCount = humanCount,
                 aiTier = aiTier,
                 showAllRacks = showAllRacks,
-                hardModeDecay = hardModeDecay
+                hardModeDecay = effectiveHardDecay
             )
+            val adjustedSession = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && effectiveHardDecay && soloMultiplier > 1.01f) {
+                outcome.session.copy(
+                    decaySecondsRemaining = applySoloDecaySeconds(outcome.session.decaySecondsRemaining, soloMultiplier),
+                    seatDecaySeconds = outcome.session.seatDecaySeconds.mapValues { (_, sec) ->
+                        applySoloDecaySeconds(sec, soloMultiplier)
+                    }
+                )
+            } else {
+                outcome.session
+            }
             synchronized(gbStateLock) {
                 _uiState.value = _uiState.value.copy(
-                    growingBoardSession = outcome.session,
+                    growingBoardSession = adjustedSession,
                     growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
                     growingBoardLocalSeatIndex = null,
                     growingBoardActiveFirebaseRoom = null,
@@ -9772,13 +9848,19 @@ class AppViewModel(
     }
 
     fun startSpeedBlitz() {
+        val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = resolveSoloLanguageAndLexicon("Speed Blitz")
             speedBlitzLexicon = lex
-            val session = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
+            val baseSession = com.competitivewords.core.engine.SpeedBlitzEngine.startNew(
                 languageCode = resolvedLang,
                 lexiconRefs = refs
             )
+            val session = if (soloMultiplier > 1.01f) {
+                baseSession.copy(remainingMillis = (baseSession.remainingMillis * soloMultiplier).toLong())
+            } else {
+                baseSession
+            }
             _uiState.value = _uiState.value.copy(speedBlitzSession = session)
         }
     }
@@ -9786,6 +9868,13 @@ class AppViewModel(
     fun tickSpeedBlitz(deltaMs: Long) {
         val session = _uiState.value.speedBlitzSession ?: return
         if (session.isFinished || session.isPaused) return
+        if (_uiState.value.accessibilitySettings.soloTimerMultiplier <= 0.01f) {
+            // Untimed / Practice accessibility mode keeps Speed Blitz playable without clock pressure
+            _uiState.value = _uiState.value.copy(
+                speedBlitzSession = session.copy(elapsedMillis = session.elapsedMillis + deltaMs)
+            )
+            return
+        }
         val next = com.competitivewords.core.engine.SpeedBlitzEngine.tick(session, deltaMs)
         if (next.isFinished && !session.isFinished) {
             val prog = storage.recordBlitzScore(next.score)

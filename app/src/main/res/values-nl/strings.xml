@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">%1$s spelen voor +%2$d punten?</string>
     <string name="match_confirm_play_confirm">Woord spelen</string>
     <string name="match_confirm_play_review">Verder bewerken</string>
+    <string name="a11y_nav_move_left">Cursor naar links</string>
+    <string name="a11y_nav_move_right">Cursor naar rechts</string>
+    <string name="a11y_nav_move_up">Cursor omhoog</string>
+    <string name="a11y_nav_move_down">Cursor omlaag</string>
+    <string name="a11y_nav_next_anchor">Volgend anker</string>
+    <string name="a11y_nav_last_play">Laatste zet</string>
+    <string name="a11y_nav_read_rack">Lees plankje voor</string>
+    <string name="a11y_nav_read_board">Lees bord voor</string>
+    <string name="a11y_nav_read_square">Lees vakje voor</string>
+    <string name="a11y_visual_cue_your_turn">Jouw beurt — klaar om te spelen</string>
+    <string name="a11y_visual_cue_low_clock">Weinig tijd: nog %1$d s</string>
+    <string name="a11y_tap_tile_first_idle_hint">Tik op een steen om deze te kiezen en tik daarna op een leeg vakje</string>
+    <string name="a11y_tap_tile_first_selected_hint">\"%1$s\" gekozen — tik op een leeg bordvakje om te plaatsen</string>
+    <string name="a11y_tap_tile_selected_state">geselecteerd</string>
+    <string name="settings_accessible_navigator_title">Toegankelijke bordnavigator (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Richtingsknoppen op het scherm, ankersprong en voorlezen van plankje en bord</string>
+    <string name="settings_large_touch_targets_title">Grote tikdoelen</string>
+    <string name="settings_large_touch_targets_desc">Vergroot bordknoppen tot 56dp en vergroot de ruimte tussen stenen</string>
+    <string name="settings_tap_tile_first_title">Eerst steen, dan vakje tikken</string>
+    <string name="settings_tap_tile_first_desc">Tik op een steen om te kiezen en daarna op een vrij vakje zonder te slepen</string>
+    <string name="settings_distraction_free_hud_title">Afleidingsvrij spelbord</string>
+    <string name="settings_distraction_free_hud_desc">Verbergt AI-commentaar, staphints en extra meldingen tijdens het spelen</string>
+    <string name="settings_visual_audio_cues_title">Visuele geluid- &amp; kloksignalen</string>
+    <string name="settings_visual_audio_cues_desc">Toont contrastrijke statusbalken voor jouw beurt, weinig tijd en woordcontroles</string>
+    <string name="settings_solo_timer_heading">Solo-timertempo</string>
+    <string name="settings_solo_timer_standard">Standaard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Ontspannen (1.5×)</string>
+    <string name="settings_solo_timer_extended">Verlengd (2×)</string>
+    <string name="settings_solo_timer_untimed">Zonder tijd</string>
+    <string name="settings_respect_system_a11y_title">Synchroniseren met Android-toegankelijkheid</string>
+    <string name="settings_respect_system_a11y_desc">Volgt automatisch Animaties verwijderen en Vette tekst van het systeem</string>
 </resources>
 

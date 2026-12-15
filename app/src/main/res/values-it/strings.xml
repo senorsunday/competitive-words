@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Giocare %1$s per +%2$d punti?</string>
     <string name="match_confirm_play_confirm">Gioca parola</string>
     <string name="match_confirm_play_review">Continua modifica</string>
+    <string name="a11y_nav_move_left">Sposta cursore a sinistra</string>
+    <string name="a11y_nav_move_right">Sposta cursore a destra</string>
+    <string name="a11y_nav_move_up">Sposta cursore in alto</string>
+    <string name="a11y_nav_move_down">Sposta cursore in basso</string>
+    <string name="a11y_nav_next_anchor">Ancora successiva</string>
+    <string name="a11y_nav_last_play">Ultima mossa</string>
+    <string name="a11y_nav_read_rack">Leggi leggio</string>
+    <string name="a11y_nav_read_board">Leggi tabellone</string>
+    <string name="a11y_nav_read_square">Leggi casella</string>
+    <string name="a11y_visual_cue_your_turn">Tocca a te — pronto a giocare</string>
+    <string name="a11y_visual_cue_low_clock">Tempo quasi scaduto: %1$d s rimasti</string>
+    <string name="a11y_tap_tile_first_idle_hint">Tocca una tessera del leggio per selezionarla, poi tocca una casella vuota</string>
+    <string name="a11y_tap_tile_first_selected_hint">Selezionata \"%1$s\" — tocca una casella vuota del tabellone per posizionarla</string>
+    <string name="a11y_tap_tile_selected_state">selezionata</string>
+    <string name="settings_accessible_navigator_title">Navigatore accessibile del tabellone (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Croce direzionale su schermo, salto ancora e lettura vocale di leggio e tabellone</string>
+    <string name="settings_large_touch_targets_title">Pulsanti tattili grandi</string>
+    <string name="settings_large_touch_targets_desc">Ingrandisce i pulsanti del tabellone a 56dp e aumenta lo spazio tra le tessere</string>
+    <string name="settings_tap_tile_first_title">Posizionamento tocca tessera prima</string>
+    <string name="settings_tap_tile_first_desc">Tocca una tessera per sceglierla e poi una casella libera, senza trascinare</string>
+    <string name="settings_distraction_free_hud_title">Schermata senza distrazioni</string>
+    <string name="settings_distraction_free_hud_desc">Nasconde commenti IA, suggerimenti passo passo e banner secondari</string>
+    <string name="settings_visual_audio_cues_title">Segnali visivi di suono e timer</string>
+    <string name="settings_visual_audio_cues_desc">Mostra avvisi visivi ad alto contrasto per il tuo turno, poco tempo e controlli</string>
+    <string name="settings_solo_timer_heading">Ritmo timer in solitaria</string>
+    <string name="settings_solo_timer_standard">Standard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Rilassato (1.5×)</string>
+    <string name="settings_solo_timer_extended">Esteso (2×)</string>
+    <string name="settings_solo_timer_untimed">Senza tempo</string>
+    <string name="settings_respect_system_a11y_title">Sincronizza con accessibilità Android</string>
+    <string name="settings_respect_system_a11y_desc">Rispetta automaticamente Rimuovi animazioni e Testo in grassetto del sistema</string>
 </resources>
 

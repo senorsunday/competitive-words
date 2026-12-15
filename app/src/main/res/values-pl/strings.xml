@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Zagrać %1$s za +%2$d pkt?</string>
     <string name="match_confirm_play_confirm">Zagraj słowo</string>
     <string name="match_confirm_play_review">Edytuj dalej</string>
+    <string name="a11y_nav_move_left">Przesuń kursor w lewo</string>
+    <string name="a11y_nav_move_right">Przesuń kursor w prawo</string>
+    <string name="a11y_nav_move_up">Przesuń kursor w górę</string>
+    <string name="a11y_nav_move_down">Przesuń kursor w dół</string>
+    <string name="a11y_nav_next_anchor">Następna kotwica</string>
+    <string name="a11y_nav_last_play">Ostatni ruch</string>
+    <string name="a11y_nav_read_rack">Przeczytaj stojak</string>
+    <string name="a11y_nav_read_board">Przeczytaj planszę</string>
+    <string name="a11y_nav_read_square">Przeczytaj pole</string>
+    <string name="a11y_visual_cue_your_turn">Twoja tura — gotowy do gry</string>
+    <string name="a11y_visual_cue_low_clock">Mało czasu: pozostało %1$d s</string>
+    <string name="a11y_tap_tile_first_idle_hint">Dotknij płytkę ze stojaka, aby ją wybrać, a potem dotknij puste pole</string>
+    <string name="a11y_tap_tile_first_selected_hint">Wybrano \"%1$s\" — dotknij puste pole planszy, aby położyć</string>
+    <string name="a11y_tap_tile_selected_state">wybrana</string>
+    <string name="settings_accessible_navigator_title">Dostępny nawigator planszy (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Ekranowy krzyżak, skok do kotwicy oraz odczyt głosowy stojaka i planszy</string>
+    <string name="settings_large_touch_targets_title">Duże cele dotykowe</string>
+    <string name="settings_large_touch_targets_desc">Powiększa przyciski planszy do 56dp i zwiększa odstępy między płytkami</string>
+    <string name="settings_tap_tile_first_title">Najpierw płytka, potem pole</string>
+    <string name="settings_tap_tile_first_desc">Dotknij płytkę, aby ją wybrać, a potem wolne pole — bez przeciągania</string>
+    <string name="settings_distraction_free_hud_title">Widok planszy bez rozpraszaczy</string>
+    <string name="settings_distraction_free_hud_desc">Ukrywa komentarze SI, wskazówki kroków i dodatkowe banery w trakcie gry</string>
+    <string name="settings_visual_audio_cues_title">Wizualne sygnały dźwięku i zegara</string>
+    <string name="settings_visual_audio_cues_desc">Pokazuje kontrastowe paski stanu dla twojej tury, małej ilości czasu i słów</string>
+    <string name="settings_solo_timer_heading">Tempo zegara w trybie solo</string>
+    <string name="settings_solo_timer_standard">Standardowe (1×)</string>
+    <string name="settings_solo_timer_relaxed">Spokojne (1.5×)</string>
+    <string name="settings_solo_timer_extended">Wydłużone (2×)</string>
+    <string name="settings_solo_timer_untimed">Bez czasu</string>
+    <string name="settings_respect_system_a11y_title">Synchronizuj z ułatwieniami Androida</string>
+    <string name="settings_respect_system_a11y_desc">Automatycznie stosuje systemowe opcje Usuń animacje i Pogrubiony tekst</string>
 </resources>
 

@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Зіграти %1$s за +%2$d очок?</string>
     <string name="match_confirm_play_confirm">Зіграти слово</string>
     <string name="match_confirm_play_review">Продовжити редагування</string>
+    <string name="a11y_nav_move_left">Зсунути курсор ліворуч</string>
+    <string name="a11y_nav_move_right">Зсунути курсор праворуч</string>
+    <string name="a11y_nav_move_up">Зсунути курсор угору</string>
+    <string name="a11y_nav_move_down">Зсунути курсор униз</string>
+    <string name="a11y_nav_next_anchor">Наступний якір</string>
+    <string name="a11y_nav_last_play">Останній хід</string>
+    <string name="a11y_nav_read_rack">Озвучити підставку</string>
+    <string name="a11y_nav_read_board">Озвучити дошку</string>
+    <string name="a11y_nav_read_square">Озвучити клітинку</string>
+    <string name="a11y_visual_cue_your_turn">Ваш хід — можна грати</string>
+    <string name="a11y_visual_cue_low_clock">Мало часу: залишилось %1$d с</string>
+    <string name="a11y_tap_tile_first_idle_hint">Торкніться плитки для вибору, а потім порожньої клітинки дошки</string>
+    <string name="a11y_tap_tile_first_selected_hint">Вибрано \"%1$s\" — торкніться порожньої клітинки, щоб поставити</string>
+    <string name="a11y_tap_tile_selected_state">вибрана</string>
+    <string name="settings_accessible_navigator_title">Доступний навігатор дошки (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Екранна хрестовина, перехід до якоря та озвучення підставки й дошки</string>
+    <string name="settings_large_touch_targets_title">Великі кнопки</string>
+    <string name="settings_large_touch_targets_desc">Збільшує кнопки дошки до 56dp і розширює відстань між плитками</string>
+    <string name="settings_tap_tile_first_title">Вибір плитки торканням</string>
+    <string name="settings_tap_tile_first_desc">Торкніться плитки, а потім вільної клітинки — без перетягування</string>
+    <string name="settings_distraction_free_hud_title">Режим без відволікань</string>
+    <string name="settings_distraction_free_hud_desc">Приховує коментарі ШІ, підказки кроків і зайві банери під час гри</string>
+    <string name="settings_visual_audio_cues_title">Візуальні сигнали звуку й таймера</string>
+    <string name="settings_visual_audio_cues_desc">Показує контрастні індикатори вашого ходу, малого часу та перевірки слів</string>
+    <string name="settings_solo_timer_heading">Темп таймера в соло</string>
+    <string name="settings_solo_timer_standard">Стандарт (1×)</string>
+    <string name="settings_solo_timer_relaxed">Спокійний (1.5×)</string>
+    <string name="settings_solo_timer_extended">Розширений (2×)</string>
+    <string name="settings_solo_timer_untimed">Без таймера</string>
+    <string name="settings_respect_system_a11y_title">Синхронізація зі спецможливостями Android</string>
+    <string name="settings_respect_system_a11y_desc">Автоматично враховує системні параметри «Видалити анімації» та «Жирний текст»</string>
 </resources>
 

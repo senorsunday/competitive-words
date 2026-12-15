@@ -739,7 +739,7 @@ fun ProfileAndSettingsScreen(
                         }
                     }
 
-                    if (a11y.announceTurnsAloud) {
+                    if (a11y.announceTurnsAloud || a11y.showAccessibleNavigator) {
                         Column(
                             modifier = Modifier.padding(start = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -762,6 +762,124 @@ fun ProfileAndSettingsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showAccessibleNavigator,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showAccessibleNavigator = it)) },
+                            modifier = Modifier.testTag("settings_accessible_navigator_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_accessible_navigator_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_accessible_navigator_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.largeTouchTargets,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(largeTouchTargets = it)) },
+                            modifier = Modifier.testTag("settings_large_touch_targets_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_large_touch_targets_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_large_touch_targets_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.tapTileFirstMode,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(tapTileFirstMode = it)) },
+                            modifier = Modifier.testTag("settings_tap_tile_first_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_tap_tile_first_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_tap_tile_first_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.distractionFreeHud,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(distractionFreeHud = it)) },
+                            modifier = Modifier.testTag("settings_distraction_free_hud_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_distraction_free_hud_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_distraction_free_hud_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.visualAudioCues,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(visualAudioCues = it)) },
+                            modifier = Modifier.testTag("settings_visual_audio_cues_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_visual_audio_cues_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_visual_audio_cues_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr(R.string.settings_solo_timer_heading), style = MaterialTheme.typography.labelLarge)
+                        val timerChoices = listOf(
+                            Triple(1.0f, tr(R.string.settings_solo_timer_standard), "standard"),
+                            Triple(1.5f, tr(R.string.settings_solo_timer_relaxed), "relaxed"),
+                            Triple(2.0f, tr(R.string.settings_solo_timer_extended), "extended"),
+                            Triple(0.0f, tr(R.string.settings_solo_timer_untimed), "untimed")
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((mult, label, tagSuffix) in timerChoices) {
+                                FilterChip(
+                                    selected = kotlin.math.abs(a11y.soloTimerMultiplier - mult) < 0.08f,
+                                    onClick = { viewModel.updateAccessibilitySettings(a11y.copy(soloTimerMultiplier = mult)) },
+                                    label = { Text(label) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_solo_timer_$tagSuffix")
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.respectSystemAccessibility,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(respectSystemAccessibility = it)) },
+                            modifier = Modifier.testTag("settings_respect_system_a11y_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_respect_system_a11y_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_respect_system_a11y_desc), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 

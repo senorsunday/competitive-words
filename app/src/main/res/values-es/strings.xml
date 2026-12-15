@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">¿Jugar %1$s por +%2$d puntos?</string>
     <string name="match_confirm_play_confirm">Jugar palabra</string>
     <string name="match_confirm_play_review">Seguir editando</string>
+    <string name="a11y_nav_move_left">Mover cursor a la izquierda</string>
+    <string name="a11y_nav_move_right">Mover cursor a la derecha</string>
+    <string name="a11y_nav_move_up">Mover cursor arriba</string>
+    <string name="a11y_nav_move_down">Mover cursor abajo</string>
+    <string name="a11y_nav_next_anchor">Siguiente ancla</string>
+    <string name="a11y_nav_last_play">Última jugada</string>
+    <string name="a11y_nav_read_rack">Leer atril</string>
+    <string name="a11y_nav_read_board">Leer tablero</string>
+    <string name="a11y_nav_read_square">Leer casilla</string>
+    <string name="a11y_visual_cue_your_turn">Tu turno — listo para jugar</string>
+    <string name="a11y_visual_cue_low_clock">Aviso de poco tiempo: quedan %1$d s</string>
+    <string name="a11y_tap_tile_first_idle_hint">Toca una ficha del atril para seleccionarla y luego toca una casilla vacía</string>
+    <string name="a11y_tap_tile_first_selected_hint">Seleccionada \"%1$s\" — toca una casilla vacía del tablero para colocarla</string>
+    <string name="a11y_tap_tile_selected_state">seleccionada</string>
+    <string name="settings_accessible_navigator_title">Navegador accesible del tablero (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Cruceta en pantalla, salto de ancla y lectura por voz del atril y del tablero</string>
+    <string name="settings_large_touch_targets_title">Botones táctiles grandes</string>
+    <string name="settings_large_touch_targets_desc">Amplía los botones del tablero a 56dp y aumenta el espacio entre fichas</string>
+    <string name="settings_tap_tile_first_title">Colocación tocando ficha primero</string>
+    <string name="settings_tap_tile_first_desc">Toca una ficha para elegirla y luego una casilla libre, sin arrastrar</string>
+    <string name="settings_distraction_free_hud_title">Interfaz sin distracciones</string>
+    <string name="settings_distraction_free_hud_desc">Oculta comentarios de la IA, pistas de pasos y avisos extra durante la partida</string>
+    <string name="settings_visual_audio_cues_title">Señales visuales de sonido y reloj</string>
+    <string name="settings_visual_audio_cues_desc">Muestra avisos visuales de alto contraste para tu turno, poco tiempo y jugadas</string>
+    <string name="settings_solo_timer_heading">Ritmo del temporizador en solitario</string>
+    <string name="settings_solo_timer_standard">Estándar (1×)</string>
+    <string name="settings_solo_timer_relaxed">Relajado (1.5×)</string>
+    <string name="settings_solo_timer_extended">Extendido (2×)</string>
+    <string name="settings_solo_timer_untimed">Sin tiempo</string>
+    <string name="settings_respect_system_a11y_title">Sincronizar con accesibilidad de Android</string>
+    <string name="settings_respect_system_a11y_desc">Aplica automáticamente Quitar animaciones y Texto en negrita del sistema</string>
 </resources>
 

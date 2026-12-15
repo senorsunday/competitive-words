@@ -1,5 +1,7 @@
 package com.competitivewords.app.ui.theme
 
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -7,8 +9,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -80,6 +85,13 @@ data class AccessibilitySettings(
     val keepScreenOn: Boolean = false,
     val leftHandedControls: Boolean = false,
     val speechRate: Float = 1.0f, // 0.75f (Slow), 1.0f (Normal), 1.25f (Fast)
+    val showAccessibleNavigator: Boolean = false,
+    val largeTouchTargets: Boolean = false,
+    val tapTileFirstMode: Boolean = false,
+    val distractionFreeHud: Boolean = false,
+    val visualAudioCues: Boolean = false,
+    val soloTimerMultiplier: Float = 1.0f, // 1.0f (Standard), 1.5f (Relaxed), 2.0f (Extended), 0f (Untimed)
+    val respectSystemAccessibility: Boolean = true,
     val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
@@ -97,6 +109,7 @@ data class AccessibilitySettings(
             showBonusPatterns = true,
             showBoardCoordinates = true,
             reduceMotion = true,
+            largeTouchTargets = true,
             readingFont = if (readingFont == ReadingFont.DEFAULT) ReadingFont.HYPERLEGIBLE else readingFont
         )
     } else {
@@ -104,7 +117,8 @@ data class AccessibilitySettings(
             highContrast = false,
             fontScaleMultiplier = 1.0f,
             readingFont = ReadingFont.DEFAULT,
-            reduceMotion = false
+            reduceMotion = false,
+            largeTouchTargets = false
         )
     }
 
@@ -115,6 +129,21 @@ data class AccessibilitySettings(
         tileTheme = tileTheme,
         appLanguageCode = appLanguageCode
     )
+}
+
+/**
+ * Resolves effective runtime accessibility flags by combining explicit user preferences
+ * with Android system accessibility signals (Remove Animations and Bold Text) when
+ * [AccessibilitySettings.respectSystemAccessibility] is enabled.
+ */
+fun resolveEffectiveAccessibility(
+    settings: AccessibilitySettings,
+    systemReduceMotion: Boolean,
+    systemBoldText: Boolean
+): Pair<AccessibilitySettings, Boolean> {
+    val effectiveReduceMotion = settings.reduceMotion || (settings.respectSystemAccessibility && systemReduceMotion)
+    val effectiveBoldText = settings.respectSystemAccessibility && systemBoldText
+    return settings.copy(reduceMotion = effectiveReduceMotion) to effectiveBoldText
 }
 
 val LocalAccessibilitySettings = staticCompositionLocalOf { AccessibilitySettings() }
@@ -150,15 +179,38 @@ val DyslexiaFriendlyFontFamily = FontFamily(
     Font(R.font.lexend, FontWeight.ExtraBold)
 )
 
-fun typographyForReadingFont(readingFont: ReadingFont): Typography {
-    if (readingFont == ReadingFont.DEFAULT) return SeniorFriendlyTypography
-    val family = when (readingFont) {
+private fun boostFontWeight(weight: FontWeight?): FontWeight = when (weight) {
+    null, FontWeight.Thin, FontWeight.ExtraLight, FontWeight.Light, FontWeight.Normal -> FontWeight.Medium
+    FontWeight.Medium -> FontWeight.SemiBold
+    FontWeight.SemiBold -> FontWeight.Bold
+    FontWeight.Bold -> FontWeight.ExtraBold
+    else -> FontWeight.Black
+}
+
+fun typographyForReadingFont(
+    readingFont: ReadingFont,
+    forceBoldText: Boolean = false
+): Typography {
+    if (readingFont == ReadingFont.DEFAULT && !forceBoldText) return SeniorFriendlyTypography
+    val customFamily = when (readingFont) {
         ReadingFont.HYPERLEGIBLE -> HyperlegibleFontFamily
         ReadingFont.DYSLEXIA_FRIENDLY -> DyslexiaFriendlyFontFamily
-        ReadingFont.DEFAULT -> BodyFontFamily
+        ReadingFont.DEFAULT -> null
     }
-    val spacing = if (readingFont == ReadingFont.DYSLEXIA_FRIENDLY) 0.55.sp else 0.25.sp
-    fun TextStyle.adapted() = copy(fontFamily = family, letterSpacing = spacing)
+    val spacing = when (readingFont) {
+        ReadingFont.DYSLEXIA_FRIENDLY -> 0.55.sp
+        ReadingFont.HYPERLEGIBLE -> 0.25.sp
+        ReadingFont.DEFAULT -> TextStyle.Default.letterSpacing
+    }
+    fun TextStyle.adapted(): TextStyle {
+        val nextFamily = customFamily ?: fontFamily
+        val nextWeight = if (forceBoldText) boostFontWeight(fontWeight) else fontWeight
+        return if (readingFont == ReadingFont.DEFAULT) {
+            copy(fontFamily = nextFamily, fontWeight = nextWeight)
+        } else {
+            copy(fontFamily = nextFamily, fontWeight = nextWeight, letterSpacing = spacing)
+        }
+    }
     return Typography(
         displaySmall = SeniorFriendlyTypography.displaySmall.adapted(),
         headlineLarge = SeniorFriendlyTypography.headlineLarge.adapted(),
@@ -576,13 +628,40 @@ fun CompetitiveWordsTheme(
         else -> LightColors
     }
 
-    val currentDensity = LocalDensity.current
-    val effectiveFontScale = (currentDensity.fontScale * accessibility.fontScaleMultiplier).coerceIn(0.85f, 3.0f)
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val systemReduceMotion = remember(context, configuration) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+    val systemBoldText = remember(configuration) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            configuration.fontWeightAdjustment > 0
+        } else {
+            false
+        }
+    }
+    val (effectiveAccessibility, effectiveBoldText) = resolveEffectiveAccessibility(
+        settings = accessibility,
+        systemReduceMotion = systemReduceMotion,
+        systemBoldText = systemBoldText
+    )
 
-    val activeTypography = typographyForReadingFont(accessibility.readingFont)
+    val currentDensity = LocalDensity.current
+    val effectiveFontScale = (currentDensity.fontScale * effectiveAccessibility.fontScaleMultiplier).coerceIn(0.85f, 3.0f)
+
+    val activeTypography = typographyForReadingFont(
+        readingFont = effectiveAccessibility.readingFont,
+        forceBoldText = effectiveBoldText
+    )
 
     CompositionLocalProvider(
-        LocalAccessibilitySettings provides accessibility,
+        LocalAccessibilitySettings provides effectiveAccessibility,
         LocalDensity provides Density(density = currentDensity.density, fontScale = effectiveFontScale)
     ) {
         MaterialTheme(

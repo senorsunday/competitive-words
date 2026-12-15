@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Jouer %1$s pour +%2$d points ?</string>
     <string name="match_confirm_play_confirm">Jouer le mot</string>
     <string name="match_confirm_play_review">Continuer l\'édition</string>
+    <string name="a11y_nav_move_left">Déplacer le curseur à gauche</string>
+    <string name="a11y_nav_move_right">Déplacer le curseur à droite</string>
+    <string name="a11y_nav_move_up">Déplacer le curseur vers le haut</string>
+    <string name="a11y_nav_move_down">Déplacer le curseur vers le bas</string>
+    <string name="a11y_nav_next_anchor">Ancre suivante</string>
+    <string name="a11y_nav_last_play">Dernier coup</string>
+    <string name="a11y_nav_read_rack">Lire le chevalet</string>
+    <string name="a11y_nav_read_board">Lire le plateau</string>
+    <string name="a11y_nav_read_square">Lire la case</string>
+    <string name="a11y_visual_cue_your_turn">À votre tour — prêt à jouer</string>
+    <string name="a11y_visual_cue_low_clock">Temps presque écoulé : %1$d s restantes</string>
+    <string name="a11y_tap_tile_first_idle_hint">Touchez une lettre du chevalet, puis touchez une case vide du plateau</string>
+    <string name="a11y_tap_tile_first_selected_hint">« %1$s » sélectionnée — touchez une case vide du plateau pour la poser</string>
+    <string name="a11y_tap_tile_selected_state">sélectionnée</string>
+    <string name="settings_accessible_navigator_title">Navigateur accessible du plateau (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Croix directionnelle, saut d\'ancre et lecture vocale du chevalet et du plateau</string>
+    <string name="settings_large_touch_targets_title">Grandes zones tactiles</string>
+    <string name="settings_large_touch_targets_desc">Agrandit les boutons du plateau à 56dp et élargit l\'espace entre les lettres</string>
+    <string name="settings_tap_tile_first_title">Placement lettre puis case</string>
+    <string name="settings_tap_tile_first_desc">Touchez une lettre pour la choisir puis une case libre, sans glisser</string>
+    <string name="settings_distraction_free_hud_title">Interface sans distraction</string>
+    <string name="settings_distraction_free_hud_desc">Masque les commentaires de l\'IA, les conseils et les bandeaux superflus</string>
+    <string name="settings_visual_audio_cues_title">Indicateurs visuels de son et chrono</string>
+    <string name="settings_visual_audio_cues_desc">Affiche des repères visuels très contrastés pour votre tour, le chrono et les mots</string>
+    <string name="settings_solo_timer_heading">Cadence du chrono en solo</string>
+    <string name="settings_solo_timer_standard">Standard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Détendu (1.5×)</string>
+    <string name="settings_solo_timer_extended">Étendu (2×)</string>
+    <string name="settings_solo_timer_untimed">Sans chrono</string>
+    <string name="settings_respect_system_a11y_title">Suivre l\'accessibilité Android</string>
+    <string name="settings_respect_system_a11y_desc">Respecte automatiquement la suppression des animations et le texte en gras</string>
 </resources>
 

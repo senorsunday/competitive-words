@@ -1474,6 +1474,20 @@ class LocalStorageRepository(
                 keepScreenOn = o.optBoolean("keepScreenOn", false),
                 leftHandedControls = o.optBoolean("leftHandedControls", false),
                 speechRate = o.optDouble("speechRate", 1.0).toFloat().coerceIn(0.6f, 1.6f),
+                showAccessibleNavigator = o.optBoolean("showAccessibleNavigator", false),
+                largeTouchTargets = o.optBoolean("largeTouchTargets", false),
+                tapTileFirstMode = o.optBoolean("tapTileFirstMode", false),
+                distractionFreeHud = o.optBoolean("distractionFreeHud", false),
+                visualAudioCues = o.optBoolean("visualAudioCues", false),
+                soloTimerMultiplier = o.optDouble("soloTimerMultiplier", 1.0).toFloat().let { mult ->
+                    when {
+                        mult <= 0.01f -> 0f
+                        mult < 1.25f -> 1.0f
+                        mult < 1.75f -> 1.5f
+                        else -> 2.0f
+                    }
+                },
+                respectSystemAccessibility = o.optBoolean("respectSystemAccessibility", true),
                 appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
@@ -1507,6 +1521,13 @@ class LocalStorageRepository(
             put("keepScreenOn", settings.keepScreenOn)
             put("leftHandedControls", settings.leftHandedControls)
             put("speechRate", settings.speechRate.toDouble())
+            put("showAccessibleNavigator", settings.showAccessibleNavigator)
+            put("largeTouchTargets", settings.largeTouchTargets)
+            put("tapTileFirstMode", settings.tapTileFirstMode)
+            put("distractionFreeHud", settings.distractionFreeHud)
+            put("visualAudioCues", settings.visualAudioCues)
+            put("soloTimerMultiplier", settings.soloTimerMultiplier.toDouble())
+            put("respectSystemAccessibility", settings.respectSystemAccessibility)
             put("appLanguage", settings.appLanguageCode)
         }
         writeAtomic(file, o.toString(2))

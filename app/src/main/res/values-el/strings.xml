@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Να παιχτεί %1$s για +%2$d πόντους;</string>
     <string name="match_confirm_play_confirm">Παίξε λέξη</string>
     <string name="match_confirm_play_review">Συνέχεια επεξεργασίας</string>
+    <string name="a11y_nav_move_left">Μετακίνηση δρομέα αριστερά</string>
+    <string name="a11y_nav_move_right">Μετακίνηση δρομέα δεξιά</string>
+    <string name="a11y_nav_move_up">Μετακίνηση δρομέα επάνω</string>
+    <string name="a11y_nav_move_down">Μετακίνηση δρομέα κάτω</string>
+    <string name="a11y_nav_next_anchor">Επόμενη άγκυρα</string>
+    <string name="a11y_nav_last_play">Τελευταία κίνηση</string>
+    <string name="a11y_nav_read_rack">Ανάγνωση αναλογίου</string>
+    <string name="a11y_nav_read_board">Ανάγνωση ταμπλό</string>
+    <string name="a11y_nav_read_square">Ανάγνωση τετραγώνου</string>
+    <string name="a11y_visual_cue_your_turn">Σειρά σου — έτοιμος για παιχνίδι</string>
+    <string name="a11y_visual_cue_low_clock">Λίγος χρόνος: απομένουν %1$d δευτ.</string>
+    <string name="a11y_tap_tile_first_idle_hint">Πάτησε ένα πλακίδιο για επιλογή και μετά ένα κενό τετράγωνο</string>
+    <string name="a11y_tap_tile_first_selected_hint">Επιλέχθηκε \"%1$s\" — πάτησε ένα κενό τετράγωνο για τοποθέτηση</string>
+    <string name="a11y_tap_tile_selected_state">επιλεγμένο</string>
+    <string name="settings_accessible_navigator_title">Προσβάσιμος πλοηγός ταμπλό (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Σταυρός κατεύθυνσης οθόνης, άλμα άγκυρας και φωνητική ανάγνωση αναλογίου και ταμπλό</string>
+    <string name="settings_large_touch_targets_title">Μεγάλοι στόχοι αφής</string>
+    <string name="settings_large_touch_targets_desc">Μεγαλώνει τα κουμπιά του ταμπλό στα 56dp και αυξάνει το κενό μεταξύ πλακιδίων</string>
+    <string name="settings_tap_tile_first_title">Τοποθέτηση με επιλογή πλακιδίου πρώτα</string>
+    <string name="settings_tap_tile_first_desc">Πάτησε ένα πλακίδιο και μετά ένα κενό τετράγωνο χωρίς σύρσιμο</string>
+    <string name="settings_distraction_free_hud_title">Ταμπλό χωρίς περισπασμούς</string>
+    <string name="settings_distraction_free_hud_desc">Κρύβει σχόλια AI, συμβουλές βημάτων και επιπλέον πλαίσια στο παιχνίδι</string>
+    <string name="settings_visual_audio_cues_title">Οπτικές ενδείξεις ήχου &amp; ρολογιού</string>
+    <string name="settings_visual_audio_cues_desc">Δείχνει ενδείξεις υψηλής αντίθεσης για τη σειρά σου, τον χρόνο και τις λέξεις</string>
+    <string name="settings_solo_timer_heading">Ρυθμός χρονομέτρου σόλο</string>
+    <string name="settings_solo_timer_standard">Κανονικός (1×)</string>
+    <string name="settings_solo_timer_relaxed">Χαλαρός (1.5×)</string>
+    <string name="settings_solo_timer_extended">Εκτεταμένος (2×)</string>
+    <string name="settings_solo_timer_untimed">Χωρίς χρόνο</string>
+    <string name="settings_respect_system_a11y_title">Συγχρονισμός με προσβασιμότητα Android</string>
+    <string name="settings_respect_system_a11y_desc">Εφαρμόζει αυτόματα τις ρυθμίσεις συστήματος για Κατάργηση κινήσεων και Έντονο κείμενο</string>
 </resources>
 

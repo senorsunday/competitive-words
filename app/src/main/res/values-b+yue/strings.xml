@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">打出 %1$s 攞 +%2$d 分？</string>
     <string name="match_confirm_play_confirm">確認出牌</string>
     <string name="match_confirm_play_review">繼續修改</string>
+    <string name="a11y_nav_move_left">游標左移</string>
+    <string name="a11y_nav_move_right">游標右移</string>
+    <string name="a11y_nav_move_up">游標上移</string>
+    <string name="a11y_nav_move_down">游標下移</string>
+    <string name="a11y_nav_next_anchor">下一個落點</string>
+    <string name="a11y_nav_last_play">上一步</string>
+    <string name="a11y_nav_read_rack">讀出手牌</string>
+    <string name="a11y_nav_read_board">讀出棋盤</string>
+    <string name="a11y_nav_read_square">讀出呢格</string>
+    <string name="a11y_visual_cue_your_turn">到你喇 — 可以出牌</string>
+    <string name="a11y_visual_cue_low_clock">時間緊迫：剩返 %1$d 秒</string>
+    <string name="a11y_tap_tile_first_idle_hint">先撳一隻手牌揀選，再撳棋盤空位擺放</string>
+    <string name="a11y_tap_tile_first_selected_hint">揀咗「%1$s」— 撳棋盤空位擺落去</string>
+    <string name="a11y_tap_tile_selected_state">已揀選</string>
+    <string name="settings_accessible_navigator_title">無障礙棋盤導航（方向鍵）</string>
+    <string name="settings_accessible_navigator_desc">提供螢幕方向鍵、落點跳轉，同一鍵讀出手牌同棋盤</string>
+    <string name="settings_large_touch_targets_title">大觸控掣</string>
+    <string name="settings_large_touch_targets_desc">將棋盤按鈕放大到 56dp 同加闊字母牌距離</string>
+    <string name="settings_tap_tile_first_title">先撳牌再撳格</string>
+    <string name="settings_tap_tile_first_desc">撳選字母牌再撳棋盤空位擺放，唔使拖拉</string>
+    <string name="settings_distraction_free_hud_title">免打擾棋盤畫面</string>
+    <string name="settings_distraction_free_hud_desc">對局時隱藏 AI 評語、步驟提示同多餘橫幅</string>
+    <string name="settings_visual_audio_cues_title">視覺化聲音同計時提示</string>
+    <string name="settings_visual_audio_cues_desc">為到你出牌、時間唔夠同詞語檢查顯示高對比提示</string>
+    <string name="settings_solo_timer_heading">單人計時節奏</string>
+    <string name="settings_solo_timer_standard">標準 (1×)</string>
+    <string name="settings_solo_timer_relaxed">輕鬆 (1.5×)</string>
+    <string name="settings_solo_timer_extended">加長 (2×)</string>
+    <string name="settings_solo_timer_untimed">唔限時</string>
+    <string name="settings_respect_system_a11y_title">同步 Android 無障礙設定</string>
+    <string name="settings_respect_system_a11y_desc">自動跟隨系統嘅「移除動畫」同「粗體字」設定</string>
 </resources>
 

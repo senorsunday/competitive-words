@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Spela %1$s för +%2$d poäng?</string>
     <string name="match_confirm_play_confirm">Spela ord</string>
     <string name="match_confirm_play_review">Fortsätt redigera</string>
+    <string name="a11y_nav_move_left">Flytta markören vänster</string>
+    <string name="a11y_nav_move_right">Flytta markören höger</string>
+    <string name="a11y_nav_move_up">Flytta markören upp</string>
+    <string name="a11y_nav_move_down">Flytta markören ned</string>
+    <string name="a11y_nav_next_anchor">Nästa ankare</string>
+    <string name="a11y_nav_last_play">Senaste draget</string>
+    <string name="a11y_nav_read_rack">Läs upp brickställ</string>
+    <string name="a11y_nav_read_board">Läs upp brädet</string>
+    <string name="a11y_nav_read_square">Läs upp ruta</string>
+    <string name="a11y_visual_cue_your_turn">Din tur — redo att spela</string>
+    <string name="a11y_visual_cue_low_clock">Ont om tid: %1$d s kvar</string>
+    <string name="a11y_tap_tile_first_idle_hint">Tryck på en bricka för att välja den och tryck sedan på en tom ruta</string>
+    <string name="a11y_tap_tile_first_selected_hint">Valde \"%1$s\" — tryck på en tom brädruta för att placera</string>
+    <string name="a11y_tap_tile_selected_state">vald</string>
+    <string name="settings_accessible_navigator_title">Tillgänglig brädnavigerare (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">Riktningsknappar på skärmen, ankarhopp och uppläsning av ställ och bräde</string>
+    <string name="settings_large_touch_targets_title">Stora tryckytor</string>
+    <string name="settings_large_touch_targets_desc">Förstorar brädknappar till 56dp och ökar avståndet mellan brickor</string>
+    <string name="settings_tap_tile_first_title">Tryck bricka först</string>
+    <string name="settings_tap_tile_first_desc">Tryck på en bricka för att välja och sedan en ledig ruta — inget drag behövs</string>
+    <string name="settings_distraction_free_hud_title">Distraktionsfritt spelbräde</string>
+    <string name="settings_distraction_free_hud_desc">Döljer AI-kommentarer, stegtips och extra banderoller under matchen</string>
+    <string name="settings_visual_audio_cues_title">Visuella ljud- &amp; klocksignaler</string>
+    <string name="settings_visual_audio_cues_desc">Visar högkontrast-indikatorer för din tur, låg tid och ordkontroller</string>
+    <string name="settings_solo_timer_heading">Solotimer-tempo</string>
+    <string name="settings_solo_timer_standard">Standard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Lugn (1.5×)</string>
+    <string name="settings_solo_timer_extended">Utökad (2×)</string>
+    <string name="settings_solo_timer_untimed">Utan tid</string>
+    <string name="settings_respect_system_a11y_title">Synka med Android-tillgänglighet</string>
+    <string name="settings_respect_system_a11y_desc">Följer automatiskt systemets Ta bort animeringar och Fet text</string>
 </resources>
 

@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">%1$s für +%2$d Punkte spielen?</string>
     <string name="match_confirm_play_confirm">Wort spielen</string>
     <string name="match_confirm_play_review">Weiter bearbeiten</string>
+    <string name="a11y_nav_move_left">Cursor nach links bewegen</string>
+    <string name="a11y_nav_move_right">Cursor nach rechts bewegen</string>
+    <string name="a11y_nav_move_up">Cursor nach oben bewegen</string>
+    <string name="a11y_nav_move_down">Cursor nach unten bewegen</string>
+    <string name="a11y_nav_next_anchor">Nächster Anker</string>
+    <string name="a11y_nav_last_play">Letzter Zug</string>
+    <string name="a11y_nav_read_rack">Bank vorlesen</string>
+    <string name="a11y_nav_read_board">Brett vorlesen</string>
+    <string name="a11y_nav_read_square">Feld vorlesen</string>
+    <string name="a11y_visual_cue_your_turn">Du bist dran — spielbereit</string>
+    <string name="a11y_visual_cue_low_clock">Wenig Zeit: noch %1$d s</string>
+    <string name="a11y_tap_tile_first_idle_hint">Tippe einen Stein an und dann ein freies Feld auf dem Brett</string>
+    <string name="a11y_tap_tile_first_selected_hint">\"%1$s\" gewählt — tippe ein freies Feld zum Ablegen an</string>
+    <string name="a11y_tap_tile_selected_state">ausgewählt</string>
+    <string name="settings_accessible_navigator_title">Barrierefreie Brett-Navigation (Steuerkreuz)</string>
+    <string name="settings_accessible_navigator_desc">Bildschirm-Steuerkreuz, Ankersprung und Vorlesen von Bank und Spielbrett</string>
+    <string name="settings_large_touch_targets_title">Große Tippflächen</string>
+    <string name="settings_large_touch_targets_desc">Vergrößert Brett-Schaltflächen auf 56dp und erweitert den Abstand zwischen Steinen</string>
+    <string name="settings_tap_tile_first_title">Erst Stein, dann Feld tippen</string>
+    <string name="settings_tap_tile_first_desc">Tippe einen Stein an und danach ein leeres Feld — ganz ohne Ziehen</string>
+    <string name="settings_distraction_free_hud_title">Ablenkungsfreies Spielfeld</string>
+    <string name="settings_distraction_free_hud_desc">Blendet KI-Kommentare, Schritthinweise und Zusatzbanner beim Spielen aus</string>
+    <string name="settings_visual_audio_cues_title">Visuelle Ton- &amp; Uhr-Hinweise</string>
+    <string name="settings_visual_audio_cues_desc">Zeigt kontrastreiche Hinweise für deinen Zug, knappe Zeit und Wortprüfungen</string>
+    <string name="settings_solo_timer_heading">Solo-Zeitlimit (anpassbar)</string>
+    <string name="settings_solo_timer_standard">Standard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Entspannt (1.5×)</string>
+    <string name="settings_solo_timer_extended">Verlängert (2×)</string>
+    <string name="settings_solo_timer_untimed">Ohne Uhr</string>
+    <string name="settings_respect_system_a11y_title">Mit Android-Bedienungshilfen abgleichen</string>
+    <string name="settings_respect_system_a11y_desc">Übernimmt automatisch System-Einstellungen für Animationen entfernen und Fetter Text</string>
 </resources>
 

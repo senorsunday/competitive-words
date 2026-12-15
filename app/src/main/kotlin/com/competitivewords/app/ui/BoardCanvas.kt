@@ -136,6 +136,10 @@ internal fun BoardControlsBar(
     onToggleDirection: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val accessibility = LocalAccessibilitySettings.current
+    val iconBtnSize = if (accessibility.largeTouchTargets) 56.dp else 48.dp
+    val actionBtnMinHeight = if (accessibility.largeTouchTargets) 56.dp else 48.dp
+    val iconGlyphSize = if (accessibility.largeTouchTargets) 24.dp else 20.dp
     val pct = (scale * 100f).roundToInt()
     FlowRow(
         modifier = modifier.fillMaxWidth(),
@@ -151,9 +155,9 @@ internal fun BoardControlsBar(
                     FilledTonalIconButton(
                         onClick = onZoomOut,
                         enabled = scale > 1.01f,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(iconBtnSize)
                     ) {
-                        Icon(AppIcons.Remove, contentDescription = tr(R.string.match_a11y_zoom_out), modifier = Modifier.size(20.dp))
+                        Icon(AppIcons.Remove, contentDescription = tr(R.string.match_a11y_zoom_out), modifier = Modifier.size(iconGlyphSize))
                     }
                     Text(
                         "$pct%",
@@ -164,28 +168,28 @@ internal fun BoardControlsBar(
                     FilledTonalIconButton(
                         onClick = onZoomIn,
                         enabled = scale < 7.9f,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(iconBtnSize)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = tr(R.string.match_a11y_zoom_in), modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Add, contentDescription = tr(R.string.match_a11y_zoom_in), modifier = Modifier.size(iconGlyphSize))
                     }
                     if (isZoomedOrPanned) {
                         FilledTonalIconButton(
                             onClick = onResetZoom,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(iconBtnSize)
                         ) {
-                            Icon(AppIcons.CenterFocusStrong, contentDescription = tr(R.string.match_a11y_reset_zoom), modifier = Modifier.size(20.dp))
+                            Icon(AppIcons.CenterFocusStrong, contentDescription = tr(R.string.match_a11y_reset_zoom), modifier = Modifier.size(iconGlyphSize))
                         }
                     }
                 }
                 if (onFocusLastPlay != null) {
                     FilledTonalIconButton(
                         onClick = onFocusLastPlay,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(iconBtnSize)
                     ) {
                         Icon(
                             AppIcons.MyLocation,
                             contentDescription = tr(R.string.match_a11y_reset_zoom),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(iconGlyphSize)
                         )
                     }
                 }
@@ -199,18 +203,18 @@ internal fun BoardControlsBar(
             if (onShuffleRack != null) {
                 FilledTonalIconButton(
                     onClick = onShuffleRack,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(iconBtnSize)
                 ) {
-                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.Shuffle, contentDescription = tr(R.string.match_a11y_shuffle_rack), modifier = Modifier.size(iconGlyphSize))
                 }
             }
             if (onCycleRackSort != null && rackSortLabel != null) {
                 OutlinedButton(
                     onClick = onCycleRackSort,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 38.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = actionBtnMinHeight)
                 ) {
-                    Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(rackSortLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -229,8 +233,8 @@ internal fun BoardControlsBar(
                         width = if (highContrast) 2.5.dp else 1.5.dp,
                         color = MaterialTheme.colorScheme.primary
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 38.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = actionBtnMinHeight)
                 ) {
                     Icon(
                         imageVector = dirIcon,

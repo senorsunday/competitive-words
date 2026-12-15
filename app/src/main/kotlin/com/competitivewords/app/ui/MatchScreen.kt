@@ -177,6 +177,10 @@ fun MatchScreen(
         val placements = play?.placements.orEmpty()
         if (placements.isEmpty()) null else placements[placements.size / 2].coord
     }
+    val lastMoveCoords = remember(match.turnHistory) {
+        val play = match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }?.action as? TurnAction.PlayWords
+        play?.placements?.map { it.coord }?.toSet().orEmpty()
+    }
     val lastReversedArrows = remember(match.turnHistory) {
         val latestPlay = match.turnHistory.lastOrNull { it.action is TurnAction.PlayWords }
             ?: return@remember emptyMap<Coord, String>()
@@ -303,8 +307,15 @@ fun MatchScreen(
     val lastTurnRecap = remember(match.turnHistory, match.seats) {
         match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats) }
     }
-    val speakTurn = rememberTurnAnnouncementSpeaker(accessibility.announceTurnsAloud)
+    val speakTurn = rememberTurnAnnouncementSpeaker(accessibility.announceTurnsAloud || accessibility.showAccessibleNavigator)
     var pendingTurnRecap by remember(match.matchId) { mutableStateOf<TurnRecapInfo?>(null) }
+    var playConfirmDialogVisible by remember(match.matchId) { mutableStateOf(false) }
+    LaunchedEffect(pendingTurnRecap, playConfirmDialogVisible) {
+        viewModel.setAccessibilityDialogClockPause(pendingTurnRecap != null || playConfirmDialogVisible)
+    }
+    DisposableEffect(match.matchId) {
+        onDispose { viewModel.setAccessibilityDialogClockPause(false) }
+    }
     var lastClarityTurnCount by remember(match.matchId) { mutableIntStateOf(match.turnHistory.size) }
     LaunchedEffect(match.matchId, match.turnHistory.size, accessibility.announceTurnsAloud, accessibility.pauseForTurnRecap) {
         if (match.turnHistory.size > lastClarityTurnCount) {
@@ -927,7 +938,7 @@ fun MatchScreen(
                             }
                         }
                     }
-                } else {
+                } else if (!accessibility.distractionFreeHud) {
                     uiState.aiCommentary?.let { msg ->
                         AiCommentaryBanner(
                             message = msg,
@@ -1099,7 +1110,94 @@ fun MatchScreen(
                 forceShowSummary = false
                 viewModel.rematchCurrentMatch()
             },
-            onExitToHome = onExitToHome
+            onExitToHome = onExitToHome,
+            onPlayConfirmVisibleChanged = { playConfirmDialogVisible = it }
+        )
+    }
+
+    @Composable
+    fun AccessibleNavigatorArea(modifier: Modifier = Modifier) {
+        if (!accessibility.showAccessibleNavigator || match.status != MatchStatus.IN_PROGRESS || isPrivacyHandoffPending) return
+        val cursorCoord = uiState.selectedCursor ?: Coord(effectiveBoard.width / 2, effectiveBoard.height / 2)
+        val squareDesc = describeBoardSquare(
+            board = effectiveBoard,
+            draftMap = draftMap,
+            coord = cursorCoord,
+            isLastMove = cursorCoord in lastMoveCoords,
+            mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+        )
+        val dirLabel = AppLocalization.cursorDirectionLabel(res, uiState.cursorAxis, uiState.cursorStepDir)
+        AccessibleBoardNavigatorPanel(
+            squareDescription = squareDesc,
+            directionLabel = dirLabel,
+            hasLastMove = lastPlayCenterCoord != null,
+            largeTouchTargets = accessibility.largeTouchTargets,
+            highContrast = highContrast,
+            onStep = { dx, dy ->
+                hapticTick()
+                val nextCoord = stepBoardCursor(effectiveBoard, cursorCoord, dx, dy)
+                viewModel.moveCursorBy(dx, dy)
+                if (accessibility.announceTurnsAloud) {
+                    speakTurn(
+                        describeBoardSquare(
+                            board = effectiveBoard,
+                            draftMap = draftMap,
+                            coord = nextCoord,
+                            isLastMove = nextCoord in lastMoveCoords,
+                            mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+                        )
+                    )
+                }
+            },
+            onToggleDirection = {
+                hapticTick()
+                viewModel.toggleCursorDirection()
+            },
+            onJumpNextAnchor = {
+                hapticTick()
+                val anchor = findNextAnchorSquare(effectiveBoard, uiState.selectedCursor)
+                if (anchor != null) {
+                    viewModel.jumpCursorTo(anchor)
+                    speakTurn(
+                        describeBoardSquare(
+                            board = effectiveBoard,
+                            draftMap = draftMap,
+                            coord = anchor,
+                            isLastMove = anchor in lastMoveCoords,
+                            mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+                        )
+                    )
+                }
+            },
+            onJumpLastPlay = {
+                hapticTick()
+                lastPlayCenterCoord?.let { target ->
+                    viewModel.jumpCursorTo(target)
+                    focusOnCoord(target, maxOf(defaultScale * 1.7f, 1.8f))
+                    speakTurn(
+                        describeBoardSquare(
+                            board = effectiveBoard,
+                            draftMap = draftMap,
+                            coord = target,
+                            isLastMove = true,
+                            mysteryBonusSquares = match.ruleset.mysteryBonusSquares
+                        )
+                    )
+                }
+            },
+            onReadSquare = {
+                hapticTick()
+                speakTurn(squareDesc)
+            },
+            onReadRack = {
+                hapticTick()
+                speakTurn(describeRack(activeRack))
+            },
+            onReadBoardSummary = {
+                hapticTick()
+                speakTurn(describeBoardSummary(match, visibleSeatIndex))
+            },
+            modifier = modifier
         )
     }
 
@@ -1576,11 +1674,44 @@ fun MatchScreen(
                     }
 
                     // Persistent Between-Turn Clarity Banner (Accessibility)
-                    if (accessibility.showTurnSummaryBanner && lastTurnRecap != null && !isPrivacyHandoffPending) {
+                    if (accessibility.showTurnSummaryBanner && !accessibility.distractionFreeHud && lastTurnRecap != null && !isPrivacyHandoffPending) {
                         LastTurnClarityBanner(
                             recap = lastTurnRecap,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
+                    }
+
+                    // Visual Sound & Timer Status Cues for Deaf / Hard-of-Hearing players
+                    if (accessibility.visualAudioCues && match.status == MatchStatus.IN_PROGRESS && !isPrivacyHandoffPending) {
+                        val activeClockMs = match.remainingClockMillis[match.activeSeatIndex]
+                        val isLowClock = match.ruleset.matchClock.mode != MatchClockMode.NONE &&
+                            activeClockMs != null &&
+                            activeClockMs in 1L..15_000L
+                        val cuePair: Pair<String, VisualCueKind>? = when {
+                            isLowClock -> tr(
+                                R.string.a11y_visual_cue_low_clock,
+                                (activeClockMs / 1000L).coerceAtLeast(1L).toInt()
+                            ) to VisualCueKind.LOW_CLOCK
+                            uiState.livePreview is MatchEngine.MovePreviewResult.Invalid -> tr(
+                                R.string.match_preview_invalid,
+                                AppLocalization.invalidMoveMessage(res, uiState.livePreview)
+                            ) to VisualCueKind.ERROR_ALERT
+                            uiState.livePreview is MatchEngine.MovePreviewResult.Valid -> tr(
+                                R.string.match_preview_valid,
+                                uiState.livePreview.formedWords.joinToString(" + ") { it.displayLabel() },
+                                uiState.livePreview.totalScore
+                            ) to VisualCueKind.VALID_PLAY
+                            isLocalTurn -> tr(R.string.a11y_visual_cue_your_turn) to VisualCueKind.TURN_READY
+                            else -> null
+                        }
+                        cuePair?.let { (cueText, cueKind) ->
+                            VisualAudioCueBanner(
+                                cueText = cueText,
+                                kind = cueKind,
+                                highContrast = highContrast,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
 
                     // Tournament Challenge Banner (Issue #17)
@@ -1794,6 +1925,7 @@ fun MatchScreen(
                             ) {
                                 ScoreboardSection(verticalList = true)
                                 HorizontalDivider()
+                                AccessibleNavigatorArea()
                                 RackAndActionsArea(useFlowRack = true)
                             }
                         }
@@ -1812,6 +1944,9 @@ fun MatchScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
+                        )
+                        AccessibleNavigatorArea(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                         RackAndActionsArea(useFlowRack = false)
                     }

@@ -2271,6 +2271,37 @@
     <string name="match_confirm_play_body">Play %1$s for +%2$d points?</string>
     <string name="match_confirm_play_confirm">Play Word</string>
     <string name="match_confirm_play_review">Keep Editing</string>
+    <string name="a11y_nav_move_left">Move cursor left</string>
+    <string name="a11y_nav_move_right">Move cursor right</string>
+    <string name="a11y_nav_move_up">Move cursor up</string>
+    <string name="a11y_nav_move_down">Move cursor down</string>
+    <string name="a11y_nav_next_anchor">Next Anchor</string>
+    <string name="a11y_nav_last_play">Last Play</string>
+    <string name="a11y_nav_read_rack">Read Rack</string>
+    <string name="a11y_nav_read_board">Read Board</string>
+    <string name="a11y_nav_read_square">Read Square</string>
+    <string name="a11y_visual_cue_your_turn">Your turn — ready to play</string>
+    <string name="a11y_visual_cue_low_clock">Low time warning: %1$d s remaining</string>
+    <string name="a11y_tap_tile_first_idle_hint">Tap a rack tile to select it, then tap any empty board square</string>
+    <string name="a11y_tap_tile_first_selected_hint">Selected \"%1$s\" — tap an empty board square to place it</string>
+    <string name="a11y_tap_tile_selected_state">selected</string>
+    <string name="settings_accessible_navigator_title">Accessible Board Navigator (D-Pad)</string>
+    <string name="settings_accessible_navigator_desc">On-screen directional pad, anchor jump, and one-tap Read Rack / Read Board speech</string>
+    <string name="settings_large_touch_targets_title">Large Touch Targets</string>
+    <string name="settings_large_touch_targets_desc">Enlarges board buttons to 56dp and widens spacing between rack tiles</string>
+    <string name="settings_tap_tile_first_title">Tap-Tile-First Placement</string>
+    <string name="settings_tap_tile_first_desc">Tap a rack tile to select it, then tap any open board square — no dragging required</string>
+    <string name="settings_distraction_free_hud_title">Distraction-Free Board HUD</string>
+    <string name="settings_distraction_free_hud_desc">Hides AI commentary bubbles, step hints, and extra banners during play</string>
+    <string name="settings_visual_audio_cues_title">Visual Sound &amp; Clock Cues</string>
+    <string name="settings_visual_audio_cues_desc">Shows high-contrast visual status pills for your turn, low clock, and word checks</string>
+    <string name="settings_solo_timer_heading">Solo Timer Pace (WCAG Timing Adjustable)</string>
+    <string name="settings_solo_timer_standard">Standard (1×)</string>
+    <string name="settings_solo_timer_relaxed">Relaxed (1.5×)</string>
+    <string name="settings_solo_timer_extended">Extended (2×)</string>
+    <string name="settings_solo_timer_untimed">Untimed</string>
+    <string name="settings_respect_system_a11y_title">Sync with Android Accessibility</string>
+    <string name="settings_respect_system_a11y_desc">Automatically honors Android system Remove Animations and Bold Text settings</string>
 </resources>
 
 

@@ -62,6 +62,73 @@
       --border: #000000;
       --cell-grid: #000000;
     }
+    /* Accessibility: Reading Fonts, Color-Vision Palettes, Bonus Patterns, Coords, Reduce Motion, Left-Handed */
+    body.font-hyperlegible {
+      font-family: "Atkinson Hyperlegible", "Verdana", "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0.03em;
+    }
+    body.font-dyslexia {
+      font-family: "Lexend", "Verdana", "Trebuchet MS", system-ui, sans-serif;
+      letter-spacing: 0.07em;
+      word-spacing: 0.14em;
+      line-height: 1.45;
+    }
+    body.palette-rg {
+      --tw: #8c4300;
+      --dw: #664800;
+      --tl: #004b87;
+      --dl: #244f6e;
+    }
+    body.palette-by {
+      --tw: #9e0b28;
+      --dw: #7d1951;
+      --tl: #005c5c;
+      --dl: #2a544a;
+    }
+    body.palette-mono {
+      --tw: #141414;
+      --dw: #2e2e2e;
+      --tl: #424242;
+      --dl: #545454;
+    }
+    body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+    body.bonus-patterns .cell.tw::after,
+    body.bonus-patterns .cell.dw::after,
+    body.bonus-patterns .cell.tl::after,
+    body.bonus-patterns .cell.dl::after {
+      position: absolute;
+      top: 1px;
+      right: 2px;
+      font-size: 0.42em;
+      line-height: 1;
+      color: rgba(255, 255, 255, 0.92);
+      pointer-events: none;
+    }
+    body.bonus-patterns .cell.tw::after { content: "★"; }
+    body.bonus-patterns .cell.dw::after { content: "◆"; }
+    body.bonus-patterns .cell.tl::after { content: "▲"; }
+    body.bonus-patterns .cell.dl::after { content: "●"; }
+    .coord-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--fg);
+      background: var(--surface-2);
+      border-radius: 3px;
+      user-select: none;
+    }
+    body.left-handed .actions-row {
+      direction: rtl;
+    }
+    body.left-handed .actions-row > * {
+      direction: ltr;
+    }
     body[data-board-theme="TOURNAMENT_EMERALD"] {
       --cell-empty: #133024;
       --cell-grid: #2e6b52;
@@ -2708,7 +2775,21 @@ const STORAGE_TOKEN = "cw_web_token";
 const STORAGE_NAME = "cw_web_name";
 const STORAGE_PREFS = "cw_web_prefs";
 
-let prefs = Object.assign({ light: false, hc: false, fontScale: 1, aiMessages: true, turnChime: false, lang: "" }, JSON.parse(localStorage.getItem(STORAGE_PREFS) || "{}"));
+let prefs = Object.assign({
+  light: false,
+  hc: false,
+  fontScale: 1,
+  aiMessages: true,
+  turnChime: false,
+  lang: "",
+  readingFont: "default",
+  palette: "standard",
+  bonusPatterns: false,
+  showCoords: false,
+  reduceMotion: false,
+  confirmPlay: false,
+  leftHanded: false
+}, JSON.parse(localStorage.getItem(STORAGE_PREFS) || "{}"));
 // Keep session token scoped to the browser tab (sessionStorage) and scrub any legacy localStorage copy.
 let token = sessionStorage.getItem(STORAGE_TOKEN) || "";
 if (localStorage.getItem(STORAGE_TOKEN)) {
@@ -2863,6 +2944,16 @@ function applyStaticI18n() {
 function applyPrefs() {
   document.body.classList.toggle("light", !!prefs.light);
   document.body.classList.toggle("hc", !!prefs.hc);
+  document.body.classList.toggle("font-hyperlegible", prefs.readingFont === "hyperlegible");
+  document.body.classList.toggle("font-dyslexia", prefs.readingFont === "dyslexia");
+  document.body.classList.toggle("palette-rg", prefs.palette === "rg");
+  document.body.classList.toggle("palette-by", prefs.palette === "by");
+  document.body.classList.toggle("palette-mono", prefs.palette === "mono");
+  document.body.classList.toggle("bonus-patterns", !!prefs.bonusPatterns || prefs.palette === "mono");
+  document.body.classList.toggle("show-coords", !!prefs.showCoords);
+  const sysReduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  document.body.classList.toggle("reduce-motion", !!prefs.reduceMotion || sysReduced);
+  document.body.classList.toggle("left-handed", !!prefs.leftHanded);
   document.documentElement.style.setProperty("--font-scale", String(prefs.fontScale || 1));
   localStorage.setItem(STORAGE_PREFS, JSON.stringify(prefs));
   applyStaticI18n();
@@ -3364,17 +3455,48 @@ function renderStatusPill(tempMsg = null, tempKind = "warn") {
   pill.className = "floating-status " + kind;
 }
 
+function webBoardColLabel(col) {
+  let n = col;
+  let out = "";
+  while (true) {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+    if (n < 0) break;
+  }
+  return out;
+}
+
 function renderBoard() {
   const m = state.match;
   const vp = document.getElementById("boardViewport");
   const grid = document.getElementById("boardGrid");
-  const avail = Math.min(vp.clientWidth - 18, vp.clientHeight - 18);
+  const showCoords = !!prefs.showCoords;
+  const hdrPx = showCoords ? 22 : 0;
+  const avail = Math.min(vp.clientWidth - 18 - hdrPx, vp.clientHeight - 18 - hdrPx);
   const baseCell = Math.max(18, Math.floor((avail - m.boardWidth) / Math.max(m.boardWidth, m.boardHeight)));
   const cellPx = Math.round(baseCell * zoom);
 
-  grid.style.gridTemplateColumns = `repeat(${m.boardWidth}, ${cellPx}px)`;
-  grid.style.gridTemplateRows = `repeat(${m.boardHeight}, ${cellPx}px)`;
+  grid.style.gridTemplateColumns = showCoords
+    ? `${hdrPx}px repeat(${m.boardWidth}, ${cellPx}px)`
+    : `repeat(${m.boardWidth}, ${cellPx}px)`;
+  grid.style.gridTemplateRows = showCoords
+    ? `${hdrPx}px repeat(${m.boardHeight}, ${cellPx}px)`
+    : `repeat(${m.boardHeight}, ${cellPx}px)`;
   grid.innerHTML = "";
+
+  if (showCoords) {
+    const corner = document.createElement("div");
+    corner.className = "coord-hdr";
+    corner.setAttribute("aria-hidden", "true");
+    grid.appendChild(corner);
+    for (let x = 0; x < m.boardWidth; x++) {
+      const ch = document.createElement("div");
+      ch.className = "coord-hdr";
+      ch.textContent = webBoardColLabel(x);
+      ch.setAttribute("aria-hidden", "true");
+      grid.appendChild(ch);
+    }
+  }
 
   const bonusMap = new Map();
   for (const b of m.bonusSquares) bonusMap.set(`${b.x},${b.y}`, b.code);
@@ -3385,6 +3507,13 @@ function renderBoard() {
   for (const d of drafts) draftMap.set(`${d.x},${d.y}`, d);
 
   for (let y = 0; y < m.boardHeight; y++) {
+    if (showCoords) {
+      const rh = document.createElement("div");
+      rh.className = "coord-hdr";
+      rh.textContent = String(y + 1);
+      rh.setAttribute("aria-hidden", "true");
+      grid.appendChild(rh);
+    }
     for (let x = 0; x < m.boardWidth; x++) {
       const key = `${x},${y}`;
       const cell = document.createElement("div");
@@ -3415,6 +3544,16 @@ function renderBoard() {
 
       const placed = placedMap.get(key);
       const draft = draftMap.get(key);
+      const coordName = `${webBoardColLabel(x)}${y + 1}`;
+      cell.setAttribute("role", "button");
+      if (placed) {
+        cell.setAttribute("aria-label", `${coordName}, ${placed.symbol}, ${Number(placed.points) || 0}`);
+      } else if (draft) {
+        const dSym = draft.tile.isBlank ? (draft.assignedBlankSymbol || "Blank") : draft.tile.symbol;
+        cell.setAttribute("aria-label", `${coordName}, draft ${dSym}`);
+      } else {
+        cell.setAttribute("aria-label", bcode ? `${coordName}, ${bcode}` : coordName);
+      }
       if (!placed && !draft && bcode !== "X") {
         if (startSet.has(key)) cell.classList.add("start");
         else if (bcode) cell.innerHTML = `<span class="bcode">${escapeHtml(bcode)}</span>`;
@@ -4068,7 +4207,7 @@ async function refreshPreview() {
   renderStatusPill();
 }
 
-async function submitPlay(loopChoices = {}) {
+async function submitPlay(loopChoices = {}, skipConfirm = false) {
   if (drafts.length === 0) return;
   const placements = drafts.map(d => ({ x: d.x, y: d.y, tileId: d.tile.id, assignedBlankSymbol: d.assignedBlankSymbol || "" }));
   const exPayload = blankExchanges.map(ex => ({ x: ex.x, y: ex.y, rackTileId: ex.rackTile.id }));
@@ -4084,10 +4223,30 @@ async function submitPlay(loopChoices = {}) {
         btn.textContent = String(c.word || "");
         btn.addEventListener("click", () => {
           closeModal();
-          submitPlay({ [spanKey]: c.rotationStart });
+          submitPlay({ [spanKey]: c.rotationStart }, true);
         });
         container.appendChild(btn);
       }
+    }
+    return;
+  }
+  if (prefs.confirmPlay && !skipConfirm && livePreview && livePreview.kind === "VALID") {
+    const words = (livePreview.formedWords || []).map(w => w.word || w).join(" + ") || "word";
+    const pts = Number(livePreview.totalScore || 0);
+    showModal(`
+      <div class="modal-title">Confirm Play?</div>
+      <p style="margin:0">${escapeHtml(words)} (+${pts} pts)</p>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button style="flex:1;min-height:48px" onclick="closeModal()">${escapeHtml(t("cancel") || "Cancel")}</button>
+        <button id="confirmWebPlayBtn" class="primary" style="flex:1;min-height:48px">${escapeHtml(t("playWord") || "Play Word")}</button>
+      </div>
+    `);
+    const confirmBtn = document.getElementById("confirmWebPlayBtn");
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", () => {
+        closeModal();
+        submitPlay(loopChoices, true);
+      });
     }
     return;
   }
@@ -4344,6 +4503,43 @@ function openSettingsModal() {
     <div class="switch-row">
       <span><strong>${escapeHtml(t("turnChime"))}</strong></span>
       <button onclick="prefs.turnChime=!prefs.turnChime;if(prefs.turnChime){unlockWebAudio();playWebTurnChime();}applyPrefs();openSettingsModal()">${escapeHtml(prefs.turnChime ? t("on") : t("off"))}</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label for="readingFontSelect"><strong>Reading Font</strong></label>
+      <select id="readingFontSelect" onchange="prefs.readingFont=this.value;applyPrefs();openSettingsModal()">
+        <option value="default"${prefs.readingFont==="default"?" selected":""}>Classic</option>
+        <option value="hyperlegible"${prefs.readingFont==="hyperlegible"?" selected":""}>Hyperlegible</option>
+        <option value="dyslexia"${prefs.readingFont==="dyslexia"?" selected":""}>Dyslexia-Friendly</option>
+      </select>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label for="paletteSelect"><strong>Color Vision Palette</strong></label>
+      <select id="paletteSelect" onchange="prefs.palette=this.value;applyPrefs();openSettingsModal()">
+        <option value="standard"${prefs.palette==="standard"?" selected":""}>Standard</option>
+        <option value="rg"${prefs.palette==="rg"?" selected":""}>Red-Green Safe</option>
+        <option value="by"${prefs.palette==="by"?" selected":""}>Blue-Yellow Safe</option>
+        <option value="mono"${prefs.palette==="mono"?" selected":""}>Monochrome</option>
+      </select>
+    </div>
+    <div class="switch-row">
+      <span><strong>Bonus Square Patterns</strong></span>
+      <button onclick="prefs.bonusPatterns=!prefs.bonusPatterns;applyPrefs();openSettingsModal()">${escapeHtml(prefs.bonusPatterns ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>Board Coordinates (A–Z / 1–N)</strong></span>
+      <button onclick="prefs.showCoords=!prefs.showCoords;applyPrefs();openSettingsModal()">${escapeHtml(prefs.showCoords ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>Reduce Motion</strong></span>
+      <button onclick="prefs.reduceMotion=!prefs.reduceMotion;applyPrefs();openSettingsModal()">${escapeHtml(prefs.reduceMotion ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>Confirm Before Playing Word</strong></span>
+      <button onclick="prefs.confirmPlay=!prefs.confirmPlay;applyPrefs();openSettingsModal()">${escapeHtml(prefs.confirmPlay ? t("on") : t("off"))}</button>
+    </div>
+    <div class="switch-row">
+      <span><strong>Left-Handed Action Bar</strong></span>
+      <button onclick="prefs.leftHanded=!prefs.leftHanded;applyPrefs();openSettingsModal()">${escapeHtml(prefs.leftHanded ? t("on") : t("off"))}</button>
     </div>
     <button class="primary play-btn" onclick="closeModal()">${escapeHtml(t("done"))}</button>
   `);

@@ -2261,5 +2261,36 @@
     <string name="match_confirm_play_body">Сыграть %1$s за +%2$d очков?</string>
     <string name="match_confirm_play_confirm">Сыграть слово</string>
     <string name="match_confirm_play_review">Продолжить правку</string>
+    <string name="a11y_nav_move_left">Сдвинуть курсор влево</string>
+    <string name="a11y_nav_move_right">Сдвинуть курсор вправо</string>
+    <string name="a11y_nav_move_up">Сдвинуть курсор вверх</string>
+    <string name="a11y_nav_move_down">Сдвинуть курсор вниз</string>
+    <string name="a11y_nav_next_anchor">Следующий якорь</string>
+    <string name="a11y_nav_last_play">Последний ход</string>
+    <string name="a11y_nav_read_rack">Озвучить подставку</string>
+    <string name="a11y_nav_read_board">Озвучить доску</string>
+    <string name="a11y_nav_read_square">Озвучить клетку</string>
+    <string name="a11y_visual_cue_your_turn">Ваш ход — можно играть</string>
+    <string name="a11y_visual_cue_low_clock">Мало времени: осталось %1$d с</string>
+    <string name="a11y_tap_tile_first_idle_hint">Коснитесь плитки для выбора, затем коснитесь пустой клетки доски</string>
+    <string name="a11y_tap_tile_first_selected_hint">Выбрано \"%1$s\" — коснитесь пустой клетки доски, чтобы поставить</string>
+    <string name="a11y_tap_tile_selected_state">выбрана</string>
+    <string name="settings_accessible_navigator_title">Навигатор по доске (крестовина)</string>
+    <string name="settings_accessible_navigator_desc">Экранная крестовина, переход к якорю и озвучивание подставки и доски</string>
+    <string name="settings_large_touch_targets_title">Крупные кнопки</string>
+    <string name="settings_large_touch_targets_desc">Увеличивает кнопки доски до 56dp и расширяет интервал между плитками</string>
+    <string name="settings_tap_tile_first_title">Выбор плитки нажатием</string>
+    <string name="settings_tap_tile_first_desc">Коснитесь плитки, затем пустой клетки — перетаскивание не требуется</string>
+    <string name="settings_distraction_free_hud_title">Режим без отвлечений</string>
+    <string name="settings_distraction_free_hud_desc">Скрывает комментарии ИИ, подсказки шагов и лишние баннеры во время игры</string>
+    <string name="settings_visual_audio_cues_title">Визуальные сигналы звука и таймера</string>
+    <string name="settings_visual_audio_cues_desc">Показывает контрастные индикаторы вашего хода, остатка времени и проверки слов</string>
+    <string name="settings_solo_timer_heading">Темп таймера в соло</string>
+    <string name="settings_solo_timer_standard">Стандарт (1×)</string>
+    <string name="settings_solo_timer_relaxed">Спокойный (1.5×)</string>
+    <string name="settings_solo_timer_extended">Расширенный (2×)</string>
+    <string name="settings_solo_timer_untimed">Без таймера</string>
+    <string name="settings_respect_system_a11y_title">Синхронизация со спецвозможностями Android</string>
+    <string name="settings_respect_system_a11y_desc">Автоматически учитывает системные настройки «Удалить анимации» и «Жирный текст»</string>
 </resources>
 

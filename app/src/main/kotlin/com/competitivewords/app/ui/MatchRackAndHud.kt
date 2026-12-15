@@ -206,7 +206,8 @@ internal fun MatchRackAndActionsPanel(
     onShowSummary: () -> Unit,
     onReplaySameTiles: () -> Unit,
     onRematch: () -> Unit,
-    onExitToHome: () -> Unit
+    onExitToHome: () -> Unit,
+    onPlayConfirmVisibleChanged: (Boolean) -> Unit = {}
 ) {
     val res = LocalAppResources.current
     val board = match.board
@@ -224,6 +225,12 @@ internal fun MatchRackAndActionsPanel(
         }
     }
     var showPlayConfirmDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(showPlayConfirmDialog) {
+        onPlayConfirmVisibleChanged(showPlayConfirmDialog)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPlayConfirmVisibleChanged(false) }
+    }
 
     if (match.status == MatchStatus.FINISHED) {
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -399,7 +406,24 @@ internal fun MatchRackAndActionsPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                } else if (accessibility.showStepHints && uiState.draftPlacements.isEmpty()) {
+                } else if (accessibility.tapTileFirstMode && !accessibility.distractionFreeHud) {
+                    val selectedTile = activeRack.firstOrNull { it.id == uiState.selectedRackTileId }
+                    val tapHintText = if (selectedTile != null) {
+                        val sym = if (selectedTile.isBlank) tr(R.string.label_blank) else selectedTile.symbol
+                        tr(R.string.a11y_tap_tile_first_selected_hint, sym)
+                    } else {
+                        tr(R.string.a11y_tap_tile_first_idle_hint)
+                    }
+                    Text(
+                        tapHintText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selectedTile != null) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selectedTile != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tap_tile_first_hint")
+                    )
+                } else if (accessibility.showStepHints && !accessibility.distractionFreeHud && uiState.draftPlacements.isEmpty()) {
                     val hintText = when {
                         uiState.selectedCursor == null && board.placedTiles.isEmpty() ->
                             if (accessibility.enableDragAndDrop) tr(R.string.match_hint_start_drag)
@@ -423,6 +447,7 @@ internal fun MatchRackAndActionsPanel(
                 @Composable
                 fun RackTileButton(tile: Tile, sizeDp: Dp, allowHorizontalScrollYield: Boolean) {
                     val chosenForSwap = tile.id in selectedSwapIds
+                    val chosenForTapPlace = !swapMode && accessibility.tapTileFirstMode && uiState.selectedRackTileId == tile.id
                     val isBeingDragged = draggedTile?.id == tile.id
                     val isReorderTarget = rackReorderTargetTileId == tile.id
                     var tileOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -432,7 +457,7 @@ internal fun MatchRackAndActionsPanel(
                         targetValue = when {
                             accessibility.reduceMotion -> 1f
                             !appeared -> 0.82f
-                            chosenForSwap -> 1.08f
+                            chosenForSwap || chosenForTapPlace -> 1.08f
                             isReorderTarget -> 1.06f
                             else -> shuffleScale
                         },
@@ -444,7 +469,11 @@ internal fun MatchRackAndActionsPanel(
                     )
                     val tilePopScale = if (accessibility.reduceMotion) 1f else animatedTilePopScale
 
-                    val swapSuffix = if (chosenForSwap) tr(R.string.match_a11y_selected_swap) else ""
+                    val swapSuffix = when {
+                        chosenForSwap -> tr(R.string.match_a11y_selected_swap)
+                        chosenForTapPlace -> ", " + tr(R.string.a11y_tap_tile_selected_state)
+                        else -> ""
+                    }
                     val tileDescription = (if (tile.isBlank) {
                         tr(R.string.match_a11y_blank_tile)
                     } else {
@@ -452,7 +481,17 @@ internal fun MatchRackAndActionsPanel(
                     }) + swapSuffix
                     val tileDragDesc = tr(R.string.match_a11y_tile_drag_hint, tileDescription)
                     val placeTileLabel = tr(R.string.match_a11y_place_tile)
-                    val allowDrag = accessibility.enableDragAndDrop && !swapMode
+                    val allowDrag = accessibility.enableDragAndDrop && !swapMode && !accessibility.tapTileFirstMode
+                    val handleTileTap: () -> Unit = {
+                        onHapticTick()
+                        if (swapMode) {
+                            onSetSelectedSwapIds(if (chosenForSwap) selectedSwapIds - tile.id else selectedSwapIds + tile.id)
+                        } else if (accessibility.tapTileFirstMode) {
+                            viewModel.selectRackTileForTap(tile.id)
+                        } else {
+                            viewModel.placeRackTileAtCursor(tile)
+                        }
+                    }
                     val interactionModifier = if (allowDrag) {
                         Modifier
                             .onGloballyPositioned { coords ->
@@ -462,8 +501,7 @@ internal fun MatchRackAndActionsPanel(
                             .semantics {
                                 contentDescription = tileDragDesc
                                 onClick(label = placeTileLabel) {
-                                    onHapticTick()
-                                    viewModel.placeRackTileAtCursor(tile)
+                                    handleTileTap()
                                     true
                                 }
                             }
@@ -487,8 +525,7 @@ internal fun MatchRackAndActionsPanel(
                                                     onFinishTileDrag(tileOriginInRoot + change.position)
                                                 } else if (!yieldedToScroll) {
                                                     change.consume()
-                                                    onHapticTick()
-                                                    viewModel.placeRackTileAtCursor(tile)
+                                                    handleTileTap()
                                                 }
                                                 break
                                             }
@@ -525,14 +562,7 @@ internal fun MatchRackAndActionsPanel(
                     } else {
                         Modifier
                             .semantics { contentDescription = tileDescription }
-                            .clickable {
-                                onHapticTick()
-                                if (swapMode) {
-                                    onSetSelectedSwapIds(if (chosenForSwap) selectedSwapIds - tile.id else selectedSwapIds + tile.id)
-                                } else {
-                                    viewModel.placeRackTileAtCursor(tile)
-                                }
-                            }
+                            .clickable(onClick = handleTileTap)
                     }
 
                     val letterSp = (sizeDp.value * 0.41f).coerceIn(18f, 28f).sp
@@ -540,22 +570,22 @@ internal fun MatchRackAndActionsPanel(
                     val tileTheme = accessibility.tileTheme
                     val tileInkColor = when {
                         chosenForSwap -> MaterialTheme.colorScheme.onTertiaryContainer
-                        isReorderTarget -> MaterialTheme.colorScheme.onPrimaryContainer
+                        chosenForTapPlace || isReorderTarget -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> BoardPalette.tileTextColor(tileTheme)
                     }
 
                     Surface(
                         color = when {
                             chosenForSwap -> MaterialTheme.colorScheme.tertiaryContainer
-                            isReorderTarget -> MaterialTheme.colorScheme.primaryContainer
+                            chosenForTapPlace || isReorderTarget -> MaterialTheme.colorScheme.primaryContainer
                             else -> BoardPalette.tileFaceColor(tileTheme)
                         },
                         shape = RoundedCornerShape(10.dp),
-                        shadowElevation = if (chosenForSwap || isReorderTarget) 5.dp else 2.dp,
+                        shadowElevation = if (chosenForSwap || chosenForTapPlace || isReorderTarget) 6.dp else 2.dp,
                         border = BorderStroke(
-                            width = if (chosenForSwap || isReorderTarget || highContrast) 3.dp else 2.dp,
+                            width = if (chosenForSwap || chosenForTapPlace || isReorderTarget || highContrast) 3.dp else 2.dp,
                             color = when {
-                                isReorderTarget -> MaterialTheme.colorScheme.primary
+                                chosenForTapPlace || isReorderTarget -> MaterialTheme.colorScheme.primary
                                 chosenForSwap -> MaterialTheme.colorScheme.tertiary
                                 else -> BoardPalette.tileBorderColor(tileTheme)
                             }
@@ -595,16 +625,18 @@ internal fun MatchRackAndActionsPanel(
                         .fillMaxWidth()
                         .onGloballyPositioned { onRackBoundsChanged(it.boundsInRoot()) }
                 ) {
-                    val gap = 6.dp
+                    val gap = if (accessibility.largeTouchTargets) 10.dp else 6.dp
+                    val targetTileDp = if (accessibility.largeTouchTargets) maxOf(tileDp, 56.dp) else tileDp
                     val count = maxOf(activeRack.size, 1)
                     val maxSingleRowTile = ((maxWidth - gap * (count - 1)) / count)
+                    val minRowTile = if (accessibility.largeTouchTargets) 52.dp else 44.dp
                     val fitSingleRow = !useFlowRack &&
                         count <= 7 &&
                         accessibility.fontScaleMultiplier <= 1.25f &&
-                        maxSingleRowTile >= 44.dp
+                        maxSingleRowTile >= minRowTile
 
                     if (fitSingleRow) {
-                        val effectiveSize = minOf(tileDp, maxSingleRowTile)
+                        val effectiveSize = minOf(targetTileDp, maxSingleRowTile)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
@@ -618,12 +650,12 @@ internal fun MatchRackAndActionsPanel(
                     } else {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (accessibility.largeTouchTargets) 10.dp else 8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(if (accessibility.largeTouchTargets) 10.dp else 8.dp)
                         ) {
                             for (tile in activeRack) {
                                 key(tile.id) {
-                                    RackTileButton(tile = tile, sizeDp = tileDp, allowHorizontalScrollYield = false)
+                                    RackTileButton(tile = tile, sizeDp = targetTileDp, allowHorizontalScrollYield = false)
                                 }
                             }
                         }
@@ -731,6 +763,8 @@ internal fun MatchRackAndActionsPanel(
                 } else {
                     val undoEnabled = isLocalTurn && uiState.draftPlacements.isNotEmpty()
                     val undoLabel = tr(R.string.match_btn_undo)
+                    val actionCircleSize = if (accessibility.largeTouchTargets) 56.dp else 48.dp
+                    val primaryBtnMinHeight = if (accessibility.largeTouchTargets) 56.dp else 48.dp
                     @Composable
                     fun SecondaryActionButtons() {
                         Surface(
@@ -741,7 +775,7 @@ internal fun MatchRackAndActionsPanel(
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                             },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(actionCircleSize)
                                 .clip(CircleShape)
                                 .combinedClickable(
                                     enabled = undoEnabled,
@@ -775,7 +809,7 @@ internal fun MatchRackAndActionsPanel(
                             onClick = { onSetSwapMode(true); onSetSelectedSwapIds(emptySet()) },
                             enabled = isLocalTurn && match.remainingBagCount >= match.ruleset.minBagSizeForSwap,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(actionCircleSize)
                                 .testTag("match_swap_button")
                         ) {
                             Icon(AppIcons.SwapHoriz, contentDescription = tr(R.string.match_btn_swap), modifier = Modifier.size(22.dp))
@@ -784,7 +818,7 @@ internal fun MatchRackAndActionsPanel(
                             onClick = onShowPassConfirm,
                             enabled = isLocalTurn,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(actionCircleSize)
                                 .testTag("match_pass_button")
                         ) {
                             Icon(AppIcons.SkipNext, contentDescription = tr(R.string.match_btn_pass), modifier = Modifier.size(22.dp))
@@ -802,7 +836,7 @@ internal fun MatchRackAndActionsPanel(
                                 enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minHeight = primaryBtnMinHeight)
                                     .testTag("match_play_word_button")
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -821,7 +855,7 @@ internal fun MatchRackAndActionsPanel(
                                 enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minHeight = primaryBtnMinHeight)
                                     .testTag("match_play_word_button")
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
