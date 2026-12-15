@@ -211,17 +211,19 @@ internal fun MatchRackAndActionsPanel(
     val res = LocalAppResources.current
     val board = match.board
     var shufflePulseCount by remember { mutableIntStateOf(0) }
-    val shuffleScale by animateFloatAsState(
-        targetValue = if (shufflePulseCount % 2 == 1) 0.96f else 1f,
+    val animatedShuffleScale by animateFloatAsState(
+        targetValue = if (!accessibility.reduceMotion && shufflePulseCount % 2 == 1) 0.96f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "rack_shuffle_spring"
     )
-    LaunchedEffect(shufflePulseCount) {
-        if (shufflePulseCount % 2 == 1) {
+    val shuffleScale = if (accessibility.reduceMotion) 1f else animatedShuffleScale
+    LaunchedEffect(shufflePulseCount, accessibility.reduceMotion) {
+        if (!accessibility.reduceMotion && shufflePulseCount % 2 == 1) {
             kotlinx.coroutines.delay(130L)
             shufflePulseCount++
         }
     }
+    var showPlayConfirmDialog by remember { mutableStateOf(false) }
 
     if (match.status == MatchStatus.FINISHED) {
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -285,9 +287,62 @@ internal fun MatchRackAndActionsPanel(
             }
         }
     } else {
-        val validScore = (uiState.livePreview as? MatchEngine.MovePreviewResult.Valid)?.totalScore
+        val validPreview = uiState.livePreview as? MatchEngine.MovePreviewResult.Valid
+        val validScore = validPreview?.totalScore
         val isZoomedOrPanned = abs(scale - defaultScale) > 0.08f || pan != Offset.Zero
         val useReflowActionButtons = accessibility.fontScaleMultiplier >= 1.5f
+        val requestPlayWord: () -> Unit = {
+            if (validScore != null) {
+                if (accessibility.confirmBeforePlay) {
+                    onHapticTick()
+                    showPlayConfirmDialog = true
+                } else {
+                    onHapticConfirm()
+                    viewModel.submitDraftPlay()
+                }
+            } else {
+                onHapticReject()
+                viewModel.submitDraftPlay()
+            }
+        }
+
+        if (showPlayConfirmDialog && validPreview != null) {
+            val wordsText = validPreview.formedWords.joinToString(" + ") { it.displayLabel() }
+            AlertDialog(
+                onDismissRequest = { showPlayConfirmDialog = false },
+                title = { Text(tr(R.string.match_confirm_play_title)) },
+                text = {
+                    Text(
+                        tr(R.string.match_confirm_play_body, wordsText, validPreview.totalScore),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showPlayConfirmDialog = false
+                            onHapticConfirm()
+                            viewModel.submitDraftPlay()
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("match_confirm_play_submit_btn")
+                    ) {
+                        Text(tr(R.string.match_confirm_play_confirm))
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { showPlayConfirmDialog = false },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("match_confirm_play_review_btn")
+                    ) {
+                        Text(tr(R.string.match_confirm_play_review))
+                    }
+                }
+            )
+        }
 
         Surface(tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -373,8 +428,9 @@ internal fun MatchRackAndActionsPanel(
                     var tileOriginInRoot by remember { mutableStateOf(Offset.Zero) }
                     var appeared by remember(tile.id) { mutableStateOf(false) }
                     LaunchedEffect(tile.id) { appeared = true }
-                    val tilePopScale by animateFloatAsState(
+                    val animatedTilePopScale by animateFloatAsState(
                         targetValue = when {
+                            accessibility.reduceMotion -> 1f
                             !appeared -> 0.82f
                             chosenForSwap -> 1.08f
                             isReorderTarget -> 1.06f
@@ -386,6 +442,7 @@ internal fun MatchRackAndActionsPanel(
                         ),
                         label = "rack_tile_pop_${tile.id}"
                     )
+                    val tilePopScale = if (accessibility.reduceMotion) 1f else animatedTilePopScale
 
                     val swapSuffix = if (chosenForSwap) tr(R.string.match_a11y_selected_swap) else ""
                     val tileDescription = (if (tile.isBlank) {
@@ -660,10 +717,7 @@ internal fun MatchRackAndActionsPanel(
                         }
                     }
                     Button(
-                        onClick = {
-                            if (validScore != null) onHapticConfirm() else onHapticReject()
-                            viewModel.submitDraftPlay()
-                        },
+                        onClick = requestPlayWord,
                         enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -677,11 +731,8 @@ internal fun MatchRackAndActionsPanel(
                 } else {
                     val undoEnabled = isLocalTurn && uiState.draftPlacements.isNotEmpty()
                     val undoLabel = tr(R.string.match_btn_undo)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    @Composable
+                    fun SecondaryActionButtons() {
                         Surface(
                             shape = CircleShape,
                             color = if (undoEnabled) {
@@ -738,24 +789,49 @@ internal fun MatchRackAndActionsPanel(
                         ) {
                             Icon(AppIcons.SkipNext, contentDescription = tr(R.string.match_btn_pass), modifier = Modifier.size(22.dp))
                         }
-                        Button(
-                            onClick = {
-                                if (validScore != null) onHapticConfirm() else onHapticReject()
-                                viewModel.submitDraftPlay()
-                            },
-                            enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("match_play_word_button")
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (accessibility.leftHandedControls) {
+                            Button(
+                                onClick = requestPlayWord,
+                                enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("match_play_word_button")
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            SecondaryActionButtons()
+                        } else {
+                            SecondaryActionButtons()
+                            Button(
+                                onClick = requestPlayWord,
+                                enabled = isLocalTurn && uiState.draftPlacements.isNotEmpty(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("match_play_word_button")
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (validScore != null) tr(R.string.match_btn_play_word_pts, validScore) else tr(R.string.match_btn_play_word),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

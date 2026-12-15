@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Oefentools</string>
     <string name="practice_tools_home_btn">Oefentools</string>
     <string name="practice_tools_home_sub">Rekje-trainer • Coach-Lab</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Leeslettertype</string>
+    <string name="settings_reading_font_desc">Kies een extra leesbaar of dyslexievriendelijk lettertype voor menu\'s en stenen</string>
+    <string name="settings_font_default">Klassiek</string>
+    <string name="settings_font_hyperlegible">Extra leesbaar</string>
+    <string name="settings_font_dyslexia">Dyslexievriendelijk</string>
+    <string name="settings_color_vision_heading">Kleurenzicht-palet</string>
+    <string name="settings_color_vision_desc">Pas bonusvakkleuren aan voor rood-groen-, blauw-geel-kleurenblindheid of monochroom</string>
+    <string name="settings_palette_standard">Standaard</string>
+    <string name="settings_palette_red_green">Rood-groen veilig</string>
+    <string name="settings_palette_blue_yellow">Blauw-geel veilig</string>
+    <string name="settings_palette_monochrome">Monochroom</string>
+    <string name="settings_bonus_patterns_title">Patronen op bonusvakken</string>
+    <string name="settings_bonus_patterns_desc">Voeg duidelijke vormmarkeringen toe aan 2L-, 3L-, 4L-, 2W- en 3W-vakken</string>
+    <string name="settings_board_coords_title">Bordcoördinaten tonen</string>
+    <string name="settings_board_coords_desc">Toon kolomletters A–Z en rijnummers 1–N langs de randen van het bord</string>
+    <string name="settings_reduce_motion_title">Beweging verminderen</string>
+    <string name="settings_reduce_motion_desc">Schakel pulserende randen en verende steenanimaties uit</string>
+    <string name="settings_confirm_play_title">Bevestigen voor spelen</string>
+    <string name="settings_confirm_play_desc">Vraag om bevestiging voordat je een woord speelt om tikfouten te voorkomen</string>
+    <string name="settings_keep_screen_on_title">Scherm wakker houden</string>
+    <string name="settings_keep_screen_on_desc">Voorkom dat het scherm dimt of vergrendelt terwijl je nadenkt</string>
+    <string name="settings_left_handed_title">Linkshandige actiebalk</string>
+    <string name="settings_left_handed_desc">Plaats de knop Woord spelen links voor makkelijker duimbereik</string>
+    <string name="settings_speech_rate_heading">Spreeksnelheid</string>
+    <string name="settings_speech_rate_slow">Langzaam</string>
+    <string name="settings_speech_rate_normal">Normaal</string>
+    <string name="settings_speech_rate_fast">Snel</string>
+    <string name="settings_reset_a11y_btn">Toegankelijkheid herstellen</string>
+    <string name="match_confirm_play_title">Zet bevestigen?</string>
+    <string name="match_confirm_play_body">%1$s spelen voor +%2$d punten?</string>
+    <string name="match_confirm_play_confirm">Woord spelen</string>
+    <string name="match_confirm_play_review">Verder bewerken</string>
 </resources>
 

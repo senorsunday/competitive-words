@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">練習工具</string>
     <string name="practice_tools_home_btn">練習工具</string>
     <string name="practice_tools_home_sub">手牌訓練 • 教練實驗室</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">閱讀字體</string>
+    <string name="settings_reading_font_desc">揀選高清晰度或者適合閱讀障礙嘅字體顯示選單同字牌</string>
+    <string name="settings_font_default">經典</string>
+    <string name="settings_font_hyperlegible">超清晰</string>
+    <string name="settings_font_dyslexia">閱讀友善</string>
+    <string name="settings_color_vision_heading">色覺配色方案</string>
+    <string name="settings_color_vision_desc">為紅綠色弱、藍黃色弱或者單色視覺調整獎分格顏色</string>
+    <string name="settings_palette_standard">標準</string>
+    <string name="settings_palette_red_green">紅綠友善</string>
+    <string name="settings_palette_blue_yellow">藍黃友善</string>
+    <string name="settings_palette_monochrome">單色</string>
+    <string name="settings_bonus_patterns_title">獎分格圖案標記</string>
+    <string name="settings_bonus_patterns_desc">喺 2L、3L、4L、2W 同 3W 格加上清晰形狀標記</string>
+    <string name="settings_board_coords_title">顯示棋盤座標</string>
+    <string name="settings_board_coords_desc">喺棋盤邊緣顯示 A–Z 直行字母同 1–N 橫行編號</string>
+    <string name="settings_reduce_motion_title">減少動態效果</string>
+    <string name="settings_reduce_motion_desc">關閉閃動邊框同彈跳字牌動畫</string>
+    <string name="settings_confirm_play_title">出牌前再確認</string>
+    <string name="settings_confirm_play_desc">提交字詞前先彈窗確認，避免誤撳</string>
+    <string name="settings_keep_screen_on_title">保持螢幕長亮</string>
+    <string name="settings_keep_screen_on_desc">諗緊點出牌嗰陣唔會自動變暗或者鎖屏</string>
+    <string name="settings_left_handed_title">左手操作欄</string>
+    <string name="settings_left_handed_desc">將出牌掣放喺左邊，方便左手手指公撳</string>
+    <string name="settings_speech_rate_heading">語音讀出速度</string>
+    <string name="settings_speech_rate_slow">慢速</string>
+    <string name="settings_speech_rate_normal">正常</string>
+    <string name="settings_speech_rate_fast">快速</string>
+    <string name="settings_reset_a11y_btn">重設無障礙預設</string>
+    <string name="match_confirm_play_title">確認出牌？</string>
+    <string name="match_confirm_play_body">打出 %1$s 攞 +%2$d 分？</string>
+    <string name="match_confirm_play_confirm">確認出牌</string>
+    <string name="match_confirm_play_review">繼續修改</string>
 </resources>
 

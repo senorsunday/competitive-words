@@ -9,6 +9,7 @@ import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -324,6 +325,19 @@ private fun AppContent(
     DisposableEffect(vm) {
         vm.attachPlayGamesActivity(activity)
         onDispose { vm.detachPlayGamesActivity(activity) }
+    }
+
+    val keepScreenOn = uiState.accessibilitySettings.keepScreenOn
+    DisposableEffect(activity, keepScreenOn) {
+        val window = activity.window
+        if (keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     val playGamesOverlayLauncher = rememberLauncherForActivityResult(

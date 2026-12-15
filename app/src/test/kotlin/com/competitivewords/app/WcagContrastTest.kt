@@ -65,12 +65,60 @@ class WcagContrastTest {
 
     @Test
     fun allTileThemesMeetWcagAaaContrast() {
-        for (theme in com.competitivewords.app.ui.theme.TileTheme.values()) {
+        for (theme in com.competitivewords.app.ui.theme.TileTheme.entries) {
             val ratio = BoardPalette.wcagContrastRatio(
                 BoardPalette.tileFaceHex(theme),
                 BoardPalette.tileTextHex(theme)
             )
             assertTrue("TileTheme.$theme contrast ratio $ratio must meet WCAG AAA (>= 7.0)", ratio >= 7.0)
         }
+    }
+
+    @Test
+    fun allColorVisionPalettesMeetWcagAaaContrastAcrossEveryBonusSquare() {
+        val bonusTypes = listOf(
+            com.competitivewords.core.model.BonusSquareType.TRIPLE_WORD,
+            com.competitivewords.core.model.BonusSquareType.DOUBLE_WORD,
+            com.competitivewords.core.model.BonusSquareType.QUADRUPLE_LETTER,
+            com.competitivewords.core.model.BonusSquareType.TRIPLE_LETTER,
+            com.competitivewords.core.model.BonusSquareType.DOUBLE_LETTER,
+            com.competitivewords.core.model.BonusSquareType.BLOCKED
+        )
+        for (palette in com.competitivewords.app.ui.theme.ColorVisionPalette.entries) {
+            for (hc in listOf(false, true)) {
+                for (bonus in bonusTypes) {
+                    val hex = BoardPalette.bonusHex(bonus, highContrast = hc, palette = palette)
+                    val ratio = BoardPalette.wcagContrastRatio(hex, white)
+                    assertTrue(
+                        "$palette hc=$hc $bonus contrast ratio $ratio must meet WCAG AAA (>= 7.0)",
+                        ratio >= 7.0
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun readingFontsAndBoardColumnLabelsProduceExpectedAccessibleOutputs() {
+        val defaultTypo = com.competitivewords.app.ui.theme.typographyForReadingFont(
+            com.competitivewords.app.ui.theme.ReadingFont.DEFAULT
+        )
+        val hyperTypo = com.competitivewords.app.ui.theme.typographyForReadingFont(
+            com.competitivewords.app.ui.theme.ReadingFont.HYPERLEGIBLE
+        )
+        val dyslexiaTypo = com.competitivewords.app.ui.theme.typographyForReadingFont(
+            com.competitivewords.app.ui.theme.ReadingFont.DYSLEXIA_FRIENDLY
+        )
+        org.junit.Assert.assertNotEquals(defaultTypo.bodyLarge.fontFamily, hyperTypo.bodyLarge.fontFamily)
+        org.junit.Assert.assertNotEquals(hyperTypo.bodyLarge.fontFamily, dyslexiaTypo.bodyLarge.fontFamily)
+        assertTrue(dyslexiaTypo.bodyLarge.letterSpacing.value > hyperTypo.bodyLarge.letterSpacing.value)
+
+        org.junit.Assert.assertEquals("", com.competitivewords.app.ui.boardColumnLabel(-1))
+        org.junit.Assert.assertEquals("A", com.competitivewords.app.ui.boardColumnLabel(0))
+        org.junit.Assert.assertEquals("H", com.competitivewords.app.ui.boardColumnLabel(7))
+        org.junit.Assert.assertEquals("Z", com.competitivewords.app.ui.boardColumnLabel(25))
+        org.junit.Assert.assertEquals("AA", com.competitivewords.app.ui.boardColumnLabel(26))
+        org.junit.Assert.assertEquals("AZ", com.competitivewords.app.ui.boardColumnLabel(51))
+        org.junit.Assert.assertEquals("CV", com.competitivewords.app.ui.boardColumnLabel(99))
     }
 }

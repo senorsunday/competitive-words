@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.competitivewords.app.R
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.model.PlayerSeat
 import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.model.TurnRecord
@@ -86,8 +87,14 @@ internal fun buildTurnRecapInfo(
  * Announces opponent turns and item activations aloud when the user enables Spoken Turn Announcements.
  */
 @Composable
-internal fun rememberTurnAnnouncementSpeaker(enabled: Boolean): (String) -> Unit {
+internal fun rememberTurnAnnouncementSpeaker(
+    enabled: Boolean,
+    speechRateOverride: Float? = null
+): (String) -> Unit {
     val context = LocalContext.current
+    val accessibility = LocalAccessibilitySettings.current
+    val activeLangCode = LocalAppLanguageCode.current
+    val effectiveRate = (speechRateOverride ?: accessibility.speechRate).coerceIn(0.6f, 1.6f)
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var ready by remember { mutableStateOf(false) }
 
@@ -102,7 +109,15 @@ internal fun rememberTurnAnnouncementSpeaker(enabled: Boolean): (String) -> Unit
             var engine: TextToSpeech? = null
             engine = TextToSpeech(context.applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    try { engine?.language = Locale.getDefault() } catch (_: Throwable) {}
+                    try {
+                        val locale = if (activeLangCode.isBlank()) {
+                            Locale.getDefault()
+                        } else {
+                            Locale.forLanguageTag(if (activeLangCode == "yue") "yue-Hant-HK" else activeLangCode)
+                        }
+                        engine?.language = locale
+                        engine?.setSpeechRate(effectiveRate)
+                    } catch (_: Throwable) {}
                     ready = true
                 }
             }
@@ -115,6 +130,19 @@ internal fun rememberTurnAnnouncementSpeaker(enabled: Boolean): (String) -> Unit
                 } catch (_: Throwable) {}
                 if (tts === engine) tts = null
             }
+        }
+    }
+
+    LaunchedEffect(tts, ready, effectiveRate, activeLangCode) {
+        if (ready) {
+            try {
+                tts?.setSpeechRate(effectiveRate)
+                if (activeLangCode.isNotBlank()) {
+                    tts?.language = Locale.forLanguageTag(
+                        if (activeLangCode == "yue") "yue-Hant-HK" else activeLangCode
+                    )
+                }
+            } catch (_: Throwable) {}
         }
     }
 

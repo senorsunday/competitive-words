@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Übungstools</string>
     <string name="practice_tools_home_btn">Übungstools</string>
     <string name="practice_tools_home_sub">Ablage-Trainer • Coach-Labor</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Leseschriftart</string>
+    <string name="settings_reading_font_desc">Wähle eine besonders gut lesbare oder legastheniefreundliche Schrift für Menüs und Steine</string>
+    <string name="settings_font_default">Klassisch</string>
+    <string name="settings_font_hyperlegible">Hochlesbar</string>
+    <string name="settings_font_dyslexia">Legastheniefreundlich</string>
+    <string name="settings_color_vision_heading">Farbseh-Palette</string>
+    <string name="settings_color_vision_desc">Passt Bonusfeld-Farben für Rot-Grün-, Blau-Gelb-Sehschwäche oder Monochrom an</string>
+    <string name="settings_palette_standard">Standard</string>
+    <string name="settings_palette_red_green">Rot-Grün-sicher</string>
+    <string name="settings_palette_blue_yellow">Blau-Gelb-sicher</string>
+    <string name="settings_palette_monochrome">Monochrom</string>
+    <string name="settings_bonus_patterns_title">Muster auf Bonusfeldern</string>
+    <string name="settings_bonus_patterns_desc">Fügt eindeutige Formmarkierungen auf 2L-, 3L-, 4L-, 2W- und 3W-Feldern hinzu</string>
+    <string name="settings_board_coords_title">Brettkoordinaten anzeigen</string>
+    <string name="settings_board_coords_desc">Zeigt Spalten A–Z und Zeilen 1–N an den Bretträndern an</string>
+    <string name="settings_reduce_motion_title">Bewegung reduzieren</string>
+    <string name="settings_reduce_motion_desc">Deaktiviert pulsierende Rahmen und federnde Stein-Animationen</string>
+    <string name="settings_confirm_play_title">Vor dem Spielen bestätigen</string>
+    <string name="settings_confirm_play_desc">Fragt vor dem Absenden nach Bestätigung, um versehentliche Züge zu vermeiden</string>
+    <string name="settings_keep_screen_on_title">Bildschirm wach halten</string>
+    <string name="settings_keep_screen_on_desc">Verhindert das Abdunkeln oder Sperren beim Nachdenken</string>
+    <string name="settings_left_handed_title">Linkshänder-Aktionsleiste</string>
+    <string name="settings_left_handed_desc">Platziert den Spielen-Button links für leichtere Erreichbarkeit mit dem Daumen</string>
+    <string name="settings_speech_rate_heading">Ansagegeschwindigkeit</string>
+    <string name="settings_speech_rate_slow">Langsam</string>
+    <string name="settings_speech_rate_normal">Normal</string>
+    <string name="settings_speech_rate_fast">Schnell</string>
+    <string name="settings_reset_a11y_btn">Barrierefreiheit zurücksetzen</string>
+    <string name="match_confirm_play_title">Zug bestätigen?</string>
+    <string name="match_confirm_play_body">%1$s für +%2$d Punkte spielen?</string>
+    <string name="match_confirm_play_confirm">Wort spielen</string>
+    <string name="match_confirm_play_review">Weiter bearbeiten</string>
 </resources>
 

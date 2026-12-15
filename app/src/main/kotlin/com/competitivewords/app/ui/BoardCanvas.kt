@@ -68,11 +68,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.ColorVisionPalette
 import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
+import com.competitivewords.app.ui.theme.ReadingFont
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.core.ai.AiCommentaryMessage
 import com.competitivewords.core.ai.MatchCoach
@@ -98,6 +101,19 @@ internal fun resolveDarkTheme(accessibility: AccessibilitySettings): Boolean {
         ThemePreference.LIGHT -> false
         ThemePreference.DARK -> true
     }
+}
+
+/** Converts a 0-based board column index to A..Z, AA..AZ, ... for coordinate rulers & accessibility. */
+internal fun boardColumnLabel(colIndex: Int): String {
+    if (colIndex < 0) return ""
+    val sb = StringBuilder()
+    var n = colIndex + 1
+    while (n > 0) {
+        val rem = (n - 1) % 26
+        sb.append(('A'.code + rem).toChar())
+        n = (n - 1) / 26
+    }
+    return sb.reverse().toString()
 }
 
 
@@ -449,9 +465,20 @@ internal fun InteractiveBoardCanvas(
     val totalRows = board.height + ghostMarginY * 2
 
     val res = LocalAppResources.current
+    val context = LocalContext.current
     val accessibility = LocalAccessibilitySettings.current
     val boardTheme = accessibility.boardTheme
     val tileTheme = accessibility.tileTheme
+    val colorVisionPalette = accessibility.colorVisionPalette
+    val drawBonusPatterns = accessibility.showBonusPatterns || colorVisionPalette == ColorVisionPalette.MONOCHROME
+    val showBoardCoordinates = accessibility.showBoardCoordinates
+    val canvasTypeface = remember(context, accessibility.readingFont) {
+        when (accessibility.readingFont) {
+            ReadingFont.HYPERLEGIBLE -> runCatching { ResourcesCompat.getFont(context, R.font.atkinson_hyperlegible) }.getOrNull()
+            ReadingFont.DYSLEXIA_FRIENDLY -> runCatching { ResourcesCompat.getFont(context, R.font.lexend) }.getOrNull()
+            ReadingFont.DEFAULT -> null
+        }
+    }
     val boardA11yDesc = buildString {
         append(
             res.getString(
@@ -542,6 +569,7 @@ internal fun InteractiveBoardCanvas(
         val textPaint = android.graphics.Paint().apply {
             isAntiAlias = true
             textAlign = android.graphics.Paint.Align.CENTER
+            if (canvasTypeface != null) typeface = canvasTypeface
         }
         val gridColor = BoardPalette.gridLineColor(isDark, highContrast, boardTheme)
         val gridStroke = maxOf(if (highContrast) 2.2f else 1.2f, cell * if (highContrast) 0.032f else 0.02f)
@@ -579,7 +607,7 @@ internal fun InteractiveBoardCanvas(
                 val squareBgColor = if (isHiddenMystery) {
                     BoardPalette.mysteryBonusColor(highContrast)
                 } else {
-                    BoardPalette.bonusColor(bonus, isDark, highContrast, boardTheme)
+                    BoardPalette.bonusColor(bonus, isDark, highContrast, boardTheme, colorVisionPalette)
                 }
                 drawRect(
                     color = squareBgColor.copy(alpha = alpha),
@@ -1018,6 +1046,64 @@ internal fun InteractiveBoardCanvas(
                             drawContext.canvas.nativeCanvas.drawText("★", left + cell / 2f, top + cell * 0.67f, textPaint)
                         }
                     } else if (bonus != BonusSquareType.NONE && cell >= 16f) {
+                        if (drawBonusPatterns && !isHiddenMystery && bonus != BonusSquareType.BLOCKED) {
+                            val patColor = Color.White.copy(alpha = alpha * if (highContrast) 0.72f else 0.52f)
+                            val patStroke = maxOf(1.2f, cell * 0.042f)
+                            val pIn = maxOf(2.2f, cell * 0.11f)
+                            val dotR = maxOf(1.4f, cell * 0.055f)
+                            when (bonus) {
+                                BonusSquareType.TRIPLE_WORD -> {
+                                    // 4 crisp corner brackets distinguish 3W purely by shape
+                                    val len = cell * 0.18f
+                                    drawLine(patColor, Offset(left + pIn, top + pIn), Offset(left + pIn + len, top + pIn), patStroke)
+                                    drawLine(patColor, Offset(left + pIn, top + pIn), Offset(left + pIn, top + pIn + len), patStroke)
+                                    drawLine(patColor, Offset(left + cell - pIn, top + pIn), Offset(left + cell - pIn - len, top + pIn), patStroke)
+                                    drawLine(patColor, Offset(left + cell - pIn, top + pIn), Offset(left + cell - pIn, top + pIn + len), patStroke)
+                                    drawLine(patColor, Offset(left + pIn, top + cell - pIn), Offset(left + pIn + len, top + cell - pIn), patStroke)
+                                    drawLine(patColor, Offset(left + pIn, top + cell - pIn), Offset(left + pIn, top + cell - pIn - len), patStroke)
+                                    drawLine(patColor, Offset(left + cell - pIn, top + cell - pIn), Offset(left + cell - pIn - len, top + cell - pIn), patStroke)
+                                    drawLine(patColor, Offset(left + cell - pIn, top + cell - pIn), Offset(left + cell - pIn, top + cell - pIn - len), patStroke)
+                                }
+                                BonusSquareType.DOUBLE_WORD -> {
+                                    // Dashed inset frame distinguishes 2W by shape
+                                    val dwDash = PathEffect.dashPathEffect(floatArrayOf(maxOf(4f, cell * 0.12f), maxOf(3f, cell * 0.09f)), 0f)
+                                    drawRect(
+                                        color = patColor,
+                                        topLeft = Offset(left + pIn, top + pIn),
+                                        size = Size(cell - pIn * 2f, cell - pIn * 2f),
+                                        style = Stroke(width = patStroke, pathEffect = dwDash)
+                                    )
+                                }
+                                BonusSquareType.QUADRUPLE_LETTER -> {
+                                    // Solid inner frame + 4 top-row dots distinguish 4L by shape
+                                    drawRect(
+                                        color = patColor,
+                                        topLeft = Offset(left + pIn, top + pIn),
+                                        size = Size(cell - pIn * 2f, cell - pIn * 2f),
+                                        style = Stroke(width = patStroke)
+                                    )
+                                    val yDot = top + pIn + dotR * 1.4f
+                                    for (k in 0..3) {
+                                        val cx = left + cell * (0.24f + k * 0.173f)
+                                        drawCircle(patColor, dotR, Offset(cx, yDot))
+                                    }
+                                }
+                                BonusSquareType.TRIPLE_LETTER -> {
+                                    // 3 crisp top-edge dots distinguish 3L by shape
+                                    val yDot = top + pIn + dotR
+                                    drawCircle(patColor, dotR, Offset(left + cell * 0.30f, yDot))
+                                    drawCircle(patColor, dotR, Offset(left + cell * 0.50f, yDot))
+                                    drawCircle(patColor, dotR, Offset(left + cell * 0.70f, yDot))
+                                }
+                                BonusSquareType.DOUBLE_LETTER -> {
+                                    // 2 crisp top-edge dots distinguish 2L by shape
+                                    val yDot = top + pIn + dotR
+                                    drawCircle(patColor, dotR, Offset(left + cell * 0.38f, yDot))
+                                    drawCircle(patColor, dotR, Offset(left + cell * 0.62f, yDot))
+                                }
+                                BonusSquareType.NONE, BonusSquareType.BLOCKED -> Unit
+                            }
+                        }
                         textPaint.color = android.graphics.Color.argb((255 * alpha).toInt(), 255, 255, 255)
                         textPaint.textSize = if (isHiddenMystery) cell * 0.50f else cell * 0.38f
                         textPaint.isFakeBoldText = true
@@ -1560,6 +1646,67 @@ internal fun InteractiveBoardCanvas(
                 textPaint.textSize = cell * 0.60f
                 textPaint.isFakeBoldText = true
                 drawContext.canvas.nativeCanvas.drawText(dragHoverSymbol, left + cell / 2f, top + cell * 0.70f, textPaint)
+            }
+        }
+
+        // Pass 4: Pinned A-Z / 1-N Board Coordinate Ruler Overlay (never shifts tap/drag hit targets)
+        if (showBoardCoordinates && cell >= 12f) {
+            val rulerThickness = (cell * 0.44f).coerceIn(14f, 24f)
+            val pillBg = if (isDark || highContrast) Color(0xD90E1117) else Color(0xE0F5F2EB)
+            val pillTextArgb = if (isDark || highContrast) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 20, 20)
+            val labelSize = (rulerThickness * 0.64f).coerceIn(9f, 15f)
+            textPaint.color = pillTextArgb
+            textPaint.textSize = labelSize
+            textPaint.isFakeBoldText = true
+
+            // Top column headers (A, B, C...)
+            val startCol = maxOf(0, minDrawCol)
+            val endCol = minOf(board.width - 1, maxDrawCol)
+            val topY = maxOf(0f, boardTop)
+            val colBandLeft = maxOf(0f, boardLeft)
+            val colBandRight = minOf(size.width, boardLeft + boardW)
+            if (colBandRight > colBandLeft) {
+                drawRect(
+                    color = pillBg,
+                    topLeft = Offset(colBandLeft, topY),
+                    size = Size(colBandRight - colBandLeft, rulerThickness)
+                )
+                for (c in startCol..endCol) {
+                    val cx = boardLeft + (c + 0.5f) * cell
+                    if (cx in (colBandLeft + rulerThickness * 0.4f)..(colBandRight - 4f)) {
+                        drawContext.canvas.nativeCanvas.drawText(
+                            boardColumnLabel(c),
+                            cx,
+                            topY + rulerThickness * 0.76f,
+                            textPaint
+                        )
+                    }
+                }
+            }
+
+            // Left row numbers (1, 2, 3...)
+            val startRow = maxOf(0, minDrawRow)
+            val endRow = minOf(board.height - 1, maxDrawRow)
+            val leftX = maxOf(0f, boardLeft)
+            val rowBandTop = maxOf(topY + rulerThickness, boardTop + rulerThickness)
+            val rowBandBottom = minOf(size.height, boardTop + boardH)
+            if (rowBandBottom > rowBandTop) {
+                drawRect(
+                    color = pillBg,
+                    topLeft = Offset(leftX, rowBandTop),
+                    size = Size(rulerThickness, rowBandBottom - rowBandTop)
+                )
+                for (r in startRow..endRow) {
+                    val cy = boardTop + (r + 0.5f) * cell
+                    if (cy in (rowBandTop + labelSize * 0.4f)..(rowBandBottom - 2f)) {
+                        drawContext.canvas.nativeCanvas.drawText(
+                            (r + 1).toString(),
+                            leftX + rulerThickness * 0.5f,
+                            cy + labelSize * 0.35f,
+                            textPaint
+                        )
+                    }
+                }
             }
         }
     }

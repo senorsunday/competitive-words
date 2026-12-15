@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Strumenti di pratica</string>
     <string name="practice_tools_home_btn">Pratica</string>
     <string name="practice_tools_home_sub">Allenatore • Lab Coach</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Carattere di lettura</string>
+    <string name="settings_reading_font_desc">Scegli un carattere ad alta leggibilità o adatto alla dislessia per menu e tessere</string>
+    <string name="settings_font_default">Classico</string>
+    <string name="settings_font_hyperlegible">Iperleggibile</string>
+    <string name="settings_font_dyslexia">Adatto dislessia</string>
+    <string name="settings_color_vision_heading">Tavolozza visione colori</string>
+    <string name="settings_color_vision_desc">Adatta i colori delle caselle bonus per daltonismo o visione monocromatica</string>
+    <string name="settings_palette_standard">Standard</string>
+    <string name="settings_palette_red_green">Sicura rosso-verde</string>
+    <string name="settings_palette_blue_yellow">Sicura blu-giallo</string>
+    <string name="settings_palette_monochrome">Monocromatica</string>
+    <string name="settings_bonus_patterns_title">Motivi caselle bonus</string>
+    <string name="settings_bonus_patterns_desc">Aggiungi simboli geometrici distinti alle caselle 2L, 3L, 4L, 2W e 3W</string>
+    <string name="settings_board_coords_title">Mostra coordinate tabellone</string>
+    <string name="settings_board_coords_desc">Mostra colonne A–Z e righe 1–N lungo i bordi del tabellone</string>
+    <string name="settings_reduce_motion_title">Riduci movimento</string>
+    <string name="settings_reduce_motion_desc">Disattiva bordi pulsanti e animazioni elastiche delle tessere</string>
+    <string name="settings_confirm_play_title">Conferma prima di giocare</string>
+    <string name="settings_confirm_play_desc">Chiedi conferma prima di inviare la parola per evitare tocchi accidentali</string>
+    <string name="settings_keep_screen_on_title">Mantieni schermo attivo</string>
+    <string name="settings_keep_screen_on_desc">Impedisci allo schermo di attenuarsi o bloccarsi mentre rifletti</string>
+    <string name="settings_left_handed_title">Barra azioni per mancini</string>
+    <string name="settings_left_handed_desc">Sposta il pulsante Gioca parola a sinistra per raggiungerlo facilmente col pollice</string>
+    <string name="settings_speech_rate_heading">Velocità annunci vocali</string>
+    <string name="settings_speech_rate_slow">Lenta</string>
+    <string name="settings_speech_rate_normal">Normale</string>
+    <string name="settings_speech_rate_fast">Veloce</string>
+    <string name="settings_reset_a11y_btn">Ripristina accessibilità</string>
+    <string name="match_confirm_play_title">Confermare la mossa?</string>
+    <string name="match_confirm_play_body">Giocare %1$s per +%2$d punti?</string>
+    <string name="match_confirm_play_confirm">Gioca parola</string>
+    <string name="match_confirm_play_review">Continua modifica</string>
 </resources>
 

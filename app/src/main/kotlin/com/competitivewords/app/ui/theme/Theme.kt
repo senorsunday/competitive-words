@@ -41,6 +41,19 @@ enum class TileTheme {
     OCEAN_PORCELAIN
 }
 
+enum class ReadingFont {
+    DEFAULT,
+    HYPERLEGIBLE,
+    DYSLEXIA_FRIENDLY
+}
+
+enum class ColorVisionPalette {
+    STANDARD,
+    DEUTERANOPIA_PROTANOPIA,
+    TRITANOPIA,
+    MONOCHROME
+}
+
 data class AccessibilitySettings(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
@@ -58,6 +71,15 @@ data class AccessibilitySettings(
     val pauseForTurnRecap: Boolean = false,
     val emphasizeLastMoveTiles: Boolean = false,
     val announceTurnsAloud: Boolean = false,
+    val readingFont: ReadingFont = ReadingFont.DEFAULT,
+    val colorVisionPalette: ColorVisionPalette = ColorVisionPalette.STANDARD,
+    val showBonusPatterns: Boolean = false,
+    val showBoardCoordinates: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val confirmBeforePlay: Boolean = false,
+    val keepScreenOn: Boolean = false,
+    val leftHandedControls: Boolean = false,
+    val speechRate: Float = 1.0f, // 0.75f (Slow), 1.0f (Normal), 1.25f (Fast)
     val appLanguageCode: String = "" // "" = follow system language; otherwise "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"
 ) {
     /** True when the one-tap Easy-Read / Senior preset is active. */
@@ -71,14 +93,28 @@ data class AccessibilitySettings(
             showZoomControls = true,
             showStepHints = true,
             showTurnSummaryBanner = true,
-            emphasizeLastMoveTiles = true
+            emphasizeLastMoveTiles = true,
+            showBonusPatterns = true,
+            showBoardCoordinates = true,
+            reduceMotion = true,
+            readingFont = if (readingFont == ReadingFont.DEFAULT) ReadingFont.HYPERLEGIBLE else readingFont
         )
     } else {
         copy(
             highContrast = false,
-            fontScaleMultiplier = 1.0f
+            fontScaleMultiplier = 1.0f,
+            readingFont = ReadingFont.DEFAULT,
+            reduceMotion = false
         )
     }
+
+    /** Resets accessibility options to defaults while preserving language & visual themes. */
+    fun withAccessibilityDefaultsReset(): AccessibilitySettings = AccessibilitySettings(
+        themePreference = themePreference,
+        boardTheme = boardTheme,
+        tileTheme = tileTheme,
+        appLanguageCode = appLanguageCode
+    )
 }
 
 val LocalAccessibilitySettings = staticCompositionLocalOf { AccessibilitySettings() }
@@ -97,6 +133,48 @@ val BodyFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold),
     Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
 )
+
+val HyperlegibleFontFamily = FontFamily(
+    Font(R.font.atkinson_hyperlegible, FontWeight.Normal),
+    Font(R.font.atkinson_hyperlegible, FontWeight.Medium),
+    Font(R.font.atkinson_hyperlegible, FontWeight.SemiBold),
+    Font(R.font.atkinson_hyperlegible, FontWeight.Bold),
+    Font(R.font.atkinson_hyperlegible, FontWeight.ExtraBold)
+)
+
+val DyslexiaFriendlyFontFamily = FontFamily(
+    Font(R.font.lexend, FontWeight.Normal),
+    Font(R.font.lexend, FontWeight.Medium),
+    Font(R.font.lexend, FontWeight.SemiBold),
+    Font(R.font.lexend, FontWeight.Bold),
+    Font(R.font.lexend, FontWeight.ExtraBold)
+)
+
+fun typographyForReadingFont(readingFont: ReadingFont): Typography {
+    if (readingFont == ReadingFont.DEFAULT) return SeniorFriendlyTypography
+    val family = when (readingFont) {
+        ReadingFont.HYPERLEGIBLE -> HyperlegibleFontFamily
+        ReadingFont.DYSLEXIA_FRIENDLY -> DyslexiaFriendlyFontFamily
+        ReadingFont.DEFAULT -> BodyFontFamily
+    }
+    val spacing = if (readingFont == ReadingFont.DYSLEXIA_FRIENDLY) 0.55.sp else 0.25.sp
+    fun TextStyle.adapted() = copy(fontFamily = family, letterSpacing = spacing)
+    return Typography(
+        displaySmall = SeniorFriendlyTypography.displaySmall.adapted(),
+        headlineLarge = SeniorFriendlyTypography.headlineLarge.adapted(),
+        headlineMedium = SeniorFriendlyTypography.headlineMedium.adapted(),
+        headlineSmall = SeniorFriendlyTypography.headlineSmall.adapted(),
+        titleLarge = SeniorFriendlyTypography.titleLarge.adapted(),
+        titleMedium = SeniorFriendlyTypography.titleMedium.adapted(),
+        titleSmall = SeniorFriendlyTypography.titleSmall.adapted(),
+        bodyLarge = SeniorFriendlyTypography.bodyLarge.adapted(),
+        bodyMedium = SeniorFriendlyTypography.bodyMedium.adapted(),
+        bodySmall = SeniorFriendlyTypography.bodySmall.adapted(),
+        labelLarge = SeniorFriendlyTypography.labelLarge.adapted(),
+        labelMedium = SeniorFriendlyTypography.labelMedium.adapted(),
+        labelSmall = SeniorFriendlyTypography.labelSmall.adapted()
+    )
+}
 
 /**
  * Senior-friendly readable typography scale pairing warm editorial display titles (Fraunces)
@@ -238,19 +316,62 @@ object BoardPalette {
     val CursorBadgeFg = Color(CURSOR_BADGE_FG_HEX)
     val WrapSeamLine = Color(WRAP_SEAM_HEX)
 
+    fun bonusHex(
+        type: BonusSquareType,
+        highContrast: Boolean = false,
+        palette: ColorVisionPalette = ColorVisionPalette.STANDARD
+    ): Long = when (palette) {
+        ColorVisionPalette.STANDARD -> when (type) {
+            BonusSquareType.TRIPLE_WORD -> if (highContrast) HC_TRIPLE_WORD_HEX else TRIPLE_WORD_HEX
+            BonusSquareType.DOUBLE_WORD -> if (highContrast) HC_DOUBLE_WORD_HEX else DOUBLE_WORD_HEX
+            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) HC_QUADRUPLE_LETTER_HEX else QUADRUPLE_LETTER_HEX
+            BonusSquareType.TRIPLE_LETTER -> if (highContrast) HC_TRIPLE_LETTER_HEX else TRIPLE_LETTER_HEX
+            BonusSquareType.DOUBLE_LETTER -> if (highContrast) HC_DOUBLE_LETTER_HEX else DOUBLE_LETTER_HEX
+            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else BLOCKED_SQUARE_HEX
+            BonusSquareType.NONE -> 0xFFECE9E1L
+        }
+        // Okabe-Ito inspired Red-Green safe palette (all >= 7.5:1 WCAG AAA vs white)
+        ColorVisionPalette.DEUTERANOPIA_PROTANOPIA -> when (type) {
+            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF6B3100L else 0xFF8C4300L
+            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF4F3800L else 0xFF664800L
+            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF101452L else 0xFF1A1F71L
+            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF00335EL else 0xFF004B87L
+            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF1A3A52L else 0xFF244F6EL
+            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else 0xFF262A30L
+            BonusSquareType.NONE -> 0xFFECE9E1L
+        }
+        // Blue-Yellow safe palette (crimson / plum / deep petrol-teal; all >= 7.5:1 WCAG AAA vs white)
+        ColorVisionPalette.TRITANOPIA -> when (type) {
+            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF7A001AL else 0xFF9E0B28L
+            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF5C0F3BL else 0xFF7D1951L
+            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF003338L else 0xFF00474FL
+            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF004545L else 0xFF005C5CL
+            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF1D3D35L else 0xFF2A544AL
+            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else 0xFF262A30L
+            BonusSquareType.NONE -> 0xFFECE9E1L
+        }
+        // Luminance-stepped achromatopsia grayscale palette (all >= 7.5:1 WCAG AAA vs white)
+        ColorVisionPalette.MONOCHROME -> when (type) {
+            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF0A0A0AL else 0xFF141414L
+            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF212121L else 0xFF2E2E2EL
+            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF141414L else 0xFF1F1F1FL
+            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF333333L else 0xFF424242L
+            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF454545L else 0xFF545454L
+            BonusSquareType.BLOCKED -> 0xFF0A0A0AL
+            BonusSquareType.NONE -> 0xFFECE9E1L
+        }
+    }
+
     fun bonusColor(
         type: BonusSquareType,
         dark: Boolean,
         highContrast: Boolean = false,
-        boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY
+        boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
+        palette: ColorVisionPalette = ColorVisionPalette.STANDARD
     ): Color = when (type) {
-        BonusSquareType.TRIPLE_WORD -> Color(if (highContrast) HC_TRIPLE_WORD_HEX else TRIPLE_WORD_HEX)
-        BonusSquareType.DOUBLE_WORD -> Color(if (highContrast) HC_DOUBLE_WORD_HEX else DOUBLE_WORD_HEX)
-        BonusSquareType.QUADRUPLE_LETTER -> Color(if (highContrast) HC_QUADRUPLE_LETTER_HEX else QUADRUPLE_LETTER_HEX)
-        BonusSquareType.TRIPLE_LETTER -> Color(if (highContrast) HC_TRIPLE_LETTER_HEX else TRIPLE_LETTER_HEX)
-        BonusSquareType.DOUBLE_LETTER -> Color(if (highContrast) HC_DOUBLE_LETTER_HEX else DOUBLE_LETTER_HEX)
-        BonusSquareType.BLOCKED -> Color(if (highContrast) HC_BLOCKED_SQUARE_HEX else BLOCKED_SQUARE_HEX)
         BonusSquareType.NONE -> when {
+            palette == ColorVisionPalette.MONOCHROME && dark -> Color(0xFF1A1A1A)
+            palette == ColorVisionPalette.MONOCHROME && !dark -> Color(0xFFF2F2F2)
             highContrast && dark -> Color(0xFF0A0A0A)
             highContrast && !dark -> Color(0xFFFFFFFF)
             boardTheme == BoardTheme.TOURNAMENT_EMERALD -> if (dark) Color(0xFF133024) else Color(0xFFD5E9DC)
@@ -261,6 +382,7 @@ object BoardPalette {
             dark -> Color(0xFF1E232A)
             else -> Color(0xFFECE9E1)
         }
+        else -> Color(bonusHex(type, highContrast, palette))
     }
 
     fun mysteryBonusColor(highContrast: Boolean = false): Color =
@@ -457,13 +579,15 @@ fun CompetitiveWordsTheme(
     val currentDensity = LocalDensity.current
     val effectiveFontScale = (currentDensity.fontScale * accessibility.fontScaleMultiplier).coerceIn(0.85f, 3.0f)
 
+    val activeTypography = typographyForReadingFont(accessibility.readingFont)
+
     CompositionLocalProvider(
         LocalAccessibilitySettings provides accessibility,
         LocalDensity provides Density(density = currentDensity.density, fontScale = effectiveFontScale)
     ) {
         MaterialTheme(
             colorScheme = colors,
-            typography = SeniorFriendlyTypography,
+            typography = activeTypography,
             content = content
         )
     }

@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Εργαλεία εξάσκησης</string>
     <string name="practice_tools_home_btn">Εργαλεία εξάσκησης</string>
     <string name="practice_tools_home_sub">Εξάσκηση • Εργαστήριο Coach</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Γραμματοσειρά ανάγνωσης</string>
+    <string name="settings_reading_font_desc">Επιλέξτε γραμματοσειρά υψηλής ευκρίνειας ή φιλική στη δυσλεξία για μενού και πλακίδια</string>
+    <string name="settings_font_default">Κλασική</string>
+    <string name="settings_font_hyperlegible">Υπερευανάγνωστη</string>
+    <string name="settings_font_dyslexia">Φιλική στη δυσλεξία</string>
+    <string name="settings_color_vision_heading">Παλέτα χρωματικής όρασης</string>
+    <string name="settings_color_vision_desc">Προσαρμόστε τα χρώματα των τετραγώνων μπόνους για αχρωματοψία ή μονοχρωμία</string>
+    <string name="settings_palette_standard">Τυπική</string>
+    <string name="settings_palette_red_green">Ασφαλής κόκκινο-πράσινο</string>
+    <string name="settings_palette_blue_yellow">Ασφαλής μπλε-κίτρινο</string>
+    <string name="settings_palette_monochrome">Μονόχρωμη</string>
+    <string name="settings_bonus_patterns_title">Μοτίβα τετραγώνων μπόνους</string>
+    <string name="settings_bonus_patterns_desc">Προσθέστε διακριτά σχήματα στα τετράγωνα 2L, 3L, 4L, 2W και 3W</string>
+    <string name="settings_board_coords_title">Εμφάνιση συντεταγμένων ταμπλό</string>
+    <string name="settings_board_coords_desc">Εμφάνιση γραμμάτων στήλης A–Z και αριθμών γραμμής 1–N στα άκρα του ταμπλό</string>
+    <string name="settings_reduce_motion_title">Μείωση κίνησης</string>
+    <string name="settings_reduce_motion_desc">Απενεργοποίηση παλλόμενων πλαισίων και αναπηδήσεων πλακιδίων</string>
+    <string name="settings_confirm_play_title">Επιβεβαίωση πριν το παίξιμο</string>
+    <string name="settings_confirm_play_desc">Ζητήστε επιβεβαίωση πριν υποβάλετε λέξη για αποφυγή τυχαίων πατημάτων</string>
+    <string name="settings_keep_screen_on_title">Διατήρηση οθόνης ενεργής</string>
+    <string name="settings_keep_screen_on_desc">Αποτρέψτε τη μείωση φωτεινότητας ή το κλείδωμα όσο σκέφτεστε</string>
+    <string name="settings_left_handed_title">Γραμμή ενεργειών αριστερόχειρων</string>
+    <string name="settings_left_handed_desc">Τοποθετήστε το κουμπί Παίξε λέξη αριστερά για ευκολότερη πρόσβαση αντίχειρα</string>
+    <string name="settings_speech_rate_heading">Ταχύτητα εκφώνησης</string>
+    <string name="settings_speech_rate_slow">Αργή</string>
+    <string name="settings_speech_rate_normal">Κανονική</string>
+    <string name="settings_speech_rate_fast">Γρήγορη</string>
+    <string name="settings_reset_a11y_btn">Επαναφορά προσβασιμότητας</string>
+    <string name="match_confirm_play_title">Επιβεβαίωση κίνησης;</string>
+    <string name="match_confirm_play_body">Να παιχτεί %1$s για +%2$d πόντους;</string>
+    <string name="match_confirm_play_confirm">Παίξε λέξη</string>
+    <string name="match_confirm_play_review">Συνέχεια επεξεργασίας</string>
 </resources>
 

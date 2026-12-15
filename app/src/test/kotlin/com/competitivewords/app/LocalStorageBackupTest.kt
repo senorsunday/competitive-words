@@ -4,6 +4,8 @@ import com.competitivewords.app.data.LocalStorageRepository
 import com.competitivewords.app.data.QuickPlaySettings
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.ColorVisionPalette
+import com.competitivewords.app.ui.theme.ReadingFont
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.engine.AchievementId
 import com.competitivewords.core.engine.DeterministicBagReplay
@@ -32,7 +34,16 @@ class LocalStorageBackupTest {
             AccessibilitySettings(
                 highContrast = true,
                 boardTheme = BoardTheme.TOURNAMENT_EMERALD,
-                tileTheme = TileTheme.SLATE_DARK
+                tileTheme = TileTheme.SLATE_DARK,
+                readingFont = ReadingFont.DYSLEXIA_FRIENDLY,
+                colorVisionPalette = ColorVisionPalette.DEUTERANOPIA_PROTANOPIA,
+                showBonusPatterns = true,
+                showBoardCoordinates = true,
+                reduceMotion = true,
+                confirmBeforePlay = true,
+                keepScreenOn = true,
+                leftHandedControls = true,
+                speechRate = 0.75f
             )
         )
         src.saveQuickPlaySettings(
@@ -81,9 +92,36 @@ class LocalStorageBackupTest {
         val restoredProfile = dst.loadOrCreateProfile("Fallback")
         assertEquals(profile.publicKeyHex, restoredProfile.publicKeyHex)
         assertEquals("Tester", restoredProfile.displayName)
-        assertEquals(BoardTheme.TOURNAMENT_EMERALD, dst.loadAccessibilitySettings().boardTheme)
-        assertEquals(TileTheme.SLATE_DARK, dst.loadAccessibilitySettings().tileTheme)
-        assertTrue(dst.loadAccessibilitySettings().highContrast)
+        val restoredA11y = dst.loadAccessibilitySettings()
+        assertEquals(BoardTheme.TOURNAMENT_EMERALD, restoredA11y.boardTheme)
+        assertEquals(TileTheme.SLATE_DARK, restoredA11y.tileTheme)
+        assertTrue(restoredA11y.highContrast)
+        assertEquals(ReadingFont.DYSLEXIA_FRIENDLY, restoredA11y.readingFont)
+        assertEquals(ColorVisionPalette.DEUTERANOPIA_PROTANOPIA, restoredA11y.colorVisionPalette)
+        assertTrue(restoredA11y.showBonusPatterns)
+        assertTrue(restoredA11y.showBoardCoordinates)
+        assertTrue(restoredA11y.reduceMotion)
+        assertTrue(restoredA11y.confirmBeforePlay)
+        assertTrue(restoredA11y.keepScreenOn)
+        assertTrue(restoredA11y.leftHandedControls)
+        assertEquals(0.75f, restoredA11y.speechRate, 0.001f)
+
+        val resetA11y = restoredA11y.withAccessibilityDefaultsReset()
+        assertEquals(BoardTheme.TOURNAMENT_EMERALD, resetA11y.boardTheme)
+        assertEquals(TileTheme.SLATE_DARK, resetA11y.tileTheme)
+        assertFalse(resetA11y.highContrast)
+        assertEquals(ReadingFont.DEFAULT, resetA11y.readingFont)
+        assertEquals(ColorVisionPalette.STANDARD, resetA11y.colorVisionPalette)
+        assertFalse(resetA11y.confirmBeforePlay)
+        assertFalse(resetA11y.leftHandedControls)
+        assertEquals(1.0f, resetA11y.speechRate, 0.001f)
+
+        val easyRead = resetA11y.withEasyReadEnabled(true)
+        assertTrue(easyRead.isEasyReadActive)
+        assertEquals(ReadingFont.HYPERLEGIBLE, easyRead.readingFont)
+        assertTrue(easyRead.showBonusPatterns)
+        assertTrue(easyRead.showBoardCoordinates)
+        assertTrue(easyRead.reduceMotion)
 
         val restoredQp = dst.loadQuickPlaySettings()
         assertEquals(blitz.id, restoredQp.rulesetId)

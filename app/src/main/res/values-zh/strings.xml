@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">练习工具</string>
     <string name="practice_tools_home_btn">练习工具</string>
     <string name="practice_tools_home_sub">手牌训练 • 教练实验室</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">阅读字体</string>
+    <string name="settings_reading_font_desc">为菜单和字母牌选择高辨识度或阅读障碍友好字体</string>
+    <string name="settings_font_default">经典</string>
+    <string name="settings_font_hyperlegible">高辨识</string>
+    <string name="settings_font_dyslexia">阅读友好</string>
+    <string name="settings_color_vision_heading">色觉配色方案</string>
+    <string name="settings_color_vision_desc">针对红绿色盲、蓝黄色盲或单色视觉调整奖励格配色</string>
+    <string name="settings_palette_standard">标准</string>
+    <string name="settings_palette_red_green">红绿安全</string>
+    <string name="settings_palette_blue_yellow">蓝黄安全</string>
+    <string name="settings_palette_monochrome">单色</string>
+    <string name="settings_bonus_patterns_title">奖励格图形标记</string>
+    <string name="settings_bonus_patterns_desc">在 2L、3L、4L、2W 和 3W 格子上添加清晰形状标记</string>
+    <string name="settings_board_coords_title">显示棋盘坐标</string>
+    <string name="settings_board_coords_desc">在棋盘边缘显示 A–Z 列字母和 1–N 行号</string>
+    <string name="settings_reduce_motion_title">减弱动态效果</string>
+    <string name="settings_reduce_motion_desc">关闭闪烁边框与弹跳字母牌动画</string>
+    <string name="settings_confirm_play_title">出词前二次确认</string>
+    <string name="settings_confirm_play_desc">提交单词前弹窗确认，防止误触</string>
+    <string name="settings_keep_screen_on_title">保持屏幕常亮</string>
+    <string name="settings_keep_screen_on_desc">思考期间防止屏幕变暗或自动锁屏</string>
+    <string name="settings_left_handed_title">左手操作栏</string>
+    <string name="settings_left_handed_desc">将出词按钮移至左侧，方便左手拇指点击</string>
+    <string name="settings_speech_rate_heading">语音播报速度</string>
+    <string name="settings_speech_rate_slow">慢速</string>
+    <string name="settings_speech_rate_normal">正常</string>
+    <string name="settings_speech_rate_fast">快速</string>
+    <string name="settings_reset_a11y_btn">恢复辅助功能默认设置</string>
+    <string name="match_confirm_play_title">确认出词？</string>
+    <string name="match_confirm_play_body">打出 %1$s 获得 +%2$d 分？</string>
+    <string name="match_confirm_play_confirm">确认出词</string>
+    <string name="match_confirm_play_review">继续修改</string>
 </resources>
 

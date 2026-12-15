@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Narzędzia treningowe</string>
     <string name="practice_tools_home_btn">Trening</string>
     <string name="practice_tools_home_sub">Trener stojaka • Lab Trenera</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Czcionka do czytania</string>
+    <string name="settings_reading_font_desc">Wybierz czcionkę o wysokiej czytelności lub przyjazną dla dysleksji dla menu i płytek</string>
+    <string name="settings_font_default">Klasyczna</string>
+    <string name="settings_font_hyperlegible">Superczytelna</string>
+    <string name="settings_font_dyslexia">Dla dysleksji</string>
+    <string name="settings_color_vision_heading">Paleta widzenia barw</string>
+    <string name="settings_color_vision_desc">Dostosuj kolory pól premiowych pod daltonizm lub tryb monochromatyczny</string>
+    <string name="settings_palette_standard">Standardowa</string>
+    <string name="settings_palette_red_green">Bezpieczna czerwono-zielona</string>
+    <string name="settings_palette_blue_yellow">Bezpieczna niebiesko-żółta</string>
+    <string name="settings_palette_monochrome">Monochromatyczna</string>
+    <string name="settings_bonus_patterns_title">Wzory na polach premiowych</string>
+    <string name="settings_bonus_patterns_desc">Dodaj wyraźne oznaczenia kształtów na polach 2L, 3L, 4L, 2W i 3W</string>
+    <string name="settings_board_coords_title">Pokaż współrzędne planszy</string>
+    <string name="settings_board_coords_desc">Wyświetlaj litery kolumn A–Z i numery wierszy 1–N na krawędziach planszy</string>
+    <string name="settings_reduce_motion_title">Ogranicz ruch</string>
+    <string name="settings_reduce_motion_desc">Wyłącz pulsujące ramki i sprężyste animacje płytek</string>
+    <string name="settings_confirm_play_title">Potwierdzaj przed zagraniem</string>
+    <string name="settings_confirm_play_desc">Pytaj o potwierdzenie przed wysłaniem słowa, aby uniknąć przypadkowych dotknięć</string>
+    <string name="settings_keep_screen_on_title">Nie wygaszaj ekranu</string>
+    <string name="settings_keep_screen_on_desc">Zapobiegaj przyciemnianiu i blokowaniu ekranu podczas myślenia</string>
+    <string name="settings_left_handed_title">Pasek akcji dla leworęcznych</string>
+    <string name="settings_left_handed_desc">Umieść przycisk Zagraj słowo po lewej stronie dla wygodniejszego zasięgu kciuka</string>
+    <string name="settings_speech_rate_heading">Prędkość komunikatów</string>
+    <string name="settings_speech_rate_slow">Wolna</string>
+    <string name="settings_speech_rate_normal">Normalna</string>
+    <string name="settings_speech_rate_fast">Szybka</string>
+    <string name="settings_reset_a11y_btn">Przywróć domyślne ułatwienia</string>
+    <string name="match_confirm_play_title">Potwierdzić ruch?</string>
+    <string name="match_confirm_play_body">Zagrać %1$s za +%2$d pkt?</string>
+    <string name="match_confirm_play_confirm">Zagraj słowo</string>
+    <string name="match_confirm_play_review">Edytuj dalej</string>
 </resources>
 

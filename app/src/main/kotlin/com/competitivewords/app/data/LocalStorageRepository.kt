@@ -5,6 +5,8 @@ import com.competitivewords.app.network.NetworkSettings
 import com.competitivewords.app.network.WireCodec
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.ColorVisionPalette
+import com.competitivewords.app.ui.theme.ReadingFont
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.ai.MatchCoach
@@ -1459,6 +1461,19 @@ class LocalStorageRepository(
                 pauseForTurnRecap = o.optBoolean("pauseForTurnRecap", false),
                 emphasizeLastMoveTiles = o.optBoolean("emphasizeLastMoveTiles", false),
                 announceTurnsAloud = o.optBoolean("announceTurnsAloud", false),
+                readingFont = runCatching {
+                    ReadingFont.valueOf(o.optString("readingFont", ReadingFont.DEFAULT.name))
+                }.getOrDefault(ReadingFont.DEFAULT),
+                colorVisionPalette = runCatching {
+                    ColorVisionPalette.valueOf(o.optString("colorVisionPalette", ColorVisionPalette.STANDARD.name))
+                }.getOrDefault(ColorVisionPalette.STANDARD),
+                showBonusPatterns = o.optBoolean("showBonusPatterns", false),
+                showBoardCoordinates = o.optBoolean("showBoardCoordinates", false),
+                reduceMotion = o.optBoolean("reduceMotion", false),
+                confirmBeforePlay = o.optBoolean("confirmBeforePlay", false),
+                keepScreenOn = o.optBoolean("keepScreenOn", false),
+                leftHandedControls = o.optBoolean("leftHandedControls", false),
+                speechRate = o.optDouble("speechRate", 1.0).toFloat().coerceIn(0.6f, 1.6f),
                 appLanguageCode = o.optString("appLanguage", "")
             )
         }.getOrDefault(AccessibilitySettings())
@@ -1483,6 +1498,15 @@ class LocalStorageRepository(
             put("pauseForTurnRecap", settings.pauseForTurnRecap)
             put("emphasizeLastMoveTiles", settings.emphasizeLastMoveTiles)
             put("announceTurnsAloud", settings.announceTurnsAloud)
+            put("readingFont", settings.readingFont.name)
+            put("colorVisionPalette", settings.colorVisionPalette.name)
+            put("showBonusPatterns", settings.showBonusPatterns)
+            put("showBoardCoordinates", settings.showBoardCoordinates)
+            put("reduceMotion", settings.reduceMotion)
+            put("confirmBeforePlay", settings.confirmBeforePlay)
+            put("keepScreenOn", settings.keepScreenOn)
+            put("leftHandedControls", settings.leftHandedControls)
+            put("speechRate", settings.speechRate.toDouble())
             put("appLanguage", settings.appLanguageCode)
         }
         writeAtomic(file, o.toString(2))

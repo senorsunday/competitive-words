@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Herramientas de práctica</string>
     <string name="practice_tools_home_btn">Práctica</string>
     <string name="practice_tools_home_sub">Entrenador • Laboratorio Coach</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Fuente de lectura</string>
+    <string name="settings_reading_font_desc">Elige una tipografía de alta legibilidad o apta para dislexia en menús y fichas</string>
+    <string name="settings_font_default">Clásica</string>
+    <string name="settings_font_hyperlegible">Hiperlegible</string>
+    <string name="settings_font_dyslexia">Apta para dislexia</string>
+    <string name="settings_color_vision_heading">Paleta de visión de color</string>
+    <string name="settings_color_vision_desc">Ajusta los colores de las casillas de bonificación para daltonismo o monocromo</string>
+    <string name="settings_palette_standard">Estándar</string>
+    <string name="settings_palette_red_green">Seguro rojo-verde</string>
+    <string name="settings_palette_blue_yellow">Seguro azul-amarillo</string>
+    <string name="settings_palette_monochrome">Monocromo</string>
+    <string name="settings_bonus_patterns_title">Patrones en casillas de bonificación</string>
+    <string name="settings_bonus_patterns_desc">Añade marcas de forma distintas en casillas 2L, 3L, 4L, 2W y 3W</string>
+    <string name="settings_board_coords_title">Mostrar coordenadas del tablero</string>
+    <string name="settings_board_coords_desc">Muestra letras de columna A–Z y números de fila 1–N en los bordes del tablero</string>
+    <string name="settings_reduce_motion_title">Reducir movimiento</string>
+    <string name="settings_reduce_motion_desc">Desactiva bordes parpadeantes y animaciones de rebote en fichas</string>
+    <string name="settings_confirm_play_title">Confirmar antes de jugar palabra</string>
+    <string name="settings_confirm_play_desc">Pide confirmación antes de enviar tu palabra para evitar toques accidentales</string>
+    <string name="settings_keep_screen_on_title">Mantener pantalla encendida</string>
+    <string name="settings_keep_screen_on_desc">Evita que la pantalla se atenúe o bloquee mientras piensas</string>
+    <string name="settings_left_handed_title">Barra de acciones para zurdos</string>
+    <string name="settings_left_handed_desc">Coloca el botón Jugar palabra a la izquierda para alcanzarlo mejor con el pulgar</string>
+    <string name="settings_speech_rate_heading">Velocidad de anuncios</string>
+    <string name="settings_speech_rate_slow">Lenta</string>
+    <string name="settings_speech_rate_normal">Normal</string>
+    <string name="settings_speech_rate_fast">Rápida</string>
+    <string name="settings_reset_a11y_btn">Restablecer accesibilidad</string>
+    <string name="match_confirm_play_title">¿Confirmar jugada?</string>
+    <string name="match_confirm_play_body">¿Jugar %1$s por +%2$d puntos?</string>
+    <string name="match_confirm_play_confirm">Jugar palabra</string>
+    <string name="match_confirm_play_review">Seguir editando</string>
 </resources>
 

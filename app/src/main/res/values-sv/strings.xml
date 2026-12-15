@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Övningsverktyg</string>
     <string name="practice_tools_home_btn">Övningsverktyg</string>
     <string name="practice_tools_home_sub">Ställtränare • Coach-Lab</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Lästypsnitt</string>
+    <string name="settings_reading_font_desc">Välj ett extra lättläst eller dyslexivänligt typsnitt för menyer och brickor</string>
+    <string name="settings_font_default">Klassisk</string>
+    <string name="settings_font_hyperlegible">Extra tydlig</string>
+    <string name="settings_font_dyslexia">Dyslexivänlig</string>
+    <string name="settings_color_vision_heading">Färgseende-palett</string>
+    <string name="settings_color_vision_desc">Anpassa bonusrutornas färger för röd-grön, blå-gul färgblindhet eller monokrom</string>
+    <string name="settings_palette_standard">Standard</string>
+    <string name="settings_palette_red_green">Röd-grön-säker</string>
+    <string name="settings_palette_blue_yellow">Blå-gul-säker</string>
+    <string name="settings_palette_monochrome">Monokrom</string>
+    <string name="settings_bonus_patterns_title">Mönster på bonusrutor</string>
+    <string name="settings_bonus_patterns_desc">Lägg till tydliga formmarkeringar på 2L-, 3L-, 4L-, 2W- och 3W-rutor</string>
+    <string name="settings_board_coords_title">Visa brädkoordinater</string>
+    <string name="settings_board_coords_desc">Visa kolumnbokstäver A–Z och radnummer 1–N längs brädets kanter</string>
+    <string name="settings_reduce_motion_title">Minska rörelse</string>
+    <string name="settings_reduce_motion_desc">Stäng av pulserande ramar och studsiga brickanimationer</string>
+    <string name="settings_confirm_play_title">Bekräfta innan ord spelas</string>
+    <string name="settings_confirm_play_desc">Be om bekräftelse innan du skickar ditt ord för att undvika feltryck</string>
+    <string name="settings_keep_screen_on_title">Håll skärmen vaken</string>
+    <string name="settings_keep_screen_on_desc">Förhindra att skärmen dämpas eller låses medan du tänker</string>
+    <string name="settings_left_handed_title">Vänsterhänt åtgärdsrad</string>
+    <string name="settings_left_handed_desc">Placera Spela ord-knappen till vänster för lättare tumräckvidd</string>
+    <string name="settings_speech_rate_heading">Uppläsningshastighet</string>
+    <string name="settings_speech_rate_slow">Långsam</string>
+    <string name="settings_speech_rate_normal">Normal</string>
+    <string name="settings_speech_rate_fast">Snabb</string>
+    <string name="settings_reset_a11y_btn">Återställ tillgänglighet</string>
+    <string name="match_confirm_play_title">Bekräfta drag?</string>
+    <string name="match_confirm_play_body">Spela %1$s för +%2$d poäng?</string>
+    <string name="match_confirm_play_confirm">Spela ord</string>
+    <string name="match_confirm_play_review">Fortsätt redigera</string>
 </resources>
 

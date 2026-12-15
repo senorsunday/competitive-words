@@ -45,6 +45,7 @@ import com.competitivewords.app.data.SavedGrowingBoardSummary
 import com.competitivewords.app.firebase.GrowingBoardSessionCodec
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.ui.theme.BoardPalette
+import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
 import com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
@@ -893,7 +894,8 @@ fun GrowingBoardScreen(
             val decayedBlockedCoords = remember(displaySlot.board, displaySlot.decayedRingInset, displaySlot.decayedTileCoords) {
                 GrowingBoardEngine.decayedBlockedCoords(displaySlot)
             }
-            val decayPulse = if (decayActive) {
+            val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
+            val decayPulse = if (decayActive && !reduceMotion) {
                 val transition = rememberInfiniteTransition(label = "gb_decay_pulse")
                 val duration = if (seatDecaySec <= 12) 480 else 1050
                 transition.animateFloat(
@@ -905,6 +907,8 @@ fun GrowingBoardScreen(
                     ),
                     label = "gb_decay_pulse_val"
                 ).value
+            } else if (decayActive) {
+                0.35f
             } else {
                 0f
             }

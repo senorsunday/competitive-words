@@ -47,6 +47,8 @@ import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.app.ui.theme.AccessibilitySettings
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.BoardTheme
+import com.competitivewords.app.ui.theme.ColorVisionPalette
+import com.competitivewords.app.ui.theme.ReadingFont
 import com.competitivewords.app.ui.theme.ThemePreference
 import com.competitivewords.app.ui.theme.TileTheme
 import com.competitivewords.core.ai.AiDifficulty
@@ -321,9 +323,33 @@ fun ProfileAndSettingsScreen(
                         }
                     }
 
+                    Text(tr(R.string.settings_reading_font_heading), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        tr(R.string.settings_reading_font_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (font in ReadingFont.entries) {
+                            val label = when (font) {
+                                ReadingFont.DEFAULT -> tr(R.string.settings_font_default)
+                                ReadingFont.HYPERLEGIBLE -> tr(R.string.settings_font_hyperlegible)
+                                ReadingFont.DYSLEXIA_FRIENDLY -> tr(R.string.settings_font_dyslexia)
+                            }
+                            FilterChip(
+                                selected = a11y.readingFont == font,
+                                onClick = { viewModel.updateAccessibilitySettings(a11y.copy(readingFont = font)) },
+                                label = { Text(label) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("settings_reading_font_${font.name.lowercase()}")
+                            )
+                        }
+                    }
+
                     Text(tr(R.string.settings_theme_heading), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (pref in ThemePreference.values()) {
+                        for (pref in ThemePreference.entries) {
                             val label = when (pref) {
                                 ThemePreference.SYSTEM -> tr(R.string.settings_theme_system)
                                 ThemePreference.LIGHT -> tr(R.string.settings_theme_light)
@@ -379,6 +405,115 @@ fun ProfileAndSettingsScreen(
                         }
                     }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr(R.string.settings_color_vision_heading), style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            tr(R.string.settings_color_vision_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (palette in ColorVisionPalette.entries) {
+                                val label = when (palette) {
+                                    ColorVisionPalette.STANDARD -> tr(R.string.settings_palette_standard)
+                                    ColorVisionPalette.DEUTERANOPIA_PROTANOPIA -> tr(R.string.settings_palette_red_green)
+                                    ColorVisionPalette.TRITANOPIA -> tr(R.string.settings_palette_blue_yellow)
+                                    ColorVisionPalette.MONOCHROME -> tr(R.string.settings_palette_monochrome)
+                                }
+                                val twSwatch = Color(BoardPalette.bonusHex(com.competitivewords.core.model.BonusSquareType.TRIPLE_WORD, a11y.highContrast, palette))
+                                val tlSwatch = Color(BoardPalette.bonusHex(com.competitivewords.core.model.BonusSquareType.TRIPLE_LETTER, a11y.highContrast, palette))
+                                FilterChip(
+                                    selected = a11y.colorVisionPalette == palette,
+                                    onClick = { viewModel.updateAccessibilitySettings(a11y.copy(colorVisionPalette = palette)) },
+                                    leadingIcon = {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Box(
+                                                Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(twSwatch)
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(tlSwatch)
+                                            )
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_palette_${palette.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showBonusPatterns,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showBonusPatterns = it)) },
+                            modifier = Modifier.testTag("settings_bonus_patterns_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_bonus_patterns_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_bonus_patterns_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.showBoardCoordinates,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(showBoardCoordinates = it)) },
+                            modifier = Modifier.testTag("settings_board_coords_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_board_coords_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_board_coords_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.reduceMotion,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(reduceMotion = it)) },
+                            modifier = Modifier.testTag("settings_reduce_motion_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_reduce_motion_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_reduce_motion_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.keepScreenOn,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(keepScreenOn = it)) },
+                            modifier = Modifier.testTag("settings_keep_screen_on_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_keep_screen_on_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_keep_screen_on_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
@@ -421,6 +556,38 @@ fun ProfileAndSettingsScreen(
                         Column {
                             Text(tr(R.string.settings_dnd_title), fontWeight = FontWeight.SemiBold)
                             Text(tr(R.string.settings_dnd_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.confirmBeforePlay,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(confirmBeforePlay = it)) },
+                            modifier = Modifier.testTag("settings_confirm_play_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_confirm_play_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_confirm_play_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    ) {
+                        Switch(
+                            checked = a11y.leftHandedControls,
+                            onCheckedChange = { viewModel.updateAccessibilitySettings(a11y.copy(leftHandedControls = it)) },
+                            modifier = Modifier.testTag("settings_left_handed_switch")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(tr(R.string.settings_left_handed_title), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.settings_left_handed_desc), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -570,6 +737,44 @@ fun ProfileAndSettingsScreen(
                             Text(tr(R.string.settings_announce_turns_aloud_title), fontWeight = FontWeight.SemiBold)
                             Text(tr(R.string.settings_announce_turns_aloud_desc), style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+
+                    if (a11y.announceTurnsAloud) {
+                        Column(
+                            modifier = Modifier.padding(start = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(tr(R.string.settings_speech_rate_heading), style = MaterialTheme.typography.labelLarge)
+                            val speechRates = listOf(
+                                0.75f to tr(R.string.settings_speech_rate_slow),
+                                1.0f to tr(R.string.settings_speech_rate_normal),
+                                1.25f to tr(R.string.settings_speech_rate_fast)
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for ((rate, label) in speechRates) {
+                                    FilterChip(
+                                        selected = kotlin.math.abs(a11y.speechRate - rate) < 0.08f,
+                                        onClick = { viewModel.updateAccessibilitySettings(a11y.copy(speechRate = rate)) },
+                                        label = { Text(label) },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_speech_rate_${(rate * 100).roundToInt()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { viewModel.updateAccessibilitySettings(a11y.withAccessibilityDefaultsReset()) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_reset_a11y_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.settings_reset_a11y_btn))
                     }
 
                     HorizontalDivider()

@@ -2228,5 +2228,38 @@
     <string name="practice_tools_screen_title">Инструменты тренировки</string>
     <string name="practice_tools_home_btn">Тренировка</string>
     <string name="practice_tools_home_sub">Тренажёр • Лаборатория</string>
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Шрифт для чтения</string>
+    <string name="settings_reading_font_desc">Выберите особо чёткий или удобный при дислексии шрифт для меню и фишек</string>
+    <string name="settings_font_default">Классический</string>
+    <string name="settings_font_hyperlegible">Сверхчёткий</string>
+    <string name="settings_font_dyslexia">При дислексии</string>
+    <string name="settings_color_vision_heading">Палитра цветовосприятия</string>
+    <string name="settings_color_vision_desc">Адаптируйте цвета бонусных клеток для дальтонизма или монохромного зрения</string>
+    <string name="settings_palette_standard">Стандартная</string>
+    <string name="settings_palette_red_green">Красно-зелёная</string>
+    <string name="settings_palette_blue_yellow">Сине-жёлтая</string>
+    <string name="settings_palette_monochrome">Монохромная</string>
+    <string name="settings_bonus_patterns_title">Узоры на бонусных клетках</string>
+    <string name="settings_bonus_patterns_desc">Добавьте различимые геометрические метки на клетки 2L, 3L, 4L, 2W и 3W</string>
+    <string name="settings_board_coords_title">Показывать координаты поля</string>
+    <string name="settings_board_coords_desc">Отображать буквы столбцов A–Z и номера строк 1–N по краям поля</string>
+    <string name="settings_reduce_motion_title">Уменьшить анимацию</string>
+    <string name="settings_reduce_motion_desc">Отключить пульсирующие рамки и пружинящую анимацию фишек</string>
+    <string name="settings_confirm_play_title">Подтверждать перед ходом</string>
+    <string name="settings_confirm_play_desc">Запрашивать подтверждение перед отправкой слова для защиты от случайных нажатий</string>
+    <string name="settings_keep_screen_on_title">Не выключать экран</string>
+    <string name="settings_keep_screen_on_desc">Не давать экрану тускнеть и блокироваться, пока вы обдумываете ход</string>
+    <string name="settings_left_handed_title">Панель действий для левшей</string>
+    <string name="settings_left_handed_desc">Разместить кнопку Сыграть слово слева для удобного доступа большим пальцем</string>
+    <string name="settings_speech_rate_heading">Скорость озвучивания</string>
+    <string name="settings_speech_rate_slow">Медленно</string>
+    <string name="settings_speech_rate_normal">Обычно</string>
+    <string name="settings_speech_rate_fast">Быстро</string>
+    <string name="settings_reset_a11y_btn">Сбросить настройки доступности</string>
+    <string name="match_confirm_play_title">Подтвердить ход?</string>
+    <string name="match_confirm_play_body">Сыграть %1$s за +%2$d очков?</string>
+    <string name="match_confirm_play_confirm">Сыграть слово</string>
+    <string name="match_confirm_play_review">Продолжить правку</string>
 </resources>
 

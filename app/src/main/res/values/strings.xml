@@ -2237,6 +2237,40 @@
     <string name="practice_tools_screen_title">Practice Tools</string>
     <string name="practice_tools_home_btn">Practice Tools</string>
     <string name="practice_tools_home_sub">Rack Trainer • Coach Lab</string>
+
+    <!-- Extended Accessibility Options -->
+    <string name="settings_reading_font_heading">Reading Font</string>
+    <string name="settings_reading_font_desc">Choose a high-legibility or dyslexia-friendly typeface for menus and board tiles</string>
+    <string name="settings_font_default">Classic</string>
+    <string name="settings_font_hyperlegible">Hyperlegible</string>
+    <string name="settings_font_dyslexia">Dyslexia-Friendly</string>
+    <string name="settings_color_vision_heading">Color Vision Palette</string>
+    <string name="settings_color_vision_desc">Adjust bonus square colors for red-green, blue-yellow, or monochrome vision</string>
+    <string name="settings_palette_standard">Standard</string>
+    <string name="settings_palette_red_green">Red-Green Safe</string>
+    <string name="settings_palette_blue_yellow">Blue-Yellow Safe</string>
+    <string name="settings_palette_monochrome">Monochrome</string>
+    <string name="settings_bonus_patterns_title">Bonus Square Patterns</string>
+    <string name="settings_bonus_patterns_desc">Add distinct shape markers to 2L, 3L, 4L, 2W, and 3W squares</string>
+    <string name="settings_board_coords_title">Show Board Coordinates</string>
+    <string name="settings_board_coords_desc">Display A–Z column letters and 1–N row numbers along the board edges</string>
+    <string name="settings_reduce_motion_title">Reduce Motion</string>
+    <string name="settings_reduce_motion_desc">Disable pulsing borders and bouncy tile animations</string>
+    <string name="settings_confirm_play_title">Confirm Before Playing Word</string>
+    <string name="settings_confirm_play_desc">Ask for confirmation before submitting your word to prevent accidental taps</string>
+    <string name="settings_keep_screen_on_title">Keep Screen Awake</string>
+    <string name="settings_keep_screen_on_desc">Prevent the display from dimming or locking while thinking</string>
+    <string name="settings_left_handed_title">Left-Handed Action Bar</string>
+    <string name="settings_left_handed_desc">Place the Play Word button on the left side for easier thumb reach</string>
+    <string name="settings_speech_rate_heading">Announcement Speed</string>
+    <string name="settings_speech_rate_slow">Slow</string>
+    <string name="settings_speech_rate_normal">Normal</string>
+    <string name="settings_speech_rate_fast">Fast</string>
+    <string name="settings_reset_a11y_btn">Reset Accessibility Defaults</string>
+    <string name="match_confirm_play_title">Confirm Play?</string>
+    <string name="match_confirm_play_body">Play %1$s for +%2$d points?</string>
+    <string name="match_confirm_play_confirm">Play Word</string>
+    <string name="match_confirm_play_review">Keep Editing</string>
 </resources>
 
 
