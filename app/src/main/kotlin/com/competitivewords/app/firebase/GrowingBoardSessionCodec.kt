@@ -135,10 +135,12 @@ object GrowingBoardSessionCodec {
         if (root.optString("fmt") != FORMAT_MARKER) return null
         val decoded = GrowingBoardStorage.decodeSessionJson(root) ?: return null
         if (installedLexicons.isEmpty()) return decoded
-        val matchingRefs = decoded.ruleset.languageCodes.flatMap { code ->
-            installedLexicons.filter { it.languageCode.equals(code, ignoreCase = true) }
-        }.distinctBy { it.id }.ifEmpty { installedLexicons.take(1) }
-        decoded.copy(ruleset = decoded.ruleset.copy(lexiconRefs = matchingRefs))
+        // Resolve the snapshot's own pack IDs so every device restores the same selection, as
+        // GrowingBoardStorage does. A pack that isn't installed here keeps its saved reference rather
+        // than being swapped for whatever other packs share its language.
+        val installedById = installedLexicons.associateBy { it.id }
+        val resolvedRefs = decoded.ruleset.lexiconRefs.map { ref -> installedById[ref.id] ?: ref }
+        decoded.copy(ruleset = decoded.ruleset.copy(lexiconRefs = resolvedRefs))
     }.getOrNull()
 
     fun encodeCompactTurnCode(session: GrowingBoardSession): String {

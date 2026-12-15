@@ -10555,6 +10555,14 @@ class AppViewModel(
         }
     }
 
+    /** True when [rawPayload] is an invite to a Cloud room, which needs a signed-in account to join. */
+    fun isCloudRoomInvite(rawPayload: String): Boolean {
+        val parsed = runCatching { turnTransferCoordinator.classifyIncomingPayload(rawPayload, false) }.getOrNull()
+        val invite = (parsed as? TurnTransferCoordinator.ParsedTransferPayload.JoinInvitePacket)?.invite ?: return false
+        return invite.channel == com.competitivewords.core.util.JoinInviteCodec.JoinChannel.FIREBASE_CLOUD &&
+            invite.roomCode.isNotBlank() && invite.turnCode.isBlank()
+    }
+
     fun applyJoinInvite(invite: com.competitivewords.core.util.JoinInviteCodec.JoinInvite): String? {
         // Hydrate shared ruleset if attached
         if (invite.rulesetCode.isNotBlank()) {

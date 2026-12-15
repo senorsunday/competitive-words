@@ -85,7 +85,7 @@ service cloud.firestore {
         && data.hostUid in data.memberUids
         && (!('activeTurnUid' in data) || (data.activeTurnUid is string && data.activeTurnUid.size() <= 128))
         && (!('activeTurnName' in data) || (data.activeTurnName is string && data.activeTurnName.size() <= 40))
-        && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000))
+        && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000000))
         && (!('scoresSummary' in data) || (data.scoresSummary is string && data.scoresSummary.size() <= 200))
         && (!('rematchCount' in data) || (data.rematchCount is int && data.rematchCount >= 0 && data.rematchCount <= 1000))
         && data.createdAt is timestamp
@@ -114,7 +114,7 @@ service cloud.firestore {
           'updatedByUid', 'updatedAt'
         ])
         && data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80
-        && data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000
+        && data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000000
         && data.activeTurnUid is string && data.activeTurnUid.size() <= 128
         && data.activeTurnName is string && data.activeTurnName.size() <= 40
         && data.status in ['IN_PROGRESS', 'PAUSED_DISCONNECTED', 'FINISHED']

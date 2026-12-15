@@ -389,6 +389,9 @@ private fun AppContent(
             val incomingJoin by pendingJoinDeepLink
             LaunchedEffect(incomingJoin) {
                 val payload = incomingJoin ?: return@LaunchedEffect
+                // A Cloud invite can't be joined as a guest. Leave it pending; signing in recreates this
+                // content (keyed by UID) and the effect dispatches it then. Local invites go straight through.
+                if (user == null && vm.isCloudRoomInvite(payload)) return@LaunchedEffect
                 pendingJoinDeepLink.value = null
                 val targetRoute = vm.applyJoinInvitePayload(payload)
                 if (targetRoute != null) {

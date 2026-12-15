@@ -62,7 +62,9 @@ object ItemModeSessionCodec {
     /** Monotonic sync revision combining turn number and item activation events. */
     fun syncRevision(session: ItemModeSession): Int {
         val maxEv = session.recentEvents.maxOfOrNull { it.sequenceNumber } ?: 0
-        return session.turnNumber * 100 + (maxEv % 100) + (if (session.isFinished) 50 else 0)
+        // Turn number and event sequence only grow, so their sum never goes backwards (the old
+        // `maxEv % 100` wrapped at every hundredth event and made newer state look older).
+        return session.turnNumber * 100 + maxEv + (if (session.isFinished) 50 else 0)
     }
 
     fun encode(session: ItemModeSession): String =

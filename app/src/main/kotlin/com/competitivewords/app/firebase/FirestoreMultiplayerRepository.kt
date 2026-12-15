@@ -320,13 +320,21 @@ class FirestoreMultiplayerRepository(context: Context) {
         if (uid.isBlank()) return Result.success(emptyList())
         val path = "rooms"
         return try {
-            val snapshot = db.collection("rooms")
-                .whereArrayContains("memberUids", uid)
-                .limit(20)
-                .get()
-                .await()
-            val rooms = snapshot.documents.mapNotNull {
-                it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            // Page through every membership so older rooms can't hide an active one past the first page.
+            val rooms = ArrayList<MultiplayerRoomDoc>()
+            var lastDoc: DocumentSnapshot? = null
+            for (page in 0 until MAX_ROOM_POLL_PAGES) {
+                var query = db.collection("rooms")
+                    .whereArrayContains("memberUids", uid)
+                    .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                    .limit(ROOM_POLL_PAGE_SIZE.toLong())
+                lastDoc?.let { query = query.startAfter(it) }
+                val snapshot = query.get().await()
+                snapshot.documents.mapNotNullTo(rooms) {
+                    it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                if (snapshot.size() < ROOM_POLL_PAGE_SIZE) break
+                lastDoc = snapshot.documents.last()
             }
             Result.success(rooms)
         } catch (e: CancellationException) {
@@ -620,7 +628,7 @@ class FirestoreMultiplayerRepository(context: Context) {
                     "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
                     "activeTurnUid" to if (finished) "" else activeTurnUid.take(128),
                     "activeTurnName" to if (finished) "" else activeTurnName.trim().take(40),
-                    "turnNumber" to turnNumber.coerceIn(0, 5000),
+                    "turnNumber" to turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION),
                     "scoresSummary" to scoresSummary.trim().take(200),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -646,7 +654,7 @@ class FirestoreMultiplayerRepository(context: Context) {
             put("status", RoomStatus.FINISHED)
             put("activeTurnUid", "")
             put("activeTurnName", "")
-            if (turnNumber != null) put("turnNumber", turnNumber.coerceIn(0, 5000))
+            if (turnNumber != null) put("turnNumber", turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION))
             if (scoresSummary != null) put("scoresSummary", scoresSummary.trim().take(200))
             put("updatedAt", FieldValue.serverTimestamp())
         }
@@ -801,6 +809,11 @@ class FirestoreMultiplayerRepository(context: Context) {
                 if (uid !in room.memberUids) {
                     return@runTransaction FfaTxOutcome.Rejected("You are not a member of this room.")
                 }
+                if (room.status != RoomStatus.IN_PROGRESS || room.matchId != expectedMatchId) {
+                    // The room has finished or moved to a rematch; the stored snapshot may still be the
+                    // old match, so don't hand it back as the current one.
+                    return@runTransaction FfaTxOutcome.Rejected("This match is no longer active.")
+                }
                 if (snapDoc.matchId != expectedMatchId || snapDoc.status == RoomStatus.FINISHED) {
                     return@runTransaction FfaTxOutcome.Conflict(snapDoc.snapshotJson)
                 }
@@ -832,7 +845,7 @@ class FirestoreMultiplayerRepository(context: Context) {
                                 "status" to nextStatus,
                                 "activeTurnUid" to "",
                                 "activeTurnName" to if (result.finished) "" else "Free-for-All",
-                                "turnNumber" to nextTurn.coerceIn(0, 5000),
+                                "turnNumber" to nextTurn.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION),
                                 "scoresSummary" to result.scoresSummary.trim().take(200),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
@@ -1000,6 +1013,8 @@ class FirestoreMultiplayerRepository(context: Context) {
 
     companion object {
         private const val MAX_CHILD_CLEANUP_PASSES = 5
+        private const val ROOM_POLL_PAGE_SIZE = 50
+        private const val MAX_ROOM_POLL_PAGES = 20
         const val PROFILE_BACKUP_DOC_ID = "profile_sync"
         const val LATEST_SNAPSHOT_DOC_ID = "latest"
         private const val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
