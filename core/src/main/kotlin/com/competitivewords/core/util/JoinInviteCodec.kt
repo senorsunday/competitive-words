@@ -94,8 +94,10 @@ object JoinInviteCodec {
                 5 -> lanHost = sanitizeShortText(reader.readString(), 64)
                 6 -> lanPort = reader.readUInt32().takeIf { it in 0..65535 } ?: 0
                 7 -> rulesetName = sanitizeShortText(reader.readString(), 80)
-                8 -> rulesetCode = reader.readString().trim().take(16_384)
-                9 -> turnCode = reader.readString().trim().take(32_768)
+                // These fields are bounded by MAX_DECOMPRESSED_BYTES for the whole invite. Cutting them
+                // shorter would hand the joiner a corrupt ruleset or turn code, so they are kept whole.
+                8 -> rulesetCode = reader.readString().trim()
+                9 -> turnCode = reader.readString().trim()
                 10 -> uhfBandOrdinal = reader.readUInt32().coerceIn(0, 16)
                 11 -> sessionId = sanitizeShortText(reader.readString(), 64)
                 else -> reader.skipField(wire)

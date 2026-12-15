@@ -870,8 +870,10 @@ fun DailyBoardClearScreen(
                 },
                 actions = {
                     if (session != null && session.moveHistory.isNotEmpty()) {
-                        IconButton(onClick = { selectedCoords = emptySet(); viewModel.undoBoardClear() }, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Undo, tr(R.string.gridlock_undo))
+                        if (!session.isSubmitted) {
+                            IconButton(onClick = { selectedCoords = emptySet(); viewModel.undoBoardClear() }, modifier = Modifier.size(48.dp)) {
+                                Icon(AppIcons.Undo, tr(R.string.gridlock_undo))
+                            }
                         }
                         IconButton(onClick = { selectedCoords = emptySet(); viewModel.resetBoardClear() }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Refresh, tr(R.string.gridlock_reset))

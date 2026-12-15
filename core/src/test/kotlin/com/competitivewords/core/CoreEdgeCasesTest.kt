@@ -313,12 +313,10 @@ class CoreEdgeCasesTest {
         assertEquals(DailyBoardClearEngine.PERFECT_CLEAR_BONUS, cleared.perfectClearBonus)
         assertEquals(3, cleared.starsEarned())
 
-        // Undoing perfect clear removes bonus and reopens session
+        // A submitted perfect clear is final: Undo leaves it unchanged so it cannot be recorded twice
         val undone = DailyBoardClearEngine.undoLastRemoval(cleared)
-        assertFalse(undone.isFullyCleared)
-        assertFalse(undone.isSubmitted)
-        assertEquals(0, undone.perfectClearBonus)
-        assertEquals(4, undone.remainingTiles)
+        assertSame(cleared, undone)
+        assertTrue(undone.isSubmitted)
 
         // Star percentage thresholds (with 100 initial tiles so remaining maps 1:1 to %)
         val fake100 = session.copy(initialTileCount = 100)

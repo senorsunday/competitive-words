@@ -323,9 +323,7 @@ object SpecialModesEngine {
             else -> 0
         }
         if (lengthBonus > 0) {
-            val updatedScores = nextState.scores.toMutableMap()
-            updatedScores[seat] = (updatedScores[seat] ?: 0) + lengthBonus
-            nextState = nextState.copy(scores = updatedScores)
+            nextState = withModeScoreAdjustment(nextState, seat, lengthBonus)
         }
 
         val eventMsg = if (lengthBonus > 0 && longestWord != null) {
@@ -519,9 +517,8 @@ object SpecialModesEngine {
             }
         }
 
-        val scores = nextState.scores.toMutableMap()
         if (defusedNow > 0) {
-            scores[seat] = (scores[seat] ?: 0) + defusedNow * BOMB_DEFUSE_BONUS
+            nextState = withModeScoreAdjustment(nextState, seat, defusedNow * BOMB_DEFUSE_BONUS)
         }
         val defusedCounts = session.bombsDefusedBySeat.toMutableMap()
         defusedCounts[seat] = (defusedCounts[seat] ?: 0) + defusedNow
@@ -533,9 +530,9 @@ object SpecialModesEngine {
             seed = session.seed
         )
         if (detonatedCount > 0) {
-            scores[seat] = ((scores[seat] ?: 0) - detonatedCount * BOMB_BLAST_PENALTY).coerceAtLeast(0)
+            nextState = withModeScoreAdjustment(nextState, seat, -detonatedCount * BOMB_BLAST_PENALTY)
         }
-        nextState = nextState.copy(board = afterBoard, scores = scores)
+        nextState = nextState.copy(board = afterBoard)
 
         val msg = buildList {
             if (defusedNow > 0) add("Defused $defusedNow bomb${if (defusedNow > 1) "s" else ""}! (+${defusedNow * BOMB_DEFUSE_BONUS} pts)")
@@ -550,6 +547,23 @@ object SpecialModesEngine {
             bombsDefusedBySeat = defusedCounts,
             lastEventMessage = msg
         )
+    }
+
+    /**
+     * Applies a mode bonus or penalty to [seat]'s score (never below zero) and adds the applied
+     * amount to that seat's latest turn record, so replays rebuild the same running score.
+     */
+    private fun withModeScoreAdjustment(state: MatchState, seat: Int, delta: Int): MatchState {
+        val before = state.scores[seat] ?: 0
+        val after = (before + delta).coerceAtLeast(0)
+        val applied = after - before
+        if (applied == 0) return state
+        val history = state.turnHistory
+        val last = history.lastOrNull()
+        val nextHistory = if (last != null && last.seatIndex == seat) {
+            history.dropLast(1) + last.copy(scoreDelta = last.scoreDelta + applied)
+        } else history
+        return state.copy(scores = state.scores + (seat to after), turnHistory = nextHistory)
     }
 
     private data class BombTickOutcome(
@@ -754,9 +768,7 @@ object SpecialModesEngine {
         val tilesInCrown = action.placements.count { it.coord in crownCoords }
         val crownBonus = tilesInCrown * CROWN_TILE_BONUS
         if (crownBonus > 0) {
-            val updatedScores = nextState.scores.toMutableMap()
-            updatedScores[seat] = (updatedScores[seat] ?: 0) + crownBonus
-            nextState = nextState.copy(scores = updatedScores)
+            nextState = withModeScoreAdjustment(nextState, seat, crownBonus)
         }
 
         var nextTurnsUntil = session.turnsUntilCrownMoves - 1
@@ -839,12 +851,11 @@ object SpecialModesEngine {
                 turnNumber = nextState.turnNumber,
                 seed = session.seed
             )
-            val scores = nextState.scores.toMutableMap()
-            if (detonated > 0) {
-                scores[seat] = ((scores[seat] ?: 0) - detonated * BOMB_BLAST_PENALTY).coerceAtLeast(0)
-            }
+            val penalized = if (detonated > 0) {
+                withModeScoreAdjustment(nextState, seat, -detonated * BOMB_BLAST_PENALTY)
+            } else nextState
             updated = updated.copy(
-                matchState = nextState.copy(board = boardAfter, scores = scores),
+                matchState = penalized.copy(board = boardAfter),
                 bombsByCoord = bombsAfter,
                 lastBlastCoords = blasted,
                 lastEventMessage = if (detonated > 0) "BOOM! $detonated bomb detonated (-${detonated * BOMB_BLAST_PENALTY} pts)" else null
