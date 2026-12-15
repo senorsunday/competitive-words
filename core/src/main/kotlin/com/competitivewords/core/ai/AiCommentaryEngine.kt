@@ -154,7 +154,8 @@ object AiCommentaryEngine {
                     wordCount = turnRecord.formedWords.size,
                     swapCount = 0,
                     mirrorWord = palindromeWord?.word ?: bidirectionalWord?.word,
-                    reverseWord = bidirectionalWord?.reverseWord
+                    reverseWord = bidirectionalWord?.reverseWord,
+                    bidirectionalWord = bidirectionalWord?.word
                 )
 
                 val tier1 = buildList {
@@ -192,7 +193,7 @@ object AiCommentaryEngine {
             speakerSeatIndex = aiSeat.seatIndex,
             speakerName = aiSeat.displayName,
             aiTier = tier,
-            text = chosen.render(vars)
+            text = chosen.render(vars.forCategory(chosen.category))
         )
     }
 

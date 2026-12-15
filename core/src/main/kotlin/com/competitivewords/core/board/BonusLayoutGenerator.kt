@@ -153,8 +153,13 @@ object BonusLayoutGenerator {
                         }
                     }
                     GeometricPattern.DIAGONALS -> {
-                        val d1 = abs(x - y)
-                        val d2 = abs(x - (width - 1 - y))
+                        // Measure in the longer side's steps so the diagonals reach all four corners
+                        // on rectangular boards. Square boards give the same distances as before.
+                        val span = maxOf(width, height) - 1
+                        val xs = if (width <= 1) 0.0 else x.toDouble() * span / (width - 1)
+                        val ys = if (height <= 1) 0.0 else y.toDouble() * span / (height - 1)
+                        val d1 = abs(xs - ys).roundToInt()
+                        val d2 = abs(xs - (span - ys)).roundToInt()
                         val minD = min(d1, d2)
                         when {
                             minD == 0 && (x == 0 || x == width - 1) -> BonusSquareType.TRIPLE_WORD
@@ -166,11 +171,12 @@ object BonusLayoutGenerator {
                     }
                     GeometricPattern.CHECKERBOARD -> {
                         if ((x + y) % 2 == 0) {
-                            when ((x * 3 + y * 5) % 12) {
+                            // x + y is even here, so 3x + 5y is even too: only even residues occur.
+                            when ((x * 3 + y * 5) % 24) {
                                 0 -> BonusSquareType.TRIPLE_WORD
-                                3, 9 -> BonusSquareType.DOUBLE_WORD
-                                5 -> BonusSquareType.TRIPLE_LETTER
-                                1, 7 -> BonusSquareType.DOUBLE_LETTER
+                                6, 18 -> BonusSquareType.DOUBLE_WORD
+                                10 -> BonusSquareType.TRIPLE_LETTER
+                                2, 14 -> BonusSquareType.DOUBLE_LETTER
                                 else -> BonusSquareType.NONE
                             }
                         } else {

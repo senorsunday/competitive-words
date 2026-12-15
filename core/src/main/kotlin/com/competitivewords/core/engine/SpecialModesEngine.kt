@@ -839,21 +839,27 @@ object SpecialModesEngine {
             ?: Coord(rng.nextInt(2, BOARD_SIZE - 2), rng.nextInt(2, BOARD_SIZE - 2))
     }
 
-    fun applyPass(session: SpecialModeSession): SpecialModeSession {
-        if (session.isFinished || session.awaitingDraftPick) return session
-        val seat = session.activeSeatIndex
-        var nextState = MatchEngine.applyPass(session.matchState, seat)
-        var updated = session.copy(matchState = nextState, giftedThisTurn = false, lastEventMessage = null)
+    /**
+     * Bomb and crown timers tick once per completed turn. Plays handle this in their own mode
+     * handlers; passes and swaps share this path.
+     */
+    private fun advanceModeTimersAfterNonPlay(
+        session: SpecialModeSession,
+        seat: Int,
+        afterTurn: SpecialModeSession
+    ): SpecialModeSession {
+        var updated = afterTurn
+        val turnState = afterTurn.matchState
         if (session.modeKind == SpecialModeKind.BOMB_SQUARES && !updated.isFinished) {
             val (boardAfter, bombsAfter, blasted, detonated) = tickAndDetonateBombs(
-                board = nextState.board,
+                board = turnState.board,
                 bombs = session.bombsByCoord.toMutableMap(),
-                turnNumber = nextState.turnNumber,
+                turnNumber = turnState.turnNumber,
                 seed = session.seed
             )
             val penalized = if (detonated > 0) {
-                withModeScoreAdjustment(nextState, seat, -detonated * BOMB_BLAST_PENALTY)
-            } else nextState
+                withModeScoreAdjustment(turnState, seat, -detonated * BOMB_BLAST_PENALTY)
+            } else turnState
             updated = updated.copy(
                 matchState = penalized.copy(board = boardAfter),
                 bombsByCoord = bombsAfter,
@@ -867,7 +873,7 @@ object SpecialModesEngine {
             var nextBoard = updated.matchState.board
             var movedMsg: String? = null
             if (nextTurnsUntil <= 0) {
-                val rng = Random(session.seed + nextState.turnNumber * 131L)
+                val rng = Random(session.seed + turnState.turnNumber * 131L)
                 nextCrown = pickNextCrownCenter(nextBoard, session.crownCenter, rng)
                 nextBoard = nextBoard.copy(bonusSquares = buildCrownBonuses(nextCrown))
                 nextTurnsUntil = CROWN_MOVE_INTERVAL
@@ -880,6 +886,15 @@ object SpecialModesEngine {
                 lastEventMessage = movedMsg
             )
         }
+        return updated
+    }
+
+    fun applyPass(session: SpecialModeSession): SpecialModeSession {
+        if (session.isFinished || session.awaitingDraftPick) return session
+        val seat = session.activeSeatIndex
+        var nextState = MatchEngine.applyPass(session.matchState, seat)
+        var updated = session.copy(matchState = nextState, giftedThisTurn = false, lastEventMessage = null)
+        updated = advanceModeTimersAfterNonPlay(session, seat, updated)
         if (session.modeKind == SpecialModeKind.TERRITORY && updated.isFinished) {
             updated = finalizeTerritoryBonuses(updated)
         }
@@ -925,12 +940,13 @@ object SpecialModesEngine {
             swappedTileIds = toReturn.map { it.id },
             replacementTiles = drawn
         )
-        return session.copy(
+        val swapped = session.copy(
             matchState = nextState,
             remainingBag = nextBag,
             giftedThisTurn = false,
             lastEventMessage = null
         )
+        return advanceModeTimersAfterNonPlay(session, seat, swapped)
     }
 
     fun applyAiTurn(

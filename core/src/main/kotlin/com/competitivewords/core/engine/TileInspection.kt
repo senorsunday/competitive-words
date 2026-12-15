@@ -168,7 +168,16 @@ object TileInspector {
                 rec.action.placements.any { it.tileId == tappedTileId }
         }
 
-        val placingRecord = placingRecordById ?: turnHistory.firstOrNull { rec ->
+        // A tile swapped in for a blank was never "placed" in PlayWords.placements; it arrived through
+        // that turn's blank exchange, so credit the exchanging player and turn.
+        val exchangeRecord = if (placingRecordById == null) {
+            turnHistory.lastOrNull { rec ->
+                val action = rec.action
+                action is TurnAction.PlayWords && action.blankExchanges.any { it.rackTileId == tappedTileId }
+            }
+        } else null
+
+        val placingRecord = placingRecordById ?: exchangeRecord ?: turnHistory.firstOrNull { rec ->
             rec.turnNumber == placed.placedOnTurn &&
                 rec.action is TurnAction.PlayWords &&
                 rec.action.placements.any { it.coord == coord }
