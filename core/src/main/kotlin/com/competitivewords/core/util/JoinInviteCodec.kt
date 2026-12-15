@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.CRC32
 import java.util.zip.Deflater
-import java.util.zip.Inflater
 
 /**
  * Compact Protobuf-encoded game join invite (`CWJ2:` + `competitivewords://join?data=CWJ2:...`).
@@ -217,26 +216,7 @@ object JoinInviteCodec {
         }
     }
 
-    private fun inflateRaw(input: ByteArray): ByteArray {
-        val inflater = Inflater(true)
-        return try {
-            inflater.setInput(input)
-            val out = ByteArrayOutputStream(minOf(maxOf(input.size * 2, 128), 64 * 1024))
-            val buf = ByteArray(512)
-            var total = 0
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n <= 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
-                    break
-                }
-                total += n
-                require(total <= 64 * 1024) { "Join invite exceeds size limit" }
-                out.write(buf, 0, n)
-            }
-            out.toByteArray()
-        } finally {
-            inflater.end()
-        }
-    }
+    // Strict: an unfinished stream (e.g. a cut-off legacy invite) is rejected instead of parsed as a prefix.
+    private fun inflateRaw(input: ByteArray): ByteArray =
+        CompactCompression.inflateRaw(input, maxOutputBytes = 64 * 1024)
 }

@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.zip.Deflater
-import java.util.zip.Inflater
 
 /**
  * Pure-Kotlin compact codec for exporting and importing shareable match replays.
@@ -451,6 +450,7 @@ object ReplayCodec {
         }
 
         val validBonuses = bonuses.filterKeys { it.x in 0 until boardWidth && it.y in 0 until boardHeight }
+        requirePlacementsOnBoard(placedTiles, boardWidth, boardHeight)
         return PortableReplay(
             rulesetName = rulesetName,
             boardWidth = boardWidth,
@@ -746,6 +746,7 @@ object ReplayCodec {
             }
         }
 
+        requirePlacementsOnBoard(placedTiles, boardWidth, boardHeight)
         return PortableReplay(
             rulesetName = rulesetName,
             boardWidth = boardWidth,
@@ -864,26 +865,14 @@ object ReplayCodec {
         }
     }
 
-    private fun inflateRaw(compressed: ByteArray): ByteArray {
-        val inflater = Inflater(true)
-        try {
-            inflater.setInput(compressed)
-            val out = ByteArrayOutputStream(minOf(maxOf(compressed.size * 2, 256), MAX_DECOMPRESSED_BYTES))
-            val buf = ByteArray(1024)
-            var total = 0
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n <= 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
-                    break
-                }
-                total += n
-                require(total <= MAX_DECOMPRESSED_BYTES) { "Replay payload exceeds safe decompressed limit" }
-                out.write(buf, 0, n)
-            }
-            return out.toByteArray()
-        } finally {
-            inflater.end()
+    /** A replay with a tile off its own board is malformed; reject it rather than save it. */
+    private fun requirePlacementsOnBoard(placed: List<PlacedTile>, width: Int, height: Int) {
+        require(placed.all { it.coord.x in 0 until width && it.coord.y in 0 until height }) {
+            "Replay has a tile outside its ${width}×$height board"
         }
     }
+
+    // Strict: a truncated stream is rejected rather than saved as a replay missing its later fields.
+    private fun inflateRaw(compressed: ByteArray): ByteArray =
+        CompactCompression.inflateRaw(compressed, maxOutputBytes = MAX_DECOMPRESSED_BYTES)
 }

@@ -107,8 +107,10 @@ class ReliablePeerTransport(
         val key = "$targetPeerId#${envelope.seqId}"
         val pending = PendingSend(targetPeerId = targetPeerId, envelope = envelope)
         pendingByKey[key] = pending
-        delegate.sendToPeer(targetPeerId, envelope)
+        // Schedule first: a throwing first send still gets retried, and a synchronous ACK during
+        // the send cancels the already-scheduled retry.
         scheduleRetry(key, pending)
+        try { delegate.sendToPeer(targetPeerId, envelope) } catch (_: Throwable) {}
     }
 
     private fun scheduleRetry(key: String, pending: PendingSend) {
@@ -138,8 +140,11 @@ class ReliablePeerTransport(
                     // Peer detected CRC corruption — re-transmit immediately!
                     pending.attempts += 1
                     pendingByKey[key] = pending
-                    try { delegate.sendToPeer(fromPeerId, pending.envelope) } catch (_: Throwable) {}
                     scheduleRetry(key, pending)
+                    try { delegate.sendToPeer(fromPeerId, pending.envelope) } catch (_: Throwable) {}
+                } else if (!msg.ok && pending != null) {
+                    // A negative ACK on the last allowed attempt exhausts the budget, same as a timeout.
+                    onDeliveryFailed?.invoke(pending.targetPeerId, pending.envelope.seqId)
                 }
             }
             is PeerMessage.ReliableEnvelope -> {
