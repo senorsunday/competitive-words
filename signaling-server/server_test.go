@@ -263,6 +263,8 @@ func TestSignalingServerSecurityHardening(t *testing.T) {
 	// 4. Third concurrent connection from same IP exceeds maxConnsPerIP=2 -> 429
 	if _, err := dialWebSocket(addr, "/ws"); err == nil {
 		t.Fatalf("expected 3rd connection from same IP to be rejected by maxConnsPerIP")
+	} else if !strings.Contains(err.Error(), "429") {
+		t.Fatalf("expected HTTP 429 for the 3rd connection, got %v", err)
 	}
 }
 

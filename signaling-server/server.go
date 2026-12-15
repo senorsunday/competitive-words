@@ -294,12 +294,25 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Absolute pre-join deadline: retrying failed joins must not keep a pre-join slot forever.
+	preJoinDeadline := time.Now().Add(DefaultPreJoinTTL)
+	wasJoined := false
 	for {
 		readTimeout := defaultReadTimeout
 		allowKeepalive := true
 		if currentRoom == "" {
-			readTimeout = DefaultPreJoinTTL
+			if wasJoined {
+				// Left a room: a fresh pre-join window starts now.
+				preJoinDeadline = time.Now().Add(DefaultPreJoinTTL)
+				wasJoined = false
+			}
+			readTimeout = time.Until(preJoinDeadline)
+			if readTimeout <= 0 {
+				return
+			}
 			allowKeepalive = false
+		} else {
+			wasJoined = true
 		}
 		raw, err := conn.ReadTextWithOptions(MaxMessageBytes, readTimeout, allowKeepalive)
 		if err != nil {

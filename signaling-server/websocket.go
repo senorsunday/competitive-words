@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Minimal, strict RFC 6455 WebSocket implementation using Go standard library only
@@ -62,12 +63,19 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 		http.Error(w, "expected Upgrade: websocket", http.StatusBadRequest)
 		return nil, errors.New("missing websocket upgrade header")
 	}
-	if ver := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")); ver != "" && ver != "13" {
+	if !headerHasToken(r.Header, "Connection", "upgrade") {
+		http.Error(w, "expected Connection: Upgrade", http.StatusBadRequest)
+		return nil, errors.New("missing Connection: Upgrade")
+	}
+	// RFC 6455 §4.2.1: the version must be 13.
+	if ver := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")); ver != "13" {
+		w.Header().Set("Sec-WebSocket-Version", "13")
 		http.Error(w, "unsupported Sec-WebSocket-Version", http.StatusUpgradeRequired)
 		return nil, errors.New("unsupported Sec-WebSocket-Version")
 	}
+	// The key must be base64 of exactly 16 bytes.
 	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
-	if len(key) < 16 || len(key) > 64 {
+	if decoded, err := base64.StdEncoding.DecodeString(key); err != nil || len(decoded) != 16 {
 		http.Error(w, "invalid Sec-WebSocket-Key", http.StatusBadRequest)
 		return nil, errors.New("invalid Sec-WebSocket-Key")
 	}
@@ -230,6 +238,9 @@ func (c *wsConn) ReadTextWithOptions(maxBytes int64, timeout time.Duration, allo
 				return nil, ErrProtocolError
 			}
 			if fin {
+				if !utf8.Valid(payload) {
+					return nil, ErrProtocolError
+				}
 				return payload, nil
 			}
 			inFragment = true
@@ -245,6 +256,10 @@ func (c *wsConn) ReadTextWithOptions(maxBytes int64, timeout time.Duration, allo
 			}
 			fragBuf = append(fragBuf, payload...)
 			if fin {
+				// RFC 6455 §8.1: validate the complete message, so characters split across fragments stay valid.
+				if !utf8.Valid(fragBuf) {
+					return nil, ErrProtocolError
+				}
 				return fragBuf, nil
 			}
 		case opPingFrame:
@@ -361,4 +376,16 @@ func (c *wsConn) writeFrameLocked(opcode byte, payload []byte) error {
 
 func (c *wsConn) Close() error {
 	return c.conn.Close()
+}
+
+// headerHasToken reports whether a comma-separated header (e.g. Connection) lists token, case-insensitively.
+func headerHasToken(h http.Header, name, token string) bool {
+	for _, value := range h.Values(name) {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
 }
