@@ -2,6 +2,8 @@ package com.competitivewords.app.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -382,9 +384,11 @@ fun DuplicateModeScreen(
                     }
                 }
 
-                // Shared Rack Tiles
+                // Shared Rack Tiles (scrolls on narrow windows so every tile stays reachable)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
                     remainingRack.forEach { tile ->

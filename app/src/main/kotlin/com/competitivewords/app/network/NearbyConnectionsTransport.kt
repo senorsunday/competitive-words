@@ -29,6 +29,7 @@ class NearbyConnectionsTransport(
         const val SERVICE_ID = "com.competitivewords.app.NEARBY_P2P"
         private const val MAX_PEERS = 8
         private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
+        private const val TAG = "NearbyTransport"
         private const val AUTH_FRAME_PREFIX = "CW-NAUTH:"
         /** A connected endpoint that hasn't proven its identity by then is dropped, freeing its peer slot. */
         private const val IDENTITY_PROOF_DEADLINE_MS = 15_000L
@@ -121,7 +122,38 @@ class NearbyConnectionsTransport(
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (endpointId !in connectedEndpoints) return
+            if (payload.type == Payload.Type.STREAM) {
+                // Large frames (e.g. long Growing Board snapshots) arrive as a stream; read it off the
+                // main thread with the same size cap, then handle it like a BYTES payload.
+                val stream = payload.asStream()?.asInputStream() ?: return
+                Thread {
+                    val bytes = runCatching { stream.use { readBounded(it, MAX_PAYLOAD_BYTES) } }.getOrNull()
+                    if (bytes != null) proofDeadlineHandler.post { handleIncomingBytes(endpointId, bytes) }
+                }.start()
+                return
+            }
             val bytes = payload.asBytes() ?: return
+            handleIncomingBytes(endpointId, bytes)
+        }
+
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            if (out.size() + n > limit) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun handleIncomingBytes(endpointId: String, bytes: ByteArray) {
+        run {
+            if (endpointId !in connectedEndpoints) return
             if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return
 
             // Intercept Ed25519 identity proof frame bound to Nearby UKEY2 authDigits before decoding PeerMessage
@@ -167,9 +199,15 @@ class NearbyConnectionsTransport(
             val peerId = endpointToPeerId[endpointId] ?: endpointId
             msgListener?.invoke(peerId, message)
         }
-
-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
     }
+
+    /** BYTES payloads are capped by Nearby; anything larger goes as a STREAM payload. */
+    private fun payloadFor(frame: ByteArray): Payload =
+        if (frame.size > ConnectionsClient.MAX_BYTES_DATA_SIZE) {
+            Payload.fromStream(java.io.ByteArrayInputStream(frame))
+        } else {
+            Payload.fromBytes(frame)
+        }
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
@@ -263,13 +301,15 @@ class NearbyConnectionsTransport(
 
     override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
         val endpoint = peerIdToEndpoint[targetPeerId] ?: return
-        client.sendPayload(endpoint, Payload.fromBytes(WireCodec.encode(message)))
+        client.sendPayload(endpoint, payloadFor(WireCodec.encode(message)))
+            .addOnFailureListener { android.util.Log.w(TAG, "Nearby send to $targetPeerId failed", it) }
     }
 
     override fun broadcast(message: PeerMessage) {
         val endpoints = peerIdToEndpoint.values.toList()
         if (endpoints.isEmpty()) return
-        client.sendPayload(endpoints, Payload.fromBytes(WireCodec.encode(message)))
+        client.sendPayload(endpoints, payloadFor(WireCodec.encode(message)))
+            .addOnFailureListener { android.util.Log.w(TAG, "Nearby broadcast failed", it) }
     }
 
     override fun setMessageListener(listener: (String, PeerMessage) -> Unit) {

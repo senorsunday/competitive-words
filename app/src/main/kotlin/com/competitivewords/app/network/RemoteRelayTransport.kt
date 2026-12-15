@@ -80,7 +80,9 @@ class RemoteRelayTransport(
 
     companion object {
         private const val RELAY_CHUNK_RAW_BYTES = 24 * 1024
-        private const val MAX_RELAY_CHUNKS = 64
+        // 192 × 24 KiB ≈ 4.5 MiB per message: enough for the initial shuffle of the largest bag the
+        // ruleset editor allows (10,000 tiles). Sender and receiver share this limit.
+        private const val MAX_RELAY_CHUNKS = 192
         private const val MAX_RELAY_CHUNK_B64_CHARS = 48 * 1024
         private const val MAX_RELAY_CIPHERTEXT_BYTES = 2 * 1024 * 1024 + 4096
         private const val MAX_INBOUND_CHUNK_BUFFERS = 32
@@ -528,6 +530,11 @@ class RemoteRelayTransport(
         val aad = relayDataAad(fromPeerId = localPeerId, toPeerId = targetPeerId, msgId = msgId)
         val ciphertext = PeerChannelCrypto.encrypt(key, rawWireBytes, aad)
         val totalChunks = ((ciphertext.size + RELAY_CHUNK_RAW_BYTES - 1) / RELAY_CHUNK_RAW_BYTES).coerceAtLeast(1)
+        if (totalChunks > MAX_RELAY_CHUNKS) {
+            // The receiver would drop every chunk; fail visibly instead of retrying forever.
+            android.util.Log.e("RemoteRelayTransport", "Relay message too large: $totalChunks chunks (limit $MAX_RELAY_CHUNKS)")
+            return
+        }
 
         for (i in 0 until totalChunks) {
             val start = i * RELAY_CHUNK_RAW_BYTES
