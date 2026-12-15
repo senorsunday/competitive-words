@@ -12,8 +12,6 @@ import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.tiles.LanguageRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 import kotlin.random.Random
 
@@ -137,10 +135,12 @@ class BundledLexiconTest {
             Tile(1, "S", 1), Tile(2, "T", 1), Tile(3, "O", 1),
             Tile(4, "N", 1), Tile(5, "E", 1), Tile(6, "R", 1), Tile(7, "A", 1)
         )
-        for (tier in listOf(1, 5, 9, 12)) {
+        // Pre-warm the parsed SingleLexicon once before spawning parallel cold-trie builds (capped at 2 to avoid GC contention).
+        val singleLexicon = AppTestFixtures.bundledEnglishSingleLexicon
+        AppTestFixtures.runParallel(listOf(1, 5, 9, 12), maxThreads = 2) { tier ->
             // Brand-new cold CompositeLexicon on every tier (reusing parsed SingleLexicon to avoid redundant
-            // gzip I/O while still exercising cold lazy trie construction under a tight 150ms search budget).
-            val coldComposite = CompositeLexicon(listOf(AppTestFixtures.bundledEnglishSingleLexicon), splitDigraphs = true)
+            // gzip I/O while still exercising cold lazy trie construction under a tight 500ms search budget).
+            val coldComposite = CompositeLexicon(listOf(singleLexicon), splitDigraphs = true)
             val seats = listOf(
                 PlayerSeat(0, "ai0", "AI", PlayerKind.AI, aiTier = tier, aiRunnerPeerId = "local"),
                 PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
@@ -194,71 +194,57 @@ class BundledLexiconTest {
             StarterCase("yue-jyutping-starter.lex", "yue-jyutping", listOf("NEIHOU", "DOZE", "JAMCAA", "MGOI"), 600),
             StarterCase("yue-hanzi-starter.lex", "yue-hanzi", listOf("香港", "飲茶", "一天", "一家"), 500)
         )
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 3))
-        try {
-            val futures = cases.map { c ->
-                pool.submit(Callable {
-                    val file = AppTestFixtures.resolveAssetFile("lexicons/${c.assetName}")
-                    assertTrue("Missing bundled starter lexicon ${c.assetName}", file != null)
-                    val single = file!!.inputStream().use { raw ->
-                        GZIPInputStream(raw).use { gz ->
-                            LexiconLoader.loadFromStream(c.assetName.removeSuffix(".lex"), c.langCode, c.langCode, gz)
-                        }
-                    }
-                    val composite = CompositeLexicon(listOf(single), splitDigraphs = true)
-                    assertTrue(
-                        "Starter lexicon ${c.assetName} should have >= ${c.minWords} words, got ${composite.totalWordCount()}",
-                        composite.totalWordCount() >= c.minWords
-                    )
-                    for (sample in c.sampleWords) {
-                        assertTrue("Starter lexicon ${c.assetName} should contain '$sample'", composite.isValidWord(sample))
-                    }
-
-                    // Ensure every word in the starter lexicon is constructible using the tile symbols for that language
-                    val dist = LanguageRegistry.ALL_LANGUAGES[c.langCode]!!.distribution
-                    val allowedSymbols = dist.nonBlankSymbols.toSet()
-                    val sampleTileRack = c.sampleWords.first().mapIndexed { idx, ch ->
-                        val sym = ch.toString()
-                        assertTrue("Sample symbol '$sym' must exist in ${c.langCode} tile distribution", sym in allowedSymbols)
-                        val pts = dist.specs.first { it.symbol == sym }.points
-                        Tile(idx + 1, sym, pts)
-                    }
-                    val ruleset = Ruleset.classic().copy(languageCodes = listOf(c.langCode))
-                    val seats = listOf(
-                        PlayerSeat(0, "ai0", "AI", PlayerKind.AI, aiTier = 6, aiRunnerPeerId = "local"),
-                        PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
-                    )
-                    val initial = MatchEngine.createInitialState(
-                        matchId = "starter-${c.langCode}",
-                        ruleset = ruleset,
-                        seats = seats,
-                        initialRacks = mapOf(0 to sampleTileRack, 1 to emptyList()),
-                        initialRackCounts = mapOf(0 to sampleTileRack.size, 1 to 7),
-                        remainingBagCount = 80
-                    )
-                    val action = AiPlayerEngine.chooseTurn(
-                        state = initial,
-                        seatIndex = 0,
-                        lexicon = composite,
-                        tier = 6,
-                        activeSymbols = dist.nonBlankSymbols,
-                        budgetMs = 3_000L,
-                        rng = Random(7)
-                    )
-                    assertTrue("AI must find a valid opening play with ${c.assetName}, got $action", action is TurnAction.PlayWords)
-                    val preview = MatchEngine.previewPlay(initial, 0, action as TurnAction.PlayWords, composite)
-                    assertTrue("AI move for ${c.langCode} must pass MatchEngine validation, got $preview", preview is MatchEngine.MovePreviewResult.Valid)
-                })
-            }
-            for (future in futures) {
-                try {
-                    future.get()
-                } catch (e: java.util.concurrent.ExecutionException) {
-                    throw e.cause ?: e
+        AppTestFixtures.runParallel(cases, maxThreads = 3) { c ->
+            val file = AppTestFixtures.resolveAssetFile("lexicons/${c.assetName}")
+            assertTrue("Missing bundled starter lexicon ${c.assetName}", file != null)
+            val single = file!!.inputStream().use { raw ->
+                GZIPInputStream(raw).use { gz ->
+                    LexiconLoader.loadFromStream(c.assetName.removeSuffix(".lex"), c.langCode, c.langCode, gz)
                 }
             }
-        } finally {
-            pool.shutdown()
+            val composite = CompositeLexicon(listOf(single), splitDigraphs = true)
+            assertTrue(
+                "Starter lexicon ${c.assetName} should have >= ${c.minWords} words, got ${composite.totalWordCount()}",
+                composite.totalWordCount() >= c.minWords
+            )
+            for (sample in c.sampleWords) {
+                assertTrue("Starter lexicon ${c.assetName} should contain '$sample'", composite.isValidWord(sample))
+            }
+
+            // Ensure every word in the starter lexicon is constructible using the tile symbols for that language
+            val dist = LanguageRegistry.ALL_LANGUAGES[c.langCode]!!.distribution
+            val allowedSymbols = dist.nonBlankSymbols.toSet()
+            val sampleTileRack = c.sampleWords.first().mapIndexed { idx, ch ->
+                val sym = ch.toString()
+                assertTrue("Sample symbol '$sym' must exist in ${c.langCode} tile distribution", sym in allowedSymbols)
+                val pts = dist.specs.first { it.symbol == sym }.points
+                Tile(idx + 1, sym, pts)
+            }
+            val ruleset = Ruleset.classic().copy(languageCodes = listOf(c.langCode))
+            val seats = listOf(
+                PlayerSeat(0, "ai0", "AI", PlayerKind.AI, aiTier = 6, aiRunnerPeerId = "local"),
+                PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
+            )
+            val initial = MatchEngine.createInitialState(
+                matchId = "starter-${c.langCode}",
+                ruleset = ruleset,
+                seats = seats,
+                initialRacks = mapOf(0 to sampleTileRack, 1 to emptyList()),
+                initialRackCounts = mapOf(0 to sampleTileRack.size, 1 to 7),
+                remainingBagCount = 80
+            )
+            val action = AiPlayerEngine.chooseTurn(
+                state = initial,
+                seatIndex = 0,
+                lexicon = composite,
+                tier = 6,
+                activeSymbols = dist.nonBlankSymbols,
+                budgetMs = 3_000L,
+                rng = Random(7)
+            )
+            assertTrue("AI must find a valid opening play with ${c.assetName}, got $action", action is TurnAction.PlayWords)
+            val preview = MatchEngine.previewPlay(initial, 0, action as TurnAction.PlayWords, composite)
+            assertTrue("AI move for ${c.langCode} must pass MatchEngine validation, got $preview", preview is MatchEngine.MovePreviewResult.Valid)
         }
     }
 }

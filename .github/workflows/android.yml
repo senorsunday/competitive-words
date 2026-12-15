@@ -40,7 +40,7 @@ jobs:
           cache-provider: basic
 
       - name: Run core unit tests
-        run: ./gradlew :core:test --max-workers=$(nproc) -Dorg.gradle.jvmargs="-Xmx2g -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :core:test --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx2g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload Core Test Reports on Failure
         if: failure()
@@ -155,12 +155,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          key: robolectric-sdk-api36-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: |
+            robolectric-sdk-api36-${{ runner.os }}-
             robolectric-sdk-${{ runner.os }}-
 
       - name: Run app unit tests & assemble Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Dorg.gradle.jvmargs="-Xmx3584m -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Assemble Release APK & AAB (release tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -180,7 +181,7 @@ jobs:
             export STORE_PASSWORD="ci-temp-pass"
             export KEY_PASSWORD="ci-temp-pass"
           fi
-          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+          ./gradlew :app:assembleRelease :app:bundleRelease --max-workers=$(nproc) -Pkotlin.incremental=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3584m -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7

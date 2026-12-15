@@ -300,34 +300,12 @@ class SecurityHardeningTest {
 
     @Test
     fun localWebHostEnforcesHostOriginCspPayloadLimitsAndPinLockout() {
-        val ruleset = Ruleset.classic()
-        val version = AtomicLong(1L)
-        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "SecretHostName", PlayerKind.HUMAN))
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot("SecretHostName", ruleset.name, 15, 15, "Flat", lobbySeats)
-            override fun currentMatchState(): MatchState? = null
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun requiredJoinPin(): String = "9137"
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
-                WebJoinResult(true, token = "tok-ok", seatIndex = 1, displayName = displayName)
-            override fun resolveSeatForToken(token: String) = if (token == "tok-ok") 1 to "Guest" else null
-            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                MatchEngine.MovePreviewResult.Invalid("No match")
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                WebActionResult(false)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
-            override fun submitBrowserPass(token: String) = WebActionResult(false)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
-        }
+        val bridge = AppTestFixtures.StubWebHostBridge(
+            hostName = "SecretHostName",
+            joinPin = "9137"
+        )
 
-        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
             // 1. CSP present, wildcard CORS absent, and unauthenticated /api/info redacts host/player names
             val (infoStatus, infoHeaders, infoBody) = rawHttp(
                 boundPort,
@@ -387,8 +365,6 @@ class SecurityHardeningTest {
                 "POST /api/play HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\nX-CW-Token: tok-ok\r\nContent-Type: application/json\r\nContent-Length: 10\r\n\r\n{bad-json!"
             )
             assertEquals(400, badJsonStatus)
-        } finally {
-            server.stop()
         }
     }
 
@@ -528,61 +504,37 @@ class SecurityHardeningTest {
 
     @Test
     fun localWebHostLongPollCapLeavesWorkersAvailableForGameplayApi() {
-        val ruleset = Ruleset.classic()
-        val version = AtomicLong(1L)
-        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
-            override fun currentMatchState(): MatchState? = null
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
-                WebJoinResult(true, token = "tok-ok", seatIndex = 1, displayName = displayName)
-            override fun resolveSeatForToken(token: String) = if (token == "tok-ok") 1 to "Guest" else null
-            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                MatchEngine.MovePreviewResult.Invalid("No match")
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                WebActionResult(false)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
-            override fun submitBrowserPass(token: String) = WebActionResult(false)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
-        }
-
-        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val bridge = AppTestFixtures.StubWebHostBridge()
         val pollThreads = mutableListOf<Thread>()
         try {
-            // Flood 18 concurrent long-polls (exceeding MAX_CONCURRENT_LONG_POLLS = 16)
-            val excessReturnedImmediately = CountDownLatch(2)
-            repeat(18) {
-                val t = Thread {
-                    try {
-                        val (status, _, _) = rawHttp(
-                            boundPort,
-                            "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
-                        )
-                        if (status == 200) excessReturnedImmediately.countDown()
-                    } catch (_: Throwable) {}
-                }.apply { isDaemon = true; start() }
-                pollThreads.add(t)
+            AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
+                // Flood 18 concurrent long-polls (exceeding MAX_CONCURRENT_LONG_POLLS = 16)
+                val excessReturnedImmediately = CountDownLatch(2)
+                repeat(18) {
+                    val t = Thread {
+                        try {
+                            val (status, _, _) = rawHttp(
+                                boundPort,
+                                "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                            )
+                            if (status == 200) excessReturnedImmediately.countDown()
+                        } catch (_: Throwable) {}
+                    }.apply { isDaemon = true; start() }
+                    pollThreads.add(t)
+                }
+                // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 8 seconds
+                assertTrue(
+                    "Excess long-polls beyond cap should return immediately instead of starving workers",
+                    excessReturnedImmediately.await(5, TimeUnit.SECONDS)
+                )
+                // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
+                val (infoStatus, _, _) = rawHttp(
+                    boundPort,
+                    "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                )
+                assertEquals(200, infoStatus)
             }
-            // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 8 seconds
-            assertTrue(
-                "Excess long-polls beyond cap should return immediately instead of starving workers",
-                excessReturnedImmediately.await(5, TimeUnit.SECONDS)
-            )
-            // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
-            val (infoStatus, _, _) = rawHttp(
-                boundPort,
-                "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
-            )
-            assertEquals(200, infoStatus)
         } finally {
-            server.stop()
             pollThreads.forEach { it.join(1000) }
         }
     }
@@ -708,34 +660,14 @@ class SecurityHardeningTest {
 
     @Test
     fun localWebHostRejectsCrossSiteFetchAndScrubsInternalServerErrorDetails() {
-        val ruleset = Ruleset.classic()
-        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = 1L
+        val bridge = object : AppTestFixtures.StubWebHostBridge() {
             override fun currentLobbySnapshot(): WebLobbySnapshot {
                 throw IllegalStateException("SECRET_DB_INTERNAL_PATH=/data/user/0/secret")
             }
-            override fun currentMatchState(): MatchState? = null
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
-                WebJoinResult(true, token = "tok-1", seatIndex = 1, displayName = displayName)
             override fun resolveSeatForToken(token: String) = null
-            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                MatchEngine.MovePreviewResult.Invalid("No match")
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                WebActionResult(false)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
-            override fun submitBrowserPass(token: String) = WebActionResult(false)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
         }
 
-        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
             // Sec-Fetch-Site: cross-site must be rejected with 403 even without an Origin header
             val (crossSiteStatus, _, _) = rawHttp(
                 boundPort,
@@ -751,20 +683,12 @@ class SecurityHardeningTest {
             assertEquals(500, errStatus)
             assertFalse("500 response must not leak internal exception text", errBody.contains("SECRET_DB_INTERNAL_PATH"))
             assertTrue(errBody.contains("Internal server error"))
-        } finally {
-            server.stop()
         }
     }
 
     @Test
     fun webHostIndexHtmlContainsNoUnsafeInlineOnclickJsonInterpolation() {
-        val candidates = listOf(
-            File("src/main/assets/web/index.html"),
-            File("app/src/main/assets/web/index.html")
-        )
-        val htmlFile = candidates.firstOrNull { it.exists() }
-        assertNotNull("Expected web/index.html asset to exist", htmlFile)
-        val html = htmlFile!!.readText()
+        val html = AppTestFixtures.webClientHtmlBytes.toString(StandardCharsets.UTF_8)
         assertFalse(
             "Inline onclick must not interpolate raw JSON.stringify into HTML",
             html.contains("onclick='closeModal();submitPlay(")
@@ -879,32 +803,11 @@ class SecurityHardeningTest {
         assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("2001:db8::1"))
         assertFalse(LocalWebHostServer.isStrictLocalIpOrLoopback("fe80::1::2"))
 
-        val ruleset = Ruleset.classic()
-        val lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = 1L
-            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
-            override fun currentMatchState(): MatchState? = null
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
-                WebJoinResult(true, token = "tok-ok", seatIndex = 1, displayName = displayName)
+        val bridge = object : AppTestFixtures.StubWebHostBridge() {
             override fun resolveSeatForToken(token: String) = null
-            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                MatchEngine.MovePreviewResult.Invalid("No match")
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                WebActionResult(false)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
-            override fun submitBrowserPass(token: String) = WebActionResult(false)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
         }
 
-        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
             // 1. Malformed percent-encoding in query string returns HTTP 400 cleanly
             val (badQueryStatus, _, _) = rawHttp(
                 boundPort,
@@ -919,8 +822,6 @@ class SecurityHardeningTest {
             )
             assertEquals(404, notFoundStatus)
             assertFalse("404 response must not reflect raw path", notFoundBody.contains("probe_secret_reflection_xyz"))
-        } finally {
-            server.stop()
         }
     }
 

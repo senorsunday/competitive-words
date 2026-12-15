@@ -3,7 +3,6 @@ package com.competitivewords.core
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.engine.*
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import com.competitivewords.core.util.RulesetCodec
 import com.competitivewords.core.tiles.LanguageRegistry
@@ -13,94 +12,30 @@ import kotlin.random.Random
 
 class NewFeaturesEngineTest {
 
-    private fun richLexicon(): CompositeLexicon {
-        val words = """
-            CAT
-            CATS
-            SCAT
-            CHAT
-            COAT
-            CATE
-            ATE
-            EAT
-            TEA
-            RATE
-            RATES
-            CRATE
-            STARE
-            TEAR
-            TEARS
-            STAR
-            RATS
-            TAR
-            ART
-            RAT
-            RADAR
-            LEVEL
-            NOON
-            DEED
-            CAR
-            CARS
-            CART
-            CARTS
-            SCAR
-            CARE
-            CARES
-            RACE
-            RACES
-            ACE
-            ACES
-            ARE
-            ERA
-            EAR
-            EARS
-            SEA
-            SEAT
-            EAST
-            SAT
-            SET
-            AT
-            TO
-            ON
-            NO
-            IN
-            IT
-            IS
-            AS
-            OR
-            OF
-            THE
-            AND
-            FOR
-            ONE
-            TWO
-            TEN
-            NET
-            TON
-            NOT
-            TOP
-            POT
-            OPT
-            STOP
-            POTS
-            SPOT
-            TOPS
-            POST
-        """.trimIndent()
-        return CompositeLexicon(
-            listOf(LexiconLoader.loadFromText("en", "en", "TestEn", words)),
-            splitDigraphs = true
+    private val cachedRichLexicon: CompositeLexicon by lazy {
+        CoreTestFixtures.lexicon(
+            listOf(
+                "CAT", "CATS", "SCAT", "CHAT", "COAT", "CATE", "ATE", "EAT", "TEA",
+                "RATE", "RATES", "CRATE", "STARE", "TEAR", "TEARS", "STAR", "RATS",
+                "TAR", "ART", "RAT", "RADAR", "LEVEL", "NOON", "DEED", "CAR", "CARS",
+                "CART", "CARTS", "SCAR", "CARE", "CARES", "RACE", "RACES", "ACE", "ACES",
+                "ARE", "ERA", "EAR", "EARS", "SEA", "SEAT", "EAST", "SAT", "SET",
+                "AT", "TO", "ON", "NO", "IN", "IT", "IS", "AS", "OR", "OF",
+                "THE", "AND", "FOR", "ONE", "TWO", "TEN", "NET", "TON", "NOT",
+                "TOP", "POT", "OPT", "STOP", "POTS", "SPOT", "TOPS", "POST"
+            ),
+            splitDigraphs = true,
+            id = "en"
         )
     }
+
+    private fun richLexicon(): CompositeLexicon = cachedRichLexicon
 
     @Test
     fun stealTheBlankAllowsReclaimingBoardBlankAndPlayingItSameTurn() {
         val lex = richLexicon()
         val ruleset = Ruleset.classic().copy(allowStealBlank = true)
-        val seats = listOf(
-            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
-            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
-        )
+        val seats = CoreTestFixtures.twoHumanSeats()
         // Alice plays C + [blank as A] + T across center (7,7)-(9,7)
         val blankTile = Tile(id = 99, symbol = "", points = 0, isBlank = true)
         val aliceRack = listOf(Tile(1, "C", 3), blankTile, Tile(3, "T", 1))

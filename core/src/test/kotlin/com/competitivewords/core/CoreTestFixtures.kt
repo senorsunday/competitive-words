@@ -65,6 +65,9 @@ object CoreTestFixtures {
         CompositeLexicon(lexicons = listOf(bundledEnglishSingleLexicon), splitDigraphs = false)
     }
 
+    /** Shared empty [CompositeLexicon] for honor-rules and empty-dictionary fallback tests. */
+    val EMPTY_LEXICON: CompositeLexicon = CompositeLexicon(emptyList(), splitDigraphs = false)
+
     /** Builds a lightweight in-memory English [CompositeLexicon] from an explicit collection of words. */
     fun lexicon(
         words: Collection<String>,

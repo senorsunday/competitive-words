@@ -29,10 +29,7 @@ import kotlin.random.Random
 
 class MultiplayerModeCodecsTest {
 
-    private fun twoHumanSeats(): List<PlayerSeat> = listOf(
-        PlayerSeat(0, "peer-a", "Alice", PlayerKind.HUMAN),
-        PlayerSeat(1, "peer-b", "Bob", PlayerKind.HUMAN)
-    )
+    private fun twoHumanSeats(): List<PlayerSeat> = AppTestFixtures.twoHumanSeats()
 
     @Test
     fun itemModeCodecRoundTripsItemStateAndDisablesShifty() {

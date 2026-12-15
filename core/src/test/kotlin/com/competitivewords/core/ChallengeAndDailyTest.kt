@@ -3,26 +3,23 @@ package com.competitivewords.core
 import com.competitivewords.core.engine.DailyChallengeGenerator
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChallengeAndDailyTest {
 
-    private fun smallLexicon(): CompositeLexicon = CompositeLexicon(
-        listOf(LexiconLoader.loadFromText("en", "en", "English", "CAT\nAT\nTEA\nEAT\nCAR")),
-        splitDigraphs = true
-    )
+    private val sharedSmallLexicon: CompositeLexicon by lazy {
+        CoreTestFixtures.lexicon("CAT", "AT", "TEA", "EAT", "CAR", splitDigraphs = true)
+    }
+
+    private fun smallLexicon(): CompositeLexicon = sharedSmallLexicon
 
     @Test
     fun doubleChallengeRetractsBluffAndPenalizesUnsuccessfulChallenger() {
         val lex = smallLexicon()
         val ruleset = Ruleset.classic().copy(challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE)
-        val seats = listOf(
-            PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
-            PlayerSeat(1, "p1", "Bob", PlayerKind.HUMAN)
-        )
+        val seats = CoreTestFixtures.twoHumanSeats()
         val aliceRack = listOf(Tile(1, "Z", 10), Tile(2, "X", 8), Tile(3, "Q", 10))
         val bobRack = listOf(Tile(4, "C", 3), Tile(5, "A", 1), Tile(6, "T", 1))
         val drawnForAlice = listOf(Tile(10, "E", 1), Tile(11, "R", 1))

@@ -120,7 +120,7 @@ class MessageTurnCodecTest {
         )
         var state = deal.state.copy(bagSeed = seed)
         var bag = deal.remainingBag
-        val honorLex = com.competitivewords.core.lexicon.CompositeLexicon(emptyList(), splitDigraphs = false)
+        val honorLex = CoreTestFixtures.EMPTY_LEXICON
 
         // Turn 1: Seat 0 plays 3 tiles horizontally across center (7,7)
         val r0 = state.racks[0]!!

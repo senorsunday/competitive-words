@@ -93,7 +93,7 @@ class CoreEdgeCasesTest {
 
     @Test
     fun dailyBridge_emptyLexiconFallbackAndOrthogonalOnlyConnectivity() {
-        val emptyLex = CompositeLexicon(emptyList(), splitDigraphs = false)
+        val emptyLex = CoreTestFixtures.EMPTY_LEXICON
         val session = DailyBridgeEngine.generateDaily("2026-07-04", "unknown-lang", emptyLex)
         assertEquals("en", session.languageCode)
         assertEquals("NORTH", session.northAnchorWord)
@@ -252,7 +252,7 @@ class CoreEdgeCasesTest {
 
     @Test
     fun dailyBoardClear_emptyLexiconFallbackAndInvalidRemovalGuards() {
-        val emptyLex = CompositeLexicon(emptyList(), splitDigraphs = false)
+        val emptyLex = CoreTestFixtures.EMPTY_LEXICON
         val session = DailyBoardClearEngine.generateDaily("2026-08-01", "zz", emptyLex)
         assertEquals("en", session.languageCode)
         assertEquals(5, session.initialTileCount) // "WORDS" fallback across row 5
@@ -291,7 +291,7 @@ class CoreEdgeCasesTest {
 
     @Test
     fun dailyBoardClear_perfectClearUndoReopensAndStarBoundaries() {
-        val emptyLex = CompositeLexicon(emptyList(), splitDigraphs = false)
+        val emptyLex = CoreTestFixtures.EMPTY_LEXICON
         val session = DailyBoardClearEngine.generateDaily("2026-08-02", "en", emptyLex) // "WORDS" at x=3..7, y=5
         val lex = CoreTestFixtures.lexicon("WORDS", "WORD")
 
@@ -570,7 +570,7 @@ class CoreEdgeCasesTest {
             remainingClockMillis = mapOf(0 to 240_000L, 1 to 180_000L)
         )
         var bag = deal.remainingBag
-        val emptyLex = CompositeLexicon(emptyList(), splitDigraphs = false)
+        val emptyLex = CoreTestFixtures.EMPTY_LEXICON
 
         // Ineligible guard cases return null
         assertNull(SeededTurnCodec.tryEncodeCompressedBytes(state.copy(bagSeed = null), bag))

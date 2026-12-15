@@ -1,50 +1,39 @@
 package com.competitivewords.app
 
-import com.competitivewords.app.network.LocalWebHostServer
+import com.competitivewords.app.AppTestFixtures.httpGet
+import com.competitivewords.app.AppTestFixtures.httpPost
+import com.competitivewords.app.AppTestFixtures.withLocalWebHostServer
 import com.competitivewords.app.network.WebActionResult
-import com.competitivewords.app.network.WebHostBridge
 import com.competitivewords.app.network.WebJoinResult
-import com.competitivewords.app.network.WebLobbySnapshot
-import com.competitivewords.core.ai.AiCommentaryMessage
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.PlayedTileInspection
 import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.lexicon.CompositeLexicon
-import com.competitivewords.core.lexicon.LexiconLoader
 import com.competitivewords.core.model.*
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 import java.net.HttpURLConnection
-import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * End-to-end HTTP integration test for [LocalWebHostServer]:
+ * End-to-end HTTP integration test for [com.competitivewords.app.network.LocalWebHostServer]:
  * verifies serving index.html, browser player join, strict rack privacy,
  * live preview, authoritative word play, played-tile score inspection, and state polling.
  */
 class LocalWebHostServerTest {
 
-    private fun testLexicon(): CompositeLexicon {
-        val single = LexiconLoader.loadFromText("en", "en", "English", "CAT\nCATS\nAT\nTEA")
-        return CompositeLexicon(listOf(single), splitDigraphs = true)
+    private val sharedLexicon: CompositeLexicon by lazy {
+        AppTestFixtures.lexicon("CAT", "CATS", "AT", "TEA")
     }
+
+    private fun testLexicon(): CompositeLexicon = sharedLexicon
 
     @Test
     fun localWebHostServesClientEnforcesRackPrivacyAndHandlesGameplayOverHttp() {
-        val htmlCandidates = listOf(
-            File("src/main/assets/web/index.html"),
-            File("app/src/main/assets/web/index.html")
-        )
-        val htmlFile = htmlCandidates.firstOrNull { it.exists() }
-        assertNotNull("Expected web client asset at assets/web/index.html", htmlFile)
-        val htmlBytes = htmlFile!!.readBytes()
+        val htmlBytes = AppTestFixtures.webClientHtmlBytes
 
         val lex = testLexicon()
         val ruleset = Ruleset.classic()
@@ -53,18 +42,13 @@ class LocalWebHostServerTest {
         var matchState: MatchState? = null
         var joinedToken: String? = null
 
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot(
-                hostDisplayName = "Host",
-                rulesetName = ruleset.name,
-                boardWidth = ruleset.boardWidth,
-                boardHeight = ruleset.boardHeight,
-                topologyLabel = ruleset.topology.label,
-                seats = lobbySeats
-            )
-            override fun currentMatchState(): MatchState? = matchState
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
+        val bridge = object : AppTestFixtures.StubWebHostBridge(
+            ruleset = ruleset,
+            seatsProvider = { lobbySeats },
+            versionProvider = { version.get() },
+            matchProvider = { matchState },
+            actionDefaultOk = true
+        ) {
             override fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult {
                 val tok = "tok-grandma"
                 joinedToken = tok
@@ -100,34 +84,17 @@ class LocalWebHostServerTest {
                 return WebActionResult(true, scoreDelta = prev.totalScore, formedWords = prev.formedWords.map { it.word })
             }
 
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(true)
-            override fun submitBrowserPass(token: String) = WebActionResult(true)
             override fun submitBrowserResign(token: String): WebActionResult {
                 val m = matchState ?: return WebActionResult(false, error = "No match")
                 matchState = MatchEngine.applyResign(m, 1)
                 version.incrementAndGet()
                 return WebActionResult(true)
             }
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(true)
             override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? =
                 matchState?.let { TileInspector.inspectPlayedTile(it, coord) }
         }
 
-        val server = LocalWebHostServer({ htmlBytes }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(
-            preferredPort = 0,
-            bindAddress = InetAddress.getLoopbackAddress(),
-            onStarted = { p, _ ->
-                boundPort = p
-                started.countDown()
-            }
-        )
-        assertTrue("Server should start within 5s", started.await(5, TimeUnit.SECONDS))
-        assertTrue("Server should bind to a valid port", boundPort > 0)
-
-        try {
+        withLocalWebHostServer(bridge, htmlBytes = htmlBytes) { server, boundPort ->
             val base = "http://127.0.0.1:$boundPort"
 
             // 1. GET / serves self-contained HTML client
@@ -269,8 +236,6 @@ class LocalWebHostServerTest {
             val finishedMatch = JSONObject(finishedBody).getJSONObject("match")
             assertEquals("FINISHED", finishedMatch.getString("status"))
             assertEquals("ALL_OPPONENTS_RESIGNED", finishedMatch.getString("endCode"))
-        } finally {
-            server.stop()
         }
     }
 
@@ -304,34 +269,25 @@ class LocalWebHostServerTest {
             )
         }
 
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", seats)
-            override fun currentMatchState(): MatchState = matchState
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) = WebJoinResult(true, token = "tok-1", seatIndex = 1, displayName = "Guest")
-            override fun resolveSeatForToken(token: String) = if (token == "tok-1") 1 to "Guest" else null
+        val bridge = object : AppTestFixtures.StubWebHostBridge(
+            ruleset = ruleset,
+            seatsProvider = { seats },
+            versionProvider = { version.get() },
+            matchProvider = { matchState },
+            defaultToken = "tok-1",
+            actionDefaultOk = true
+        ) {
             override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
                 MatchEngine.previewPlay(matchState, 1, TurnAction.PlayWords(placements, chosenLoopStarts), lex)
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) = WebActionResult(true)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(true)
-            override fun submitBrowserPass(token: String) = WebActionResult(true)
             override fun submitBrowserChallenge(token: String): WebActionResult {
                 val outcome = MatchEngine.applyChallenge(matchState, 1, lex)
                 matchState = outcome.newState
                 version.incrementAndGet()
                 return WebActionResult(ok = true)
             }
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(true)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
         }
 
-        val server = LocalWebHostServer({ "<html></html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        withLocalWebHostServer(bridge, htmlBytes = "<html></html>".toByteArray()) { _, boundPort ->
             val base = "http://127.0.0.1:$boundPort"
             val (_, stBody) = httpGet("$base/api/state?token=tok-1")
             val m = JSONObject(stBody).getJSONObject("match")
@@ -348,8 +304,6 @@ class LocalWebHostServerTest {
             val afterMatch = JSONObject(afterBody).getJSONObject("match")
             assertEquals(0, afterMatch.getJSONArray("placedTiles").length())
             assertFalse(afterMatch.has("pendingChallenge"))
-        } finally {
-            server.stop()
         }
     }
 
@@ -360,12 +314,12 @@ class LocalWebHostServerTest {
         var lobbySeats = listOf(PlayerSeat(0, "host-pk", "Host", PlayerKind.HUMAN))
         var issuedToken: String? = null
 
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", lobbySeats)
-            override fun currentMatchState(): MatchState? = null
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun requiredJoinPin(): String = "4829"
+        val bridge = object : AppTestFixtures.StubWebHostBridge(
+            ruleset = ruleset,
+            seatsProvider = { lobbySeats },
+            versionProvider = { version.get() },
+            joinPin = "4829"
+        ) {
             override fun invalidPinErrorMessage(): String = "Wrong PIN"
             override fun joinBrowserPlayer(displayName: String, existingToken: String?): WebJoinResult {
                 val tok = existingToken ?: "tok-pin-1"
@@ -378,22 +332,9 @@ class LocalWebHostServerTest {
             }
             override fun resolveSeatForToken(token: String): Pair<Int, String>? =
                 if (token == issuedToken) 1 to "Guest" else null
-            override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                MatchEngine.MovePreviewResult.Invalid("No match")
-            override fun submitBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
-                WebActionResult(false)
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(false)
-            override fun submitBrowserPass(token: String) = WebActionResult(false)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(false)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
         }
 
-        val server = LocalWebHostServer({ "<html>ok</html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        withLocalWebHostServer(bridge) { _, boundPort ->
             val base = "http://127.0.0.1:$boundPort"
 
             // Security headers and requiresPin=true in /api/info
@@ -428,8 +369,6 @@ class LocalWebHostServerTest {
             val (reconnectCode, reconnectBody) = httpPost("$base/api/join", """{"name":"Guest","token":"$tok"}""")
             assertEquals(200, reconnectCode)
             assertTrue(JSONObject(reconnectBody).getBoolean("ok"))
-        } finally {
-            server.stop()
         }
     }
 
@@ -471,15 +410,14 @@ class LocalWebHostServerTest {
         var lastPreviewExchanges: List<BlankExchange> = emptyList()
         var lastPlayExchanges: List<BlankExchange> = emptyList()
 
-        val bridge = object : WebHostBridge {
-            override fun currentStateVersion(): Long = version.get()
-            override fun currentLobbySnapshot() = WebLobbySnapshot("Host", ruleset.name, 15, 15, "Flat", seats)
-            override fun currentMatchState(): MatchState = matchState
-            override fun currentAiCommentary(): AiCommentaryMessage? = null
-            override fun joinBrowserPlayer(displayName: String, existingToken: String?) =
-                WebJoinResult(true, token = "tok-steal", seatIndex = 1, displayName = "Guest")
-            override fun resolveSeatForToken(token: String) =
-                if (token == "tok-steal") 1 to "Guest" else null
+        val bridge = object : AppTestFixtures.StubWebHostBridge(
+            ruleset = ruleset,
+            seatsProvider = { seats },
+            versionProvider = { version.get() },
+            matchProvider = { matchState },
+            defaultToken = "tok-steal",
+            actionDefaultOk = true
+        ) {
             override fun previewBrowserPlay(token: String, placements: List<TilePlacementInput>, chosenLoopStarts: Map<String, Int>) =
                 previewBrowserPlay(token, placements, chosenLoopStarts, emptyList())
             override fun previewBrowserPlay(
@@ -512,18 +450,9 @@ class LocalWebHostServerTest {
                 version.incrementAndGet()
                 return WebActionResult(true, scoreDelta = prev.totalScore, formedWords = prev.formedWords.map { it.word })
             }
-            override fun submitBrowserSwap(token: String, tileIds: List<Int>) = WebActionResult(true)
-            override fun submitBrowserPass(token: String) = WebActionResult(true)
-            override fun submitBrowserOverride(token: String, word: String, isBan: Boolean) = WebActionResult(true)
-            override fun inspectPlayedTile(coord: Coord): PlayedTileInspection? = null
         }
 
-        val server = LocalWebHostServer({ "<html></html>".toByteArray() }, bridge)
-        val started = CountDownLatch(1)
-        var boundPort = -1
-        server.start(0, InetAddress.getLoopbackAddress(), onStarted = { p, _ -> boundPort = p; started.countDown() })
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        try {
+        withLocalWebHostServer(bridge, htmlBytes = "<html></html>".toByteArray()) { _, boundPort ->
             val base = "http://127.0.0.1:$boundPort"
             val (_, stBody) = httpGet("$base/api/state?token=tok-steal")
             val matchJson = JSONObject(stBody).getJSONObject("match")
@@ -574,35 +503,6 @@ class LocalWebHostServerTest {
             assertEquals(2, tileAt107!!.getInt("tileId"))
             assertTrue(tileAt107.getBoolean("isBlank"))
             assertEquals("S", tileAt107.getString("symbol"))
-        } finally {
-            server.stop()
         }
-    }
-
-    private fun httpGet(urlStr: String): Pair<Int, String> {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.connectTimeout = 5_000
-        conn.readTimeout = 5_000
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader(StandardCharsets.UTF_8)?.readText().orEmpty()
-        conn.disconnect()
-        return code to body
-    }
-
-    private fun httpPost(urlStr: String, jsonBody: String): Pair<Int, String> {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.connectTimeout = 5_000
-        conn.readTimeout = 5_000
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        conn.outputStream.use { it.write(jsonBody.toByteArray(StandardCharsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader(StandardCharsets.UTF_8)?.readText().orEmpty()
-        conn.disconnect()
-        return code to body
     }
 }

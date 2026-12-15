@@ -188,7 +188,7 @@ class CoreAdvancedEdgeCasesTest {
         assertEquals(999, branched.copy(humanTotalScore = 500, aiTotalScore = 1).efficiencyPercent)
 
         // Double-pass with empty lexicon: 1st round refreshes rack, 2nd round finishes match
-        val emptyLex = CompositeLexicon(emptyList(), splitDigraphs = false)
+        val emptyLex = CoreTestFixtures.EMPTY_LEXICON
         val (afterPass1, out1) = DuplicateMatchEngine.resolveRound(branched, TurnAction.Pass, emptyLex, Random(11L))
         assertEquals("TIE", out1.masterWinner)
         assertEquals(1, afterPass1.consecutiveNoPlayRounds)
