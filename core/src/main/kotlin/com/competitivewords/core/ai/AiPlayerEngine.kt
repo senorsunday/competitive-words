@@ -663,15 +663,15 @@ object AiPlayerEngine {
             exactEndgame -> listOf(situation.unseen) // 2-player, empty bag: unseen tiles ARE the opponent's exact rack
             else -> List(samples) { situation.unseen.shuffled(rng).take(minOf(oppRackSize, situation.unseen.size)) }
         }
-        val simulated = ArrayList<ScoredCandidate>(top.size)
+        // Reply averages are applied only once at least two moves can be compared; otherwise the
+        // caller falls back to static equity, which must not carry a partial penalty.
+        val replies = ArrayList<Pair<ScoredCandidate, Double>>(top.size)
         val totalSims = top.size * sampledRacks.size
         var simsDone = 0
         for (c in top) {
             if (c.leave.isEmpty() && exactEndgame) {
                 // Going out ends the game immediately: no reply possible
-                c.opponentReply = 0.0
-                c.simulated = true
-                simulated.add(c)
+                replies.add(c to 0.0)
                 continue
             }
             var sum = 0.0
@@ -717,12 +717,15 @@ object AiPlayerEngine {
                 simsDone++
             }
             if (count == 0) break
-            c.opponentReply = sum / count
-            c.equity -= weight * c.opponentReply
-            c.simulated = true
-            simulated.add(c)
+            replies.add(c to sum / count)
         }
-        return simulated.takeIf { it.size >= 2 }
+        if (replies.size < 2) return null
+        for ((c, reply) in replies) {
+            c.opponentReply = reply
+            c.equity -= weight * reply
+            c.simulated = true
+        }
+        return replies.map { it.first }
     }
 
     private fun applyBoardVision(anchors: List<Coord>, vision: Double, rng: Random): List<Coord> {

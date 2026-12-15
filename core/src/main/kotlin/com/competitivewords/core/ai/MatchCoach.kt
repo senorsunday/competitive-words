@@ -39,7 +39,9 @@ object MatchCoach {
         val leaveEquity: Double = 0.0,
         val leaveReasonCode: RackLeaveEvaluator.LeaveReasonCode? = null,
         val keptLeaveSymbols: List<String> = emptyList(),
-        val coachMode: RackLeaveEvaluator.CoachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS
+        val coachMode: RackLeaveEvaluator.CoachMode = RackLeaveEvaluator.CoachMode.MAX_POINTS,
+        /** The mode's gain over the actual move, used both to qualify and to rank highlights. */
+        val coachGain: Int = pointsMissed
     )
 
     /**
@@ -136,20 +138,14 @@ object MatchCoach {
                     leaveEquity = leaveAnalysis.leaveEquity,
                     leaveReasonCode = leaveAnalysis.reasonCode,
                     keptLeaveSymbols = leaveAnalysis.keptSymbols,
-                    coachMode = coachMode
+                    coachMode = coachMode,
+                    coachGain = gain
                 )
             }
         }
         return highlights
             .sortedWith(
-                compareByDescending<MissedPlayHighlight> {
-                    when (coachMode) {
-                        RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
-                        RackLeaveEvaluator.CoachMode.BINGO_HUNTER -> it.bestScore + it.leaveEquity - it.actualScore
-                        RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL -> it.bestScore + 0.5 * it.leaveEquity - it.actualScore
-                        RackLeaveEvaluator.CoachMode.MAX_POINTS -> it.pointsMissed.toDouble()
-                    }
-                }.thenBy { it.turnNumber }
+                compareByDescending<MissedPlayHighlight> { it.coachGain }.thenBy { it.turnNumber }
             )
             .take(maxResults)
     }

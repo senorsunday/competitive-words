@@ -375,7 +375,8 @@ object MatchEngine {
         val validGeom = geom as BoardGeometry.PlacementGeometryResult.Valid
 
         val freePlay = state.ruleset.freePlayHonorRules
-        val challengeMode = !freePlay && state.ruleset.challengePolicy != ChallengePolicy.NONE
+        // Same predicate as applyPlayWords: challenge mode only relaxes validation when someone can challenge.
+        val challengeMode = !freePlay && state.ruleset.challengePolicy != ChallengePolicy.NONE && state.seats.size >= 2
         fun acceptsWord(word: String): Boolean = when {
             freePlay || challengeMode -> word.length >= 2 && !lexicon.isBannedWord(word)
             else -> lexicon.isValidWord(word)
@@ -668,7 +669,9 @@ object MatchEngine {
         require(challengerSeatIndex == state.activeSeatIndex) { "Only the active player may challenge" }
         require(challengerSeatIndex != pending.moverSeatIndex) { "A player cannot challenge their own play" }
 
-        val invalidWords = pending.formedWords.filter { !lexicon.isValidWord(it) }
+        // Judge against the dictionary as it was when the play was made (recorded in unverifiedWords).
+        // Overrides approved since then only apply to future turns.
+        val invalidWords = pending.unverifiedWords.distinct()
         if (invalidWords.isNotEmpty()) {
             // Challenge upheld: retract tiles (and any post-turn Shifty shift / Steal-the-Blank swap),
             // restore mover rack, revert score, and drop the voided play.
