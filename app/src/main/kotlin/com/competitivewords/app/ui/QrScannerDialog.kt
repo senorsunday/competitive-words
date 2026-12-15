@@ -246,7 +246,7 @@ fun QrScannerDialog(
                                             proxy.close()
                                         }
                                     }
-                                    runCatching {
+                                    try {
                                         cameraProvider.unbindAll()
                                         cameraProvider.bindToLifecycle(
                                             lifecycleOwner,
@@ -254,7 +254,7 @@ fun QrScannerDialog(
                                             preview,
                                             analysis
                                         )
-                                    }
+                                    } catch (_: Throwable) {}
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
                             },

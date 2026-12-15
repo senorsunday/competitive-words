@@ -65,7 +65,7 @@ object DailyChallengeGenerator {
         val theme = themeForDate(isoDate, seed)
 
         // Consume one deterministic int so RNG stream stays well-mixed across all days
-        rng.nextInt(3)
+        rng.nextInt(3).let { }
 
         val ruleset = when (theme) {
             DailyTheme.BLITZ_9X9 -> Ruleset(

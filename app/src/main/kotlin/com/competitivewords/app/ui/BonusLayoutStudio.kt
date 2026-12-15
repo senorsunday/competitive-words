@@ -1461,12 +1461,12 @@ private fun ExportBoardPatternDialog(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            try {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(jsonText.toByteArray(Charsets.UTF_8))
                 }
                 Toast.makeText(context, res.getString(R.string.pattern_saved_toast), Toast.LENGTH_SHORT).show()
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1557,14 +1557,14 @@ private fun ExportBoardPatternDialog(
                 }
                 Button(
                     onClick = {
-                        runCatching {
+                        try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "${pattern.name} (${pattern.width}×${pattern.height})")
                                 putExtra(Intent.EXTRA_TEXT, activePayload)
                             }
                             context.startActivity(Intent.createChooser(intent, null))
-                        }
+                        } catch (_: Throwable) {}
                     },
                     modifier = Modifier.testTag("pattern_export_share_btn")
                 ) {

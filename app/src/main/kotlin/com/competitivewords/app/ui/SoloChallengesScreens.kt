@@ -209,11 +209,11 @@ fun InteractiveMiniBoardCanvas(
                 } else {
                     val isDraft = draft != null
                     val sym = if (isDraft) {
-                        (draft!!.assignedBlankSymbol ?: draft.tile.effectiveSymbol).ifEmpty { "?" }
+                        (draft.assignedBlankSymbol ?: draft.tile.effectiveSymbol).ifEmpty { "?" }
                     } else {
                         placed!!.tile.effectiveSymbol
                     }
-                    val pts = if (isDraft) draft!!.tile.points else placed!!.tile.points
+                    val pts = if (isDraft) draft.tile.points else placed!!.tile.points
                     val ownerSeat = territoryOwnerByCoord[c]
                     val fill = when {
                         c in peelSelectedCoords -> Color(0xFFFECACA)

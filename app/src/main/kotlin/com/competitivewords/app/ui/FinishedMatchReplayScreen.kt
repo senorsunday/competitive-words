@@ -219,14 +219,14 @@ fun FinishedMatchBoardScreen(
             playRecords = entry.playTurnRecords,
             finalBoard = finalBoard
         )
-        runCatching {
+        try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, entry.rulesetName)
                 putExtra(Intent.EXTRA_TEXT, text)
             }
             context.startActivity(Intent.createChooser(sendIntent, null))
-        }
+        } catch (_: Throwable) {}
     }
 
     @Composable

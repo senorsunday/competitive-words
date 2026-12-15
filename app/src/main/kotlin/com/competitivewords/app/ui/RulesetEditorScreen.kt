@@ -1182,28 +1182,28 @@ fun RulesetEditorScreen(
                             code = shareCode,
                             format = currentShareLinkFormat(useWebRedirect)
                         )
-                        runCatching {
+                        try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, currentRuleset.name)
                                 putExtra(Intent.EXTRA_TEXT, deepLink)
                             }
                             context.startActivity(Intent.createChooser(intent, null))
-                        }
+                        } catch (_: Throwable) {}
                     }) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(tr(R.string.ruleset_share_link_btn))
                     }
                     Button(onClick = {
-                        runCatching {
+                        try {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, currentRuleset.name)
                                 putExtra(Intent.EXTRA_TEXT, shareCode)
                             }
                             context.startActivity(Intent.createChooser(intent, null))
-                        }
+                        } catch (_: Throwable) {}
                     }) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))

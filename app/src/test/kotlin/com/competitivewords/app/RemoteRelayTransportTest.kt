@@ -333,10 +333,10 @@ class RemoteRelayTransportTest {
         }
 
         fun stop() {
-            runCatching { serverSocket.close() }
-            rooms.values.forEach { rm -> rm.values.forEach { runCatching { it.socket.close() } } }
+            try { serverSocket.close() } catch (_: Throwable) {}
+            rooms.values.forEach { rm -> rm.values.forEach { try { it.socket.close() } catch (_: Throwable) {} } }
             rooms.clear()
-            runCatching { pool.shutdownNow() }
+            try { pool.shutdownNow() } catch (_: Throwable) {}
         }
 
         private fun handleClient(socket: Socket) {
@@ -433,9 +433,9 @@ class RemoteRelayTransportTest {
                         put("room", code)
                         put("peerId", pid)
                     }.toString()
-                    rm?.values?.forEach { runCatching { it.sendText(left) } }
+                    rm?.values?.forEach { try { it.sendText(left) } catch (_: Throwable) {} }
                 }
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
             }
         }
 

@@ -122,7 +122,7 @@ class ReliablePeerTransport(
             }
             active.attempts += 1
             if (active.targetPeerId in delegate.connectedPeerIds()) {
-                runCatching { delegate.sendToPeer(active.targetPeerId, active.envelope) }
+                try { delegate.sendToPeer(active.targetPeerId, active.envelope) } catch (_: Throwable) {}
             }
             scheduleRetry(key, active)
         }, delayMs, TimeUnit.MILLISECONDS)
@@ -138,7 +138,7 @@ class ReliablePeerTransport(
                     // Peer detected CRC corruption — re-transmit immediately!
                     pending.attempts += 1
                     pendingByKey[key] = pending
-                    runCatching { delegate.sendToPeer(fromPeerId, pending.envelope) }
+                    try { delegate.sendToPeer(fromPeerId, pending.envelope) } catch (_: Throwable) {}
                     scheduleRetry(key, pending)
                 }
             }
@@ -156,11 +156,11 @@ class ReliablePeerTransport(
                     !computeCrc32Hex(raw).equals(msg.crc32Hex, ignoreCase = true)
                 ) {
                     onIntegrityError?.invoke(fromPeerId, "Checksum mismatch on seq=${msg.seqId}; requesting retry")
-                    runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false)) }
+                    try { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false)) } catch (_: Throwable) {}
                     return
                 }
                 // Send positive ACK immediately
-                runCatching { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = true)) }
+                try { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = true)) } catch (_: Throwable) {}
 
                 val accepted = synchronized(seenLock) {
                     if (!seenSeqByPeer.containsKey(fromPeerId) && seenSeqByPeer.size >= MAX_TRACKED_PEERS) {

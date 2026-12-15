@@ -77,7 +77,7 @@ android {
         test.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
         // Generous heap prevents GC pauses under Robolectric + Compose + 172K-word lexicon.
         // Keep a single fork so the ~14s Robolectric API 36 sandbox cold-start is paid only once.
-        test.maxHeapSize = "1536m"
+        test.maxHeapSize = "1280m"
         test.maxParallelForks = 1
         test.testLogging {
           events("failed")

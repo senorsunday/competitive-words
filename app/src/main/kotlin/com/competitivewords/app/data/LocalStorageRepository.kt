@@ -193,14 +193,14 @@ class LocalStorageRepository(
     private val customThemesFile = File(rootDir, "custom_theme_dictionaries.json")
 
     private fun restrictToOwner(file: File, isDir: Boolean) {
-        runCatching {
+        try {
             file.setReadable(false, false)
             file.setWritable(false, false)
             file.setExecutable(false, false)
             file.setReadable(true, true)
             file.setWritable(true, true)
             if (isDir) file.setExecutable(true, true)
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun readBoundedText(file: File, maxBytes: Long = MAX_JSON_FILE_BYTES): String {
@@ -260,7 +260,7 @@ class LocalStorageRepository(
         val secretPub = secretJson?.optString("publicKeyHex", "").orEmpty()
 
         if (profileFile.exists()) {
-            runCatching {
+            try {
                 val o = JSONObject(readBoundedText(profileFile, MAX_SMALL_FILE_BYTES))
                 val legacyPriv = o.optString("privateKeyHex", "")
                 val privateKeyHex = secretPriv.ifBlank { legacyPriv }
@@ -283,7 +283,7 @@ class LocalStorageRepository(
                     if ((legacyPriv.isNotBlank() || secretPriv.isBlank() || filePublicKey != authoritativePub) &&
                         secretsRes !is SecretsLoadResult.Failed
                     ) {
-                        runCatching { saveProfile(loaded) }
+                        try { saveProfile(loaded) } catch (_: Throwable) {}
                     }
                     return loaded
                 }
@@ -293,7 +293,7 @@ class LocalStorageRepository(
                     saveProfile(regenerated)
                     return regenerated
                 }
-            }
+            } catch (_: Throwable) {}
         }
         if (secretPriv.isNotBlank()) {
             val authoritativePub = deriveAuthoritativePublicKeyHex(secretPriv, secretPub)
@@ -303,7 +303,7 @@ class LocalStorageRepository(
                 publicKeyHex = authoritativePub,
                 privateKeyHex = secretPriv
             )
-            runCatching { writeProfileJsonOnly(recovered) }
+            try { writeProfileJsonOnly(recovered) } catch (_: Throwable) {}
             return recovered
         }
         val created = Ed25519.createProfile(defaultName.ifBlank { "Player" })
@@ -1305,7 +1305,7 @@ class LocalStorageRepository(
             )
             // One-way migration: scrub legacy plaintext turnCred only when encrypted secrets store is healthy
             if (legacyCred.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
-                runCatching { saveNetworkSettings(loaded) }
+                try { saveNetworkSettings(loaded) } catch (_: Throwable) {}
             }
             loaded
         }.getOrDefault(NetworkSettings())
@@ -1540,7 +1540,7 @@ class LocalStorageRepository(
 
     private fun migrateLegacyActiveMatchIfNeeded() {
         if (!legacyActiveMatchFile.exists()) return
-        runCatching {
+        try {
             val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
             if (snap != null) {
                 activeMatchesDir.mkdirs()
@@ -1550,7 +1550,7 @@ class LocalStorageRepository(
                 }
             }
             legacyActiveMatchFile.delete()
-        }
+        } catch (_: Throwable) {}
     }
 
     fun saveInProgressMatch(snapshot: ActiveMatchSnapshot) {
@@ -1595,13 +1595,13 @@ class LocalStorageRepository(
         migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
-            runCatching { direct.delete() }
+            try { direct.delete() } catch (_: Throwable) {}
         }
         if (legacyActiveMatchFile.exists()) {
-            runCatching {
+            try {
                 val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
                 if (snap == null || snap.state.matchId == matchId) legacyActiveMatchFile.delete()
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1649,8 +1649,8 @@ class LocalStorageRepository(
             deleteInProgressMatch(matchId)
         } else {
             migrateLegacyActiveMatchIfNeeded()
-            activeMatchesDir.listFiles()?.forEach { runCatching { it.delete() } }
-            if (legacyActiveMatchFile.exists()) runCatching { legacyActiveMatchFile.delete() }
+            activeMatchesDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
+            if (legacyActiveMatchFile.exists()) try { legacyActiveMatchFile.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -2380,7 +2380,7 @@ class LocalStorageRepository(
                 put("deviceSecretsOmitted", true)
             }
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (profileFile.exists()) runCatching {
+            if (profileFile.exists()) try {
                 val p = loadOrCreateProfile()
                 put("profile", JSONObject().apply {
                     put("displayName", p.displayName)
@@ -2390,13 +2390,13 @@ class LocalStorageRepository(
                         put("privateKeyHex", p.privateKeyHex)
                     }
                 })
-            }
-            if (rulesetsFile.exists()) runCatching { put("rulesets", JSONArray(rulesetsFile.readText())) }
-            if (overridesFile.exists()) runCatching { put("overrides", JSONArray(overridesFile.readText())) }
-            if (historyFile.exists()) runCatching { put("history", JSONArray(historyFile.readText())) }
-            if (dailyProgressFile.exists()) runCatching { put("dailyProgress", JSONObject(dailyProgressFile.readText())) }
-            if (achievementsFile.exists()) runCatching { put("achievements", JSONObject(achievementsFile.readText())) }
-            if (networkFile.exists()) runCatching {
+            } catch (_: Throwable) {}
+            if (rulesetsFile.exists()) try { put("rulesets", JSONArray(rulesetsFile.readText())) } catch (_: Throwable) {}
+            if (overridesFile.exists()) try { put("overrides", JSONArray(overridesFile.readText())) } catch (_: Throwable) {}
+            if (historyFile.exists()) try { put("history", JSONArray(historyFile.readText())) } catch (_: Throwable) {}
+            if (dailyProgressFile.exists()) try { put("dailyProgress", JSONObject(dailyProgressFile.readText())) } catch (_: Throwable) {}
+            if (achievementsFile.exists()) try { put("achievements", JSONObject(achievementsFile.readText())) } catch (_: Throwable) {}
+            if (networkFile.exists()) try {
                 val net = loadNetworkSettings()
                 put("network", JSONObject().apply {
                     put("signalingUrl", net.signalingServerUrl)
@@ -2409,15 +2409,15 @@ class LocalStorageRepository(
                     put("autoImportMessageTurns", net.autoImportMessageTurns)
                     put("useWebRedirectLinks", net.useWebRedirectLinks)
                 })
-            }
-            if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
-            if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
-            if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
-            if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
-            if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
-            if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
-            if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
-            if (customThemesFile.exists()) runCatching { put("customThemes", JSONArray(customThemesFile.readText())) }
+            } catch (_: Throwable) {}
+            if (accessibilityFile.exists()) try { put("accessibility", JSONObject(accessibilityFile.readText())) } catch (_: Throwable) {}
+            if (quickPlayFile.exists()) try { put("quickPlay", JSONObject(quickPlayFile.readText())) } catch (_: Throwable) {}
+            if (wordBankFile.exists()) try { put("wordBank", JSONArray(wordBankFile.readText())) } catch (_: Throwable) {}
+            if (duplicateStatsFile.exists()) try { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) } catch (_: Throwable) {}
+            if (pinnedRulesetsFile.exists()) try { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) } catch (_: Throwable) {}
+            if (growingBoardStatsFile.exists()) try { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) } catch (_: Throwable) {}
+            if (itemModeProgressFile.exists()) try { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) } catch (_: Throwable) {}
+            if (customThemesFile.exists()) try { put("customThemes", JSONArray(customThemesFile.readText())) } catch (_: Throwable) {}
         }
         return bundle.toString(2)
     }
@@ -2571,19 +2571,19 @@ class LocalStorageRepository(
             put("format", "competitive-words-backup")
             put("version", 1)
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (rulesetsFile.exists()) runCatching { put("rulesets", JSONArray(rulesetsFile.readText())) }
-            if (overridesFile.exists()) runCatching { put("overrides", JSONArray(overridesFile.readText())) }
-            if (dailyProgressFile.exists()) runCatching { put("dailyProgress", JSONObject(dailyProgressFile.readText())) }
-            if (achievementsFile.exists()) runCatching { put("achievements", JSONObject(achievementsFile.readText())) }
-            if (accessibilityFile.exists()) runCatching { put("accessibility", JSONObject(accessibilityFile.readText())) }
-            if (quickPlayFile.exists()) runCatching { put("quickPlay", JSONObject(quickPlayFile.readText())) }
-            if (wordBankFile.exists()) runCatching { put("wordBank", JSONArray(wordBankFile.readText())) }
-            if (duplicateStatsFile.exists()) runCatching { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) }
-            if (pinnedRulesetsFile.exists()) runCatching { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) }
-            if (growingBoardStatsFile.exists()) runCatching { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) }
-            if (itemModeProgressFile.exists()) runCatching { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) }
+            if (rulesetsFile.exists()) try { put("rulesets", JSONArray(rulesetsFile.readText())) } catch (_: Throwable) {}
+            if (overridesFile.exists()) try { put("overrides", JSONArray(overridesFile.readText())) } catch (_: Throwable) {}
+            if (dailyProgressFile.exists()) try { put("dailyProgress", JSONObject(dailyProgressFile.readText())) } catch (_: Throwable) {}
+            if (achievementsFile.exists()) try { put("achievements", JSONObject(achievementsFile.readText())) } catch (_: Throwable) {}
+            if (accessibilityFile.exists()) try { put("accessibility", JSONObject(accessibilityFile.readText())) } catch (_: Throwable) {}
+            if (quickPlayFile.exists()) try { put("quickPlay", JSONObject(quickPlayFile.readText())) } catch (_: Throwable) {}
+            if (wordBankFile.exists()) try { put("wordBank", JSONArray(wordBankFile.readText())) } catch (_: Throwable) {}
+            if (duplicateStatsFile.exists()) try { put("duplicateStats", JSONObject(duplicateStatsFile.readText())) } catch (_: Throwable) {}
+            if (pinnedRulesetsFile.exists()) try { put("pinnedRulesets", JSONArray(pinnedRulesetsFile.readText())) } catch (_: Throwable) {}
+            if (growingBoardStatsFile.exists()) try { put("growingBoardStats", JSONObject(growingBoardStatsFile.readText())) } catch (_: Throwable) {}
+            if (itemModeProgressFile.exists()) try { put("itemModeProgress", JSONObject(itemModeProgressFile.readText())) } catch (_: Throwable) {}
             if (customThemesFile.exists()) {
-                runCatching {
+                try {
                     val dicts = loadCustomThemeDictionaries()
                     if (dicts.isNotEmpty()) {
                         val compactArr = JSONArray()
@@ -2602,10 +2602,10 @@ class LocalStorageRepository(
                         }
                         if (compactArr.length() > 0) put("customThemes", compactArr)
                     }
-                }
+                } catch (_: Throwable) {}
             }
             if (historyFile.exists()) {
-                runCatching {
+                try {
                     val raw = JSONArray(historyFile.readText())
                     val compactHistory = JSONArray()
                     val count = minOf(raw.length(), maxHistoryEntries)
@@ -2631,7 +2631,7 @@ class LocalStorageRepository(
                         })
                     }
                     put("history", compactHistory)
-                }
+                } catch (_: Throwable) {}
             }
         }
         return bundle.toString()
@@ -2952,7 +2952,7 @@ class LocalStorageRepository(
         if (ownerOnly) restrictToOwner(tmp, isDir = false)
         if (!tmp.renameTo(target)) {
             target.writeText(content)
-            runCatching { tmp.delete() }
+            try { tmp.delete() } catch (_: Throwable) {}
         }
         if (ownerOnly) restrictToOwner(target, isDir = false)
     }

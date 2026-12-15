@@ -53,7 +53,7 @@ class CloudTurnNotificationManager(private val context: Context) {
         lastTurnNotifiedKey.clear()
         lastMemberCountSeen.clear()
         initialSnapshotProcessed = false
-        runCatching { prefs.edit().clear().apply() }
+        try { prefs.edit().clear().apply() } catch (_: Throwable) {}
     }
 
     fun onMyRoomsUpdated(

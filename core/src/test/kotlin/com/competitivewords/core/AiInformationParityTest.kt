@@ -1606,7 +1606,7 @@ class AiInformationParityTest {
         val decodedPending = decodedV3.state.pendingChallenge
         assertNotNull("Decoded turn must preserve pendingChallenge", decodedPending)
         assertEquals(afterBluff.pendingChallenge!!.formedWords, decodedPending!!.formedWords)
-        assertEquals(afterBluff.pendingChallenge!!.unverifiedWords, decodedPending.unverifiedWords)
+        assertEquals(afterBluff.pendingChallenge.unverifiedWords, decodedPending.unverifiedWords)
         val decodedPlay = decodedV3.state.turnHistory.last().action as TurnAction.PlayWords
         assertEquals(listOf(BlankExchange(Coord(4, 4), 201)), decodedPlay.blankExchanges)
 

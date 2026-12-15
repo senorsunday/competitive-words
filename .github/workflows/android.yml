@@ -16,8 +16,43 @@ env:
   NODE_OPTIONS: --no-deprecation
 
 jobs:
+  core-unit-tests:
+    name: Core Engine Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Run core unit tests
+        run: ./gradlew :core:test --max-workers=$(nproc) -Dorg.gradle.jvmargs="-Xmx2g -Dfile.encoding=UTF-8" --stacktrace
+
+      - name: Upload Core Test Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-test-reports
+          path: core/build/reports/tests/
+          retention-days: 90
+          if-no-files-found: ignore
+
   build-and-test:
-    name: Android Build & Tests
+    name: Android Build & App Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -124,8 +159,8 @@ jobs:
           restore-keys: |
             robolectric-sdk-${{ runner.os }}-
 
-      - name: Run unit tests & assemble Debug APK
-        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Run app unit tests & assemble Debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=$(nproc) -Dorg.gradle.jvmargs="-Xmx3584m -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Assemble Release APK & AAB (release tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -177,10 +212,8 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-reports
-          path: |
-            core/build/reports/tests/
-            app/build/reports/tests/
+          name: app-test-reports
+          path: app/build/reports/tests/
           retention-days: 90
           if-no-files-found: ignore
 

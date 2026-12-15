@@ -484,12 +484,12 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     private fun restrictToOwner(file: File) {
-        runCatching {
+        try {
             file.setReadable(false, false)
             file.setReadable(true, true)
             file.setWritable(false, false)
             file.setWritable(true, true)
-        }
+        } catch (_: Throwable) {}
     }
 
     fun saveSession(session: GrowingBoardSession) {

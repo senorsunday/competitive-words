@@ -1084,7 +1084,7 @@ internal fun InteractiveBoardCanvas(
                 }
 
                 // Shifty Mode directional chevron hint on empty telegraphed cells + imminent tile slide pill + post-shift trail
-                if (isOnPendingShiftLine && pendingBoardShift != null && !previewingShift) {
+                if (isOnPendingShiftLine && !previewingShift) {
                     val arrow = pendingBoardShift.direction.arrowGlyph
                     if (symbol == null && cell >= 18f) {
                         val arrowColor = if (shiftImminent) {

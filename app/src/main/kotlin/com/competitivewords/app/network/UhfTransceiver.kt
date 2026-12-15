@@ -140,8 +140,8 @@ class UhfTransceiver(
                     lastError = t.message ?: "AUDIO_RECORD_ERROR"
                 )
             } finally {
-                runCatching { recorder.stop() }
-                runCatching { recorder.release() }
+                try { recorder.stop() } catch (_: Throwable) {}
+                try { recorder.release() } catch (_: Throwable) {}
                 _status.value = _status.value.copy(
                     isListening = false,
                     signalLevel = 0f,
@@ -269,7 +269,7 @@ class UhfTransceiver(
             if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
                 return rec
             }
-            runCatching { rec?.release() }
+            try { rec?.release() } catch (_: Throwable) {}
         }
         return null
     }
@@ -313,8 +313,8 @@ class UhfTransceiver(
             val durationMs = (byteLen.toLong() * 1000L) / (UhfAcousticModem.SAMPLE_RATE * 2L)
             delay(minOf(250L, durationMs.coerceAtLeast(40L)))
         } finally {
-            runCatching { track.stop() }
-            runCatching { track.release() }
+            try { track.stop() } catch (_: Throwable) {}
+            try { track.release() } catch (_: Throwable) {}
         }
     }
 }

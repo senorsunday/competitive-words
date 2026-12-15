@@ -145,7 +145,7 @@ class UsbDirectTransport(
                     val sock = srv.accept()
                     val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
                     if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || tcpSessions.size >= MAX_PEERS) {
-                        runCatching { sock.close() }
+                        try { sock.close() } catch (_: Throwable) {}
                         continue
                     }
                     handleTcpPeerSocket(sock)
@@ -190,7 +190,7 @@ class UsbDirectTransport(
                     if (attempt >= 3 || !running) {
                         onStatusUpdate("USB connect failed: ${e.message}")
                     } else {
-                        runCatching { Thread.sleep(600L * attempt) }
+                        try { Thread.sleep(600L * attempt) } catch (_: Throwable) {}
                     }
                 }
             }
@@ -207,9 +207,9 @@ class UsbDirectTransport(
         onStatusUpdate("USB Accessory connected")
 
         // Send initial LobbyHello
-        runCatching {
+        try {
             writeCrcFrame(output, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
-        }
+        } catch (_: Throwable) {}
 
         ioExecutor.execute {
             var knownPeerId = remoteKey
@@ -354,7 +354,7 @@ class UsbDirectTransport(
                 if (session != null && tcpSessions.remove(session.peerId, session)) {
                     connectionListener?.invoke(session.peerId, false)
                 }
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
             }
         }
     }
@@ -369,12 +369,12 @@ class UsbDirectTransport(
                     usbFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
                 )
             }.getOrNull() ?: return
-            runCatching {
+            try {
                 session.output.writeLong(seq)
                 session.output.writeInt(encrypted.size)
                 session.output.write(encrypted)
                 session.output.flush()
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -416,7 +416,7 @@ class UsbDirectTransport(
             ?: if (accessoryOutputs.size == 1) accessoryOutputs["usb-accessory"] else null)
             ?: return
         ioExecutor.execute {
-            runCatching { writeCrcFrame(accOut, bytes) }
+            try { writeCrcFrame(accOut, bytes) } catch (_: Throwable) {}
         }
     }
 
@@ -429,7 +429,7 @@ class UsbDirectTransport(
         if (accOuts.isNotEmpty()) {
             ioExecutor.execute {
                 for (out in accOuts) {
-                    runCatching { writeCrcFrame(out, bytes) }
+                    try { writeCrcFrame(out, bytes) } catch (_: Throwable) {}
                 }
             }
         }
@@ -447,11 +447,11 @@ class UsbDirectTransport(
 
     fun stop() {
         running = false
-        runCatching { serverSocket?.close() }
+        try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
-        runCatching { accessoryFd?.close() }
+        try { accessoryFd?.close() } catch (_: Throwable) {}
         accessoryFd = null
-        tcpSessions.values.forEach { runCatching { it.socket.close() } }
+        tcpSessions.values.forEach { try { it.socket.close() } catch (_: Throwable) {} }
         tcpSessions.clear()
         accessoryOutputs.clear()
     }

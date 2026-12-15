@@ -94,14 +94,14 @@ fun DuplicateModeScreen(
     fun shareDuplicateCard() {
         val s = session ?: return
         val card = MatchShareCardFormatter.formatDuplicateCard(s)
-        runCatching {
+        try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, s.ruleset.name)
                 putExtra(Intent.EXTRA_TEXT, card)
             }
             context.startActivity(Intent.createChooser(sendIntent, null))
-        }
+        } catch (_: Throwable) {}
     }
 
     LaunchedEffect(Unit) {

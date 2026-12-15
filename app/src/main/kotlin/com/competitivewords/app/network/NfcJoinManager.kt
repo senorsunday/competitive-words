@@ -76,7 +76,7 @@ object NfcJoinManager {
 
     fun stopReaderMode(activity: Activity) {
         val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
-        runCatching { adapter.disableReaderMode(activity) }
+        try { adapter.disableReaderMode(activity) } catch (_: Throwable) {}
     }
 
     /**
@@ -106,7 +106,7 @@ object NfcJoinManager {
             val msg = ndef.ndefMessage ?: ndef.cachedNdefMessage
             msg?.let { extractFromNdefMessage(it) }
         }.also {
-            runCatching { ndef.close() }
+            try { ndef.close() } catch (_: Throwable) {}
         }.getOrNull()
     }
 
@@ -182,7 +182,7 @@ object NfcJoinManager {
             if (out.size() != totalLen) return@runCatching null
             out.toString(StandardCharsets.UTF_8.name()).takeIf { it.isNotBlank() }
         }.also {
-            runCatching { isoDep.close() }
+            try { isoDep.close() } catch (_: Throwable) {}
         }.getOrNull()
     }
 
@@ -198,7 +198,7 @@ object NfcJoinManager {
                 ndef.writeNdefMessage(message)
                 null
             }.also {
-                runCatching { ndef.close() }
+                try { ndef.close() } catch (_: Throwable) {}
             }.getOrElse { it.message ?: "NFC_WRITE_FAILED" }
         }
         val formatable = NdefFormatable.get(tag)
@@ -208,7 +208,7 @@ object NfcJoinManager {
                 formatable.format(message)
                 null
             }.also {
-                runCatching { formatable.close() }
+                try { formatable.close() } catch (_: Throwable) {}
             }.getOrElse { it.message ?: "NFC_WRITE_FAILED" }
         }
         return "NFC_TAG_UNSUPPORTED"

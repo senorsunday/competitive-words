@@ -56,14 +56,14 @@ class LocalWebHostService : Service() {
     }
 
     private fun stopForegroundCompat() {
-        runCatching {
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
                 @Suppress("DEPRECATION")
                 stopForeground(true)
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun ensureChannel() {
@@ -136,19 +136,19 @@ class LocalWebHostService : Service() {
         var onStopRequested: (() -> Unit)? = null
 
         fun start(context: Context, url: String) {
-            runCatching {
+            try {
                 val intent = Intent(context, LocalWebHostService::class.java).apply {
                     action = ACTION_START
                     putExtra(EXTRA_SERVER_URL, url)
                 }
                 context.startForegroundService(intent)
-            }
+            } catch (_: Throwable) {}
         }
 
         fun stop(context: Context) {
-            runCatching {
+            try {
                 context.stopService(Intent(context, LocalWebHostService::class.java))
-            }
+            } catch (_: Throwable) {}
         }
     }
 }

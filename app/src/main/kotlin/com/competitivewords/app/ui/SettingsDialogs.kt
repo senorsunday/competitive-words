@@ -402,9 +402,9 @@ fun PrivacyPolicyDialog(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_WEB_URL)))
-                            }
+                            } catch (_: Throwable) {}
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -415,9 +415,9 @@ fun PrivacyPolicyDialog(
                     }
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACCOUNT_DELETION_WEB_URL)))
-                            }
+                            } catch (_: Throwable) {}
                         },
                         modifier = Modifier
                             .weight(1f)

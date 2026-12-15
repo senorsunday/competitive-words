@@ -51,7 +51,7 @@ object GameSoundEffects {
 
     private fun playPcmAsync(samples: ShortArray) {
         executor.execute {
-            runCatching {
+            try {
                 val byteCount = samples.size * 2
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
@@ -74,7 +74,7 @@ object GameSoundEffects {
                 Thread.sleep(durationMs)
                 track.stop()
                 track.release()
-            }
+            } catch (_: Throwable) {}
         }
     }
 

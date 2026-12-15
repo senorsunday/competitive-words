@@ -588,7 +588,7 @@ fun FreeForAllScreen(
         fun FfaRackSection(useFlowRack: Boolean, modifier: Modifier = Modifier) {
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (session.isFinished) {
-                    val canRematchLive = (isOnline && onlineRoom?.hostUid == uiState.authenticatedUid) ||
+                    val canRematchLive = (isOnline && onlineRoom.hostUid == uiState.authenticatedUid) ||
                         (isSameRoom && sameRoom.isHost && sameRoom.players.size >= 2)
                     FreeForAllFinishedCard(
                         session = session,

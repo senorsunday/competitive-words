@@ -526,7 +526,7 @@ private fun AppContent(
                         onOpenPlayGamesAchievements = if (uiState.playGamesStatus.isConfigured) {
                             {
                                 vm.openPlayGamesAchievements { intent ->
-                                    runCatching { playGamesOverlayLauncher.launch(intent) }
+                                    try { playGamesOverlayLauncher.launch(intent) } catch (_: Throwable) {}
                                 }
                             }
                         } else null,
@@ -539,7 +539,7 @@ private fun AppContent(
                         onOpenPlayGamesLeaderboards = if (uiState.playGamesStatus.isConfigured) {
                             {
                                 vm.openPlayGamesLeaderboards { intent ->
-                                    runCatching { playGamesOverlayLauncher.launch(intent) }
+                                    try { playGamesOverlayLauncher.launch(intent) } catch (_: Throwable) {}
                                 }
                             }
                         } else null,
@@ -756,12 +756,12 @@ private fun AppContent(
                         onOpenLexicons = { nav.navigate("lexicons") },
                         onOpenPlayGamesAchievements = {
                             vm.openPlayGamesAchievements { intent ->
-                                runCatching { playGamesOverlayLauncher.launch(intent) }
+                                try { playGamesOverlayLauncher.launch(intent) } catch (_: Throwable) {}
                             }
                         },
                         onOpenPlayGamesLeaderboards = {
                             vm.openPlayGamesLeaderboards { intent ->
-                                runCatching { playGamesOverlayLauncher.launch(intent) }
+                                try { playGamesOverlayLauncher.launch(intent) } catch (_: Throwable) {}
                             }
                         },
                         onSignOut = {

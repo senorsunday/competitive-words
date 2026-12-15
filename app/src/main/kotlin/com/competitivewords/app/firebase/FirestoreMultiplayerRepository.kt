@@ -356,7 +356,7 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     suspend fun getRoom(roomId: String): Result<MultiplayerRoomDoc?> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val path = "rooms/$roomId"
         return try {
             val snap = db.collection("rooms").document(roomId).get().await()
@@ -432,7 +432,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         displayName: String,
         peerId: String
     ): Result<MultiplayerRoomDoc> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val code = rawCode.trim().uppercase()
         if (!ROOM_CODE_REGEX.matches(code)) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
@@ -552,7 +552,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         activeTurnName: String = "",
         scoresSummary: String = ""
     ): Result<Unit> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val roomRef = db.collection("rooms").document(roomId)
         val path = "rooms/$roomId"
         val langCode = ruleset.languageCodes.firstOrNull().orEmpty().ifBlank { "en" }
@@ -589,7 +589,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         scoresSummary: String,
         finished: Boolean = false
     ): Result<Unit> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val roomRef = db.collection("rooms").document(roomId)
         val path = "rooms/$roomId"
         return try {
@@ -617,7 +617,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         turnNumber: Int? = null,
         scoresSummary: String? = null
     ): Result<Unit> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val roomRef = db.collection("rooms").document(roomId)
         val path = "rooms/$roomId"
         val updates = LinkedHashMap<String, Any>().apply {
@@ -651,7 +651,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         scoresSummary: String,
         nextRematchCount: Int
     ): Result<Unit> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val roomRef = db.collection("rooms").document(roomId)
         val path = "rooms/$roomId"
         return try {
@@ -720,7 +720,7 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     suspend fun loadRoomSnapshot(roomId: String): Result<RoomMatchSnapshotDoc?> {
-        runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
         val path = "rooms/$roomId/snapshots/$LATEST_SNAPSHOT_DOC_ID"
         val ref = db.collection("rooms").document(roomId)
             .collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)

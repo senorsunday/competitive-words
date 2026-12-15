@@ -1112,7 +1112,7 @@ fun MatchScreen(
 
     LaunchedEffect(match.matchId, anyModalOpen) {
         if (!anyModalOpen) {
-            runCatching { keyboardFocusRequester.requestFocus() }
+            try { keyboardFocusRequester.requestFocus() } catch (_: Throwable) {}
         }
     }
 

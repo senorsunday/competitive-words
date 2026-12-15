@@ -560,13 +560,13 @@ class SecurityHardeningTest {
             val excessReturnedImmediately = CountDownLatch(2)
             repeat(18) {
                 val t = Thread {
-                    runCatching {
+                    try {
                         val (status, _, _) = rawHttp(
                             boundPort,
                             "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
                         )
                         if (status == 200) excessReturnedImmediately.countDown()
-                    }
+                    } catch (_: Throwable) {}
                 }.apply { isDaemon = true; start() }
                 pollThreads.add(t)
             }

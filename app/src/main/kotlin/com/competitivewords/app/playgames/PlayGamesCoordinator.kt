@@ -51,7 +51,7 @@ class PlayGamesCoordinator(
 
     fun checkAuthentication(activity: Activity, onAuthenticated: () -> Unit = {}) {
         if (!PlayGamesConfig.isConfigured(appContext)) return
-        runCatching {
+        try {
             PlayGames.getGamesSignInClient(activity).isAuthenticated
                 .addOnCompleteListener { task ->
                     val authed = task.isSuccessful && (task.result?.isAuthenticated == true)
@@ -68,7 +68,7 @@ class PlayGamesCoordinator(
                         )
                     }
                 }
-        }
+        } catch (_: Throwable) {}
     }
 
     fun signIn(onResult: (Boolean, String?) -> Unit) {
@@ -117,7 +117,7 @@ class PlayGamesCoordinator(
     fun syncAchievements(items: List<AchievementProgress>) {
         val activity = activityRef.get() ?: return
         if (!currentStatus.isConfigured || !currentStatus.isSignedIn) return
-        runCatching {
+        try {
             val client = PlayGames.getAchievementsClient(activity)
             for (item in items) {
                 val pgsId = PlayGamesConfig.achievementIdFor(appContext, item.id) ?: continue
@@ -128,7 +128,7 @@ class PlayGamesCoordinator(
                     client.setSteps(pgsId, steps)
                 }
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     fun syncLeaderboards(
@@ -140,7 +140,7 @@ class PlayGamesCoordinator(
     ) {
         val activity = activityRef.get() ?: return
         if (!currentStatus.isConfigured || !currentStatus.isSignedIn) return
-        runCatching {
+        try {
             val client = PlayGames.getLeaderboardsClient(activity)
             fun submitIfPositive(board: PlayGamesLeaderboard, value: Int) {
                 if (value <= 0) return
@@ -152,7 +152,7 @@ class PlayGamesCoordinator(
             submitIfPositive(PlayGamesLeaderboard.SOLITAIRE_HIGH_SCORE, bestSolitaireScore)
             submitIfPositive(PlayGamesLeaderboard.DAILY_HIGH_SCORE, bestDailyScore)
             submitIfPositive(PlayGamesLeaderboard.AI_LADDER_CLEARED, aiLadderCleared)
-        }
+        } catch (_: Throwable) {}
     }
 
     fun fetchAchievementsIntent(
@@ -222,7 +222,7 @@ class PlayGamesCoordinator(
                         }
                     }
                     if (writeResult.isFailure) {
-                        runCatching { client.discardAndClose(snapshot) }
+                        try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                         updateStatus(currentStatus.copy(cloudSyncInProgress = false))
                         onResult(false, writeResult.exceptionOrNull()?.localizedMessage)
                         return@launch
@@ -283,7 +283,7 @@ class PlayGamesCoordinator(
                             String(bytes, Charsets.UTF_8)
                         }
                     }
-                    runCatching { client.discardAndClose(snapshot) }
+                    try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                     updateStatus(currentStatus.copy(cloudSyncInProgress = false))
                     readResult.onSuccess { text ->
                         onLoaded(text.takeIf { it.isNotBlank() })

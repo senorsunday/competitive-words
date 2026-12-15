@@ -92,7 +92,7 @@ class LanSocketTransport(
                     val client = ss.accept()
                     val remoteIp = client.inetAddress?.hostAddress.orEmpty()
                     if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || peerSessions.size >= MAX_PEERS) {
-                        runCatching { client.close() }
+                        try { client.close() } catch (_: Throwable) {}
                         continue
                     }
                     handleAcceptedSocket(client)
@@ -166,7 +166,7 @@ class LanSocketTransport(
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
         }
         registrationListener = listener
-        runCatching { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+        try { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) } catch (_: Throwable) {}
     }
 
     private fun handleAcceptedSocket(socket: Socket) {
@@ -285,7 +285,7 @@ class LanSocketTransport(
                 if (session != null && peerSessions.remove(session.peerId, session)) {
                     connListener?.invoke(session.peerId, false)
                 }
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
             }
         }
     }
@@ -303,12 +303,12 @@ class LanSocketTransport(
                         lanFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
                     )
                 }.getOrNull() ?: return@synchronized
-                runCatching {
+                try {
                     session.output.writeLong(seq)
                     session.output.writeInt(encrypted.size)
                     session.output.write(encrypted)
                     session.output.flush()
-                }
+                } catch (_: Throwable) {}
             }
         }
     }
@@ -326,12 +326,12 @@ class LanSocketTransport(
                             lanFrameAad(fromPeerId = localPeerId, toPeerId = session.peerId, seq = seq)
                         )
                     }.getOrNull() ?: return@synchronized
-                    runCatching {
+                    try {
                         session.output.writeLong(seq)
                         session.output.writeInt(encrypted.size)
                         session.output.write(encrypted)
                         session.output.flush()
-                    }
+                    } catch (_: Throwable) {}
                 }
             }
         }
@@ -349,10 +349,10 @@ class LanSocketTransport(
 
     fun stopAll() {
         running = false
-        registrationListener?.let { runCatching { nsdManager?.unregisterService(it) } }
-        discoveryListener?.let { runCatching { nsdManager?.stopServiceDiscovery(it) } }
-        runCatching { serverSocket?.close() }
-        peerSessions.values.forEach { runCatching { it.socket.close() } }
+        registrationListener?.let { try { nsdManager?.unregisterService(it) } catch (_: Throwable) {} }
+        discoveryListener?.let { try { nsdManager?.stopServiceDiscovery(it) } catch (_: Throwable) {} }
+        try { serverSocket?.close() } catch (_: Throwable) {}
+        peerSessions.values.forEach { try { it.socket.close() } catch (_: Throwable) {} }
         peerSessions.clear()
     }
 }

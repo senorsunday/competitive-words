@@ -13,7 +13,7 @@ class CompetitiveWordsApplication : Application() {
         super.onCreate()
         val projectId = getString(R.string.game_services_project_id)
         if (PlayGamesConfig.isProjectIdConfigured(projectId)) {
-            runCatching { PlayGamesSdk.initialize(this) }
+            try { PlayGamesSdk.initialize(this) } catch (_: Throwable) {}
         }
     }
 }

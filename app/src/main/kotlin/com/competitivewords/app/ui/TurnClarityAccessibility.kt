@@ -102,17 +102,17 @@ internal fun rememberTurnAnnouncementSpeaker(enabled: Boolean): (String) -> Unit
             var engine: TextToSpeech? = null
             engine = TextToSpeech(context.applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    runCatching { engine?.language = Locale.getDefault() }
+                    try { engine?.language = Locale.getDefault() } catch (_: Throwable) {}
                     ready = true
                 }
             }
             tts = engine
             onDispose {
                 ready = false
-                runCatching {
+                try {
                     engine.stop()
                     engine.shutdown()
-                }
+                } catch (_: Throwable) {}
                 if (tts === engine) tts = null
             }
         }
@@ -121,9 +121,9 @@ internal fun rememberTurnAnnouncementSpeaker(enabled: Boolean): (String) -> Unit
     return remember(enabled, tts, ready) {
         { text: String ->
             if (enabled && ready && text.isNotBlank()) {
-                runCatching {
+                try {
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cw_turn_announce")
-                }
+                } catch (_: Throwable) {}
             }
         }
     }

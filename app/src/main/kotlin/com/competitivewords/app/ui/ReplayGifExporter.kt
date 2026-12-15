@@ -799,7 +799,7 @@ object ReplayGifExporter {
                         options.highlightMode != GifHighlightMode.CLEAN_CLASSIC &&
                         !isNonFocusedSeatTile
 
-                    if (drawOwnerBar && tileOwnerPalette != null) {
+                    if (drawOwnerBar) {
                         val barH = (cell * 0.14f).coerceIn(2f, 4.2f)
                         ownerBarPaint.color = if (isNew) tileOwnerPalette.accent else tileOwnerPalette.ownerBar
                         canvas.drawRect(

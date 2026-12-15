@@ -64,13 +64,13 @@ internal object SecretStorageCipher {
 
     fun deleteKeystoreKey() {
         if (isHostJvmWithoutAndroidKeyStore()) return
-        runCatching {
+        try {
             val ks = KeyStore.getInstance(KEYSTORE_PROVIDER)
             ks.load(null)
             if (ks.containsAlias(KEY_ALIAS)) {
                 ks.deleteEntry(KEY_ALIAS)
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun encryptWithKeystoreKey(key: SecretKey, plaintext: String): String {

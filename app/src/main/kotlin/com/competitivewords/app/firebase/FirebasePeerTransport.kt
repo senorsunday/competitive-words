@@ -141,8 +141,7 @@ class FirebasePeerTransport(
             while (seenMessageIds.size > MAX_SEEN_MESSAGE_IDS) {
                 val it = seenMessageIds.iterator()
                 if (it.hasNext()) {
-                    it.next()
-                    it.remove()
+                    it.next().let { _ -> it.remove() }
                 } else break
             }
             return true

@@ -152,7 +152,7 @@ class LocalWebHostServer(
                 if (!running || startGeneration.get() != gen) return@execute
                 ss = openServerSocket(preferredPort, bindAddress)
                 if (!running || startGeneration.get() != gen) {
-                    runCatching { ss.close() }
+                    try { ss.close() } catch (_: Throwable) {}
                     return@execute
                 }
                 serverSocket = ss
@@ -172,11 +172,11 @@ class LocalWebHostServer(
                     try {
                         clientExecutor.execute { handleClient(client) }
                     } catch (_: java.util.concurrent.RejectedExecutionException) {
-                        runCatching { client.close() }
+                        try { client.close() } catch (_: Throwable) {}
                     }
                 }
             } catch (e: Exception) {
-                runCatching { ss?.close() }
+                try { ss?.close() } catch (_: Throwable) {}
                 if (running && startGeneration.get() == gen) {
                     synchronized(joinGateLock) { running = false }
                     onError(e.message ?: "Could not start local web server")
@@ -192,12 +192,12 @@ class LocalWebHostServer(
             running = false
         }
         notifyStateChanged()
-        runCatching { serverSocket?.close() }
+        try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
         val clients = activeClientSockets.toList()
         activeClientSockets.clear()
         for (c in clients) {
-            runCatching { c.close() }
+            try { c.close() } catch (_: Throwable) {}
         }
         pinFailuresByIp.clear()
     }
@@ -1173,29 +1173,31 @@ class LocalWebHostServer(
          */
         fun resolvePreferredLanBindAddress(): java.net.InetAddress? {
             val ranked = mutableListOf<Pair<Int, java.net.InetAddress>>()
-            runCatching {
-                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching
-                while (ifaces.hasMoreElements()) {
-                    val iface = ifaces.nextElement()
-                    if (!iface.isUp || iface.isLoopback) continue
-                    val nameLower = iface.name.lowercase()
-                    val priority = when {
-                        nameLower.startsWith("wlan") || nameLower.startsWith("wifi") || nameLower.startsWith("ap") -> 0
-                        nameLower.startsWith("eth") || nameLower.startsWith("en") -> 1
-                        else -> 2
-                    }
-                    val addrs = iface.inetAddresses
-                    while (addrs.hasMoreElements()) {
-                        val addr = addrs.nextElement()
-                        if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
-                            val ip = addr.hostAddress ?: continue
-                            if (isStrictLocalIpOrLoopback(ip)) {
-                                ranked.add(priority to addr)
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces()
+                if (ifaces != null) {
+                    while (ifaces.hasMoreElements()) {
+                        val iface = ifaces.nextElement()
+                        if (!iface.isUp || iface.isLoopback) continue
+                        val nameLower = iface.name.lowercase()
+                        val priority = when {
+                            nameLower.startsWith("wlan") || nameLower.startsWith("wifi") || nameLower.startsWith("ap") -> 0
+                            nameLower.startsWith("eth") || nameLower.startsWith("en") -> 1
+                            else -> 2
+                        }
+                        val addrs = iface.inetAddresses
+                        while (addrs.hasMoreElements()) {
+                            val addr = addrs.nextElement()
+                            if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                                val ip = addr.hostAddress ?: continue
+                                if (isStrictLocalIpOrLoopback(ip)) {
+                                    ranked.add(priority to addr)
+                                }
                             }
                         }
                     }
                 }
-            }
+            } catch (_: Throwable) {}
             return ranked.minByOrNull { it.first }?.second
         }
 
@@ -1205,29 +1207,31 @@ class LocalWebHostServer(
          */
         fun buildReachableUrls(port: Int): List<String> {
             val ranked = mutableListOf<Pair<Int, String>>()
-            runCatching {
-                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching
-                while (ifaces.hasMoreElements()) {
-                    val iface = ifaces.nextElement()
-                    if (!iface.isUp || iface.isLoopback) continue
-                    val nameLower = iface.name.lowercase()
-                    val priority = when {
-                        nameLower.startsWith("wlan") || nameLower.startsWith("wifi") || nameLower.startsWith("ap") -> 0
-                        nameLower.startsWith("eth") || nameLower.startsWith("en") -> 1
-                        else -> 2
-                    }
-                    val addrs = iface.inetAddresses
-                    while (addrs.hasMoreElements()) {
-                        val addr = addrs.nextElement()
-                        if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
-                            val ip = addr.hostAddress ?: continue
-                            if (isStrictLocalIpOrLoopback(ip)) {
-                                ranked.add(priority to "http://$ip:$port")
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces()
+                if (ifaces != null) {
+                    while (ifaces.hasMoreElements()) {
+                        val iface = ifaces.nextElement()
+                        if (!iface.isUp || iface.isLoopback) continue
+                        val nameLower = iface.name.lowercase()
+                        val priority = when {
+                            nameLower.startsWith("wlan") || nameLower.startsWith("wifi") || nameLower.startsWith("ap") -> 0
+                            nameLower.startsWith("eth") || nameLower.startsWith("en") -> 1
+                            else -> 2
+                        }
+                        val addrs = iface.inetAddresses
+                        while (addrs.hasMoreElements()) {
+                            val addr = addrs.nextElement()
+                            if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                                val ip = addr.hostAddress ?: continue
+                                if (isStrictLocalIpOrLoopback(ip)) {
+                                    ranked.add(priority to "http://$ip:$port")
+                                }
                             }
                         }
                     }
                 }
-            }
+            } catch (_: Throwable) {}
             val unique = ranked.sortedBy { it.first }.map { it.second }.distinct()
             return if (unique.isNotEmpty()) unique else listOf("http://127.0.0.1:$port")
         }

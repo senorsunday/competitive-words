@@ -624,7 +624,7 @@ internal fun WordDefinitionAttributionFooter(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .clickable { runCatching { uriHandler.openUri(url) } }
+                        .clickable { try { uriHandler.openUri(url) } catch (_: Throwable) {} }
                         .padding(vertical = 2.dp)
                         .testTag("word_def_source_link")
                 )
@@ -636,7 +636,7 @@ internal fun WordDefinitionAttributionFooter(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { runCatching { uriHandler.openUri(def.licenseUrl) } }
+                    .clickable { try { uriHandler.openUri(def.licenseUrl) } catch (_: Throwable) {} }
                     .padding(vertical = 2.dp)
                     .testTag("word_def_license_link")
             )
@@ -1521,14 +1521,14 @@ internal fun MatchSummaryDialog(
                                         dailyIsoDate = dailyIsoDate
                                     )
                                 )
-                                runCatching {
+                                try {
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_SUBJECT, match.ruleset.name)
                                         putExtra(Intent.EXTRA_TEXT, card)
                                     }
                                     context.startActivity(Intent.createChooser(sendIntent, null))
-                                }
+                                } catch (_: Throwable) {}
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier

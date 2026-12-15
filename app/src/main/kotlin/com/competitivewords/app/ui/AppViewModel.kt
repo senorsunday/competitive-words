@@ -526,7 +526,7 @@ class AppViewModel(
                     if (snap != null) {
                         storage.deleteInProgressMatch(snap.state.matchId)
                     }
-                    runCatching { lexiconRepo.ensureBundledEnglishLoaded() }
+                    try { lexiconRepo.ensureBundledEnglishLoaded() } catch (_: Throwable) {}
                     null
                 }
             }
@@ -6161,7 +6161,7 @@ class AppViewModel(
             val state = _uiState.value
             val current = state.growingBoardSession
             val isNewMatch = current == null || current.sessionId != decoded.sessionId
-            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current!!)) {
+            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current)) {
                 return
             }
             val localPeerId = state.profile.publicKeyHex
@@ -6172,7 +6172,7 @@ class AppViewModel(
                 FfaSameRoomTransport.NEARBY_OFFLINE -> ConnectionMode.NEARBY_OFFLINE
                 FfaSameRoomTransport.USB_DIRECT -> ConnectionMode.USB_DIRECT
             }
-            val turnChanged = isNewMatch || decoded.turnNumber != current!!.turnNumber
+            val turnChanged = isNewMatch || decoded.turnNumber != current.turnNumber
             _uiState.value = state.copy(
                 growingBoardSession = decoded,
                 growingBoardConnectionMode = connMode,
@@ -6652,12 +6652,12 @@ class AppViewModel(
             val state = _uiState.value
             val current = state.growingBoardSession
             val isNewMatch = current == null || current.sessionId != decoded.sessionId
-            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current!!)) {
+            if (!isNewMatch && !GrowingBoardSessionCodec.isNewerThan(decoded, current)) {
                 return
             }
             val room = state.growingHardOnlineRoom ?: return
             val localSeat = resolveCloudGrowingBoardLocalSeat(room, decoded)
-            val turnChanged = isNewMatch || decoded.turnNumber != current!!.turnNumber
+            val turnChanged = isNewMatch || decoded.turnNumber != current.turnNumber
             _uiState.value = state.copy(
                 growingBoardSession = decoded,
                 growingBoardConnectionMode = ConnectionMode.FIREBASE_CLOUD,
@@ -6820,7 +6820,7 @@ class AppViewModel(
             val state = _uiState.value
             val current = state.freeForAllSession
             val isNewMatch = current == null || current.sessionId != decoded.sessionId
-            if (!isNewMatch && decoded.boardVersion < current!!.boardVersion) {
+            if (!isNewMatch && decoded.boardVersion < current.boardVersion) {
                 return
             }
             val seatIdx = localFfaSeatIndex(decoded)
@@ -6994,9 +6994,9 @@ class AppViewModel(
 
             ffaSameRoomCoordinator.sendActionResponseToPeer(fromPeerId, response)
             if (broadcastNext != null) {
-                ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+                ffaSameRoomCoordinator.broadcastSession(broadcastNext)
             } else if (latestForResync != null) {
-                ffaSameRoomCoordinator.sendSnapshotToPeer(fromPeerId, latestForResync!!)
+                ffaSameRoomCoordinator.sendSnapshotToPeer(fromPeerId, latestForResync)
             }
         }
     }
@@ -7069,7 +7069,7 @@ class AppViewModel(
             )
         }
         if (broadcastNext != null) {
-            ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+            ffaSameRoomCoordinator.broadcastSession(broadcastNext)
         }
         return result
     }
@@ -7092,7 +7092,7 @@ class AppViewModel(
             com.competitivewords.app.network.WebActionResult(ok = true)
         }
         if (broadcastNext != null) {
-            ffaSameRoomCoordinator.broadcastSession(broadcastNext!!)
+            ffaSameRoomCoordinator.broadcastSession(broadcastNext)
         }
         return result
     }
@@ -7553,7 +7553,7 @@ class AppViewModel(
             val state = _uiState.value
             val current = state.freeForAllSession
             val isNewMatch = current == null || current.sessionId != decoded.sessionId
-            if (!isNewMatch && decoded.boardVersion < current!!.boardVersion) {
+            if (!isNewMatch && decoded.boardVersion < current.boardVersion) {
                 return
             }
             val seatIdx = localFfaSeatIndex(decoded)
@@ -10454,7 +10454,7 @@ class AppViewModel(
     fun applyJoinInvite(invite: com.competitivewords.core.util.JoinInviteCodec.JoinInvite): String? {
         // Hydrate shared ruleset if attached
         if (invite.rulesetCode.isNotBlank()) {
-            runCatching { importRulesetFromDeepLink(invite.rulesetCode) }
+            try { importRulesetFromDeepLink(invite.rulesetCode) } catch (_: Throwable) {}
         }
         // Apply UHF band preference if valid
         com.competitivewords.core.util.UhfAcousticModem.UhfBand.entries

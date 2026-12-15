@@ -270,12 +270,12 @@ internal class DirectPeerLink(
 
     fun closeAll() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { scheduler.shutdownNow() }
+        try { scheduler.shutdownNow() } catch (_: Throwable) {}
         val all = (sessionsByPlaceholder.values + activeSessionsByPeer.values).toSet()
         sessionsByPlaceholder.clear()
         activeSessionsByPeer.clear()
         all.forEach { closeSession(it, notify = false) }
-        runCatching { ioExecutor.shutdownNow() }
+        try { ioExecutor.shutdownNow() } catch (_: Throwable) {}
     }
 
     private fun openLocalSession(placeholderId: String): PendingDirectSession {
@@ -328,7 +328,7 @@ internal class DirectPeerLink(
             while (!closed.get() && !session.closed.get() && !session.tcpServer.isClosed) {
                 val socket = runCatching { session.tcpServer.accept() }.getOrNull() ?: break
                 if (acceptedCount >= MAX_PENDING_TCP_CANDIDATES || session.activeTcpSocket != null) {
-                    runCatching { socket.close() }
+                    try { socket.close() } catch (_: Throwable) {}
                     continue
                 }
                 acceptedCount++
@@ -350,7 +350,7 @@ internal class DirectPeerLink(
                 if (ok) {
                     handleTcpCandidateSocket(session, socket)
                 } else {
-                    runCatching { socket.close() }
+                    try { socket.close() } catch (_: Throwable) {}
                 }
             }
         }
@@ -371,11 +371,11 @@ internal class DirectPeerLink(
             repeat(PUNCH_MAX_ATTEMPTS) {
                 if (closed.get() || session.closed.get() || session.connected.get()) return@execute
                 for (target in udpTargets) {
-                    runCatching {
+                    try {
                         session.udpSocket.send(DatagramPacket(helloPacket, helloPacket.size, target))
-                    }
+                    } catch (_: Throwable) {}
                 }
-                runCatching { Thread.sleep(250) }
+                try { Thread.sleep(250) } catch (_: Throwable) {}
             }
         }
     }
@@ -384,20 +384,20 @@ internal class DirectPeerLink(
         // Wait briefly for sharedKey if guest connected while host is applying answer
         var waitMs = 0
         while (session.sharedKey == null && waitMs < 15_000 && !closed.get() && !session.closed.get()) {
-            runCatching { Thread.sleep(100) }
+            try { Thread.sleep(100) } catch (_: Throwable) {}
             waitMs += 100
         }
         val key = session.sharedKey ?: run {
-            runCatching { socket.close() }
+            try { socket.close() } catch (_: Throwable) {}
             return
         }
         val expectedPeerId = session.remotePeerId ?: run {
-            runCatching { socket.close() }
+            try { socket.close() } catch (_: Throwable) {}
             return
         }
 
         val expectedRemoteNonce = session.remoteNonce ?: run {
-            runCatching { socket.close() }
+            try { socket.close() } catch (_: Throwable) {}
             return
         }
 
@@ -420,7 +420,7 @@ internal class DirectPeerLink(
 
             val respLen = dis.readInt()
             if (respLen <= 0 || respLen > MAX_TCP_FRAME_BYTES) {
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
                 return
             }
             val respBuf = ByteArray(respLen)
@@ -428,7 +428,7 @@ internal class DirectPeerLink(
             val respPlain = PeerChannelCrypto.decrypt(key, respBuf, inboundTcpAad).toString(Charsets.UTF_8)
             val parts = respPlain.split(":")
             if (parts.size != 3 || parts[0] != "HELLO" || parts[1] != expectedPeerId || parts[2] != expectedRemoteNonce) {
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
                 return
             }
 
@@ -443,11 +443,11 @@ internal class DirectPeerLink(
             }
             if (!claimed) {
                 // Another TCP socket already won the race
-                runCatching { socket.close() }
+                try { socket.close() } catch (_: Throwable) {}
                 return
             }
             socket.soTimeout = 0
-            runCatching { session.tcpServer.close() }
+            try { session.tcpServer.close() } catch (_: Throwable) {}
 
             if (session.connected.compareAndSet(false, true)) {
                 onPeerConnected(expectedPeerId)
@@ -465,7 +465,7 @@ internal class DirectPeerLink(
         } catch (_: Exception) {
             // Connection closed or handshake failed on this candidate
         } finally {
-            runCatching { socket.close() }
+            try { socket.close() } catch (_: Throwable) {}
             if (session.activeTcpSocket == socket) {
                 session.activeTcpSocket = null
                 session.activeTcpOut = null
@@ -518,7 +518,7 @@ internal class DirectPeerLink(
                                 UDP_TYPE_HELLO,
                                 "$localPeerId|${session.localNonce}".toByteArray(Charsets.UTF_8)
                             )
-                            runCatching { session.udpSocket.send(DatagramPacket(reply, reply.size, senderAddr)) }
+                            try { session.udpSocket.send(DatagramPacket(reply, reply.size, senderAddr)) } catch (_: Throwable) {}
                         }
                         if (session.connected.compareAndSet(false, true)) {
                             onPeerConnected(expectedPeerId)
@@ -576,7 +576,7 @@ internal class DirectPeerLink(
             val pending = PendingUdpFrame(seq = seq, rawDatagram = datagram, lastSentMs = now)
             session.pendingAcks[seq] = pending
             ioExecutor.execute {
-                runCatching { session.udpSocket.send(DatagramPacket(datagram, datagram.size, remote)) }
+                try { session.udpSocket.send(DatagramPacket(datagram, datagram.size, remote)) } catch (_: Throwable) {}
             }
         }
     }
@@ -601,7 +601,7 @@ internal class DirectPeerLink(
         val ackOut = ByteArrayOutputStream(4)
         DataOutputStream(ackOut).use { it.writeInt(seq) }
         val ackPacket = buildEncryptedUdpPacket(key, remotePeerId, UDP_TYPE_ACK, ackOut.toByteArray())
-        runCatching { session.udpSocket.send(DatagramPacket(ackPacket, ackPacket.size, senderAddr)) }
+        try { session.udpSocket.send(DatagramPacket(ackPacket, ackPacket.size, senderAddr)) } catch (_: Throwable) {}
 
         if (totalChunks <= 0 || totalChunks > MAX_UDP_CHUNKS_PER_MSG || chunkIdx >= totalChunks) return
         if (msgId < session.minAcceptedMsgId.get()) return
@@ -658,9 +658,9 @@ internal class DirectPeerLink(
                     }
                     frame.retriesLeft--
                     frame.lastSentMs = now
-                    runCatching {
+                    try {
                         session.udpSocket.send(DatagramPacket(frame.rawDatagram, frame.rawDatagram.size, remote))
-                    }
+                    } catch (_: Throwable) {}
                 }
             }
         }
@@ -677,9 +677,9 @@ internal class DirectPeerLink(
         if (peerId != null) {
             activeSessionsByPeer.remove(peerId, session)
         }
-        runCatching { session.activeTcpSocket?.close() }
-        runCatching { session.tcpServer.close() }
-        runCatching { session.udpSocket.close() }
+        try { session.activeTcpSocket?.close() } catch (_: Throwable) {}
+        try { session.tcpServer.close() } catch (_: Throwable) {}
+        try { session.udpSocket.close() } catch (_: Throwable) {}
         if (notify && peerId != null && session.connected.getAndSet(false)) {
             onPeerDisconnected(peerId)
         }
@@ -742,7 +742,7 @@ internal class DirectPeerLink(
             }
             return null
         } finally {
-            runCatching { socket.soTimeout = prevTimeout }
+            try { socket.soTimeout = prevTimeout } catch (_: Throwable) {}
         }
     }
 

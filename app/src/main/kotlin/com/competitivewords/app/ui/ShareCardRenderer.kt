@@ -364,7 +364,7 @@ object ShareCardRenderer {
     }
 
     private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String) {
-        runCatching {
+        try {
             val outFile = safeShareCardFile(context.cacheDir, fileName)
             FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
@@ -377,7 +377,7 @@ object ShareCardRenderer {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(sendIntent, null))
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun truncateText(text: String, maxChars: Int): String {
