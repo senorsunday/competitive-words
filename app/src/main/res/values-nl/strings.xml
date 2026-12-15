@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Passen &amp; ruilen bevestigen</string>
     <string name="settings_confirm_pass_swap_desc">Vraagt om bevestiging vóór het passen of ruilen van stenen om per ongeluk tikken te voorkomen.</string>
     <string name="practice_dictionary_load_failed">Dit woordenboek kon niet worden gelezen. Probeer het opnieuw of kies een ander.</string>
+    <string name="backup_passphrase_confirm_label">Wachtwoord bevestigen</string>
+    <string name="backup_passphrase_continue">Doorgaan</string>
+    <string name="backup_passphrase_export_body">De back-up bevat de privésleutel die je identificeert in onlinepartijen. Je kunt een wachtwoord toevoegen om hem te versleutelen, of het veld leeg laten om hem onversleuteld op te slaan. Voor het herstellen van een versleutelde back-up is het wachtwoord nodig.</string>
+    <string name="backup_passphrase_export_title">Je identiteitssleutel beschermen?</string>
+    <string name="backup_passphrase_label">Wachtwoord</string>
+    <string name="backup_passphrase_mismatch">De wachtwoorden komen niet overeen.</string>
+    <string name="backup_passphrase_optional_label">Wachtwoord (optioneel)</string>
+    <string name="backup_passphrase_restore_body">De identiteitssleutel van deze back-up is beveiligd met een wachtwoord.</string>
+    <string name="backup_passphrase_restore_title">Wachtwoord van back-up invoeren</string>
+    <string name="backup_passphrase_wrong">Dat wachtwoord is onjuist. Probeer het opnieuw.</string>
 </resources>
 

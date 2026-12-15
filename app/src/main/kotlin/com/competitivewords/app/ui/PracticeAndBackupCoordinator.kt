@@ -109,9 +109,9 @@ internal class PracticeAndBackupCoordinator(
         RackPracticeEngine.buildCuratedDeck(composite, kind)
     }
 
-    suspend fun exportBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun exportBackupToUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = storage.exportBackupJson().toByteArray(Charsets.UTF_8)
+            val bytes = storage.exportBackupJson(keyPassphrase = keyPassphrase).toByteArray(Charsets.UTF_8)
             // Check against the same limit Restore enforces, before touching the destination file,
             // so export never produces a backup this app can't read back.
             require(bytes.size <= MAX_BACKUP_IMPORT_BYTES) {
@@ -125,7 +125,7 @@ internal class PracticeAndBackupCoordinator(
         }
     }
 
-    suspend fun importBackupFromUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun importBackupFromUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
                 "Unable to open selected backup file"
@@ -145,7 +145,7 @@ internal class PracticeAndBackupCoordinator(
                 }
                 out.toByteArray()
             }
-            storage.importBackupJson(rawBytes.toString(Charsets.UTF_8)).getOrThrow()
+            storage.importBackupJson(rawBytes.toString(Charsets.UTF_8), keyPassphrase).getOrThrow()
         }
     }
 

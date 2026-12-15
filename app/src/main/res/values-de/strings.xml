@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Passen &amp; Tauschen bestätigen</string>
     <string name="settings_confirm_pass_swap_desc">Fragt vor dem Passen oder Steintausch nach, um versehentliche Tipps zu vermeiden.</string>
     <string name="practice_dictionary_load_failed">Dieses Wörterbuch konnte nicht gelesen werden. Versuche es erneut oder wähle ein anderes.</string>
+    <string name="backup_passphrase_confirm_label">Passwort bestätigen</string>
+    <string name="backup_passphrase_continue">Weiter</string>
+    <string name="backup_passphrase_export_body">Die Sicherung enthält den privaten Schlüssel, der dich in Online-Partien ausweist. Du kannst ein Passwort festlegen, um ihn zu verschlüsseln, oder das Feld leer lassen, um ihn unverschlüsselt zu speichern. Zum Wiederherstellen einer verschlüsselten Sicherung brauchst du das Passwort.</string>
+    <string name="backup_passphrase_export_title">Identitätsschlüssel schützen?</string>
+    <string name="backup_passphrase_label">Passwort</string>
+    <string name="backup_passphrase_mismatch">Die Passwörter stimmen nicht überein.</string>
+    <string name="backup_passphrase_optional_label">Passwort (optional)</string>
+    <string name="backup_passphrase_restore_body">Der Identitätsschlüssel dieser Sicherung ist mit einem Passwort geschützt.</string>
+    <string name="backup_passphrase_restore_title">Passwort der Sicherung eingeben</string>
+    <string name="backup_passphrase_wrong">Das Passwort ist falsch. Versuch es noch einmal.</string>
 </resources>
 

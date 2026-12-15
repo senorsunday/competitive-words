@@ -5042,9 +5042,29 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(matchHistory = updated)
     }
 
+    /** Optional passphrase chosen before the save picker opens; used once by [exportBackupToUri]. */
+    private var pendingBackupExportPassphrase: CharArray? = null
+
+    /** Set when a restore needs the backup's passphrase; the Settings screen shows a prompt. */
+    data class BackupPassphrasePrompt(val uri: Uri, val wrongPassphrase: Boolean = false)
+
+    private val _backupPassphrasePrompt = MutableStateFlow<BackupPassphrasePrompt?>(null)
+    val backupPassphrasePrompt: StateFlow<BackupPassphrasePrompt?> = _backupPassphrasePrompt.asStateFlow()
+
+    fun setPendingBackupExportPassphrase(passphrase: CharArray?) {
+        pendingBackupExportPassphrase?.fill('\u0000')
+        pendingBackupExportPassphrase = passphrase?.takeIf { it.isNotEmpty() }
+    }
+
     fun exportBackupToUri(uri: Uri) {
+        val passphrase = pendingBackupExportPassphrase
+        pendingBackupExportPassphrase = null
         viewModelScope.launch {
-            val result = practiceAndBackup.exportBackupToUri(uri)
+            val result = try {
+                practiceAndBackup.exportBackupToUri(uri, passphrase)
+            } finally {
+                passphrase?.fill('\u0000')
+            }
             result.onSuccess {
                 postStatus(res().getString(R.string.backup_export_ok))
             }.onFailure { err ->
@@ -5053,9 +5073,28 @@ class AppViewModel(
         }
     }
 
-    fun importBackupFromUri(uri: Uri) {
+    fun dismissBackupPassphrasePrompt() {
+        _backupPassphrasePrompt.value = null
+    }
+
+    fun importBackupFromUri(uri: Uri, keyPassphrase: CharArray? = null) {
         viewModelScope.launch {
-            val result = practiceAndBackup.importBackupFromUri(uri)
+            val result = try {
+                practiceAndBackup.importBackupFromUri(uri, keyPassphrase)
+            } finally {
+                keyPassphrase?.fill('\u0000')
+            }
+            when (result.exceptionOrNull()) {
+                is com.competitivewords.app.data.BackupPassphraseRequiredException -> {
+                    _backupPassphrasePrompt.value = BackupPassphrasePrompt(uri)
+                    return@launch
+                }
+                is com.competitivewords.core.crypto.BackupKeyCipher.WrongPassphraseException -> {
+                    _backupPassphrasePrompt.value = BackupPassphrasePrompt(uri, wrongPassphrase = true)
+                    return@launch
+                }
+            }
+            _backupPassphrasePrompt.value = null
             result.onSuccess { sections ->
                 val acc = storage.loadAccessibilitySettings()
                 val newRes = AppLocalization.localizedResourcesFor(getApplication(), acc.appLanguageCode)

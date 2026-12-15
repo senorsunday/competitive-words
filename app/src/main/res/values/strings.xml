@@ -2370,6 +2370,16 @@
     <string name="settings_confirm_pass_swap_title">Confirm Pass &amp; Tile Swap</string>
     <string name="settings_confirm_pass_swap_desc">Ask for confirmation before passing your turn or swapping tiles to prevent accidental taps.</string>
     <string name="practice_dictionary_load_failed">Couldn\'t read this dictionary. Try again or choose another one.</string>
+    <string name="backup_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="backup_passphrase_continue">Continue</string>
+    <string name="backup_passphrase_export_body">The backup includes the private key that identifies you in online matches. You can add a passphrase to encrypt it, or leave it blank to save the key unencrypted. Restoring an encrypted backup needs the passphrase.</string>
+    <string name="backup_passphrase_export_title">Protect your identity key?</string>
+    <string name="backup_passphrase_label">Passphrase</string>
+    <string name="backup_passphrase_mismatch">Passphrases don’t match.</string>
+    <string name="backup_passphrase_optional_label">Passphrase (optional)</string>
+    <string name="backup_passphrase_restore_body">This backup’s identity key is protected with a passphrase.</string>
+    <string name="backup_passphrase_restore_title">Enter backup passphrase</string>
+    <string name="backup_passphrase_wrong">That passphrase is wrong. Try again.</string>
 </resources>
 
 

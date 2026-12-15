@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Confirmar pase y cambio de fichas</string>
     <string name="settings_confirm_pass_swap_desc">Pide confirmación antes de pasar turno o cambiar fichas para evitar toques accidentales.</string>
     <string name="practice_dictionary_load_failed">No se pudo leer este diccionario. Inténtalo de nuevo o elige otro.</string>
+    <string name="backup_passphrase_confirm_label">Confirmar contraseña</string>
+    <string name="backup_passphrase_continue">Continuar</string>
+    <string name="backup_passphrase_export_body">La copia incluye la clave privada que te identifica en las partidas en línea. Puedes añadir una contraseña para cifrarla o dejarla en blanco para guardarla sin cifrar. Para restaurar una copia cifrada se necesita la contraseña.</string>
+    <string name="backup_passphrase_export_title">¿Proteger tu clave de identidad?</string>
+    <string name="backup_passphrase_label">Contraseña</string>
+    <string name="backup_passphrase_mismatch">Las contraseñas no coinciden.</string>
+    <string name="backup_passphrase_optional_label">Contraseña (opcional)</string>
+    <string name="backup_passphrase_restore_body">La clave de identidad de esta copia está protegida con una contraseña.</string>
+    <string name="backup_passphrase_restore_title">Introduce la contraseña de la copia</string>
+    <string name="backup_passphrase_wrong">La contraseña no es correcta. Inténtalo de nuevo.</string>
 </resources>
 

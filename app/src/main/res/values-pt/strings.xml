@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Confirmar passar e trocar peças</string>
     <string name="settings_confirm_pass_swap_desc">Pede confirmação antes de passar a vez ou trocar peças para evitar toques acidentais.</string>
     <string name="practice_dictionary_load_failed">Não foi possível ler este dicionário. Tente novamente ou escolha outro.</string>
+    <string name="backup_passphrase_confirm_label">Confirmar senha</string>
+    <string name="backup_passphrase_continue">Continuar</string>
+    <string name="backup_passphrase_export_body">O backup inclui a chave privada que identifica você nas partidas online. Você pode adicionar uma senha para criptografá-la ou deixar em branco para salvá-la sem criptografia. Restaurar um backup criptografado exige a senha.</string>
+    <string name="backup_passphrase_export_title">Proteger sua chave de identidade?</string>
+    <string name="backup_passphrase_label">Senha</string>
+    <string name="backup_passphrase_mismatch">As senhas não coincidem.</string>
+    <string name="backup_passphrase_optional_label">Senha (opcional)</string>
+    <string name="backup_passphrase_restore_body">A chave de identidade deste backup está protegida por senha.</string>
+    <string name="backup_passphrase_restore_title">Digite a senha do backup</string>
+    <string name="backup_passphrase_wrong">Senha incorreta. Tente novamente.</string>
 </resources>
 

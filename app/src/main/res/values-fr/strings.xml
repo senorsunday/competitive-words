@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Confirmer passe et échange</string>
     <string name="settings_confirm_pass_swap_desc">Demande une confirmation avant de passer votre tour ou d\'échanger des lettres.</string>
     <string name="practice_dictionary_load_failed">Impossible de lire ce dictionnaire. Réessaie ou choisis-en un autre.</string>
+    <string name="backup_passphrase_confirm_label">Confirmer la phrase secrète</string>
+    <string name="backup_passphrase_continue">Continuer</string>
+    <string name="backup_passphrase_export_body">La sauvegarde contient la clé privée qui vous identifie dans les parties en ligne. Vous pouvez ajouter une phrase secrète pour la chiffrer, ou laisser le champ vide pour l’enregistrer sans chiffrement. La restauration d’une sauvegarde chiffrée demande la phrase secrète.</string>
+    <string name="backup_passphrase_export_title">Protéger votre clé d’identité ?</string>
+    <string name="backup_passphrase_label">Phrase secrète</string>
+    <string name="backup_passphrase_mismatch">Les phrases secrètes ne correspondent pas.</string>
+    <string name="backup_passphrase_optional_label">Phrase secrète (facultative)</string>
+    <string name="backup_passphrase_restore_body">La clé d’identité de cette sauvegarde est protégée par une phrase secrète.</string>
+    <string name="backup_passphrase_restore_title">Saisir la phrase secrète de la sauvegarde</string>
+    <string name="backup_passphrase_wrong">Phrase secrète incorrecte. Réessayez.</string>
 </resources>
 

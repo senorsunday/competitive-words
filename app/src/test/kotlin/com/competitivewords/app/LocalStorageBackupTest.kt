@@ -232,4 +232,34 @@ class LocalStorageBackupTest {
         repo.markOnboardingCompleted()
         assertTrue(repo.hasCompletedOnboarding())
     }
+
+    @Test
+    fun passphraseProtectedBackupRestoresKeyOnlyWithThePassphrase() {
+        val src = tempRepo()
+        val profile = src.loadOrCreateProfile("Tester")
+        val json = src.exportBackupJson(keyPassphrase = "s3cret phrase".toCharArray())
+        assertFalse("private key must not appear in plain text", json.contains(profile.privateKeyHex))
+        assertTrue(json.contains("encryptedPrivateKey"))
+
+        val missing = tempRepo().importBackupJson(json)
+        assertTrue(missing.exceptionOrNull() is com.competitivewords.app.data.BackupPassphraseRequiredException)
+
+        val wrong = tempRepo().importBackupJson(json, "nope".toCharArray())
+        assertTrue(wrong.exceptionOrNull() is com.competitivewords.core.crypto.BackupKeyCipher.WrongPassphraseException)
+
+        val dst = tempRepo()
+        assertTrue(dst.importBackupJson(json, "s3cret phrase".toCharArray()).isSuccess)
+        val restored = dst.loadOrCreateProfile("Other")
+        assertEquals(profile.publicKeyHex, restored.publicKeyHex)
+        assertEquals(profile.privateKeyHex, restored.privateKeyHex)
+    }
+
+    @Test
+    fun blankPassphraseKeepsThePlainKeyBackup() {
+        val src = tempRepo()
+        val profile = src.loadOrCreateProfile("Tester")
+        val json = src.exportBackupJson(keyPassphrase = CharArray(0))
+        assertTrue(json.contains(profile.privateKeyHex))
+        assertTrue(tempRepo().importBackupJson(json).isSuccess)
+    }
 }

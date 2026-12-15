@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Conferma passo e cambio tessere</string>
     <string name="settings_confirm_pass_swap_desc">Chiede conferma prima di passare il turno o cambiare tessere per evitare tocchi accidentali.</string>
     <string name="practice_dictionary_load_failed">Impossibile leggere questo dizionario. Riprova o scegline un altro.</string>
+    <string name="backup_passphrase_confirm_label">Conferma passphrase</string>
+    <string name="backup_passphrase_continue">Continua</string>
+    <string name="backup_passphrase_export_body">Il backup contiene la chiave privata che ti identifica nelle partite online. Puoi aggiungere una passphrase per cifrarla o lasciare vuoto per salvarla senza cifratura. Per ripristinare un backup cifrato serve la passphrase.</string>
+    <string name="backup_passphrase_export_title">Proteggere la chiave di identità?</string>
+    <string name="backup_passphrase_label">Passphrase</string>
+    <string name="backup_passphrase_mismatch">Le passphrase non coincidono.</string>
+    <string name="backup_passphrase_optional_label">Passphrase (facoltativa)</string>
+    <string name="backup_passphrase_restore_body">La chiave di identità di questo backup è protetta da una passphrase.</string>
+    <string name="backup_passphrase_restore_title">Inserisci la passphrase del backup</string>
+    <string name="backup_passphrase_wrong">Passphrase errata. Riprova.</string>
 </resources>
 

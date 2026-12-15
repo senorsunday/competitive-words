@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Επιβεβαίωση πάσο &amp; ανταλλαγής</string>
     <string name="settings_confirm_pass_swap_desc">Ζητά επιβεβαίωση πριν από πάσο ή ανταλλαγή πλακιδίων για αποφυγή τυχαίων πατημάτων.</string>
     <string name="practice_dictionary_load_failed">Δεν ήταν δυνατή η ανάγνωση αυτού του λεξικού. Δοκίμασε ξανά ή διάλεξε άλλο.</string>
+    <string name="backup_passphrase_confirm_label">Επιβεβαίωση συνθηματικού</string>
+    <string name="backup_passphrase_continue">Συνέχεια</string>
+    <string name="backup_passphrase_export_body">Το αντίγραφο περιέχει το ιδιωτικό κλειδί που σας ταυτοποιεί στους διαδικτυακούς αγώνες. Μπορείτε να προσθέσετε συνθηματικό για να κρυπτογραφηθεί ή να το αφήσετε κενό για αποθήκευση χωρίς κρυπτογράφηση. Η επαναφορά κρυπτογραφημένου αντιγράφου απαιτεί το συνθηματικό.</string>
+    <string name="backup_passphrase_export_title">Προστασία του κλειδιού ταυτότητας;</string>
+    <string name="backup_passphrase_label">Συνθηματικό</string>
+    <string name="backup_passphrase_mismatch">Τα συνθηματικά δεν ταιριάζουν.</string>
+    <string name="backup_passphrase_optional_label">Συνθηματικό (προαιρετικό)</string>
+    <string name="backup_passphrase_restore_body">Το κλειδί ταυτότητας αυτού του αντιγράφου προστατεύεται με συνθηματικό.</string>
+    <string name="backup_passphrase_restore_title">Εισαγωγή συνθηματικού αντιγράφου</string>
+    <string name="backup_passphrase_wrong">Λάθος συνθηματικό. Δοκιμάστε ξανά.</string>
 </resources>
 

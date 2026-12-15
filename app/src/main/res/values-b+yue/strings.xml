@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">跳過同換牌前確認</string>
     <string name="settings_confirm_pass_swap_desc">跳過回合或者換牌前彈出確認提示，避免唔小心撳錯。</string>
     <string name="practice_dictionary_load_failed">讀取唔到呢本字典。請再試，或者揀另一本。</string>
+    <string name="backup_passphrase_confirm_label">確認密碼</string>
+    <string name="backup_passphrase_continue">繼續</string>
+    <string name="backup_passphrase_export_body">備份包含喺網上對局識別你嘅私密鑰匙。你可以加密碼將佢加密，或者留空以不加密方式儲存。還原加密備份時要輸入密碼。</string>
+    <string name="backup_passphrase_export_title">要保護你嘅身份密鑰嗎？</string>
+    <string name="backup_passphrase_label">密碼</string>
+    <string name="backup_passphrase_mismatch">兩次輸入嘅密碼唔一樣。</string>
+    <string name="backup_passphrase_optional_label">密碼（可選）</string>
+    <string name="backup_passphrase_restore_body">呢個備份嘅身份密鑰受密碼保護。</string>
+    <string name="backup_passphrase_restore_title">輸入備份密碼</string>
+    <string name="backup_passphrase_wrong">密碼唔啱，請再試。</string>
 </resources>
 

@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Potwierdzaj pas i wymianę</string>
     <string name="settings_confirm_pass_swap_desc">Pyta o potwierdzenie przed pasem lub wymianą płytek, by uniknąć przypadkowych kliknięć.</string>
     <string name="practice_dictionary_load_failed">Nie udało się odczytać tego słownika. Spróbuj ponownie lub wybierz inny.</string>
+    <string name="backup_passphrase_confirm_label">Potwierdź hasło</string>
+    <string name="backup_passphrase_continue">Dalej</string>
+    <string name="backup_passphrase_export_body">Kopia zawiera klucz prywatny, który identyfikuje cię w meczach online. Możesz dodać hasło, aby go zaszyfrować, albo zostawić puste pole, aby zapisać go bez szyfrowania. Przywrócenie zaszyfrowanej kopii wymaga hasła.</string>
+    <string name="backup_passphrase_export_title">Chronić klucz tożsamości?</string>
+    <string name="backup_passphrase_label">Hasło</string>
+    <string name="backup_passphrase_mismatch">Hasła nie są zgodne.</string>
+    <string name="backup_passphrase_optional_label">Hasło (opcjonalne)</string>
+    <string name="backup_passphrase_restore_body">Klucz tożsamości w tej kopii jest chroniony hasłem.</string>
+    <string name="backup_passphrase_restore_title">Wpisz hasło kopii</string>
+    <string name="backup_passphrase_wrong">Nieprawidłowe hasło. Spróbuj ponownie.</string>
 </resources>
 

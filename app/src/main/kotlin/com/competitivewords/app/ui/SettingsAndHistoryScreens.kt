@@ -86,6 +86,8 @@ fun ProfileAndSettingsScreen(
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showKeyboardShortcutsDialog by remember { mutableStateOf(false) }
     var showClearLocalDataDialog by remember { mutableStateOf(false) }
+    var showBackupExportPassphraseDialog by remember { mutableStateOf(false) }
+    val backupPassphrasePrompt by viewModel.backupPassphrasePrompt.collectAsState()
 
     if (showMultiplayerGuide) {
         MultiplayerImplicationsDialog(
@@ -136,12 +138,33 @@ fun ProfileAndSettingsScreen(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        if (uri != null) viewModel.exportBackupToUri(uri)
+        if (uri != null) viewModel.exportBackupToUri(uri) else viewModel.setPendingBackupExportPassphrase(null)
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+
+    if (showBackupExportPassphraseDialog) {
+        BackupExportPassphraseDialog(
+            onContinue = { passphrase ->
+                showBackupExportPassphraseDialog = false
+                viewModel.setPendingBackupExportPassphrase(passphrase)
+                exportBackupLauncher.launch("competitive-words-backup.json")
+            },
+            onDismiss = { showBackupExportPassphraseDialog = false }
+        )
+    }
+    backupPassphrasePrompt?.let { prompt ->
+        BackupRestorePassphraseDialog(
+            wrongPassphrase = prompt.wrongPassphrase,
+            onRestore = { passphrase ->
+                viewModel.dismissBackupPassphrasePrompt()
+                viewModel.importBackupFromUri(prompt.uri, passphrase)
+            },
+            onDismiss = { viewModel.dismissBackupPassphrasePrompt() }
+        )
     }
 
     Scaffold(
@@ -1455,7 +1478,7 @@ fun ProfileAndSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         FilledTonalButton(
-                            onClick = { exportBackupLauncher.launch("competitive-words-backup.json") },
+                            onClick = { showBackupExportPassphraseDialog = true },
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))

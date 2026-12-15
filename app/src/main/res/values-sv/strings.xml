@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Bekräfta pass och brickbyte</string>
     <string name="settings_confirm_pass_swap_desc">Frågar om bekräftelse innan du passar eller byter brickor för att undvika misstag.</string>
     <string name="practice_dictionary_load_failed">Det gick inte att läsa ordlistan. Försök igen eller välj en annan.</string>
+    <string name="backup_passphrase_confirm_label">Bekräfta lösenfras</string>
+    <string name="backup_passphrase_continue">Fortsätt</string>
+    <string name="backup_passphrase_export_body">Säkerhetskopian innehåller den privata nyckel som identifierar dig i onlinematcher. Du kan lägga till en lösenfras för att kryptera den, eller lämna fältet tomt för att spara den okrypterad. För att återställa en krypterad kopia krävs lösenfrasen.</string>
+    <string name="backup_passphrase_export_title">Skydda din identitetsnyckel?</string>
+    <string name="backup_passphrase_label">Lösenfras</string>
+    <string name="backup_passphrase_mismatch">Lösenfraserna matchar inte.</string>
+    <string name="backup_passphrase_optional_label">Lösenfras (valfritt)</string>
+    <string name="backup_passphrase_restore_body">Identitetsnyckeln i den här säkerhetskopian skyddas med en lösenfras.</string>
+    <string name="backup_passphrase_restore_title">Ange säkerhetskopians lösenfras</string>
+    <string name="backup_passphrase_wrong">Fel lösenfras. Försök igen.</string>
 </resources>
 

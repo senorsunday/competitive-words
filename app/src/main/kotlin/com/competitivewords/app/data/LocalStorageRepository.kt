@@ -1,6 +1,7 @@
 package com.competitivewords.app.data
 
 import android.content.Context
+import com.competitivewords.core.crypto.BackupKeyCipher
 import com.competitivewords.app.network.NetworkSettings
 import com.competitivewords.app.network.WireCodec
 import com.competitivewords.app.ui.theme.AccessibilitySettings
@@ -56,7 +57,7 @@ data class MatchHistoryEntry(
     val shiftHistory: List<ExecutedBoardShift> = emptyList()
 ) {
     val canReplaySameTiles: Boolean
-        get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
+        get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.isNotEmpty()
 }
 
 data class ActiveMatchSnapshot(
@@ -150,6 +151,9 @@ data class GrowingBoardStatsSummary(
         get() = gamesPlayed > 0 || bestBoardSize > 0 || bestSoloScore > 0 ||
             bestCoopScore > 0 || bestCompetitiveScore > 0 || bestHardDecayBoardSize > 0
 }
+
+/** The backup's private key is passphrase-protected and no passphrase was given. */
+class BackupPassphraseRequiredException : IllegalStateException("This backup needs its passphrase")
 
 /**
  * Atomic file-backed local persistence for Player Profile (Ed25519 keypair),
@@ -2423,8 +2427,11 @@ class LocalStorageRepository(
      *
      * Pass [includeDeviceSecrets] = false for any cloud-synced snapshot (e.g. Play Games Cloud)
      * so device-only Ed25519 signing keys and TURN credentials never leave the device.
+     *
+     * When [keyPassphrase] is non-empty, the private key is stored sealed with that passphrase
+     * ([BackupKeyCipher]) instead of in plain hex. Restore then asks for the passphrase.
      */
-    fun exportBackupJson(includeDeviceSecrets: Boolean = true): String {
+    fun exportBackupJson(includeDeviceSecrets: Boolean = true, keyPassphrase: CharArray? = null): String {
         val accessibilityFile = File(rootDir, "accessibility_settings.json")
         val bundle = JSONObject().apply {
             put("format", "competitive-words-backup")
@@ -2440,7 +2447,11 @@ class LocalStorageRepository(
                     put("avatarColorHex", p.avatarColorHex)
                     if (includeDeviceSecrets) {
                         put("publicKeyHex", p.publicKeyHex)
-                        put("privateKeyHex", p.privateKeyHex)
+                        if (keyPassphrase != null && keyPassphrase.isNotEmpty()) {
+                            put("encryptedPrivateKey", BackupKeyCipher.seal(p.privateKeyHex, p.publicKeyHex, keyPassphrase))
+                        } else {
+                            put("privateKeyHex", p.privateKeyHex)
+                        }
                     }
                 })
             } catch (_: Throwable) {}
@@ -2477,8 +2488,12 @@ class LocalStorageRepository(
 
     /**
      * Validates and atomically restores a single-file JSON backup exported by [exportBackupJson].
+     *
+     * A backup whose private key is passphrase-protected fails with [BackupPassphraseRequiredException]
+     * when [keyPassphrase] is missing, and with [BackupKeyCipher.WrongPassphraseException] when it is wrong.
+     * Nothing is restored in either case.
      */
-    fun importBackupJson(rawJson: String): Result<Int> = runCatching {
+    fun importBackupJson(rawJson: String, keyPassphrase: CharArray? = null): Result<Int> = runCatching {
         require(rawJson.length <= MAX_IMPORT_BACKUP_CHARS) {
             "Backup file exceeds maximum allowed size"
         }
@@ -2491,8 +2506,14 @@ class LocalStorageRepository(
         o.optJSONObject("profile")?.let { prof ->
             require(prof.has("displayName")) { "Invalid profile section" }
             val safeName = Ruleset.sanitizeName(prof.getString("displayName")).take(32).ifBlank { "Player" }
-            val importedPriv = prof.optString("privateKeyHex", "").trim()
             val importedPub = prof.optString("publicKeyHex", "").trim()
+            val sealedPriv = prof.optString("encryptedPrivateKey", "").trim()
+            val importedPriv = if (sealedPriv.isNotEmpty()) {
+                if (keyPassphrase == null || keyPassphrase.isEmpty()) throw BackupPassphraseRequiredException()
+                BackupKeyCipher.open(sealedPriv, importedPub, keyPassphrase).trim()
+            } else {
+                prof.optString("privateKeyHex", "").trim()
+            }
             if (importedPriv.isNotEmpty() || importedPub.isNotEmpty()) {
                 val seed = hexToBytesOrNull(importedPriv)
                 val pubBytes = hexToBytesOrNull(importedPub)

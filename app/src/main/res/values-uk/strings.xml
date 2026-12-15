@@ -2360,5 +2360,15 @@
     <string name="settings_confirm_pass_swap_title">Підтверджувати пас і обмін</string>
     <string name="settings_confirm_pass_swap_desc">Запитує підтвердження перед пасом або обміном фішок від випадкових натискань.</string>
     <string name="practice_dictionary_load_failed">Не вдалося прочитати цей словник. Спробуйте ще раз або виберіть інший.</string>
+    <string name="backup_passphrase_confirm_label">Підтвердіть парольну фразу</string>
+    <string name="backup_passphrase_continue">Продовжити</string>
+    <string name="backup_passphrase_export_body">Резервна копія містить приватний ключ, що ідентифікує вас в онлайн-матчах. Можна додати парольну фразу, щоб зашифрувати його, або залишити поле порожнім і зберегти без шифрування. Для відновлення зашифрованої копії потрібна парольна фраза.</string>
+    <string name="backup_passphrase_export_title">Захистити ключ ідентичності?</string>
+    <string name="backup_passphrase_label">Парольна фраза</string>
+    <string name="backup_passphrase_mismatch">Парольні фрази не збігаються.</string>
+    <string name="backup_passphrase_optional_label">Парольна фраза (необов’язково)</string>
+    <string name="backup_passphrase_restore_body">Ключ ідентичності в цій копії захищено парольною фразою.</string>
+    <string name="backup_passphrase_restore_title">Введіть парольну фразу копії</string>
+    <string name="backup_passphrase_wrong">Неправильна парольна фраза. Спробуйте ще раз.</string>
 </resources>
 
