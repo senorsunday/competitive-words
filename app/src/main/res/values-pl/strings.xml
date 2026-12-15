@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Twoje konto i dane w chmurze zostały trwale usunięte.</string>
     <string name="settings_delete_account_not_signed_in">Nie jesteś zalogowany na koncie w chmurze.</string>
     <string name="settings_delete_account_error_generic">Nie można teraz usunąć konta w chmurze. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="settings_delete_account_partial">Dane w chmurze zostały usunięte, ale nie udało się usunąć konta. Stuknij ponownie Usuń, aby dokończyć.</string>
     <string name="settings_privacy_title">Polityka prywatności i dane</string>
     <string name="settings_privacy_desc">Prywatność offline, uprawnienia i usuwanie konta</string>
     <string name="settings_privacy_open_web">Otwórz online</string>

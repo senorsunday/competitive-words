@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Je cloudaccount en cloudgegevens zijn definitief verwijderd.</string>
     <string name="settings_delete_account_not_signed_in">Je bent niet aangemeld bij een cloudaccount.</string>
     <string name="settings_delete_account_error_generic">Kan je cloudaccount nu niet verwijderen. Controleer je verbinding en probeer het opnieuw.</string>
+    <string name="settings_delete_account_partial">Je clouddata is verwijderd, maar je account kon niet worden verwijderd. Tik opnieuw op Verwijderen om te voltooien.</string>
     <string name="settings_privacy_title">Privacybeleid &amp; gegevens</string>
     <string name="settings_privacy_desc">Offline privacydetails, machtigingen en accountverwijdering</string>
     <string name="settings_privacy_open_web">Online openen</string>

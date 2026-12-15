@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Il tuo account cloud e i dati cloud sono stati eliminati definitivamente.</string>
     <string name="settings_delete_account_not_signed_in">Non hai effettuato l\'accesso a un account cloud.</string>
     <string name="settings_delete_account_error_generic">Impossibile eliminare l\'account cloud al momento. Controlla la connessione e riprova.</string>
+    <string name="settings_delete_account_partial">I dati cloud sono stati eliminati, ma non è stato possibile rimuovere l\'account. Tocca di nuovo Elimina per completare.</string>
     <string name="settings_privacy_title">Privacy e dati</string>
     <string name="settings_privacy_desc">Dettagli sulla privacy offline, permessi ed eliminazione account</string>
     <string name="settings_privacy_open_web">Apri online</string>

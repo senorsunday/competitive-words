@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Ваш облачный аккаунт и облачные данные безвозвратно удалены.</string>
     <string name="settings_delete_account_not_signed_in">Вы не вошли в облачный аккаунт.</string>
     <string name="settings_delete_account_error_generic">Не удалось удалить облачный аккаунт. Проверьте подключение и попробуйте снова.</string>
+    <string name="settings_delete_account_partial">Облачные данные удалены, но аккаунт удалить не удалось. Нажмите «Удалить» ещё раз, чтобы завершить.</string>
     <string name="settings_privacy_title">Политика конфиденциальности и данные</string>
     <string name="settings_privacy_desc">Офлайн-конфиденциальность, разрешения и удаление аккаунта</string>
     <string name="settings_privacy_open_web">Открыть онлайн</string>

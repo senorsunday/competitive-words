@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Ο λογαριασμός και τα δεδομένα cloud διαγράφηκαν οριστικά.</string>
     <string name="settings_delete_account_not_signed_in">Δεν είστε συνδεδεμένοι σε λογαριασμό cloud.</string>
     <string name="settings_delete_account_error_generic">Δεν ήταν δυνατή η διαγραφή του λογαριασμού cloud αυτή τη στιγμή. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.</string>
+    <string name="settings_delete_account_partial">Τα δεδομένα cloud διαγράφηκαν, αλλά ο λογαριασμός δεν αφαιρέθηκε. Πατήστε ξανά Διαγραφή για να ολοκληρωθεί.</string>
     <string name="settings_privacy_title">Πολιτική απορρήτου &amp; δεδομένα</string>
     <string name="settings_privacy_desc">Λεπτομέρειες απορρήτου εκτός σύνδεσης, άδειες και διαγραφή λογαριασμού</string>
     <string name="settings_privacy_open_web">Άνοιγμα online</string>

@@ -796,6 +796,8 @@ private fun AppContent(
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                                 onRequestSignIn()
+                            } else if (outcome is com.competitivewords.app.firebase.AuthDeleteOutcome.CloudDataDeletedAccountRemains) {
+                                vm.restoreCloudServicesAfterFailedDeletion()
                             }
                             outcome
                         },

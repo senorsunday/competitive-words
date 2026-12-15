@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Votre compte cloud et vos données cloud ont été définitivement supprimés.</string>
     <string name="settings_delete_account_not_signed_in">Vous n\'êtes connecté à aucun compte cloud.</string>
     <string name="settings_delete_account_error_generic">Impossible de supprimer votre compte cloud pour le moment. Vérifiez votre connexion et réessayez.</string>
+    <string name="settings_delete_account_partial">Vos données cloud ont été supprimées, mais votre compte n\'a pas pu être supprimé. Appuyez à nouveau sur Supprimer pour terminer.</string>
     <string name="settings_privacy_title">Confidentialité et données</string>
     <string name="settings_privacy_desc">Confidentialité hors ligne, autorisations et suppression de compte</string>
     <string name="settings_privacy_open_web">Ouvrir en ligne</string>

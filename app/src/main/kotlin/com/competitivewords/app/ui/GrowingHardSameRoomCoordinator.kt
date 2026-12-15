@@ -716,8 +716,10 @@ internal class GrowingHardSameRoomCoordinator(
                     }
                     if (byName != null) {
                         val claimed = webTokenToPlayerId.values.any { it == byName.playerId }
-                        if (claimed && requiredJoinPin() == null) {
-                            return WebJoinResult(false, error = "That seat is already active in another browser tab.")
+                        // The room PIN is shared by everyone, so it can't prove ownership of a claimed seat.
+                        // Only the seat's own token (handled above) may reconnect to it.
+                        if (claimed) {
+                            return WebJoinResult(false, error = "That seat is already active in another browser tab. Reopen the original tab to continue.")
                         }
                         webTokenToPlayerId.entries.removeIf { it.value == byName.playerId }
                         val newToken = UUID.randomUUID().toString()

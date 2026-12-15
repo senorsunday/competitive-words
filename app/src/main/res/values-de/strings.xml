@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Dein Cloud-Konto und alle Cloud-Daten wurden dauerhaft gelöscht.</string>
     <string name="settings_delete_account_not_signed_in">Du bist bei keinem Cloud-Konto angemeldet.</string>
     <string name="settings_delete_account_error_generic">Dein Cloud-Konto konnte derzeit nicht gelöscht werden. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="settings_delete_account_partial">Deine Cloud-Daten wurden gelöscht, aber dein Konto konnte nicht entfernt werden. Tippe erneut auf Löschen, um den Vorgang abzuschließen.</string>
     <string name="settings_privacy_title">Datenschutz &amp; Daten</string>
     <string name="settings_privacy_desc">Offline-Datenschutzinfos, Berechtigungen und Kontolöschung</string>
     <string name="settings_privacy_open_web">Online öffnen</string>

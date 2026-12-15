@@ -136,10 +136,9 @@ class FirestoreMultiplayerRepository(context: Context) {
         val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         var currentPath = "users/$uid"
         return try {
-            // 1. Clean up all rooms where this user is a host or member (in bounded pages)
-            var safetyPages = 0
-            while (safetyPages < 10) {
-                safetyPages++
+            // 1. Clean up every room where this user is a host or member, page by page, until none remain.
+            //    Each page must make progress; otherwise cleanup fails so the auth account is not deleted.
+            while (true) {
                 currentPath = "rooms"
                 val roomSnaps = db.collection("rooms")
                     .whereArrayContains("memberUids", uid)
@@ -169,24 +168,29 @@ class FirestoreMultiplayerRepository(context: Context) {
                             ).await()
                         }
 
-                        // Delete snapshots subcollection (query matches allow list predicate)
-                        currentPath = "rooms/$roomId/snapshots"
-                        val snaps = roomRef.collection("snapshots")
-                            .whereArrayContains("memberUids", uid)
-                            .get()
-                            .await()
-                        for (snapDoc in snaps.documents) {
-                            snapDoc.reference.delete().await()
-                        }
-
-                        // Delete messages subcollection (query matches allow list predicate)
-                        currentPath = "rooms/$roomId/messages"
-                        val msgs = roomRef.collection("messages")
-                            .whereArrayContains("memberUids", uid)
-                            .get()
-                            .await()
-                        for (msgDoc in msgs.documents) {
-                            msgDoc.reference.delete().await()
+                        // Delete the snapshots and messages subcollections. Members may still write briefly after the
+                        // room is marked FINISHED, so rescan until a pass finds nothing before deleting the parent.
+                        var childPasses = 0
+                        while (true) {
+                            var deletedAny = false
+                            for (child in listOf("snapshots", "messages")) {
+                                currentPath = "rooms/$roomId/$child"
+                                val docs = roomRef.collection(child)
+                                    .whereArrayContains("memberUids", uid)
+                                    .get()
+                                    .await()
+                                for (childDoc in docs.documents) {
+                                    childDoc.reference.delete().await()
+                                    deletedAny = true
+                                }
+                            }
+                            if (!deletedAny) break
+                            childPasses++
+                            if (childPasses >= MAX_CHILD_CLEANUP_PASSES) {
+                                return Result.failure(
+                                    IllegalStateException("Room $roomId kept receiving writes during account cleanup")
+                                )
+                            }
                         }
 
                         // Delete hosted room document
@@ -197,6 +201,18 @@ class FirestoreMultiplayerRepository(context: Context) {
                         val nextMemberUids = room.memberUids.filterNot { it == uid }
                         val nextMembers = room.members.filterNot { it.uid == uid }
                         if (room.status == RoomStatus.WAITING) {
+                            // Delete own messages while still a member: the rules stop allowing it once we leave.
+                            currentPath = "rooms/$roomId/messages"
+                            val waitingMsgs = roomRef.collection("messages")
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            for (msgDoc in waitingMsgs.documents) {
+                                if (msgDoc.getString("senderUid") == uid) {
+                                    msgDoc.reference.delete().await()
+                                }
+                            }
+                            currentPath = "rooms/$roomId"
                             roomRef.update(
                                 mapOf(
                                     "memberUids" to nextMemberUids,
@@ -242,7 +258,13 @@ class FirestoreMultiplayerRepository(context: Context) {
                         madeProgress = true
                     }
                 }
-                if (!madeProgress) break
+                if (!madeProgress) {
+                    // Rooms remain that this account can't clean up: report failure so the caller keeps the
+                    // auth account and the user can retry, instead of claiming complete erasure.
+                    return Result.failure(
+                        IllegalStateException("Account cleanup could not remove ${roomSnaps.size()} room record(s)")
+                    )
+                }
             }
 
             // 2. Delete all user backup documents (including profile_sync)
@@ -977,6 +999,7 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     companion object {
+        private const val MAX_CHILD_CLEANUP_PASSES = 5
         const val PROFILE_BACKUP_DOC_ID = "profile_sync"
         const val LATEST_SNAPSHOT_DOC_ID = "latest"
         private const val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

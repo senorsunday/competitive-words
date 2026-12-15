@@ -49,7 +49,7 @@ When you delete your cloud account in-app (immediate) or via verified email requ
 | **Fly.io Signaling Relay** | None stored persistently — rooms exist in RAM only and expire automatically after 60 minutes of inactivity | **0 days** (ephemeral RAM only) |
 
 ### Data Retained
-**None.** We do not retain backups, analytics profiles, or shadow copies of deleted user accounts. Minimal email correspondence used solely to verify an email deletion request is deleted once the request is fulfilled.
+We do not retain backups, analytics profiles, or shadow copies of deleted user accounts. One exception: In cloud rooms hosted by another player, that room's shared match snapshot keeps your account ID (UID), seat number and display name as part of the game record. It stays until the host deletes the room or their own account; we keep no other copy. Minimal email correspondence used solely to verify an email deletion request is deleted once the request is fulfilled.
 
 ---
 

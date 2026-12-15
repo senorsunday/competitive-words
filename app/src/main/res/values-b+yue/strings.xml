@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">你嘅雲端帳戶同雲端資料已經永久刪除。</string>
     <string name="settings_delete_account_not_signed_in">你未登入雲端帳戶。</string>
     <string name="settings_delete_account_error_generic">暫時無法刪除你嘅雲端帳戶，請檢查連線再試。</string>
+    <string name="settings_delete_account_partial">你嘅雲端資料已經刪除，但帳戶未能移除。請再撳「刪除」完成。</string>
     <string name="settings_privacy_title">私隱政策同資料</string>
     <string name="settings_privacy_desc">離線優先私隱詳情、權限同埋帳戶刪除</string>
     <string name="settings_privacy_open_web">網上開啟</string>

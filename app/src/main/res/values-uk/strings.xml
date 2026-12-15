@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Ваш хмарний акаунт і хмарні дані назавжди видалено.</string>
     <string name="settings_delete_account_not_signed_in">Ви не увійшли в хмарний акаунт.</string>
     <string name="settings_delete_account_error_generic">Не вдалося видалити хмарний акаунт зараз. Перевірте з\'єднання та спробуйте ще раз.</string>
+    <string name="settings_delete_account_partial">Хмарні дані видалено, але акаунт не вдалося видалити. Натисніть «Видалити» ще раз, щоб завершити.</string>
     <string name="settings_privacy_title">Політика конфіденційності та дані</string>
     <string name="settings_privacy_desc">Офлайн-приватність, дозволи та видалення акаунта</string>
     <string name="settings_privacy_open_web">Відкрити онлайн</string>

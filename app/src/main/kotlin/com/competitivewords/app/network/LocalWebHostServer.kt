@@ -109,7 +109,16 @@ class LocalWebHostServer(
     )
 
     private val acceptExecutor = Executors.newSingleThreadExecutor()
-    private val clientExecutor = Executors.newFixedThreadPool(32)
+    // Bounded admission: when every worker is busy and the queue is full, new sockets are closed
+    // (RejectedExecutionException in the accept loop) instead of piling up without limit.
+    private val clientExecutor = java.util.concurrent.ThreadPoolExecutor(
+        CLIENT_WORKERS,
+        CLIENT_WORKERS,
+        30L,
+        TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue(CLIENT_QUEUE_CAPACITY),
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
+    )
     private val versionLock = ReentrantLock()
     private val versionChanged = versionLock.newCondition()
     private val joinGateLock = Any()
@@ -224,8 +233,16 @@ class LocalWebHostServer(
                 val remoteIp = s.inetAddress?.hostAddress ?: return
                 // Defense-in-depth: refuse any client outside loopback / private LAN ranges
                 if (!isStrictLocalIpOrLoopback(remoteIp)) return
-                val input = BufferedInputStream(s.getInputStream())
-                val parsed = readHttpRequest(input, remoteIp)
+                // Absolute deadline for the whole request (headers + body), independent of per-read activity.
+                // Long-poll waiting happens after parsing and is bounded separately.
+                val input = BufferedInputStream(
+                    DeadlineInputStream(s.getInputStream(), System.currentTimeMillis() + REQUEST_READ_DEADLINE_MS)
+                )
+                val parsed = try {
+                    readHttpRequest(input, remoteIp)
+                } catch (_: java.io.IOException) {
+                    return // read timed out or the client went away; free the worker
+                }
             val response = when (parsed) {
                 is ParsedHttpRequest.Eof -> return
                 is ParsedHttpRequest.Error -> jsonResponse(
@@ -534,8 +551,8 @@ class LocalWebHostServer(
             }
             req.method == "GET" && req.path == "/api/state" -> {
                 val token = req.headerToken() ?: req.query["token"].orEmpty()
-                val seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
-                val isAuthed = requiredPin == null || seatInfo != null
+                var seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
+                var isAuthed = requiredPin == null || seatInfo != null
                 val clientVer = req.query["version"]?.toLongOrNull()
                 // Disallow unauthenticated long-polling when a join PIN is active to prevent worker starvation
                 val waitMs = if (isAuthed) {
@@ -571,6 +588,11 @@ class LocalWebHostServer(
                 }
                 if (clientVer != null && clientVer == serverVer) {
                     return jsonResponse(200, JSONObject().put("ok", true).put("unchanged", true).put("version", serverVer))
+                }
+                // The token may have been revoked while this poll waited: authorize against the current state.
+                if (waitMs > 0L && token.isNotBlank()) {
+                    seatInfo = bridge.resolveSeatForToken(token)
+                    isAuthed = requiredPin == null || seatInfo != null
                 }
                 val lobby = bridge.currentLobbySnapshot()
                 val match = if (isAuthed) bridge.currentMatchState() else null
@@ -1076,6 +1098,9 @@ class LocalWebHostServer(
         private const val PIN_LOCKOUT_MS = 60_000L
         private const val MAX_TRACKED_PIN_IPS = 256
         private const val MAX_CONCURRENT_LONG_POLLS = 16
+        private const val CLIENT_WORKERS = 32
+        private const val CLIENT_QUEUE_CAPACITY = 64
+        private const val REQUEST_READ_DEADLINE_MS = 10_000L
         private const val CSP_HEADER =
             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
@@ -1236,4 +1261,30 @@ class LocalWebHostServer(
             return if (unique.isNotEmpty()) unique else listOf("http://127.0.0.1:$port")
         }
     }
+}
+
+/** Fails reads once [deadlineEpochMs] has passed, so a slow client can't hold a worker indefinitely. */
+private class DeadlineInputStream(
+    private val delegate: java.io.InputStream,
+    private val deadlineEpochMs: Long
+) : java.io.InputStream() {
+    private fun check() {
+        if (System.currentTimeMillis() > deadlineEpochMs) {
+            throw java.net.SocketTimeoutException("Request read deadline exceeded")
+        }
+    }
+
+    override fun read(): Int {
+        check()
+        return delegate.read()
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        check()
+        return delegate.read(b, off, len)
+    }
+
+    override fun available(): Int = delegate.available()
+
+    override fun close() = delegate.close()
 }

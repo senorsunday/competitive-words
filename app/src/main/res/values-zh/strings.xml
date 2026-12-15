@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">您的云端账号和云端数据已永久删除。</string>
     <string name="settings_delete_account_not_signed_in">您尚未登录云端账号。</string>
     <string name="settings_delete_account_error_generic">暂时无法删除您的云端账号，请检查网络连接后重试。</string>
+    <string name="settings_delete_account_partial">您的云端数据已删除，但账号未能移除。请再次点按“删除”以完成。</string>
     <string name="settings_privacy_title">隐私政策与数据</string>
     <string name="settings_privacy_desc">离线优先隐私说明、权限与账号删除</string>
     <string name="settings_privacy_open_web">在线查看</string>

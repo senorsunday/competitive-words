@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Tu cuenta y datos en la nube se han eliminado permanentemente.</string>
     <string name="settings_delete_account_not_signed_in">No has iniciado sesión en una cuenta en la nube.</string>
     <string name="settings_delete_account_error_generic">No se pudo eliminar tu cuenta en la nube ahora mismo. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="settings_delete_account_partial">Se eliminaron tus datos en la nube, pero no se pudo eliminar tu cuenta. Toca Eliminar de nuevo para terminar.</string>
     <string name="settings_privacy_title">Política de privacidad y datos</string>
     <string name="settings_privacy_desc">Detalles de privacidad sin conexión, permisos y eliminación de cuenta</string>
     <string name="settings_privacy_open_web">Abrir en línea</string>

@@ -1411,6 +1411,7 @@
     <string name="settings_delete_account_success">Ditt molnkonto och din molndata har raderats permanent.</string>
     <string name="settings_delete_account_not_signed_in">Du är inte inloggad på ett molnkonto.</string>
     <string name="settings_delete_account_error_generic">Kunde inte radera ditt molnkonto just nu. Kontrollera anslutningen och försök igen.</string>
+    <string name="settings_delete_account_partial">Dina molndata raderades, men kontot kunde inte tas bort. Tryck på Radera igen för att slutföra.</string>
     <string name="settings_privacy_title">Integritetspolicy &amp; data</string>
     <string name="settings_privacy_desc">Offline-integritet, behörigheter och kontoradering</string>
     <string name="settings_privacy_open_web">Öppna online</string>

@@ -573,6 +573,11 @@ class AppViewModel(
                 loadSnapshotIntoActiveState(savedSnap.first, preloadedLexicon = savedSnap.second)
             }
         }
+        startCloudServices()
+    }
+
+    /** Starts turn polling and the account room/backup observers for the signed-in user. */
+    private fun startCloudServices() {
         if (firebaseCoordinator.isEnabled) {
             CloudTurnCheckScheduler.syncSchedule(
                 getApplication(),
@@ -1432,18 +1437,20 @@ class AppViewModel(
                     }
                 }
 
-                // 2. If match is already in progress, allow rejoining an existing web seat only when
-                // it is unclaimed or protected by an active Join PIN (which LocalWebHostServer already verified).
+                // 2. If match is already in progress, allow rejoining an existing web seat by name only when
+                // no browser currently holds it.
                 if (match != null && match.status != MatchStatus.FINISHED) {
                     val matchByName = match.seats.firstOrNull {
                         it.playerId.startsWith("web-") && it.displayName.equals(cleanName, ignoreCase = true)
                     }
                     if (matchByName != null) {
                         val seatCurrentlyClaimed = webTokenToPlayerId.values.any { it == matchByName.playerId }
-                        if (seatCurrentlyClaimed && requiredJoinPin() == null) {
+                        // The Join PIN is shared by the whole room, so it can't prove ownership of a claimed seat.
+                        // Only the seat's own token (handled above) may reconnect to it.
+                        if (seatCurrentlyClaimed) {
                             return WebJoinResult(
                                 false,
-                                error = "That seat is already active in another browser session. Reopen the original tab or enable a Join PIN."
+                                error = "That seat is already active in another browser session. Reopen the original tab to continue."
                             )
                         }
                         // Rotate token cleanly so any previous session for this seat is revoked.
@@ -2514,8 +2521,16 @@ class AppViewModel(
                 cloudBackupLastSyncedEpochMs = null,
                 cloudBackupError = null
             )
+        } else {
+            // The account is still signed in: bring back the polling and observers torn down above.
+            restoreCloudServicesAfterFailedDeletion()
         }
         return result
+    }
+
+    /** Restarts cloud services when account deletion fails or is cancelled while the user stays signed in. */
+    fun restoreCloudServicesAfterFailedDeletion() {
+        if (firebaseCoordinator.isEnabled && firestoreRepo != null) startCloudServices()
     }
 
     fun leaveFirebaseRoom() {
