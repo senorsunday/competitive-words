@@ -2,6 +2,7 @@ package com.competitivewords.app.ui
 
 import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -251,7 +252,11 @@ internal fun BetweenTurnRecapDialog(
                 .testTag("between_turn_recap_dialog")
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                // Scrolls so Continue (the only way out) stays reachable at large font scales.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

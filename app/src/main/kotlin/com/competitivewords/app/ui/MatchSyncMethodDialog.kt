@@ -48,6 +48,10 @@ fun MatchSyncMethodDialog(
     var showHandoffQr by remember { mutableStateOf(false) }
     var showScanHandoffQr by remember { mutableStateOf(false) }
     var showMultiplayerGuide by remember { mutableStateOf(false) }
+    // Nearby host/discovery need runtime Bluetooth/Nearby grants; ask before switching transports.
+    val runWithNearbyPermissions = rememberNearbyPermissionRunner(
+        onDenied = { viewModel.postStatus(res.getString(R.string.ffa_sameroom_nearby_perm_denied)) }
+    )
 
     val currentModeLabel = AppLocalization.connectionModeLabel(res, uiState.connectionMode)
 
@@ -257,8 +261,10 @@ fun MatchSyncMethodDialog(
                     ) {
                         FilledTonalButton(
                             onClick = {
-                                viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
-                                viewModel.startNearbyHost()
+                                runWithNearbyPermissions {
+                                    viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
+                                    viewModel.startNearbyHost()
+                                }
                             },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -268,8 +274,10 @@ fun MatchSyncMethodDialog(
                         }
                         OutlinedButton(
                             onClick = {
-                                viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
-                                viewModel.startNearbyDiscover()
+                                runWithNearbyPermissions {
+                                    viewModel.switchActiveMatchSyncMode(ConnectionMode.NEARBY_OFFLINE)
+                                    viewModel.startNearbyDiscover()
+                                }
                             },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)

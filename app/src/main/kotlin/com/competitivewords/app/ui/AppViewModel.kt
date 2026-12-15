@@ -10762,7 +10762,7 @@ class AppViewModel(
 
     private fun resolveLocalIpv4Address(): String? = turnTransferCoordinator.resolveLocalIpv4Address()
 
-    private fun postStatus(msg: String) {
+    internal fun postStatus(msg: String) {
         _uiState.value = _uiState.value.copy(statusMessage = msg)
     }
 

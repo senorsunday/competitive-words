@@ -1016,6 +1016,16 @@ internal fun ItemUsedSplashDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+              // The details scroll and Continue stays in a fixed footer, so the only way to dismiss
+              // this dialog is reachable on short windows and at large font sizes.
+              Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
                 Surface(
                     color = rarityColor.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(999.dp)
@@ -1086,6 +1096,7 @@ internal fun ItemUsedSplashDialog(
                         modifier = Modifier.padding(12.dp)
                     )
                 }
+              }
 
                 Button(
                     onClick = onDismiss,
