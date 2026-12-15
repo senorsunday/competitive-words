@@ -1167,11 +1167,19 @@ object GrowingBoardEngine {
                 }
             )
         }
-        return if (session.mode == GrowingBoardMode.COMPETITIVE) {
+        val decayed = if (session.mode == GrowingBoardMode.COMPETITIVE) {
             decayCompetitiveSeatRing(session, activeSeat, lexicon)
         } else {
             decayOuterRing(session, lexicon)
         }
+        // Time past the ring decay still counts against the same seat's fresh timer, as one-second
+        // ticks would. Stop when the turn passes or the match ends.
+        val leftover = -remaining
+        val timerAfter = decayed.decaySecondsForSeat(activeSeat) + decayed.decayGraceSecondsForSeat(activeSeat)
+        if (leftover > 0 && !decayed.isFinished && decayed.activeSeatIndex == activeSeat && timerAfter > 0) {
+            return tickDecayTimer(decayed, lexicon, leftover)
+        }
+        return decayed
     }
 
     /**

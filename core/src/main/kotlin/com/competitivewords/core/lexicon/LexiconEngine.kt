@@ -366,7 +366,8 @@ object LexiconLoader {
         // (Sequential ranks would silently rank unranked words alphabetically, so easier AI levels
         // would only "know" words near the start of the alphabet.)
         val unrankedOffset = if (hasExplicitRank) maxExplicitRank else 0
-        val sharedTailRank = unrankedOffset + unrankedSeq
+        // Long math so a rank near Int.MAX_VALUE cannot wrap the tail to the most familiar rank.
+        val sharedTailRank = (unrankedOffset.toLong() + unrankedSeq.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val iter = wordRanks.entries.iterator()
         while (iter.hasNext()) {
             val entry = iter.next()
