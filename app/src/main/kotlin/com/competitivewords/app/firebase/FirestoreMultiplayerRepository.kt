@@ -672,31 +672,60 @@ class FirestoreMultiplayerRepository(context: Context) {
     /**
      * One-tap Cloud Rematch: transitions a FINISHED room directly back to IN_PROGRESS
      * with a fresh matchId so all room members play again without a new room code.
+     *
+     * The room update and the new match's turn-zero snapshot commit in one batch, so a failure
+     * leaves the old match FINISHED (and the rematch retryable) instead of pointing the room at a
+     * match whose snapshot was never written.
      */
     suspend fun rematchRoom(
         roomId: String,
+        memberUids: List<String>,
         newMatchId: String,
         activeTurnUid: String,
         activeTurnName: String,
         scoresSummary: String,
-        nextRematchCount: Int
+        nextRematchCount: Int,
+        snapshotStatus: String,
+        snapshotJson: String
     ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Match snapshot exceeds safe size limit."))
+        }
         val roomRef = db.collection("rooms").document(roomId)
+        val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
         val path = "rooms/$roomId"
+        val matchId = newMatchId.take(80)
         return try {
-            roomRef.update(
-                mapOf(
-                    "status" to RoomStatus.IN_PROGRESS,
-                    "matchId" to newMatchId.take(80),
-                    "activeTurnUid" to activeTurnUid.take(128),
-                    "activeTurnName" to activeTurnName.trim().take(40),
-                    "turnNumber" to 0,
-                    "scoresSummary" to scoresSummary.trim().take(200),
-                    "rematchCount" to nextRematchCount.coerceIn(1, 1000),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            db.runBatch { batch ->
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "status" to RoomStatus.IN_PROGRESS,
+                        "matchId" to matchId,
+                        "activeTurnUid" to activeTurnUid.take(128),
+                        "activeTurnName" to activeTurnName.trim().take(40),
+                        "turnNumber" to 0,
+                        "scoresSummary" to scoresSummary.trim().take(200),
+                        "rematchCount" to nextRematchCount.coerceIn(1, 1000),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                batch.set(
+                    snapRef,
+                    FirestorePayloadBuilders.buildRoomSnapshotMap(
+                        matchId = matchId,
+                        turnNumber = 0,
+                        activeTurnUid = activeTurnUid,
+                        activeTurnName = activeTurnName,
+                        status = snapshotStatus,
+                        scoresSummary = scoresSummary,
+                        snapshotJson = snapshotJson,
+                        memberUids = memberUids,
+                        updatedByUid = uid
+                    )
+                )
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -544,16 +544,6 @@ class FirebaseSessionCoordinator(
         )
         val firstMember = room.members.first()
         val scoresSummary = formatScoresSummary(initialState)
-        val rematchRes = activeRepo.rematchRoom(
-            roomId = room.id,
-            newMatchId = newMatchId,
-            activeTurnUid = firstMember.uid,
-            activeTurnName = firstMember.displayName,
-            scoresSummary = scoresSummary,
-            nextRematchCount = (room.rematchCount + 1).coerceAtLeast(1)
-        )
-        rematchRes.onFailure { return Result.failure(it) }
-
         val snapshot = ActiveMatchSnapshot(
             state = initialState,
             remainingBagTiles = remainingBag,
@@ -563,18 +553,18 @@ class FirebaseSessionCoordinator(
             connectionModeName = ConnectionMode.FIREBASE_CLOUD.name,
             dailyIsoDate = null
         )
-        val snapRes = activeRepo.saveRoomSnapshot(
+        val rematchRes = activeRepo.rematchRoom(
             roomId = room.id,
             memberUids = room.memberUids,
-            matchId = newMatchId,
-            turnNumber = 0,
+            newMatchId = newMatchId,
             activeTurnUid = firstMember.uid,
             activeTurnName = firstMember.displayName,
-            status = MatchStatus.IN_PROGRESS.name,
             scoresSummary = scoresSummary,
+            nextRematchCount = (room.rematchCount + 1).coerceAtLeast(1),
+            snapshotStatus = MatchStatus.IN_PROGRESS.name,
             snapshotJson = LocalStorageRepository.encodeActiveMatchSnapshot(snapshot).toString()
         )
-        snapRes.onFailure { return Result.failure(it) }
+        rematchRes.onFailure { return Result.failure(it) }
 
         return Result.success(Triple(initialState, remainingBag, initialBag))
     }

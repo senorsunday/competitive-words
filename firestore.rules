@@ -368,7 +368,8 @@ service cloud.firestore {
             (request.resource.data.matchId == resource.data.matchId && request.resource.data.turnNumber >= resource.data.turnNumber)
             || (
               request.resource.data.matchId != resource.data.matchId
-              && request.resource.data.matchId == get(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
+              // getAfter: a rematch commits the room's new matchId and this turn-zero snapshot in one batch.
+              && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
               && request.resource.data.turnNumber == 0
             )
           );

@@ -542,6 +542,32 @@ test("Async match snapshots: members save/advance/rematch snapshots; rollback an
       buildSnapshot("match_s2", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(600))
     )
   );
+
+  // Batched rematch: the room's new matchId and the turn-zero snapshot commit together.
+  await assertSucceeds(roomBob.update({ status: "FINISHED", updatedAt: pastTimestamp(500) }));
+  const rematchBatch = bobDb.batch();
+  rematchBatch.update(roomBob, {
+    status: "IN_PROGRESS",
+    matchId: "match_s3",
+    activeTurnUid: ALICE_UID,
+    activeTurnName: "Alice",
+    turnNumber: 0,
+    scoresSummary: "Alice: 0 • Bob: 0",
+    rematchCount: 2,
+    updatedAt: pastTimestamp(400),
+  });
+  rematchBatch.set(
+    roomBob.collection("snapshots").doc("latest"),
+    buildSnapshot("match_s3", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(400))
+  );
+  await assertSucceeds(rematchBatch.commit());
+
+  // A snapshot for a match ID the room doesn't point at is still refused.
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_other", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(300))
+    )
+  );
 });
 
 // --- 5. REAL-TIME PROTOCOL MESSAGES (/rooms/{roomId}/messages/{messageId}) ---

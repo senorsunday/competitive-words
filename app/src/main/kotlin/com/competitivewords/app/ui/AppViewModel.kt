@@ -7532,34 +7532,19 @@ class AppViewModel(
 
             val rematchRes = repo.rematchRoom(
                 roomId = room.id,
+                memberUids = room.memberUids,
                 newMatchId = taggedSession.sessionId,
                 activeTurnUid = "",
                 activeTurnName = "Free-for-All",
                 scoresSummary = scoresSummary,
-                nextRematchCount = room.rematchCount + 1
+                nextRematchCount = room.rematchCount + 1,
+                snapshotStatus = RoomStatus.IN_PROGRESS,
+                snapshotJson = snapshotJson
             )
             if (rematchRes.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     ffaOnlineBusy = false,
                     ffaOnlineStatus = rematchRes.exceptionOrNull()?.localizedMessage ?: "Failed to start rematch."
-                )
-                return@launch
-            }
-            val snapRes = repo.saveRoomSnapshot(
-                roomId = room.id,
-                memberUids = room.memberUids,
-                matchId = taggedSession.sessionId,
-                turnNumber = 0,
-                activeTurnUid = "",
-                activeTurnName = "Free-for-All",
-                status = RoomStatus.IN_PROGRESS,
-                scoresSummary = scoresSummary,
-                snapshotJson = snapshotJson
-            )
-            if (snapRes.isFailure) {
-                _uiState.value = _uiState.value.copy(
-                    ffaOnlineBusy = false,
-                    ffaOnlineStatus = snapRes.exceptionOrNull()?.localizedMessage ?: "Failed to publish rematch board."
                 )
                 return@launch
             }
