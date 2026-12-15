@@ -1,5 +1,6 @@
 package com.competitivewords.core.util
 
+import com.competitivewords.core.tiles.TileRatioPresets
 import com.competitivewords.core.model.*
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -248,8 +249,8 @@ object RulesetCodec {
                         val st = sub.readTag()
                         when (sub.fieldNumber(st)) {
                             1 -> sym = sub.readString().trim().take(8)
-                            2 -> cnt = sub.readUInt32().coerceIn(0, 10_000)
-                            3 -> pts = sub.readUInt32().coerceIn(0, 100)
+                            2 -> cnt = sub.readUInt32().coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)
+                            3 -> pts = sub.readUInt32().coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)
                             4 -> blank = sub.readBool()
                             else -> sub.skipField(sub.wireType(st))
                         }

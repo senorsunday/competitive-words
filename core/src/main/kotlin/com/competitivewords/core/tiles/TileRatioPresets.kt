@@ -53,6 +53,10 @@ object TileRatioPresets {
         'А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я', 'Є', 'І', 'Ї'
     )
 
+    /** Editor and import contract for a single tile row. */
+    const val MAX_TILE_COUNT = 999
+    const val MAX_TILE_POINTS = 100
+
     fun isVowelSymbol(symbol: String): Boolean {
         if (symbol.isEmpty()) return false
         return symbol.uppercase().all { it in VOWEL_CHARS }
@@ -64,26 +68,35 @@ object TileRatioPresets {
      * while preserving custom counts, custom points, and any extra symbols.
      */
     fun alignWithBase(custom: TileDistribution, languageBase: TileDistribution): List<TileSpec> {
-        val customBlank = custom.specs.firstOrNull { it.isBlank }
-        val customBySymbol = custom.specs.filter { !it.isBlank }.associateBy { it.symbol }
+        // Blanks are all equivalent, so their counts combine.
+        val customBlanks = custom.specs.filter { it.isBlank }
+        // Repeated rows with the same symbol and points combine; rows that score differently stay separate.
+        val customLetters = LinkedHashMap<Pair<String, Int>, TileSpec>()
+        for (spec in custom.specs) {
+            if (spec.isBlank) continue
+            val key = spec.symbol to spec.points
+            val prev = customLetters[key]
+            customLetters[key] = prev?.copy(count = prev.count + spec.count) ?: spec
+        }
+        val customBySymbol = customLetters.values.groupBy { it.symbol }
         val baseBlank = languageBase.specs.firstOrNull { it.isBlank }
         val seen = HashSet<String>()
         val result = ArrayList<TileSpec>(languageBase.specs.size + 4)
 
-        val blankSpec = customBlank ?: baseBlank?.copy(count = 0) ?: TileSpec("", 0, 0, isBlank = true)
+        val blankSpec = if (customBlanks.isNotEmpty()) {
+            customBlanks.first().copy(count = customBlanks.sumOf { it.count })
+        } else {
+            baseBlank?.copy(count = 0) ?: TileSpec("", 0, 0, isBlank = true)
+        }
         result.add(blankSpec.copy(symbol = "", points = 0, isBlank = true))
 
         for (spec in languageBase.specs) {
-            if (spec.isBlank) continue
-            seen.add(spec.symbol)
-            val override = customBySymbol[spec.symbol]
-            result.add(override ?: spec.copy(count = 0))
+            if (spec.isBlank || !seen.add(spec.symbol)) continue
+            val overrides = customBySymbol[spec.symbol]
+            if (overrides.isNullOrEmpty()) result.add(spec.copy(count = 0)) else result.addAll(overrides)
         }
-        for (spec in custom.specs) {
-            if (!spec.isBlank && spec.symbol !in seen) {
-                seen.add(spec.symbol)
-                result.add(spec)
-            }
+        for ((symbol, rows) in customBySymbol) {
+            if (seen.add(symbol)) result.addAll(rows)
         }
         return result
     }
@@ -94,8 +107,8 @@ object TileRatioPresets {
      */
     fun toActiveDistribution(specs: List<TileSpec>): TileDistribution? {
         val active = specs.filter { it.count > 0 }.map { spec ->
-            if (spec.isBlank) TileSpec("", spec.count.coerceIn(1, 999), 0, isBlank = true)
-            else TileSpec(spec.symbol, spec.count.coerceIn(1, 999), spec.points.coerceIn(0, 50), isBlank = false)
+            if (spec.isBlank) TileSpec("", spec.count.coerceIn(1, MAX_TILE_COUNT), 0, isBlank = true)
+            else TileSpec(spec.symbol, spec.count.coerceIn(1, MAX_TILE_COUNT), spec.points.coerceIn(0, MAX_TILE_POINTS), isBlank = false)
         }
         if (active.none { !it.isBlank }) return null
         return TileDistribution(active)
@@ -153,7 +166,12 @@ object TileRatioPresets {
             if (!matches) {
                 spec
             } else {
-                val updated = (spec.count + delta).coerceIn(0, 99)
+                // An increment never lowers an imported count that is already above the editor's step range.
+                val updated = if (delta >= 0) {
+                    max(spec.count, (spec.count + delta).coerceAtMost(MAX_TILE_COUNT))
+                } else {
+                    (spec.count + delta).coerceAtLeast(0)
+                }
                 spec.copy(count = updated)
             }
         }
@@ -183,9 +201,17 @@ object TileRatioPresets {
         if (total <= 0) {
             return TileRatioBreakdown(0, 0, 0, 0, 0, 0, 0, 0.0, excluded)
         }
-        val vPct = ((vowels * 100.0) / total).roundToInt()
-        val bPct = ((blanks * 100.0) / total).roundToInt()
-        val cPct = (100 - vPct - bPct).coerceAtLeast(0)
+        // Largest-remainder rounding so the three percentages always total exactly 100.
+        val counts = intArrayOf(vowels, consonants, blanks)
+        val pcts = IntArray(3) { (counts[it] * 100) / total }
+        var leftover = 100 - pcts.sum()
+        for (i in (0..2).sortedByDescending { (counts[it] * 100) % total }) {
+            if (leftover <= 0) break
+            if (counts[i] > 0) { pcts[i]++; leftover-- }
+        }
+        val vPct = pcts[0]
+        val cPct = pcts[1]
+        val bPct = pcts[2]
         return TileRatioBreakdown(
             totalTiles = total,
             vowelCount = vowels,

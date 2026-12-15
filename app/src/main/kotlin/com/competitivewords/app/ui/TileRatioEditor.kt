@@ -535,11 +535,11 @@ private fun TileRatioStudioDialog(
                             showPointsEditor = editPoints,
                             canDecrementCount = canDecrementCount,
                             onCountChange = { newCount ->
-                                updateSingleSpec(spec) { it.copy(count = newCount.coerceIn(0, 99)) }
+                                updateSingleSpec(spec) { it.copy(count = newCount.coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)) }
                             },
                             onPointsChange = { newPts ->
                                 if (!spec.isBlank) {
-                                    updateSingleSpec(spec) { it.copy(points = newPts.coerceIn(0, 25)) }
+                                    updateSingleSpec(spec) { it.copy(points = newPts.coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)) }
                                 }
                             }
                         )

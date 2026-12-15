@@ -534,16 +534,25 @@ object LanguageRegistry {
                 idx++
             }
         } else if (currentTotal > targetTotal) {
-            val order = scaled.indices.sortedBy { scaled[it].third }
-            var guard = 0
-            while (currentTotal > targetTotal && guard < targetTotal * 4) {
-                val i = order[guard % order.size]
-                if (scaled[i].second > 1 || (targetTotal < nonZero.size && scaled[i].second > 0)) {
-                    scaled[i] = scaled[i].copy(second = scaled[i].second - 1)
-                    currentTotal--
-                }
-                guard++
+            val minPerSymbol = if (targetTotal >= nonZero.size) 1 else 0
+            // Remove from the smallest remainders first, visiting only rows that can still lose a tile,
+            // until the exact target is reached.
+            while (currentTotal > targetTotal) {
+                val i = scaled.indices
+                    .filter { scaled[it].second > minPerSymbol }
+                    .minWithOrNull(compareBy<Int> { scaled[it].third }.thenByDescending { scaled[it].second })
+                    ?: break
+                scaled[i] = scaled[i].copy(second = scaled[i].second - 1, third = scaled[i].third + 1.0)
+                currentTotal--
             }
+        }
+
+        // Scaling must never leave a bag with only blanks when the source had letters.
+        if (nonZero.any { !it.isBlank } && scaled.none { !it.first.isBlank && it.second > 0 }) {
+            val letter = scaled.indices.filter { !scaled[it].first.isBlank }.maxBy { scaled[it].first.count }
+            val donor = scaled.indices.filter { scaled[it].second > 0 }.maxBy { scaled[it].second }
+            scaled[donor] = scaled[donor].copy(second = scaled[donor].second - 1)
+            scaled[letter] = scaled[letter].copy(second = scaled[letter].second + 1)
         }
 
         return TileDistribution(scaled.map { (spec, count, _) -> spec.copy(count = count) }.filter { it.count > 0 })
