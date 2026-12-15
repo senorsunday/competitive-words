@@ -9631,7 +9631,7 @@ class AppViewModel(
     fun undoGridlockShift() {
         val session = _uiState.value.gridlockSession ?: return
         val lex = gridlockLexicon ?: return
-        if (session.moveHistory.isEmpty()) return
+        if (session.moveHistory.isEmpty() || session.isSubmitted) return
         val prev = com.competitivewords.core.engine.GridlockEngine.undoLastShift(session, lex)
         if (sfxEnabled()) GameSoundEffects.playTileTap()
         _uiState.value = _uiState.value.copy(gridlockSession = prev)

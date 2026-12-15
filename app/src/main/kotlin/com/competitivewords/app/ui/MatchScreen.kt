@@ -157,6 +157,7 @@ fun MatchScreen(
     var showDraftBreakdownDialog by remember { mutableStateOf(false) }
     var showMatchOverflowMenu by remember { mutableStateOf(false) }
     var showSmsSendTurnDialog by remember { mutableStateOf(false) }
+    var smsSendSwitchesSyncMode by remember { mutableStateOf(false) }
     var showSmsImportTurnDialog by remember { mutableStateOf(false) }
     var showNfcTurnDialog by remember { mutableStateOf(false) }
     var showQrTurnSendDialog by remember { mutableStateOf(false) }
@@ -2643,7 +2644,13 @@ fun MatchScreen(
                 smsBody = exported.second,
                 boardTheme = accessibility.boardTheme,
                 tileTheme = accessibility.tileTheme,
-                onDismiss = { showSmsSendTurnDialog = false }
+                onDismiss = {
+                    showSmsSendTurnDialog = false
+                    smsSendSwitchesSyncMode = false
+                },
+                onSent = {
+                    if (smsSendSwitchesSyncMode) viewModel.switchActiveMatchSyncMode(ConnectionMode.SMS_MMS_RCS)
+                }
             )
         } else {
             showSmsSendTurnDialog = false
@@ -2716,7 +2723,10 @@ fun MatchScreen(
             uiState = uiState,
             viewModel = viewModel,
             onOpenWebHostDialog = { showWebHostDialog = true },
-            onOpenSmsSend = { showSmsSendTurnDialog = true },
+            onOpenSmsSend = {
+                smsSendSwitchesSyncMode = true
+                showSmsSendTurnDialog = true
+            },
             onOpenSmsImport = { showSmsImportTurnDialog = true },
             onOpenNfc = { showNfcTurnDialog = true },
             onOpenQrTurnSend = { showQrTurnSendDialog = true },

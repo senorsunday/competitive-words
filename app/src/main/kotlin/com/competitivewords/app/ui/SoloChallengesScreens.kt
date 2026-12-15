@@ -1322,9 +1322,14 @@ fun SpeedBlitzScreen(
     // Live 250ms countdown ticker
     LaunchedEffect(session?.seed, session?.isPaused, session?.isFinished) {
         if (session != null && !session.isPaused && !session.isFinished) {
+            // Deduct the measured time, so a late wakeup still counts in full. The baseline restarts
+            // with this effect, which keeps paused time out.
+            var last = android.os.SystemClock.elapsedRealtime()
             while (true) {
                 delay(250L)
-                viewModel.tickSpeedBlitz(250L)
+                val now = android.os.SystemClock.elapsedRealtime()
+                viewModel.tickSpeedBlitz((now - last).coerceIn(0L, 5_000L))
+                last = now
             }
         }
     }

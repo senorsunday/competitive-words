@@ -499,7 +499,7 @@ fun MatchSyncMethodDialog(
                 ) {
                     FilledTonalButton(
                         onClick = {
-                            viewModel.switchActiveMatchSyncMode(ConnectionMode.SMS_MMS_RCS)
+                            // The sync mode changes only once a turn is actually sent (see onSent).
                             onDismiss()
                             onOpenSmsSend()
                         },
@@ -513,7 +513,7 @@ fun MatchSyncMethodDialog(
                     }
                     OutlinedButton(
                         onClick = {
-                            viewModel.switchActiveMatchSyncMode(ConnectionMode.SMS_MMS_RCS)
+                            // A successful import switches the match to message sync; Cancel leaves it unchanged.
                             onDismiss()
                             onOpenSmsImport()
                         },

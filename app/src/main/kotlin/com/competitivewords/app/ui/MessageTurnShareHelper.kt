@@ -255,7 +255,9 @@ fun MessageTurnSendDialog(
     smsBody: String,
     boardTheme: BoardTheme,
     tileTheme: TileTheme,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Called when the player actually sends, shares or copies the turn (not on Cancel). */
+    onSent: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val res = LocalAppResources.current
@@ -293,6 +295,7 @@ fun MessageTurnSendDialog(
                 Button(
                     onClick = {
                         MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)
+                        onSent()
                         onDismiss()
                     },
                     modifier = Modifier
@@ -313,6 +316,7 @@ fun MessageTurnSendDialog(
                             boardTheme = boardTheme,
                             tileTheme = tileTheme
                         )
+                        onSent()
                         onDismiss()
                     },
                     modifier = Modifier
@@ -327,6 +331,7 @@ fun MessageTurnSendDialog(
                 FilledTonalButton(
                     onClick = {
                         MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)
+                        onSent()
                         onDismiss()
                     },
                     modifier = Modifier
@@ -346,6 +351,7 @@ fun MessageTurnSendDialog(
                             res.getString(R.string.sms_turn_copied_toast),
                             Toast.LENGTH_SHORT
                         ).show()
+                        onSent()
                         onDismiss()
                     },
                     modifier = Modifier

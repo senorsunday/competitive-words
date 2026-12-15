@@ -123,7 +123,8 @@ fun GridlockScreen(
                     }
                 },
                 actions = {
-                    if (session != null && session.moveHistory.isNotEmpty()) {
+                    // A locked-in result is final; Try Again starts a new attempt.
+                    if (session != null && session.moveHistory.isNotEmpty() && !session.isSubmitted) {
                         IconButton(
                             onClick = { viewModel.undoGridlockShift() },
                             modifier = Modifier.size(48.dp).testTag("gridlock_undo_btn")

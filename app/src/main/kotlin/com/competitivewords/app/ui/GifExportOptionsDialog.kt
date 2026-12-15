@@ -42,14 +42,15 @@ fun GifExportOptionsDialog(
     val context = LocalContext.current
     val res = LocalAppResources.current
     val scope = rememberCoroutineScope()
-    val totalPlays = entry.playTurnRecords.size.coerceAtLeast(1)
+    // With no plays only frame 0 (the final board) exists, so the range stays at 0.
+    val totalPlays = entry.playTurnRecords.size
     val orderedSeats = remember(entry.playerNamesBySeat) {
         entry.playerNamesBySeat.entries.sortedBy { it.key }
     }
     val bestPlayIndex = remember(entry.playTurnRecords) {
         val sorted = entry.playTurnRecords.sortedBy { it.turnNumber }
         val bestIdx = sorted.indices.maxByOrNull { sorted[it].scoreDelta } ?: 0
-        (bestIdx + 1).coerceIn(1, totalPlays)
+        (bestIdx + 1).coerceIn(0, totalPlays)
     }
 
     var sizePreset by remember { mutableStateOf(ReplayGifExporter.GifSizePreset.STANDARD) }
@@ -250,7 +251,7 @@ fun GifExportOptionsDialog(
                         )
                     }
                     AssistChip(
-                        enabled = !busy,
+                        enabled = !busy && totalPlays > 0,
                         onClick = {
                             startPlay = (bestPlayIndex - 2).coerceAtLeast(0)
                             endPlay = (bestPlayIndex + 2).coerceAtMost(totalPlays)
