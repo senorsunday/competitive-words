@@ -10034,6 +10034,7 @@ class AppViewModel(
             themeRackSize = clampedThemeRack
         )
         recordAchievementProgress { it.copy(specialModesPlayed = it.specialModesPlayed + modeKind.name) }
+        val generation = specialModeGeneration.incrementAndGet()
         _uiState.value = _uiState.value.copy(specialModeBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
             val (resolvedLang, refs, lex) = if (modeKind == com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind.THEME_MODE) {
@@ -10071,6 +10072,7 @@ class AppViewModel(
                 customTheme = activeCustomTheme,
                 themeRackSize = clampedThemeRack
             )
+            if (specialModeGeneration.get() != generation) return@launch
             _uiState.value = _uiState.value.copy(specialModeSession = session, specialModeBusy = false)
         }
     }
@@ -10078,6 +10080,7 @@ class AppViewModel(
     fun openSpecialModeSetup(
         kind: com.competitivewords.core.engine.SpecialModesEngine.SpecialModeKind?
     ) {
+        specialModeGeneration.incrementAndGet()
         _uiState.value = _uiState.value.copy(
             specialModeSession = null,
             selectedSpecialModeSetupKind = kind,
@@ -10086,6 +10089,7 @@ class AppViewModel(
     }
 
     fun exitSpecialModeToSetup() {
+        specialModeGeneration.incrementAndGet()
         _uiState.value = _uiState.value.copy(
             specialModeSession = null,
             specialModeBusy = false
@@ -10152,6 +10156,9 @@ class AppViewModel(
             themeRackSize = _uiState.value.lobbyThemeRackSize
         )
     }
+
+    /** Bumped whenever the special-mode game is replaced or left, so in-flight work can tell it's stale. */
+    private val specialModeGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun restartSpecialMode() {
         val cfg = lastSpecialModeConfig ?: return
@@ -10236,9 +10243,12 @@ class AppViewModel(
         val session = _uiState.value.specialModeSession ?: return
         val lex = specialModeLexicon ?: return
         if (_uiState.value.specialModeBusy || session.isFinished) return
+        val generation = specialModeGeneration.get()
         _uiState.value = _uiState.value.copy(specialModeBusy = true)
         viewModelScope.launch(Dispatchers.Default) {
             val next = com.competitivewords.core.engine.SpecialModesEngine.applyAiTurn(session, lex)
+            // Restart or exit happened while the AI was thinking: this result belongs to the old game.
+            if (specialModeGeneration.get() != generation) return@launch
             handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
         }
     }

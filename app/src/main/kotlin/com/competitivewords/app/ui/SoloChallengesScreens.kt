@@ -116,6 +116,8 @@ fun InteractiveMiniBoardCanvas(
         }
     }
 
+    // The gesture coroutine outlives recompositions; read the latest callback when a tap lands.
+    val currentOnTapCell by rememberUpdatedState(onTapCell)
     Canvas(
         modifier = modifier
             .aspectRatio(board.width.toFloat() / board.height.coerceAtLeast(1).toFloat())
@@ -125,7 +127,7 @@ fun InteractiveMiniBoardCanvas(
                     val cellH = size.height.toFloat() / board.height
                     val x = (offset.x / cellW).toInt().coerceIn(0, board.width - 1)
                     val y = (offset.y / cellH).toInt().coerceIn(0, board.height - 1)
-                    onTapCell(Coord(x, y))
+                    currentOnTapCell(Coord(x, y))
                 }
             }
     ) {
