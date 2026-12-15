@@ -502,12 +502,19 @@ class GrowingBoardStorage(rootDir: File) {
         val json = encodeSessionJson(session, System.currentTimeMillis())
         tmp.writeText(json.toString())
         restrictToOwner(tmp)
-        if (!tmp.renameTo(file)) {
-            file.writeText(json.toString())
+        // Replace the slot in one step. If the move fails, keep the previous save intact rather than
+        // rewriting the live file in place, where a crash mid-write would corrupt it.
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
             restrictToOwner(file)
+        } catch (e: Exception) {
             tmp.delete()
-        } else {
-            restrictToOwner(file)
+            android.util.Log.w("GrowingBoardStorage", "Could not replace save slot ${session.slotKey}", e)
         }
     }
 
