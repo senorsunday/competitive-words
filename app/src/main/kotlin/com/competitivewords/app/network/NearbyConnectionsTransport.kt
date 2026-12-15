@@ -30,6 +30,8 @@ class NearbyConnectionsTransport(
         private const val MAX_PEERS = 8
         private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
         private const val AUTH_FRAME_PREFIX = "CW-NAUTH:"
+        /** A connected endpoint that hasn't proven its identity by then is dropped, freeing its peer slot. */
+        private const val IDENTITY_PROOF_DEADLINE_MS = 15_000L
 
         internal fun buildAuthSignPayload(peerId: String, authDigits: String): ByteArray =
             "CW-NEARBY-AUTH:$SERVICE_ID:$peerId:$authDigits".toByteArray(Charsets.UTF_8)
@@ -93,6 +95,29 @@ class NearbyConnectionsTransport(
         return true
     }
 
+    private val proofDeadlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val proofDeadlines = ConcurrentHashMap<String, Runnable>()
+
+    private fun scheduleProofDeadline(endpointId: String) {
+        cancelProofDeadline(endpointId)
+        val task = Runnable {
+            proofDeadlines.remove(endpointId)
+            if (endpointId in connectedEndpoints && endpointToPeerId[endpointId] == null) {
+                client.disconnectFromEndpoint(endpointId)
+                // A local disconnect doesn't report onDisconnected, so release the slot here.
+                connectedEndpoints.remove(endpointId)
+                pendingEndpoints.remove(endpointId)
+                endpointAuthDigits.remove(endpointId)
+            }
+        }
+        proofDeadlines[endpointId] = task
+        proofDeadlineHandler.postDelayed(task, IDENTITY_PROOF_DEADLINE_MS)
+    }
+
+    private fun cancelProofDeadline(endpointId: String) {
+        proofDeadlines.remove(endpointId)?.let { proofDeadlineHandler.removeCallbacks(it) }
+    }
+
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (endpointId !in connectedEndpoints) return
@@ -111,6 +136,7 @@ class NearbyConnectionsTransport(
                         val claimedPeerId = body.substring(0, sep)
                         val sigHex = body.substring(sep + 1)
                         if (bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)) {
+                            cancelProofDeadline(endpointId)
                             connListener?.invoke(claimedPeerId, true)
                         }
                     }
@@ -169,6 +195,7 @@ class NearbyConnectionsTransport(
                 }
                 connectedEndpoints.add(endpointId)
                 sendIdentityProof(endpointId)
+                if (requiresCryptographicAuth()) scheduleProofDeadline(endpointId)
                 if (!requiresCryptographicAuth()) {
                     val peerId = endpointToPeerId[endpointId] ?: endpointId
                     connListener?.invoke(peerId, true)
@@ -184,6 +211,7 @@ class NearbyConnectionsTransport(
         }
 
         override fun onDisconnected(endpointId: String) {
+            cancelProofDeadline(endpointId)
             pendingEndpoints.remove(endpointId)
             connectedEndpoints.remove(endpointId)
             endpointAuthDigits.remove(endpointId)
@@ -224,6 +252,8 @@ class NearbyConnectionsTransport(
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
+        proofDeadlines.values.forEach { proofDeadlineHandler.removeCallbacks(it) }
+        proofDeadlines.clear()
         pendingEndpoints.clear()
         connectedEndpoints.clear()
         endpointAuthDigits.clear()

@@ -22,7 +22,7 @@ object ReplayCodec {
     const val PREFIX_V1: String = "CWR1:"
     const val PREFIX: String = PREFIX_V2
     const val DEEP_LINK_PREFIX: String = "competitivewords://replay?data="
-    const val WEB_REDIRECT_PREFIX: String = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/replay/?data="
+    const val WEB_REDIRECT_PREFIX: String = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/replay/#data="
 
     private const val MAX_RAW_INPUT_BYTES = 128 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 512 * 1024

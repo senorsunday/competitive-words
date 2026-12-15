@@ -84,6 +84,10 @@ class RemoteRelayTransport(
         private const val MAX_RELAY_CHUNK_B64_CHARS = 48 * 1024
         private const val MAX_RELAY_CIPHERTEXT_BYTES = 2 * 1024 * 1024 + 4096
         private const val MAX_INBOUND_CHUNK_BUFFERS = 32
+        /** One peer can't hold more than this many unfinished multipart messages at once. */
+        private const val MAX_INBOUND_CHUNK_BUFFERS_PER_PEER = 4
+        /** Unfinished multipart messages older than this are dropped so they can't hold buffer slots. */
+        private const val INBOUND_CHUNK_TTL_MS = 30_000L
         private const val MAX_PENDING_OUTBOUND_PEERS = 32
         private const val MAX_PENDING_OUTBOUND_PER_PEER = 64
         private const val MAX_SEEN_MSG_IDS_PER_PEER = 256
@@ -127,6 +131,18 @@ class RemoteRelayTransport(
     private val pendingOutbound = ConcurrentHashMap<String, ConcurrentLinkedQueue<ByteArray>>()
     private val peerChannelLocks = ConcurrentHashMap<String, Any>()
     private val inboundChunkBuffers = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
+    private val inboundChunkStartedAt = ConcurrentHashMap<String, Long>()
+
+    private fun expireStaleInboundChunks(now: Long) {
+        val it = inboundChunkStartedAt.entries.iterator()
+        while (it.hasNext()) {
+            val (key, started) = it.next()
+            if (now - started > INBOUND_CHUNK_TTL_MS) {
+                inboundChunkBuffers.remove(key)
+                it.remove()
+            }
+        }
+    }
     private val nextMsgId = AtomicInteger(1)
 
     @Volatile private var relaySocket: WebSocket? = null
@@ -426,12 +442,18 @@ class RemoteRelayTransport(
                     val parts = if (existingParts != null) {
                         existingParts
                     } else {
+                        val now = System.currentTimeMillis()
+                        expireStaleInboundChunks(now)
+                        val peerPrefix = "$fromPeerId:"
+                        if (inboundChunkBuffers.keys.count { it.startsWith(peerPrefix) } >= MAX_INBOUND_CHUNK_BUFFERS_PER_PEER) return
                         if (inboundChunkBuffers.size >= MAX_INBOUND_CHUNK_BUFFERS) return
+                        inboundChunkStartedAt.putIfAbsent(bufKey, now)
                         inboundChunkBuffers.computeIfAbsent(bufKey) { ConcurrentHashMap() }
                     }
                     parts[idx] = chunkBytes
                     if (parts.size < total) return
                     inboundChunkBuffers.remove(bufKey)
+                    inboundChunkStartedAt.remove(bufKey)
                     val out = ByteArrayOutputStream()
                     for (i in 0 until total) {
                         val part = parts[i] ?: return
@@ -490,6 +512,7 @@ class RemoteRelayTransport(
         minSeenRelayMsgId.remove(peerId)
         val prefix = "$peerId:"
         inboundChunkBuffers.keys.removeIf { it.startsWith(prefix) }
+        inboundChunkStartedAt.keys.removeIf { it.startsWith(prefix) }
     }
 
     private fun flushPendingOutboundLocked(targetPeerId: String, key: SecretKey) {
@@ -544,6 +567,7 @@ class RemoteRelayTransport(
         pendingOutbound.clear()
         peerChannelLocks.clear()
         inboundChunkBuffers.clear()
+        inboundChunkStartedAt.clear()
         for (peer in peers) {
             connListener?.invoke(peer, false)
         }
@@ -636,6 +660,7 @@ class RemoteRelayTransport(
         pendingOutbound.clear()
         peerChannelLocks.clear()
         inboundChunkBuffers.clear()
+        inboundChunkStartedAt.clear()
         directLink.closeAll()
     }
 }

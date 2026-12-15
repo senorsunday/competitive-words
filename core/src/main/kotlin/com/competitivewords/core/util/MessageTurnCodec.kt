@@ -24,7 +24,7 @@ object MessageTurnCodec {
     const val PREFIX_V1 = "CWT1:"
     const val PREFIX = PREFIX_V3
     const val DEEP_LINK_PREFIX = "competitivewords://turn?data="
-    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/#data="
 
     private val TOKEN_REGEX = Regex("""CWT[123]:[A-Za-z0-9_-]{8,}""")
 

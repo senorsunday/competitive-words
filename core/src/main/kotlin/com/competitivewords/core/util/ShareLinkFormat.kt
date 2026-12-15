@@ -28,7 +28,8 @@ enum class ShareLinkFormat {
             val cleanCode = code.trim()
             return when (format) {
                 DIRECT_URI -> "$DIRECT_SCHEME://$cleanRoute?data=$cleanCode"
-                GITHUB_PAGES_HTTPS -> "$GITHUB_PAGES_BASE_URL/$cleanRoute/?data=$cleanCode"
+                // Fragment, not query: browsers never send it to the Pages host, so player data stays client-side.
+                GITHUB_PAGES_HTTPS -> "$GITHUB_PAGES_BASE_URL/$cleanRoute/#data=$cleanCode"
             }
         }
     }

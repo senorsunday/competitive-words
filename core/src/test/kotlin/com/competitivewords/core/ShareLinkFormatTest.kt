@@ -11,7 +11,7 @@ import org.junit.Test
 
 /**
  * Verifies toggling between compact `competitivewords://` direct URIs and clickable
- * `https://senorsunday.github.io/competitive-words/<route>/?data=...` GitHub Pages redirect URLs
+ * `https://senorsunday.github.io/competitive-words/<route>/#data=...` GitHub Pages redirect URLs
  * across all 4 shareable codecs, plus round-trip code extraction & decoding from both formats.
  */
 class ShareLinkFormatTest {
@@ -23,7 +23,7 @@ class ShareLinkFormatTest {
         val web = ShareLinkFormat.buildLink("turn", code, ShareLinkFormat.GITHUB_PAGES_HTTPS)
 
         assertEquals("competitivewords://turn?data=$code", direct)
-        assertEquals("https://senorsunday.github.io/competitive-words/turn/?data=$code", web)
+        assertEquals("https://senorsunday.github.io/competitive-words/turn/#data=$code", web)
         assertTrue("Direct URI should be shorter than HTTPS redirect URL", direct.length < web.length)
         assertEquals(ShareLinkFormat.DIRECT_URI, ShareLinkFormat.fromUseWebRedirect(false))
         assertEquals(ShareLinkFormat.GITHUB_PAGES_HTTPS, ShareLinkFormat.fromUseWebRedirect(true))
@@ -104,7 +104,7 @@ class ShareLinkFormatTest {
         val webLink = MessageTurnCodec.buildDeepLink(fakeCode, ShareLinkFormat.GITHUB_PAGES_HTTPS)
 
         assertEquals("competitivewords://turn?data=$fakeCode", directLink)
-        assertEquals("https://senorsunday.github.io/competitive-words/turn/?data=$fakeCode", webLink)
+        assertEquals("https://senorsunday.github.io/competitive-words/turn/#data=$fakeCode", webLink)
 
         val ruleset = Ruleset.classic(emptyList())
         val state = MatchState(

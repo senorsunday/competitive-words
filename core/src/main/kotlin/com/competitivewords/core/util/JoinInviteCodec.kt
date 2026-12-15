@@ -16,7 +16,7 @@ object JoinInviteCodec {
 
     const val PREFIX = "CWJ2:"
     const val DEEP_LINK_PREFIX = "competitivewords://join?data="
-    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/join/?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/join/#data="
     private const val MAX_ENCODED_CHARS = 32 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 64 * 1024
     private val TOKEN_REGEX = Regex("""CWJ2:[A-Za-z0-9_-]{6,32768}""")
