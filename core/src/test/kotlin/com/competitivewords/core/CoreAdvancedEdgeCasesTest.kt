@@ -433,7 +433,7 @@ class CoreAdvancedEdgeCasesTest {
         val formula = breakdown.formulaText()
         assertTrue(formula.contains("E(1×2L=2)"))
         assertTrue(formula.contains("V(0, blank)"))
-        assertTrue(formula.contains("2W × 3W × ×3 ↔"))
+        assertTrue(formula.contains("2W × 3W × 3 ↔"))
         assertTrue(formula.endsWith("= 54 pts"))
     }
 }

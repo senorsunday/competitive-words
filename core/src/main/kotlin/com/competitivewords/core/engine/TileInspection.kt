@@ -57,8 +57,9 @@ data class WordScoreBreakdown(
         val multTokens = buildList {
             for (m in wordMultipliersApplied) add("${m}W")
             when (bidirectionalBonus) {
-                BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> add("×2 ↔")
-                BidirectionalWordBonus.PALINDROME_TRIPLE -> add("×3 ↔")
+                // The joiner supplies the "×"; a factor that carries its own renders as "× ×2".
+                BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> add("2 ↔")
+                BidirectionalWordBonus.PALINDROME_TRIPLE -> add("3 ↔")
                 BidirectionalWordBonus.NONE -> Unit
             }
         }

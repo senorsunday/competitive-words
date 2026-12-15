@@ -251,6 +251,9 @@ btnSpeed.onclick = () => {
 };
 scrubberEl.oninput = (e) => { stopPlay(); step = Number(e.target.value); render(); };
 document.addEventListener("keydown", (e) => {
+  // Let focused buttons and the scrubber handle their own keys (Space activates a button).
+  const tag = e.target && e.target.tagName;
+  if (tag === "BUTTON" || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   if (e.key === "ArrowLeft") { stopPlay(); step = Math.max(0, step - 1); render(); }
   else if (e.key === "ArrowRight") { stopPlay(); step = Math.min(DATA.frames.length - 1, step + 1); render(); }
   else if (e.key === " ") { e.preventDefault(); togglePlay(); }

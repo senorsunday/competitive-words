@@ -150,7 +150,8 @@ object WordSearchExporter {
                 }
                 if (coords.size >= 2) {
                     val fwd = sb.toString()
-                    val rev = fwd.reversed()
+                    // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
+                    val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
                     val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
                     results.add(
                         HiddenWord(
@@ -185,7 +186,8 @@ object WordSearchExporter {
                 }
                 if (coords.size >= 2) {
                     val fwd = sb.toString()
-                    val rev = fwd.reversed()
+                    // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
+                    val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
                     val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
                     results.add(
                         HiddenWord(
@@ -324,12 +326,16 @@ gridEl.addEventListener('pointerdown',ev=>{const p=cellAt(ev);if(!p)return;dragS
 window.addEventListener('pointermove',ev=>{if(!dragStart)return;const p=cellAt(ev);if(!p)return;dragLine=lineBetween(dragStart,p);render();});
 window.addEventListener('pointerup',()=>{
   if(!dragStart)return;
-  const fwd=dragLine.map(p=>GRID[p[1]][p[0]]).join('');
-  const rev=[...fwd].reverse().join('');
+  const cells=dragLine.map(p=>GRID[p[1]][p[0]]);
+  const fwd=cells.join('');
+  // Reverse the tiles, not the characters, so multi-letter tiles (e.g. CH) keep their spelling.
+  const rev=[...cells].reverse().join('');
   const match=uniqueWords.find(w=>w===fwd||w===rev);
   if(match){foundSet.add(match);dragLine.forEach(p=>foundCells.add(p[0]+','+p[1]));}
   dragStart=null;dragLine=[];render();
 });
+// A cancelled gesture (scroll, system interruption) must not leave a drag in progress.
+window.addEventListener('pointercancel',()=>{dragStart=null;dragLine=[];render();});
 document.getElementById('btnAns').onclick=()=>{showAns=!showAns;document.getElementById('btnAns').textContent=showAns?'Hide Answer Key':'Show Answer Key';render();};
 document.getElementById('btnPrint').onclick=()=>window.print();
 render();
