@@ -60,7 +60,8 @@ object MatchShareCardFormatter {
         val longestWord = wordPlays.maxByOrNull { it.first.word.length }?.first?.word
         val bingoCount = state.turnHistory.count { rec ->
             val a = rec.action as? com.competitivewords.core.model.TurnAction.PlayWords
-            a != null && a.placements.size >= state.ruleset.rackSize
+            // Same rule as the live match and analytics: no bonus, no bingo.
+            a != null && state.ruleset.fullRackBonus > 0 && a.placements.size >= state.ruleset.rackSize
         }
         val topPlays = wordPlays
             .sortedByDescending { it.first.score }

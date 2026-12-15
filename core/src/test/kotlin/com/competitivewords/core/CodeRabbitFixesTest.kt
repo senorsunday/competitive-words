@@ -59,3 +59,15 @@ class CodeRabbitFixesTest {
         assertFalse(MatchEngine.verifyTurnSignature("m1", record))
     }
 }
+
+class CodeRabbitFixesMoreTest {
+    @Test
+    fun awkwardDensityRatiosRoundTrip() {
+        val density = com.competitivewords.core.model.BonusDensityConfig(0.5569, 0.313, 0.023, 0.107)
+        val base = Ruleset.classic()
+        val ruleset = base.copy(bonusLayout = base.bonusLayout.copy(density = density))
+        val decoded = RulesetCodec.decode(RulesetCodec.encode(ruleset))
+        val d = decoded.bonusLayout.density
+        assertTrue(d.doubleLetterRatio + d.tripleLetterRatio + d.doubleWordRatio + d.tripleWordRatio <= 1.0)
+    }
+}

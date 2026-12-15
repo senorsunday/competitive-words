@@ -169,17 +169,21 @@ object SpeedBlitzEngine {
         val adjustedScore = (rawNextState.scores[0] ?: 0) + bonusFromStreak
         val finalState = rawNextState.copy(scores = mapOf(0 to adjustedScore))
 
-        val bonusSeconds = 3 + maxOf(0, placements.size - 2) * 2 + if (preview.fullRackBonusAwarded > 0) 12 else 0
+        val awardedSeconds = 3 + maxOf(0, placements.size - 2) * 2 + if (preview.fullRackBonusAwarded > 0) 12 else 0
+        val nextRemainingMillis = (session.remainingMillis + awardedSeconds * 1000L).coerceAtMost(300_000L)
+        // Report only the time the capped clock actually gained.
+        val bonusSeconds = ((nextRemainingMillis - session.remainingMillis).coerceAtLeast(0L) / 1000L).toInt()
+        // "Best Word" compares single words; streak and full-rack bonuses stay in the turn score.
         val topWord = preview.formedWords.maxByOrNull { it.score }
-        val totalTurnScore = preview.totalScore + bonusFromStreak
-        val nextBestWord = if (totalTurnScore > session.bestWordScore && topWord != null) topWord.word else session.bestWord
-        val nextBestScore = maxOf(session.bestWordScore, totalTurnScore)
+        val topWordScore = topWord?.score ?: 0
+        val nextBestWord = if (topWord != null && topWordScore > session.bestWordScore) topWord.word else session.bestWord
+        val nextBestScore = maxOf(session.bestWordScore, topWordScore)
 
         return session.copy(
             matchState = finalState,
             tileQueue = remaining,
             nextTileId = nextId,
-            remainingMillis = (session.remainingMillis + bonusSeconds * 1000L).coerceAtMost(300_000L),
+            remainingMillis = nextRemainingMillis,
             lastPlayElapsedMillis = session.elapsedMillis,
             currentStreak = nextStreak,
             bestStreak = maxOf(session.bestStreak, nextStreak),

@@ -55,7 +55,8 @@ object WordSearchExporter {
     ): WordSearchPuzzle {
         val w = finalBoard.width.coerceAtLeast(1)
         val h = finalBoard.height.coerceAtLeast(1)
-        val cleanLang = if (languageCode in LanguageRegistry.ALL_LANGUAGES) languageCode else "en"
+        // LanguageRegistry.get resolves aliases such as zh-hans before falling back to English.
+        val cleanLang = LanguageRegistry.get(languageCode).code
 
         // 1. Extract all real horizontal and vertical words currently intact on finalBoard
         val extractedWords = extractBoardWords(finalBoard, playTurnRecords)

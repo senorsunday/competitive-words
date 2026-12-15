@@ -1122,7 +1122,20 @@ fun RulesetEditorScreen(
 
     if (showShareDialog) {
         val currentRuleset = buildRuleset()
-        val shareCode = remember(currentRuleset) { RulesetCodec.encode(currentRuleset) }
+        // A ruleset too large to import can't be shared; say so instead of crashing the editor.
+        val shareResult = remember(currentRuleset) { runCatching { RulesetCodec.encode(currentRuleset) } }
+        val shareCodeOrNull = shareResult.getOrNull()
+        if (shareCodeOrNull == null) {
+            AlertDialog(
+                onDismissRequest = { showShareDialog = false },
+                title = { Text(tr(R.string.ruleset_share_title)) },
+                text = { Text(shareResult.exceptionOrNull()?.message.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = { showShareDialog = false }) { Text(tr(R.string.action_close)) }
+                }
+            )
+        } else {
+        val shareCode: String = shareCodeOrNull
         AlertDialog(
             onDismissRequest = { showShareDialog = false },
             title = { Text(tr(R.string.ruleset_share_title)) },
@@ -1215,6 +1228,7 @@ fun RulesetEditorScreen(
                 TextButton(onClick = { showShareDialog = false }) { Text(tr(R.string.action_close)) }
             }
         )
+        }
     }
 
     if (showImportDialog) {

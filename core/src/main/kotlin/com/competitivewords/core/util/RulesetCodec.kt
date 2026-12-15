@@ -49,6 +49,10 @@ object RulesetCodec {
 
     fun encode(ruleset: Ruleset): String {
         val protoBytes = encodeProtoBytes(ruleset)
+        // decode() refuses more than this after inflation; don't hand out a code it can't import.
+        require(protoBytes.size <= MAX_DECOMPRESSED_BYTES) {
+            "This ruleset is too large to share (${protoBytes.size / 1024} KB; limit ${MAX_DECOMPRESSED_BYTES / 1024} KB). Remove some word overrides."
+        }
         val compressed = deflateRaw(protoBytes)
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
         return PREFIX_V2 + encoded
@@ -298,7 +302,17 @@ object RulesetCodec {
             val tw = (densityTwMilli?.div(1000.0) ?: defaultDensity.tripleWordRatio).coerceIn(0.0, 1.0)
             val sum = dl + tl + dw + tw
             if (sum <= 1.0) BonusDensityConfig(dl, tl, dw, tw)
-            else BonusDensityConfig(dl / sum, tl / sum, dw / sum, tw / sum)
+            else {
+                // Division can still leave the sum a rounding error above 1.0, which the model rejects;
+                // take any excess off the largest ratio.
+                val parts = doubleArrayOf(dl / sum, tl / sum, dw / sum, tw / sum)
+                val excess = parts.sum() - 1.0
+                if (excess > 0.0) {
+                    val i = parts.indices.maxByOrNull { parts[it] }!!
+                    parts[i] = (parts[i] - excess - 1e-12).coerceAtLeast(0.0)
+                }
+                BonusDensityConfig(parts[0], parts[1], parts[2], parts[3])
+            }
         } else {
             defaultDensity
         }
