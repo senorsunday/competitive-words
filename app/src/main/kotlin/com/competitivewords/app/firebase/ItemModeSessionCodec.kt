@@ -650,6 +650,17 @@ object ItemModeSessionCodec {
                         })
                     }
                 })
+                if (a.blankExchanges.isNotEmpty()) {
+                    put("bx", JSONArray().apply {
+                        a.blankExchanges.forEach { bx ->
+                            put(JSONObject().apply {
+                                put("x", bx.boardCoord.x)
+                                put("y", bx.boardCoord.y)
+                                put("tid", bx.rackTileId)
+                            })
+                        }
+                    })
+                }
             }
             is TurnAction.TileSwap -> {
                 put("ak", "S")
@@ -705,7 +716,18 @@ object ItemModeSessionCodec {
                         )
                     }
                 }
-                TurnAction.PlayWords(pls)
+                // Optional: snapshots written before blank exchanges were recorded have no "bx".
+                val exchanges = mutableListOf<BlankExchange>()
+                o.optJSONArray("bx")?.let { arr ->
+                    for (i in 0 until minOf(arr.length(), 32)) {
+                        val bo = arr.getJSONObject(i)
+                        exchanges += BlankExchange(
+                            boardCoord = Coord(bo.getInt("x"), bo.getInt("y")),
+                            rackTileId = bo.getInt("tid")
+                        )
+                    }
+                }
+                TurnAction.PlayWords(pls, blankExchanges = exchanges)
             }
             "S" -> {
                 val ids = mutableListOf<Int>()

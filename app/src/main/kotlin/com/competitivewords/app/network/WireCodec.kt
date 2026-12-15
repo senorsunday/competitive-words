@@ -336,7 +336,11 @@ object WireCodec {
                     hostPeerId = root.getString("hostId").take(128),
                     hostName = Ruleset.sanitizeName(root.optString("hostName", "Host")).take(40).ifBlank { "Host" },
                     growingBoard = root.optBoolean("growing", false),
-                    boardSizeOverride = if (root.has("bSize")) root.getInt("bSize").coerceIn(5, 51) else null,
+                    // Growing Board Hard lobbies reuse bSize as a mode code (0 = Competitive, 1 = Co-op);
+                    // keep those as sent. Real board sizes stay within 5..51.
+                    boardSizeOverride = if (root.has("bSize")) {
+                        root.getInt("bSize").let { if (it == 0 || it == 1) it else it.coerceIn(5, 51) }
+                    } else null,
                     maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),
                     players = players,
                     started = root.optBoolean("started", false)

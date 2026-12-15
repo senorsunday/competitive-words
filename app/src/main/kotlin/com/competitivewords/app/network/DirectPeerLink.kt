@@ -276,6 +276,9 @@ internal class DirectPeerLink(
         }
 
         val udpRemote = session.activeUdpRemote ?: return false
+        // The receiver drops messages over MAX_UDP_CHUNKS_PER_MSG chunks, so refuse them here.
+        val chunks = (payload.size + UDP_CHUNK_BYTES - 1) / UDP_CHUNK_BYTES
+        if (chunks > MAX_UDP_CHUNKS_PER_MSG) return false
         sendOverReliableUdp(session, key, udpRemote, payload)
         return true
     }

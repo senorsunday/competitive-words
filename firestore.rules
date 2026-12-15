@@ -293,7 +293,8 @@ service cloud.firestore {
                     'status', 'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'updatedAt'
                   ])
                   && next.status in ['IN_PROGRESS', 'FINISHED']
-                  && (!('turnNumber' in old) || !('turnNumber' in next) || next.turnNumber >= old.turnNumber)
+                  // Once a counter exists it must stay present and never go backwards (no remove-then-lower).
+                  && (!('turnNumber' in old) || ('turnNumber' in next && next.turnNumber >= old.turnNumber))
                 )
                 ||
                 // Action 6a: Non-host member removes themselves from an IN_PROGRESS room (account deletion)
