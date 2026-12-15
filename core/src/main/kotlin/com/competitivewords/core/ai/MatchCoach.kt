@@ -81,7 +81,8 @@ object MatchCoach {
     ): List<MissedPlayHighlight> {
         if (snapshots.isEmpty() || maxResults <= 0) return emptyList()
         val prioritized = snapshots
-            .filter { (it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0) >= 2 }
+            // A one-tile endgame rack can still choose between hooks; only empty racks have nothing to coach.
+            .filter { (it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0) >= 1 }
             .sortedWith(
                 compareBy<HumanTurnSnapshot> { it.actualScore }
                     .thenByDescending { it.stateBeforeTurn.racks[it.humanSeatIndex]?.size ?: 0 }

@@ -98,15 +98,17 @@ internal object BoardDefense {
             } else {
                 mainWord.coords
             }
+            // Coords are in reading order; a reversed word steps against the axis.
+            val readDir = if (mainWord.isReversed) -1 else 1
             // Only evaluate linear hook geometry if the word stayed intact after any shift
             val intact = imminentShift == null || shiftedCoords.zipWithNext().all { (a, b) ->
-                after.topology.step(a, mainWord.axis, 1, after.width, after.height) == b
+                after.topology.step(a, mainWord.axis, readDir, after.width, after.height) == b
             }
             if (intact) {
                 val first = shiftedCoords.first()
                 val last = shiftedCoords.last()
-                val beforeStart = after.topology.step(first, mainWord.axis, -1, after.width, after.height)
-                val afterEnd = after.topology.step(last, mainWord.axis, 1, after.width, after.height)
+                val beforeStart = after.topology.step(first, mainWord.axis, -readDir, after.width, after.height)
+                val afterEnd = after.topology.step(last, mainWord.axis, readDir, after.width, after.height)
                 if (afterEnd != null && after.tileAt(afterEnd) == null) {
                     val penalty = hookPenalty(after.bonusAt(afterEnd))
                     if (penalty > 0.0 && hookSymbols.any { lexicon.isValidWord(mainWord.word + it) }) {
@@ -193,6 +195,8 @@ internal object BoardDefense {
                 var c: Coord? = sq
                 for (k in 0 until MAX_REACH) {
                     if (c == null) break
+                    // A blocked square can't be crossed, so nothing beyond it can connect.
+                    if (board.isBlocked(c)) break
                     if (board.tileAt(c) != null) {
                         if (best == null || k < best) best = k
                         break

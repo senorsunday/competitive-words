@@ -288,12 +288,14 @@ object AiCommentaryEngine {
             if (fw.isClosedLoop || fw.coords.isEmpty()) continue
             val first = fw.coords.first()
             val last = fw.coords.last()
+            // Coords are in reading order; a reversed word reads against the axis, so "after" is the -1 step.
+            val readDir = if (fw.isReversed) -1 else 1
 
-            // Check back-hook square right after the word
-            val afterSquare = afterBoard.topology.step(last, fw.axis, 1, afterBoard.width, afterBoard.height)
-            if (afterSquare != null && afterBoard.tileAt(afterSquare) == null) {
+            // Check back-hook square right after the word (blocked squares can't take a tile)
+            val afterSquare = afterBoard.topology.step(last, fw.axis, readDir, afterBoard.width, afterBoard.height)
+            if (afterSquare != null && afterBoard.tileAt(afterSquare) == null && !afterBoard.isBlocked(afterSquare)) {
                 // Make sure the square beyond afterSquare is empty (otherwise extending forms a longer unknown word)
-                val beyond = afterBoard.topology.step(afterSquare, fw.axis, 1, afterBoard.width, afterBoard.height)
+                val beyond = afterBoard.topology.step(afterSquare, fw.axis, readDir, afterBoard.width, afterBoard.height)
                 if (beyond == null || afterBoard.tileAt(beyond) == null) {
                     val bonus = if (mysteryBonusSquares) BonusSquareType.NONE else afterBoard.bonusAt(afterSquare)
                     val bonusLabel = AiCommentaryLocalizations.bonusFriendlyName(bonus, lang)
@@ -316,9 +318,9 @@ object AiCommentaryEngine {
             }
 
             // Check front-hook square right before the word (e.g., S + TOP -> STOP) onto a bonus square
-            val beforeSquare = afterBoard.topology.step(first, fw.axis, -1, afterBoard.width, afterBoard.height)
-            if (beforeSquare != null && afterBoard.tileAt(beforeSquare) == null) {
-                val prior = afterBoard.topology.step(beforeSquare, fw.axis, -1, afterBoard.width, afterBoard.height)
+            val beforeSquare = afterBoard.topology.step(first, fw.axis, -readDir, afterBoard.width, afterBoard.height)
+            if (beforeSquare != null && afterBoard.tileAt(beforeSquare) == null && !afterBoard.isBlocked(beforeSquare)) {
+                val prior = afterBoard.topology.step(beforeSquare, fw.axis, -readDir, afterBoard.width, afterBoard.height)
                 if (prior == null || afterBoard.tileAt(prior) == null) {
                     val bonus = if (mysteryBonusSquares) BonusSquareType.NONE else afterBoard.bonusAt(beforeSquare)
                     if (bonus != BonusSquareType.NONE && lexicon.isValidWord("S" + fw.word)) {
