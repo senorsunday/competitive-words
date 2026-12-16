@@ -1868,6 +1868,19 @@ fun MatchScreen(
                                 ) {
                                     Text(tr(R.string.match_challenge_btn))
                                 }
+                                // The last play went out: the match ends once it is accepted (a pass).
+                                if (MatchEngine.isGoingOutChallengePending(match)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            hapticConfirm()
+                                            viewModel.passTurn()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                    ) {
+                                        Text(tr(R.string.match_challenge_accept))
+                                    }
+                                }
                             }
                         }
                     }

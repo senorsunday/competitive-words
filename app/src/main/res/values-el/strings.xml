@@ -2422,5 +2422,6 @@
     <string name="ruleset_tile_ratios_symbols_summary">Σύμβολα %1$d%% · Μπαλαντέρ %2$d%%</string>
     <string name="sync_status_connected">Συνδεδεμένο</string>
     <string name="sync_status_disconnected">Αποσυνδεδεμένο</string>
+    <string name="match_challenge_accept">Αποδοχή</string>
 </resources>
 

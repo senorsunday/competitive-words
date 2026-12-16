@@ -4437,7 +4437,8 @@ class AppViewModel(
                 p2pSession?.submitLocalPass(match.activeSeatIndex)
                 return
             }
-            if (isSoloVsAiMatch(match)) {
+            // Passing on a going-out play only accepts it and ends the match: not a turn to coach.
+            if (isSoloVsAiMatch(match) && !MatchEngine.isGoingOutChallengePending(match)) {
                 soloHumanTurnSnapshots.add(
                     MatchCoach.HumanTurnSnapshot(
                         turnNumber = match.turnNumber,

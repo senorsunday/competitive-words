@@ -545,6 +545,9 @@ object MatchEngine {
         timestampEpochMs: Long = System.currentTimeMillis(),
         signatureHex: String = ""
     ): MatchState {
+        // The previous player went out on a play that may still be challenged: any move instead of a
+        // challenge accepts it, and the match ends as it would have.
+        if (isGoingOutChallengePending(state) && seatIndex == state.activeSeatIndex) return acceptGoingOutPlay(state)
         val preview = previewPlay(state, seatIndex, action, lexicon, explicitPlayedTiles)
         require(preview is MovePreviewResult.Valid) {
             "Cannot apply invalid PlayWords turn: $preview"
@@ -638,14 +641,10 @@ object MatchEngine {
 
         // Check End-Game: Tile Bag empty AND acting Player emptied their Rack
         if (newBagCount == 0 && (newRackCounts[seatIndex] ?: 0) == 0) {
-            val actor = state.seats[seatIndex].displayName
-            return finalizeEndGame(
-                state = updated.copy(pendingChallenge = null),
-                wentOutSeatIndex = seatIndex,
-                reason = "$actor emptied their Rack with an empty Tile Bag",
-                endCode = MatchEndCode.PLAYER_EMPTIED_RACK,
-                endActorName = actor
-            )
+            // In challenge mode the play that decides the result stays open to a challenge; the match
+            // ends when the next player accepts it (any move) or the challenge fails.
+            if (nextPendingChallenge != null) return updated
+            return finishGoingOut(updated, seatIndex)
         }
         val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
         val beforeHandicap = resetPerTurnClockIfNeeded(shifted)
@@ -662,6 +661,35 @@ object MatchEngine {
                 handicapGrantTileId = beforeHandicap.nextHandicapTileId,
                 handicapPrevTriggeredTurn = beforeHandicap.handicapLastTriggeredTurnBySeat[grantedSeat]
             )
+        )
+    }
+
+    /**
+     * True when the last play emptied its mover's rack with the bag empty and is still open to a
+     * challenge. The next player then challenges it or accepts it (any other move).
+     */
+    fun isGoingOutChallengePending(state: MatchState): Boolean {
+        if (state.status != MatchStatus.IN_PROGRESS) return false
+        val pending = state.pendingChallenge ?: return false
+        if (state.remainingBagCount != 0) return false
+        val moverCount = state.rackCounts[pending.moverSeatIndex] ?: state.racks[pending.moverSeatIndex]?.size ?: return false
+        return moverCount == 0
+    }
+
+    /** Accepts a pending going-out play and ends the match with it, as an unchallenged play would. */
+    fun acceptGoingOutPlay(state: MatchState): MatchState {
+        require(isGoingOutChallengePending(state)) { "No going-out play is waiting for a challenge" }
+        return finishGoingOut(state, state.pendingChallenge!!.moverSeatIndex)
+    }
+
+    private fun finishGoingOut(state: MatchState, wentOutSeatIndex: Int): MatchState {
+        val actor = state.seats[wentOutSeatIndex].displayName
+        return finalizeEndGame(
+            state = state.copy(pendingChallenge = null),
+            wentOutSeatIndex = wentOutSeatIndex,
+            reason = "$actor emptied their Rack with an empty Tile Bag",
+            endCode = MatchEndCode.PLAYER_EMPTIED_RACK,
+            endActorName = actor
         )
     }
 
@@ -792,10 +820,19 @@ object MatchEngine {
         }
 
         // Challenge unsuccessful: all words are valid in the dictionary!
+        val wentOut = isGoingOutChallengePending(state)
         return when (state.ruleset.challengePolicy) {
             ChallengePolicy.FIVE_POINT_PENALTY -> {
                 val updatedScores = state.scores.toMutableMap().apply {
                     put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + 5)
+                }
+                if (wentOut) {
+                    return ChallengeOutcome(
+                        newState = finishGoingOut(state.copy(scores = updatedScores), pending.moverSeatIndex),
+                        upheld = false,
+                        invalidWords = emptyList(),
+                        returnedDrawnTilesToBag = emptyList()
+                    )
                 }
                 val postChallenge = ShiftyBoardEngine.advanceShiftIfDue(
                     state.copy(scores = updatedScores, pendingChallenge = null),
@@ -809,6 +846,14 @@ object MatchEngine {
                 )
             }
             else -> {
+                if (wentOut) {
+                    return ChallengeOutcome(
+                        newState = finishGoingOut(state, pending.moverSeatIndex),
+                        upheld = false,
+                        invalidWords = emptyList(),
+                        returnedDrawnTilesToBag = emptyList()
+                    )
+                }
                 // DOUBLE_CHALLENGE: challenger forfeits their turn
                 val passed = applyPass(
                     state = state.copy(pendingChallenge = null),
@@ -833,6 +878,8 @@ object MatchEngine {
     ): MatchState {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
         require(seatIndex == state.activeSeatIndex) { "Not seat $seatIndex's turn" }
+        // Passing instead of challenging a going-out play accepts it.
+        if (isGoingOutChallengePending(state)) return acceptGoingOutPlay(state)
 
         val record = TurnRecord(
             turnNumber = state.turnNumber,

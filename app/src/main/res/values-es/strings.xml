@@ -2424,5 +2424,6 @@
     <string name="ruleset_tile_ratios_symbols_summary">Símbolos %1$d%% · Comodines %2$d%%</string>
     <string name="sync_status_connected">Conectado</string>
     <string name="sync_status_disconnected">Desconectado</string>
+    <string name="match_challenge_accept">Aceptar</string>
 </resources>
 

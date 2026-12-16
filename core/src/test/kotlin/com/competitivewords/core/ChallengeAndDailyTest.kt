@@ -73,6 +73,67 @@ class ChallengeAndDailyTest {
         assertEquals("Under DOUBLE_CHALLENGE, Alice loses turn so play returns to Bob", 1, failed.newState.activeSeatIndex)
     }
 
+    private fun goingOutBluff(policy: ChallengePolicy, lex: CompositeLexicon = smallLexicon()): MatchState {
+        val initial = MatchEngine.createInitialState(
+            matchId = "chal-out-$policy",
+            ruleset = Ruleset.classic().copy(challengePolicy = policy),
+            seats = CoreTestFixtures.twoHumanSeats(),
+            initialRacks = mapOf(
+                0 to listOf(Tile(1, "Z", 10), Tile(2, "X", 8)),
+                1 to listOf(Tile(4, "C", 3), Tile(5, "A", 1), Tile(6, "T", 1))
+            ),
+            initialRackCounts = mapOf(0 to 2, 1 to 3),
+            remainingBagCount = 0
+        )
+        return MatchEngine.applyPlayWords(
+            initial, 0,
+            TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 7), 1), TilePlacementInput(Coord(8, 7), 2))),
+            lex, emptyList()
+        )
+    }
+
+    @Test
+    fun aGoingOutPlayStaysOpenToChallengeUntilTheNextPlayerAnswers() {
+        val lex = smallLexicon()
+        // Alice goes out on the bluff "ZX" with the bag empty: the match waits for Bob.
+        val afterBluff = goingOutBluff(ChallengePolicy.DOUBLE_CHALLENGE)
+        assertEquals(MatchStatus.IN_PROGRESS, afterBluff.status)
+        assertTrue(MatchEngine.isGoingOutChallengePending(afterBluff))
+        assertEquals(1, afterBluff.activeSeatIndex)
+
+        // Challenging voids the play: Alice gets her tiles back and the match goes on.
+        val upheld = MatchEngine.applyChallenge(afterBluff, 1, lex)
+        assertTrue(upheld.upheld)
+        assertEquals(MatchStatus.IN_PROGRESS, upheld.newState.status)
+        assertEquals(2, upheld.newState.racks[0]!!.size)
+        assertEquals(0, upheld.newState.scores[0])
+
+        // Passing instead accepts it and ends the match as Alice going out.
+        val accepted = MatchEngine.applyPass(afterBluff, 1)
+        assertEquals(MatchStatus.FINISHED, accepted.status)
+        assertEquals(MatchEndCode.PLAYER_EMPTIED_RACK, accepted.endCode)
+        assertNull(accepted.pendingChallenge)
+        assertEquals("Accepting adds no pass to the history", afterBluff.turnHistory, accepted.turnHistory)
+    }
+
+    @Test
+    fun aFailedChallengeOfAGoingOutPlayEndsTheMatch() {
+        val lex = CoreTestFixtures.lexicon("ZX", "CAT", splitDigraphs = true)
+        for (policy in listOf(ChallengePolicy.DOUBLE_CHALLENGE, ChallengePolicy.FIVE_POINT_PENALTY)) {
+            val afterPlay = goingOutBluff(policy, lex)
+            val scoreBefore = afterPlay.scores[0]!!
+            val failed = MatchEngine.applyChallenge(afterPlay, 1, lex)
+            assertFalse(failed.upheld)
+            assertEquals("$policy", MatchStatus.FINISHED, failed.newState.status)
+            assertEquals(MatchEndCode.PLAYER_EMPTIED_RACK, failed.newState.endCode)
+            val bonus = if (policy == ChallengePolicy.FIVE_POINT_PENALTY) 5 else 0
+            assertTrue(
+                "$policy keeps the +$bonus challenge penalty in the final score",
+                failed.newState.scores[0]!! >= scoreBefore + bonus
+            )
+        }
+    }
+
     @Test
     fun fivePointPenaltyChallengeAwardsFivePointsAndKeepsChallengersTurn() {
         val lex = smallLexicon()
