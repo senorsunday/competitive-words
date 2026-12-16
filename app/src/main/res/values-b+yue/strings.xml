@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">輸入備份密碼</string>
     <string name="backup_passphrase_wrong">密碼唔啱，請再試。</string>
     <string name="ffa_finished_tie">打和：%1$s（%2$d 分）</string>
+    <string name="backup_export_choice_lost">揀檔案嗰陣個 app 重新啟動咗，所以備份冇儲存。請再匯出一次。</string>
+    <string name="growing_board_missing_lexicon">呢局用咗一個呢部機冇裝嘅詞表：%1$s。裝咗先可以繼續玩。</string>
 </resources>
 

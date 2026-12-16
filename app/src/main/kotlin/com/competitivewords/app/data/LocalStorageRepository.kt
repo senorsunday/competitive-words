@@ -2440,21 +2440,28 @@ class LocalStorageRepository(
                 put("deviceSecretsOmitted", true)
             }
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (profileFile.exists()) try {
-                val p = loadOrCreateProfile()
-                put("profile", JSONObject().apply {
-                    put("displayName", p.displayName)
-                    put("avatarColorHex", p.avatarColorHex)
-                    if (includeDeviceSecrets) {
-                        put("publicKeyHex", p.publicKeyHex)
-                        if (keyPassphrase != null && keyPassphrase.isNotEmpty()) {
-                            put("encryptedPrivateKey", BackupKeyCipher.seal(p.privateKeyHex, p.publicKeyHex, keyPassphrase))
-                        } else {
-                            put("privateKeyHex", p.privateKeyHex)
+            if (profileFile.exists()) {
+                val p = try { loadOrCreateProfile() } catch (_: Throwable) { null }
+                if (p != null) {
+                    // Sealing runs outside any catch: if encryption fails the export must fail,
+                    // never silently drop (or worse, fall back to a plaintext) identity key.
+                    val sealedKey = if (includeDeviceSecrets && keyPassphrase != null && keyPassphrase.isNotEmpty()) {
+                        BackupKeyCipher.seal(p.privateKeyHex, p.publicKeyHex, keyPassphrase)
+                    } else null
+                    put("profile", JSONObject().apply {
+                        put("displayName", p.displayName)
+                        put("avatarColorHex", p.avatarColorHex)
+                        if (includeDeviceSecrets) {
+                            put("publicKeyHex", p.publicKeyHex)
+                            if (sealedKey != null) {
+                                put("encryptedPrivateKey", sealedKey)
+                            } else {
+                                put("privateKeyHex", p.privateKeyHex)
+                            }
                         }
-                    }
-                })
-            } catch (_: Throwable) {}
+                    })
+                }
+            }
             if (rulesetsFile.exists()) try { put("rulesets", JSONArray(rulesetsFile.readText())) } catch (_: Throwable) {}
             if (overridesFile.exists()) try { put("overrides", JSONArray(overridesFile.readText())) } catch (_: Throwable) {}
             if (historyFile.exists()) try { put("history", JSONArray(historyFile.readText())) } catch (_: Throwable) {}

@@ -209,10 +209,36 @@ class CoreSecurityHardeningTest {
             assertEquals(514, delivered.size)
 
             // Oversized base64 envelope must be rejected before decode
-            val hugeB64 = "A".repeat(3 * 1024 * 1024)
+            val hugeB64 = "A".repeat(5 * 1024 * 1024)
             rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(600L, crc, hugeB64))
             assertEquals(514, delivered.size)
             assertTrue(integrityErrors.any { it.contains("Oversized") })
+        } finally {
+            reliable.shutdown()
+        }
+    }
+
+    @Test
+    fun reliablePeerTransportKeepsAckedMessagesUntilUpstreamListenerIsSet() {
+        val rawTransport = TestPeerTransport("local-peer", emptyMap())
+        val reliable = ReliablePeerTransport(
+            delegate = rawTransport,
+            encodePayload = { "ok".toByteArray(Charsets.UTF_8) },
+            decodePayload = { PeerMessage.AckFrame(seqId = 99L, ok = true) }
+        )
+        try {
+            val payload = "hello".toByteArray(Charsets.UTF_8)
+            val crc = ReliablePeerTransport.computeCrc32Hex(payload)
+            val b64 = Base64.getEncoder().encodeToString(payload)
+            // Arrives (and is ACKed) before anyone listens upstream.
+            rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(1L, crc, b64))
+            val delivered = mutableListOf<Pair<String, PeerMessage>>()
+            reliable.setMessageListener { from, msg -> delivered.add(from to msg) }
+            assertEquals(1, delivered.size)
+            assertEquals("remote-a", delivered[0].first)
+            // Later messages go straight through, and the backlog is not replayed twice.
+            rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(2L, crc, b64))
+            assertEquals(2, delivered.size)
         } finally {
             reliable.shutdown()
         }

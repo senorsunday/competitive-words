@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -5051,14 +5052,41 @@ class AppViewModel(
     private val _backupPassphrasePrompt = MutableStateFlow<BackupPassphrasePrompt?>(null)
     val backupPassphrasePrompt: StateFlow<BackupPassphrasePrompt?> = _backupPassphrasePrompt.asStateFlow()
 
+    /**
+     * True once the user has answered the export passphrase dialog (a blank answer counts).
+     * It lives only in memory, so after process death while the picker is open it is false and
+     * [exportBackupToUri] refuses to write rather than guessing that a plaintext key is fine.
+     */
+    private var backupExportChoiceMade = false
+
+    /** Records the answer to the export passphrase dialog; null or blank means "no passphrase". */
     fun setPendingBackupExportPassphrase(passphrase: CharArray?) {
         pendingBackupExportPassphrase?.fill('\u0000')
         pendingBackupExportPassphrase = passphrase?.takeIf { it.isNotEmpty() }
+        backupExportChoiceMade = true
+    }
+
+    /** Forgets any pending export choice, e.g. when the save picker is cancelled. */
+    fun clearPendingBackupExport() {
+        pendingBackupExportPassphrase?.fill('\u0000')
+        pendingBackupExportPassphrase = null
+        backupExportChoiceMade = false
     }
 
     fun exportBackupToUri(uri: Uri) {
         val passphrase = pendingBackupExportPassphrase
+        val choiceMade = backupExportChoiceMade
         pendingBackupExportPassphrase = null
+        backupExportChoiceMade = false
+        if (!choiceMade) {
+            // The passphrase choice was lost (e.g. the app was killed while the picker was open).
+            // Remove the empty file the picker created and ask the user to export again.
+            viewModelScope.launch(Dispatchers.IO) {
+                try { DocumentsContract.deleteDocument(getApplication<Application>().contentResolver, uri) } catch (_: Throwable) {}
+            }
+            postStatus(res().getString(R.string.backup_export_choice_lost))
+            return
+        }
         viewModelScope.launch {
             val result = try {
                 practiceAndBackup.exportBackupToUri(uri, passphrase)
@@ -5541,6 +5569,22 @@ class AppViewModel(
         }
     }
 
+    private var lastMissingPackWarningSessionId: String? = null
+
+    /**
+     * Tells the user when a Growing Board game names a word list this device doesn't have. Play
+     * stays blocked (see [GrowingBoardCoordinator.missingLexiconPacks]) until it's installed.
+     */
+    private fun warnIfGrowingBoardPacksMissing(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession?
+    ) {
+        if (session == null) return
+        val missing = growingBoardCoordinator.missingLexiconPacks(session.ruleset)
+        if (missing.isEmpty() || lastMissingPackWarningSessionId == session.sessionId) return
+        lastMissingPackWarningSessionId = session.sessionId
+        postStatus(res().getString(R.string.growing_board_missing_lexicon, missing.joinToString { it.displayName.ifBlank { it.id } }))
+    }
+
     fun resumeGrowingBoardSlot(slotKey: String) {
         if (_uiState.value.growingBoardBusy) return
         if (!isGrowingBoardNetworkSession()) {
@@ -5550,6 +5594,7 @@ class AppViewModel(
         }
         viewModelScope.launch(Dispatchers.Default) {
             val loaded = growingBoardCoordinator.resumeSavedSlot(slotKey)
+            warnIfGrowingBoardPacksMissing(loaded)
             val slots = growingBoardCoordinator.listSavedSlots()
             _uiState.value = _uiState.value.copy(
                 growingBoardSession = loaded,
@@ -6033,6 +6078,7 @@ class AppViewModel(
         decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
         targetMode: ConnectionMode
     ): Boolean {
+        warnIfGrowingBoardPacksMissing(decoded)
         val cur = _uiState.value.growingBoardSession
         if (cur != null && !GrowingBoardSessionCodec.isNewerThan(decoded, cur)) {
             return false
@@ -6301,6 +6347,7 @@ class AppViewModel(
     private fun applyIncomingSameRoomGrowingHardSession(
         decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
     ) {
+        warnIfGrowingBoardPacksMissing(decoded)
         synchronized(gbStateLock) {
             val state = _uiState.value
             val current = state.growingBoardSession
@@ -6792,6 +6839,7 @@ class AppViewModel(
     private fun applyIncomingOnlineGrowingHardSnapshot(snapshotJson: String) {
         if (!GrowingBoardSessionCodec.isGrowingBoardSnapshot(snapshotJson)) return
         val decoded = GrowingBoardSessionCodec.decode(snapshotJson, _uiState.value.installedLexicons) ?: return
+        warnIfGrowingBoardPacksMissing(decoded)
         synchronized(gbStateLock) {
             val state = _uiState.value
             val current = state.growingBoardSession
@@ -10103,7 +10151,6 @@ class AppViewModel(
             } else {
                 resolveSoloLanguageAndLexicon(modeKind.name)
             }
-            specialModeLexicon = lex
             val session = com.competitivewords.core.engine.SpecialModesEngine.createSession(
                 modeKind = modeKind,
                 seats = seats,
@@ -10114,8 +10161,13 @@ class AppViewModel(
                 customTheme = activeCustomTheme,
                 themeRackSize = clampedThemeRack
             )
-            if (specialModeGeneration.get() != generation) return@launch
-            _uiState.value = _uiState.value.copy(specialModeSession = session, specialModeBusy = false)
+            // Check the generation and commit lexicon + session together on the main thread, where
+            // every generation bump happens, so a superseded launch can't leave its lexicon behind.
+            withContext(Dispatchers.Main) {
+                if (specialModeGeneration.get() != generation) return@withContext
+                specialModeLexicon = lex
+                _uiState.value = _uiState.value.copy(specialModeSession = session, specialModeBusy = false)
+            }
         }
     }
 
@@ -10290,8 +10342,11 @@ class AppViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             val next = com.competitivewords.core.engine.SpecialModesEngine.applyAiTurn(session, lex)
             // Restart or exit happened while the AI was thinking: this result belongs to the old game.
-            if (specialModeGeneration.get() != generation) return@launch
-            handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+            // Check and apply on the main thread so no generation bump can slip in between.
+            withContext(Dispatchers.Main) {
+                if (specialModeGeneration.get() != generation) return@withContext
+                handleSpecialModeStateUpdate(next, wasFinished = session.isFinished)
+            }
         }
     }
 

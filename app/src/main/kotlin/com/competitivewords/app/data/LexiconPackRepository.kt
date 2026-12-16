@@ -244,6 +244,18 @@ class LexiconPackRepository(private val context: Context) {
         return runCatching { loadLexicon(ref.id).ref }.getOrDefault(ref)
     }
 
+    /**
+     * True when [id] names a bundled list or an installed pack whose file is present, i.e. when
+     * [loadLexicon] would return that list rather than its bundled-English fallback.
+     */
+    fun isLexiconAvailable(id: String): Boolean {
+        if (BUNDLED_BY_ID.containsKey(id)) return true
+        if (!isValidPackId(id)) return false
+        if (memoryCache.containsKey(id)) return true
+        if (readInstalledIndex().none { it.id == id }) return false
+        return runCatching { safePackFile(id).exists() }.getOrDefault(false)
+    }
+
     @Synchronized
     fun loadLexicon(id: String): SingleLexicon {
         BUNDLED_BY_ID[id]?.let { spec ->

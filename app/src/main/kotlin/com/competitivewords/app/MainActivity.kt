@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
             var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
             var skippedSignIn by rememberSaveable { mutableStateOf(false) }
             var wasGuestBeforeSignIn by rememberSaveable { mutableStateOf(false) }
+            // An explicit "Sign in" tap opens AuthScreen even while an invite (e.g. a Cloud room that
+            // needs an account) is still pending; the invite is dispatched once signed in.
+            var signInRequested by rememberSaveable { mutableStateOf(false) }
 
             DisposableEffect(auth) {
                 val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -110,7 +113,10 @@ class MainActivity : ComponentActivity() {
             }
 
             val user = currentUser
-            if (user == null && !skippedSignIn && !hasIncomingDeepLink) {
+            LaunchedEffect(user) {
+                if (user != null) signInRequested = false
+            }
+            if (user == null && !skippedSignIn && (!hasIncomingDeepLink || signInRequested)) {
                 CompositionLocalProvider(
                     LocalAppResources provides defaultLocalizedResources,
                     LocalAppLanguageCode provides defaultLangCode
@@ -120,6 +126,7 @@ class MainActivity : ComponentActivity() {
                             onSkipSignIn = {
                                 skippedSignIn = true
                                 wasGuestBeforeSignIn = true
+                                signInRequested = false
                             }
                         )
                     }
@@ -138,7 +145,10 @@ class MainActivity : ComponentActivity() {
                         pendingUsbHostConfirm = pendingUsbHostConfirm,
                         shouldOfferGuestSync = shouldOfferGuestSync,
                         onGuestSyncConsumed = { wasGuestBeforeSignIn = false },
-                        onRequestSignIn = { skippedSignIn = false }
+                        onRequestSignIn = {
+                            skippedSignIn = false
+                            signInRequested = true
+                        }
                     )
                 }
             }
@@ -799,9 +809,9 @@ private fun AppContent(
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                                 onRequestSignIn()
-                            } else if (outcome is com.competitivewords.app.firebase.AuthDeleteOutcome.CloudDataDeletedAccountRemains) {
-                                vm.restoreCloudServicesAfterFailedDeletion()
                             }
+                            // On CloudDataDeletedAccountRemains, cloud services stay stopped: restarting them
+                            // would upsert the just-deleted profile while Settings offers to finish the erasure.
                             outcome
                         },
                         onRequestSignIn = onRequestSignIn,

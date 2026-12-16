@@ -25,7 +25,9 @@ internal fun nearbyRuntimePermissions(): Array<String> = when {
         Manifest.permission.BLUETOOTH_ADVERTISE,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_SCAN,
-        Manifest.permission.ACCESS_FINE_LOCATION
+        // Some Android 12 builds ignore a FINE request that doesn't also ask for COARSE.
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
     )
     else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 }
@@ -38,19 +40,22 @@ internal fun nearbyRuntimePermissions(): Array<String> = when {
 internal fun rememberNearbyPermissionRunner(onDenied: () -> Unit): (() -> Unit) -> Unit {
     val context = LocalContext.current
     val permissions = remember { nearbyRuntimePermissions() }
+    // COARSE is only requested alongside FINE; Nearby itself needs FINE.
+    val required = remember { permissions.filter { it != Manifest.permission.ACCESS_COARSE_LOCATION } }
+    fun allRequiredGranted() = required.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
+    ) { _ ->
         val action = pendingAction
         pendingAction = null
-        if (results.values.all { it }) action?.invoke() else onDenied()
+        // Re-check the real grants: an interrupted request can return an empty result map.
+        if (allRequiredGranted()) action?.invoke() else onDenied()
     }
     return { action ->
-        val granted = permissions.all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-        }
-        if (granted) {
+        if (allRequiredGranted()) {
             action()
         } else {
             pendingAction = action

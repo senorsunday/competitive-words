@@ -55,6 +55,15 @@ internal class GrowingBoardCoordinator(
         return slotStorage.listSavedSummaries()
     }
 
+    /**
+     * Word lists the ruleset names that this device doesn't have. Play stays blocked while any are
+     * missing, so the bundled-English fallback never judges a game saved with another pack.
+     */
+    fun missingLexiconPacks(ruleset: Ruleset): List<com.competitivewords.core.model.LexiconRef> =
+        ruleset.lexiconRefs.filterNot { lexiconRepo.isLexiconAvailable(it.id) }
+
+    private fun hasAllLexicons(ruleset: Ruleset): Boolean = missingLexiconPacks(ruleset).isEmpty()
+
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
         val splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
         // The split setting changes tokenization, so it is part of the cache key.
@@ -209,7 +218,7 @@ internal class GrowingBoardCoordinator(
         currentBlankExchanges: List<BlankExchange> = emptyList(),
         persistLocally: Boolean = true
     ): Pair<StepOutcome, DraftUpdate> {
-        if (!session.hardModeDecay || session.isFinished) {
+        if (!session.hardModeDecay || session.isFinished || !hasAllLexicons(session.ruleset)) {
             return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
                 DraftUpdate(currentDrafts, currentBlankExchanges, null)
         }
@@ -265,7 +274,7 @@ internal class GrowingBoardCoordinator(
         seatIndex: Int = session.activeSeatIndex,
         persistLocally: Boolean = true
     ): StepOutcome? {
-        if (session.isFinished || drafts.isEmpty()) return null
+        if (session.isFinished || drafts.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         val result = GrowingBoardEngine.applyPlay(
@@ -284,7 +293,7 @@ internal class GrowingBoardCoordinator(
         seatIndex: Int = session.activeSeatIndex,
         persistLocally: Boolean = true
     ): StepOutcome? {
-        if (session.isFinished || tileIds.isEmpty()) return null
+        if (session.isFinished || tileIds.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val result = GrowingBoardEngine.applySwap(
             session = session,
@@ -298,7 +307,7 @@ internal class GrowingBoardCoordinator(
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
         if (session.isFinished) return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
-        if (activeSeat == null || activeSeat.kind != PlayerKind.AI) {
+        if (activeSeat == null || activeSeat.kind != PlayerKind.AI || !hasAllLexicons(session.ruleset)) {
             return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         }
         val lex = ensureLexicon(session.ruleset)
@@ -440,7 +449,7 @@ internal class GrowingBoardCoordinator(
         blankExchanges: List<BlankExchange> = emptyList(),
         seatIndex: Int = session.activeSeatIndex
     ): MatchEngine.MovePreviewResult? {
-        if (drafts.isEmpty()) return null
+        if (drafts.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         return GrowingBoardEngine.previewPlay(

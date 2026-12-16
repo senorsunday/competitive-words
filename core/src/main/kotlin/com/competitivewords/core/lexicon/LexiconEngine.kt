@@ -121,11 +121,11 @@ class CompositeLexicon(
         val banned = LinkedHashSet<String>()
         for (w in overrides.addedWords) {
             val norm = normalizeForAnyLanguage(w)
-            if (norm.length >= 2) added.add(norm)
+            if (norm.length in 2..MAX_OVERRIDE_WORD_LENGTH) added.add(norm)
         }
         for (w in overrides.bannedWords) {
             val norm = normalizeForAnyLanguage(w)
-            if (norm.isNotEmpty()) banned.add(norm)
+            if (norm.isNotEmpty() && norm.length <= MAX_OVERRIDE_WORD_LENGTH) banned.add(norm)
         }
         // Same lock as the trie getter: a warm-up in progress finishes and publishes first, then is invalidated.
         synchronized(this) {
@@ -494,12 +494,30 @@ object LexiconLoader {
 /** Longest digraph-segmentation fan-out inserted per word; longer combinations fall back to single letters. */
 private const val MAX_TRIE_SEGMENTATIONS = 64
 
+/** Recursion depth bound for digraph segmentation; longer words only get the single-letter path. */
+private const val MAX_SEGMENTED_WORD_LENGTH = 100
+
+/** Boards are at most 100 squares wide, so longer override tokens can never be played and are ignored. */
+internal const val MAX_OVERRIDE_WORD_LENGTH = 100
+
 /**
  * Inserts [word] into the trie once per legal tile segmentation: every single-letter path plus every path
  * that uses one of [digraphs] as a single tile. With no digraphs this is the plain character path.
  */
 internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, digraphs: List<String>) {
     if (rank < root.minSubtreeRank) root.minSubtreeRank = rank
+    val hasDigraph = digraphs.any { it.length > 1 && word.contains(it) }
+    if (!hasDigraph || word.length > MAX_SEGMENTED_WORD_LENGTH) {
+        // Plain single-letter path, inserted iteratively so arbitrarily long words can't overflow the stack.
+        var node = root
+        for (ch in word) {
+            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+        return
+    }
     var produced = 0
     fun walk(node: TrieNode, pos: Int) {
         if (produced >= MAX_TRIE_SEGMENTATIONS) return

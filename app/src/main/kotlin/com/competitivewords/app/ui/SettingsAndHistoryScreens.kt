@@ -139,7 +139,7 @@ fun ProfileAndSettingsScreen(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        if (uri != null) viewModel.exportBackupToUri(uri) else viewModel.setPendingBackupExportPassphrase(null)
+        if (uri != null) viewModel.exportBackupToUri(uri) else viewModel.clearPendingBackupExport()
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()

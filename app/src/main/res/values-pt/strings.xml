@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Digite a senha do backup</string>
     <string name="backup_passphrase_wrong">Senha incorreta. Tente novamente.</string>
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
+    <string name="backup_export_choice_lost">O backup não foi salvo porque o app reiniciou enquanto o seletor de arquivos estava aberto. Exporte novamente.</string>
+    <string name="growing_board_missing_lexicon">Este jogo usa uma lista de palavras que não está instalada aqui: %1$s. Instale-a para continuar.</string>
 </resources>
 

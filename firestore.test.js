@@ -706,8 +706,31 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
       .doc("msg_1")
       .update({ clientSeq: 2 })
   );
+  // In a WAITING room only the sender (still a member) may delete a message, e.g. during
+  // account-deletion cleanup before leaving; other members and outsiders may not.
   await assertFails(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  await assertSucceeds(
     aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  // A guest can clean up their own lobby messages too, but not the host's.
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_bob").set({
+      ...validMsg,
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      clientSeq: 9,
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel").delete()
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_bob").delete()
   );
 });
 

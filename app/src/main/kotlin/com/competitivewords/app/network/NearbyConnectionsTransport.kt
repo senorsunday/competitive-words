@@ -33,6 +33,10 @@ class NearbyConnectionsTransport(
         private const val AUTH_FRAME_PREFIX = "CW-NAUTH:"
         /** A connected endpoint that hasn't proven its identity by then is dropped, freeing its peer slot. */
         private const val IDENTITY_PROOF_DEADLINE_MS = 15_000L
+        /** At most one STREAM payload is read per endpoint at a time, and this many in total. */
+        private const val MAX_CONCURRENT_STREAM_READERS = 4
+        /** A stream that hasn't finished by then is closed, which ends its reader thread. */
+        private const val STREAM_READ_DEADLINE_MS = 30_000L
 
         internal fun buildAuthSignPayload(peerId: String, authDigits: String): ByteArray =
             "CW-NEARBY-AUTH:$SERVICE_ID:$peerId:$authDigits".toByteArray(Charsets.UTF_8)
@@ -105,6 +109,7 @@ class NearbyConnectionsTransport(
             proofDeadlines.remove(endpointId)
             if (endpointId in connectedEndpoints && endpointToPeerId[endpointId] == null) {
                 client.disconnectFromEndpoint(endpointId)
+                closeStreamReader(endpointId)
                 // A local disconnect doesn't report onDisconnected, so release the slot here.
                 connectedEndpoints.remove(endpointId)
                 pendingEndpoints.remove(endpointId)
@@ -126,10 +131,33 @@ class NearbyConnectionsTransport(
                 // Large frames (e.g. long Growing Board snapshots) arrive as a stream; read it off the
                 // main thread with the same size cap, then handle it like a BYTES payload.
                 val stream = payload.asStream()?.asInputStream() ?: return
+                // Identity proofs are small BYTES frames, so an endpoint that hasn't proven itself has no
+                // reason to stream. Each endpoint gets one reader at a time, with a global cap and a deadline.
+                val unproven = requiresCryptographicAuth() && endpointToPeerId[endpointId] == null
+                val admitted = !unproven && synchronized(activeStreamReaders) {
+                    if (endpointId in activeStreamReaders || activeStreamReaders.size >= MAX_CONCURRENT_STREAM_READERS) {
+                        false
+                    } else {
+                        activeStreamReaders[endpointId] = stream
+                        true
+                    }
+                }
+                if (!admitted) {
+                    runCatching { stream.close() }
+                    client.cancelPayload(payload.id)
+                    return
+                }
+                val deadline = Runnable { closeStreamReader(endpointId, stream) }
+                proofDeadlineHandler.postDelayed(deadline, STREAM_READ_DEADLINE_MS)
                 Thread {
-                    val bytes = runCatching { stream.use { readBounded(it, MAX_PAYLOAD_BYTES) } }.getOrNull()
+                    val bytes = try {
+                        runCatching { stream.use { readBounded(it, MAX_PAYLOAD_BYTES) } }.getOrNull()
+                    } finally {
+                        proofDeadlineHandler.removeCallbacks(deadline)
+                        synchronized(activeStreamReaders) { activeStreamReaders.remove(endpointId, stream) }
+                    }
                     if (bytes != null) proofDeadlineHandler.post { handleIncomingBytes(endpointId, bytes) }
-                }.start()
+                }.apply { isDaemon = true }.start()
                 return
             }
             val bytes = payload.asBytes() ?: return
@@ -137,6 +165,26 @@ class NearbyConnectionsTransport(
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    /** Open STREAM payload readers, by endpoint; closed on disconnect, stop, or deadline. */
+    private val activeStreamReaders = HashMap<String, java.io.InputStream>()
+
+    private fun closeStreamReader(endpointId: String, stream: java.io.InputStream? = null) {
+        val open = synchronized(activeStreamReaders) {
+            val current = activeStreamReaders[endpointId]
+            if (current != null && (stream == null || current === stream)) activeStreamReaders.remove(endpointId) else null
+        }
+        open?.let { runCatching { it.close() } }
+    }
+
+    private fun closeAllStreamReaders() {
+        val open = synchronized(activeStreamReaders) {
+            val all = activeStreamReaders.values.toList()
+            activeStreamReaders.clear()
+            all
+        }
+        open.forEach { runCatching { it.close() } }
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {
@@ -250,6 +298,7 @@ class NearbyConnectionsTransport(
 
         override fun onDisconnected(endpointId: String) {
             cancelProofDeadline(endpointId)
+            closeStreamReader(endpointId)
             pendingEndpoints.remove(endpointId)
             connectedEndpoints.remove(endpointId)
             endpointAuthDigits.remove(endpointId)
@@ -292,6 +341,7 @@ class NearbyConnectionsTransport(
         client.stopAllEndpoints()
         proofDeadlines.values.forEach { proofDeadlineHandler.removeCallbacks(it) }
         proofDeadlines.clear()
+        closeAllStreamReaders()
         pendingEndpoints.clear()
         connectedEndpoints.clear()
         endpointAuthDigits.clear()

@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Wachtwoord van back-up invoeren</string>
     <string name="backup_passphrase_wrong">Dat wachtwoord is onjuist. Probeer het opnieuw.</string>
     <string name="ffa_finished_tie">Gelijkspel: %1$s (%2$d ptn)</string>
+    <string name="backup_export_choice_lost">De back-up is niet opgeslagen omdat de app opnieuw is gestart terwijl de bestandskiezer open was. Exporteer opnieuw.</string>
+    <string name="growing_board_missing_lexicon">Dit spel gebruikt een woordenlijst die hier niet is geïnstalleerd: %1$s. Installeer die om verder te spelen.</string>
 </resources>
 

@@ -72,6 +72,7 @@ object SeededTurnCodec {
     private const val MAX_TURNS = 2_000
     private const val MAX_SHORT_STRING_BYTES = 256
     private const val MAX_MATCH_ID_CHARS = 64
+    private const val MAX_PLAYER_ID_CHARS = 64
 
     /**
      * Attempts to encode [state] into ultra-compact bit-packed shared-seed bytes + Zstd-22.
@@ -94,6 +95,8 @@ object SeededTurnCodec {
             check.state.pendingBoardShift != state.pendingBoardShift ||
             check.state.lastBoardShift != state.lastBoardShift ||
             check.state.matchId != state.matchId ||
+            // Player IDs must survive too, or the importer's seat identity check rejects an honest turn.
+            check.state.seats.map { it.playerId } != state.seats.map { it.playerId } ||
             // A replay can match the scores and bag size but still deal different tiles (e.g. a swap replayed
             // in a different rack order), so the racks and the ordered bag must match too.
             state.seats.any { seat -> rackKey(check.state.racks[seat.seatIndex]) != rackKey(state.racks[seat.seatIndex]) } ||
@@ -183,7 +186,8 @@ object SeededTurnCodec {
             headerOut.write(rulesetBytes)
         }
 
-        // Compact seats (count + per-seat flags, compact 8-char playerId tag in v4, short displayName)
+        // Compact seats (count + per-seat flags, full playerId up to MAX_PLAYER_ID_CHARS, short displayName).
+        // Full IDs let importers run their same-match seat identity check against the full match ID.
         headerOut.write(state.seats.size)
         for (seat in state.seats) {
             val isAi = seat.kind == PlayerKind.AI
@@ -191,7 +195,7 @@ object SeededTurnCodec {
             val styleOrd = seat.aiStyle.ordinal.coerceIn(0, 3)
             val seatByte = (if (isAi) 0x80 else 0) or ((styleOrd and 0x03) shl 4) or (tier and 0x0F)
             headerOut.write(seatByte)
-            writeShortString(headerOut, seat.playerId.take(8))
+            writeShortString(headerOut, seat.playerId.take(MAX_PLAYER_ID_CHARS))
             writeShortString(headerOut, seat.displayName.take(18))
         }
 
@@ -362,7 +366,7 @@ object SeededTurnCodec {
             val isAi = (seatByte and 0x80) != 0
             val styleOrd = (seatByte ushr 4) and 0x03
             val tier = (seatByte and 0x0F).coerceIn(1, 12)
-            val playerId = inp.readShortString().ifBlank { "seat-$idx" }.take(64)
+            val playerId = inp.readShortString().ifBlank { "seat-$idx" }.take(MAX_PLAYER_ID_CHARS)
             val name = inp.readShortString().ifBlank { "Player ${idx + 1}" }.take(40)
             PlayerSeat(
                 seatIndex = idx,
@@ -606,7 +610,7 @@ object SeededTurnCodec {
     private fun rackKey(rack: List<Tile>?): List<String> = rack.orEmpty().map { tileKey(it) }.sorted()
 
     private fun normalizeSeats(seats: List<PlayerSeat>): List<PlayerSeat> =
-        seats.map { it.copy(playerId = it.playerId.take(16), displayName = it.displayName.take(20)) }
+        seats.map { it.copy(playerId = it.playerId.take(MAX_PLAYER_ID_CHARS), displayName = it.displayName.take(20)) }
 
     private fun bitWidth(maxVal: Int): Int {
         var bits = 1

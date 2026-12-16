@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Εισαγωγή συνθηματικού αντιγράφου</string>
     <string name="backup_passphrase_wrong">Λάθος συνθηματικό. Δοκιμάστε ξανά.</string>
     <string name="ffa_finished_tie">Ισοπαλία: %1$s (%2$d πόντοι)</string>
+    <string name="backup_export_choice_lost">Το αντίγραφο ασφαλείας δεν αποθηκεύτηκε επειδή η εφαρμογή επανεκκινήθηκε ενώ ήταν ανοιχτή η επιλογή αρχείου. Κάντε ξανά εξαγωγή.</string>
+    <string name="growing_board_missing_lexicon">Αυτό το παιχνίδι χρησιμοποιεί λίστα λέξεων που δεν είναι εγκατεστημένη εδώ: %1$s. Εγκαταστήστε την για να συνεχίσετε.</string>
 </resources>
 

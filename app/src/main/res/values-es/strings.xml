@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Introduce la contraseña de la copia</string>
     <string name="backup_passphrase_wrong">La contraseña no es correcta. Inténtalo de nuevo.</string>
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
+    <string name="backup_export_choice_lost">La copia de seguridad no se guardó porque la app se reinició mientras el selector de archivos estaba abierto. Vuelve a exportarla.</string>
+    <string name="growing_board_missing_lexicon">Esta partida usa una lista de palabras que no está instalada aquí: %1$s. Instálala para seguir jugando.</string>
 </resources>
 

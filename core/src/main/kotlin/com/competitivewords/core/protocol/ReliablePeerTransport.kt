@@ -44,6 +44,10 @@ class ReliablePeerTransport(
     @Volatile
     private var upstreamListener: ((String, PeerMessage) -> Unit)? = null
 
+    /** Messages accepted (and ACKed) before an upstream listener existed; replayed when one is set. */
+    private val earlyMessages = ArrayDeque<Pair<String, PeerMessage>>()
+    private val upstreamLock = Any()
+
     init {
         delegate.setMessageListener { fromPeerId, msg ->
             handleIncoming(fromPeerId, msg)
@@ -77,7 +81,13 @@ class ReliablePeerTransport(
     }
 
     override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
-        upstreamListener = listener
+        val backlog = synchronized(upstreamLock) {
+            upstreamListener = listener
+            val pending = earlyMessages.toList()
+            earlyMessages.clear()
+            pending
+        }
+        backlog.forEach { (from, msg) -> listener(from, msg) }
     }
 
     override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
@@ -197,20 +207,36 @@ class ReliablePeerTransport(
                     onIntegrityError?.invoke(fromPeerId, "Corrupt payload on seq=${msg.seqId}")
                     return
                 }
-                upstreamListener?.invoke(fromPeerId, inner)
+                deliverUpstream(fromPeerId, inner)
             }
             else -> {
                 // Backward-compatible passthrough for legacy unwrapped frames
-                upstreamListener?.invoke(fromPeerId, msg)
+                deliverUpstream(fromPeerId, msg)
             }
         }
     }
 
+    /**
+     * Hands a message to the upstream listener. A message that arrives before the listener is set
+     * has already been ACKed, so the sender will not retry it: keep it (bounded) until one exists.
+     */
+    private fun deliverUpstream(fromPeerId: String, message: PeerMessage) {
+        val listener = synchronized(upstreamLock) {
+            upstreamListener ?: run {
+                if (earlyMessages.size < MAX_EARLY_MESSAGES) earlyMessages.addLast(fromPeerId to message)
+                null
+            }
+        } ?: return
+        listener(fromPeerId, message)
+    }
+
     companion object {
-        private const val MAX_ENVELOPE_PAYLOAD_BYTES = 2 * 1024 * 1024
+        /** Inner frame cap; after base64 + envelope it still fits the 4.5 MiB wire/relay limits. */
+        private const val MAX_ENVELOPE_PAYLOAD_BYTES = 3 * 1024 * 1024
         private const val MAX_ENVELOPE_BASE64_CHARS = ((MAX_ENVELOPE_PAYLOAD_BYTES + 2) / 3) * 4 + 16
         private const val MAX_SEEN_PER_PEER = 512
         private const val MAX_TRACKED_PEERS = 64
+        private const val MAX_EARLY_MESSAGES = 512
 
         fun computeCrc32Hex(data: ByteArray): String {
             val crc = CRC32()

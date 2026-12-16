@@ -80,11 +80,13 @@ class RemoteRelayTransport(
 
     companion object {
         private const val RELAY_CHUNK_RAW_BYTES = 24 * 1024
-        // 192 × 24 KiB ≈ 4.5 MiB per message: enough for the initial shuffle of the largest bag the
-        // ruleset editor allows (10,000 tiles). Sender and receiver share this limit.
+        // 192 × 24 KiB = 4.5 MiB per message: enough for the initial shuffle of the largest bag the
+        // ruleset editor allows (10,000 tiles, about 3.5 MB once wrapped for reliable delivery).
+        // Sender and receiver share this limit, and it matches WireCodec.MAX_WIRE_BYTES and the
+        // reliable-envelope payload cap so no layer rejects what another admits.
         private const val MAX_RELAY_CHUNKS = 192
         private const val MAX_RELAY_CHUNK_B64_CHARS = 48 * 1024
-        private const val MAX_RELAY_CIPHERTEXT_BYTES = 2 * 1024 * 1024 + 4096
+        private const val MAX_RELAY_CIPHERTEXT_BYTES = MAX_RELAY_CHUNKS * RELAY_CHUNK_RAW_BYTES
         private const val MAX_INBOUND_CHUNK_BUFFERS = 32
         /** One peer can't hold more than this many unfinished multipart messages at once. */
         private const val MAX_INBOUND_CHUNK_BUFFERS_PER_PEER = 4

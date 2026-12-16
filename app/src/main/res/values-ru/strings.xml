@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Введите парольную фразу копии</string>
     <string name="backup_passphrase_wrong">Неверная парольная фраза. Попробуйте ещё раз.</string>
     <string name="ffa_finished_tie">Ничья: %1$s (%2$d очк.)</string>
+    <string name="backup_export_choice_lost">Резервная копия не сохранена, потому что приложение перезапустилось, пока был открыт выбор файла. Экспортируйте ещё раз.</string>
+    <string name="growing_board_missing_lexicon">В этой игре используется список слов, не установленный здесь: %1$s. Установите его, чтобы продолжить.</string>
 </resources>
 

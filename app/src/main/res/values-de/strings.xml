@@ -2371,5 +2371,7 @@
     <string name="backup_passphrase_restore_title">Passwort der Sicherung eingeben</string>
     <string name="backup_passphrase_wrong">Das Passwort ist falsch. Versuch es noch einmal.</string>
     <string name="ffa_finished_tie">Unentschieden: %1$s (%2$d Pkt.)</string>
+    <string name="backup_export_choice_lost">Die Sicherung wurde nicht gespeichert, weil die App neu gestartet wurde, während die Dateiauswahl offen war. Bitte erneut exportieren.</string>
+    <string name="growing_board_missing_lexicon">Dieses Spiel nutzt eine Wortliste, die hier nicht installiert ist: %1$s. Installiere sie, um weiterzuspielen.</string>
 </resources>
 

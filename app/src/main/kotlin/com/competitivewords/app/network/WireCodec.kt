@@ -11,7 +11,8 @@ import org.json.JSONObject
  */
 object WireCodec {
 
-    internal const val MAX_WIRE_BYTES = 2 * 1024 * 1024
+    /** Largest frame any transport may hand to [decode]; sized for a reliable-wrapped 10,000-tile shuffle. */
+    internal const val MAX_WIRE_BYTES = 4608 * 1024 - 4096 // leaves room for relay encryption overhead
     internal const val MAX_SEATS = 8
     internal const val MAX_DECK_SLOTS = 10_000
     internal const val MAX_PLACEMENTS_PER_TURN = 64

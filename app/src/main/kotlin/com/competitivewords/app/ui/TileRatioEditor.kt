@@ -360,7 +360,17 @@ private fun TileRatioStudioDialog(
 
     val breakdown = remember(specs) { TileRatioPresets.computeBreakdown(specs) }
     val isScaled = breakdown.totalTiles > 0 && breakdown.totalTiles != effectiveBagSize
-    val scaledCountByKey = remember(specs, effectiveBagSize, isScaled) {
+    // A symbol can have several rows (e.g. two "A" rows with different points), so each row is
+    // identified by its position in [specs]; list keys, edits and scaled counts all use that index.
+    val rowKeys = remember(specs) {
+        val seen = HashMap<String, Int>()
+        specs.map { spec ->
+            val base = if (spec.isBlank) "__BLANK__" else "sym_${spec.symbol}"
+            val n = seen.merge(base, 1, Int::plus)!!
+            if (n == 1) base else "$base#$n"
+        }
+    }
+    val scaledCountByIndex = remember(specs, effectiveBagSize, isScaled) {
         if (!isScaled || effectiveBagSize < 12) {
             emptyMap()
         } else {
@@ -368,17 +378,17 @@ private fun TileRatioStudioDialog(
             if (active == null) {
                 emptyMap()
             } else {
-                val scaled = LanguageRegistry.scaleDistribution(active, effectiveBagSize)
-                scaled.specs.associate { spec ->
-                    (if (spec.isBlank) "__BLANK__" else spec.symbol) to spec.count
-                }
+                // toActiveDistribution keeps the count > 0 rows in order, and scaling maps them one to one.
+                val scaled = LanguageRegistry.scaleDistribution(active, effectiveBagSize).specs
+                val activeIndices = specs.indices.filter { specs[it].count > 0 }
+                activeIndices.zip(scaled).associate { (index, spec) -> index to spec.count }
             }
         }
     }
 
     val activeNonBlankTypes = remember(specs) { specs.count { !it.isBlank && it.count > 0 } }
     val filteredSpecs = remember(specs, activeFilter) {
-        specs.filter { spec ->
+        specs.withIndex().filter { (_, spec) ->
             when (activeFilter) {
                 TileStudioFilter.ALL -> true
                 TileStudioFilter.VOWELS -> !spec.isBlank && TileRatioPresets.isVowelSymbol(spec.symbol)
@@ -389,9 +399,9 @@ private fun TileRatioStudioDialog(
         }
     }
 
-    fun updateSingleSpec(target: TileSpec, transform: (TileSpec) -> TileSpec) {
-        val next = specs.map { spec ->
-            if (spec.isBlank == target.isBlank && spec.symbol == target.symbol) transform(spec) else spec
+    fun updateSingleSpec(targetIndex: Int, transform: (TileSpec) -> TileSpec) {
+        val next = specs.mapIndexed { index, spec ->
+            if (index == targetIndex) transform(spec) else spec
         }
         if (next.any { !it.isBlank && it.count > 0 }) {
             onSpecsChange(next)
@@ -515,13 +525,12 @@ private fun TileRatioStudioDialog(
                 ) {
                     items(
                         items = filteredSpecs,
-                        key = { if (it.isBlank) "__BLANK__" else "sym_${it.symbol}" }
-                    ) { spec ->
-                        val specKey = if (spec.isBlank) "__BLANK__" else spec.symbol
+                        key = { rowKeys[it.index] }
+                    ) { (specIndex, spec) ->
                         val sharePct = if (breakdown.totalTiles > 0) {
                             (spec.count * 100.0) / breakdown.totalTiles.toDouble()
                         } else 0.0
-                        val scaledCount = if (isScaled) (scaledCountByKey[specKey] ?: 0) else null
+                        val scaledCount = if (isScaled) (scaledCountByIndex[specIndex] ?: 0) else null
                         val canDecrementCount = when {
                             spec.count <= 0 -> false
                             spec.isBlank -> true
@@ -535,11 +544,11 @@ private fun TileRatioStudioDialog(
                             showPointsEditor = editPoints,
                             canDecrementCount = canDecrementCount,
                             onCountChange = { newCount ->
-                                updateSingleSpec(spec) { it.copy(count = newCount.coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)) }
+                                updateSingleSpec(specIndex) { it.copy(count = newCount.coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)) }
                             },
                             onPointsChange = { newPts ->
                                 if (!spec.isBlank) {
-                                    updateSingleSpec(spec) { it.copy(points = newPts.coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)) }
+                                    updateSingleSpec(specIndex) { it.copy(points = newPts.coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)) }
                                 }
                             }
                         )
