@@ -21,7 +21,9 @@ sealed class PeerMessage {
     data class LobbyHello(
         val peerId: String,
         val displayName: String,
-        val lexiconChecksums: Map<String, String> // lexiconId -> sha256
+        val lexiconChecksums: Map<String, String>, // lexiconId -> sha256
+        /** Same-room lobbies: which game the sender wants to join ([SameRoomGame]); null elsewhere. */
+        val gameKind: String? = null
     ) : PeerMessage()
 
     data class RulesetSync(
@@ -167,7 +169,9 @@ sealed class PeerMessage {
         val boardSizeOverride: Int?,
         val maxPlayers: Int,
         val players: List<Pair<String, String>>, // ordered (peerId, displayName); index 0 is host
-        val started: Boolean = false
+        val started: Boolean = false,
+        /** Which game this lobby hosts ([SameRoomGame]); a guest leaves a lobby for another game. */
+        val gameKind: String = SameRoomGame.FREE_FOR_ALL
     ) : PeerMessage()
 
     /**
@@ -223,4 +227,13 @@ object HexCodec {
         }
         return BigInteger(clean, 16)
     }
+}
+
+/**
+ * Game discriminators for same-room lobbies. Free-for-All and Growing Board Hard Mode share the LAN,
+ * Nearby and USB discovery identifiers, so the join handshake says which game each side means.
+ */
+object SameRoomGame {
+    const val FREE_FOR_ALL = "ffa"
+    const val GROWING_HARD = "growing_hard"
 }

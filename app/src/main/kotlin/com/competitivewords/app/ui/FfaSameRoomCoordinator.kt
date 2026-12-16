@@ -28,6 +28,7 @@ import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.TilePlacementInput
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
+import com.competitivewords.core.protocol.SameRoomGame
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -606,7 +607,8 @@ internal class FfaSameRoomCoordinator(
                     PeerMessage.LobbyHello(
                         peerId = localPeerIdProvider(),
                         displayName = displayNameProvider().ifBlank { "Player" },
-                        lexiconChecksums = emptyMap()
+                        lexiconChecksums = emptyMap(),
+                        gameKind = SameRoomGame.FREE_FOR_ALL
                     )
                 )
                 if (isHost) {
@@ -639,6 +641,9 @@ internal class FfaSameRoomCoordinator(
                 is PeerMessage.LobbyHello -> {
                     if (isHost) {
                         if (senderId == state.hostPeerId) return@setMessageListener
+                        // Only guests of this game join (FFA and Growing Hard share discovery). A
+                        // transport's own unlabeled hello is followed by the coordinator's labeled one.
+                        if (message.gameKind != SameRoomGame.FREE_FOR_ALL) return@setMessageListener
                         val cleanName = Ruleset.sanitizeName(message.displayName).take(24).ifBlank { "Player" }
                         val activeMatch = currentSessionProvider()
                         if (activeMatch != null) {
@@ -666,6 +671,12 @@ internal class FfaSameRoomCoordinator(
                     if (!isHost) {
                         val boundHost = state.hostPeerId
                         if (boundHost.isNotBlank() && senderId != boundHost) return@setMessageListener
+                        if (message.gameKind != SameRoomGame.FREE_FOR_ALL) {
+                            // A lobby for the other game: leave before joining its roster.
+                            stopAll(preserveTransport = true)
+                            updateState { it.copy(errorMessage = "That room is hosting Growing Board Hard Mode.") }
+                            return@setMessageListener
+                        }
                         val clampedMax = message.maxPlayers.coerceIn(2, 4)
                         val sanitizedPlayers = message.players.take(4).mapIndexed { idx, (pid, name) ->
                             val cleanPid = pid.trim().take(128)
@@ -729,7 +740,8 @@ internal class FfaSameRoomCoordinator(
                 boardSizeOverride = current.boardSizeOverride,
                 maxPlayers = current.maxPlayers,
                 players = current.players.map { it.playerId to it.displayName },
-                started = currentSessionProvider() != null
+                started = currentSessionProvider() != null,
+                gameKind = SameRoomGame.FREE_FOR_ALL
             )
         )
     }

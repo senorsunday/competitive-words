@@ -2,6 +2,7 @@ package com.competitivewords.app.network
 
 import com.competitivewords.core.model.*
 import com.competitivewords.core.protocol.PeerMessage
+import com.competitivewords.core.protocol.SameRoomGame
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,6 +31,7 @@ object WireCodec {
                 root.put("peerId", msg.peerId)
                 root.put("name", msg.displayName)
                 root.put("checksums", JSONObject(msg.lexiconChecksums))
+                msg.gameKind?.let { root.put("game", it) }
             }
             is PeerMessage.RulesetSync -> {
                 root.put("t", "ruleset")
@@ -159,6 +161,7 @@ object WireCodec {
                 if (msg.boardSizeOverride != null) root.put("bSize", msg.boardSizeOverride)
                 root.put("maxP", msg.maxPlayers)
                 root.put("started", msg.started)
+                root.put("game", msg.gameKind)
                 root.put("players", JSONArray().apply {
                     msg.players.forEach { (pid, name) ->
                         put(JSONObject().put("id", pid).put("n", name))
@@ -220,7 +223,8 @@ object WireCodec {
             "hello" -> PeerMessage.LobbyHello(
                 peerId = root.getString("peerId").take(128),
                 displayName = Ruleset.sanitizeName(root.getString("name")).take(64).ifBlank { "Player" },
-                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS)
+                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS),
+                gameKind = root.optString("game", "").take(32).ifBlank { null }
             )
             "ruleset" -> PeerMessage.RulesetSync(
                 matchId = root.getString("matchId"),
@@ -344,7 +348,8 @@ object WireCodec {
                     } else null,
                     maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),
                     players = players,
-                    started = root.optBoolean("started", false)
+                    started = root.optBoolean("started", false),
+                    gameKind = root.optString("game", SameRoomGame.FREE_FOR_ALL).take(32)
                 )
             }
             "ffa_snap" -> PeerMessage.FfaSnapshotSync(

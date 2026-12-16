@@ -80,6 +80,12 @@ class WireCodecAndControlsTest {
             started = false
         )
         assertEquals(lobby, WireCodec.decode(WireCodec.encode(lobby)))
+        // The game discriminator survives the wire, so a guest can tell FFA and Growing Hard lobbies apart.
+        val hardLobby = lobby.copy(gameKind = com.competitivewords.core.protocol.SameRoomGame.GROWING_HARD)
+        assertEquals(hardLobby, WireCodec.decode(WireCodec.encode(hardLobby)))
+        val hello = PeerMessage.LobbyHello("guest-pk", "Bob", emptyMap(), com.competitivewords.core.protocol.SameRoomGame.GROWING_HARD)
+        assertEquals(hello, WireCodec.decode(WireCodec.encode(hello)))
+        assertEquals(null, (WireCodec.decode(WireCodec.encode(hello.copy(gameKind = null))) as PeerMessage.LobbyHello).gameKind)
 
         val snap = PeerMessage.FfaSnapshotSync(
             sessionId = "ffa-sess-9",
