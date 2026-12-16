@@ -92,6 +92,13 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    // Sync revisions never go backwards, and one write moves them at most 50,000 (about fifty
+    // Growing Board turns at 1,000 each, enough to catch up after missed writes). Without the step
+    // bound one member write could pin the counter near the ceiling and block every later turn.
+    function isPlausibleRevisionStep(oldRevision, newRevision) {
+      return newRevision >= oldRevision && newRevision <= oldRevision + 50000;
+    }
+
     function isValidMemberEntry(m) {
       return m is map
         && m.keys().hasOnly(['uid', 'peerId', 'displayName', 'ready'])
@@ -294,7 +301,7 @@ service cloud.firestore {
                   ])
                   && next.status in ['IN_PROGRESS', 'FINISHED']
                   // Once a counter exists it must stay present and never go backwards (no remove-then-lower).
-                  && (!('turnNumber' in old) || ('turnNumber' in next && next.turnNumber >= old.turnNumber))
+                  && (!('turnNumber' in old) || ('turnNumber' in next && isPlausibleRevisionStep(old.turnNumber, next.turnNumber)))
                 )
                 ||
                 // Action 6a: Non-host member removes themselves from an IN_PROGRESS room (account deletion)
@@ -386,7 +393,8 @@ service cloud.firestore {
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
           && (
-            (request.resource.data.matchId == resource.data.matchId && request.resource.data.turnNumber >= resource.data.turnNumber)
+            (request.resource.data.matchId == resource.data.matchId
+              && isPlausibleRevisionStep(resource.data.turnNumber, request.resource.data.turnNumber))
             || (
               request.resource.data.matchId != resource.data.matchId
               // getAfter: a rematch commits the room's new matchId and this turn-zero snapshot in one batch.

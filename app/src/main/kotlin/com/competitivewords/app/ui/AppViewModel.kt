@@ -6798,7 +6798,7 @@ class AppViewModel(
         val rev = GrowingBoardSessionCodec.syncRevision(session)
         val statusStr = if (session.isFinished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS
         viewModelScope.launch {
-            repo.saveRoomSnapshot(
+            val saved = repo.saveRoomSnapshot(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = session.sessionId,
@@ -6809,8 +6809,8 @@ class AppViewModel(
                 scoresSummary = scoresSummary,
                 snapshotJson = snapshotJson
             )
-            if (session.isFinished) {
-                repo.markRoomFinished(room.id, rev, scoresSummary)
+            if (saved.isSuccess && session.isFinished) {
+                repo.markRoomFinished(room.id, session.sessionId, rev, scoresSummary)
             }
         }
     }

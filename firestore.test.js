@@ -1141,6 +1141,44 @@ test("Room leave rejects memberUids/members desync evicting host and IN_PROGRESS
     })
   );
 
+  // One write cannot pin the counter far beyond normal play (step bound is 50,000)
+  await assertFails(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 4 + 50001,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1590),
+    })
+  );
+
+  // A progress write fenced on an old matchId is rejected (it would change matchId)
+  await assertFails(
+    roomBob.update({
+      matchId: "match_stale_previous",
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 5,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1580),
+    })
+  );
+
+  // The same write fenced on the current matchId succeeds
+  await assertSucceeds(
+    roomBob.update({
+      matchId: "match_mono_1",
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 5,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1570),
+    })
+  );
+
   // Action 6 attack: Bob removes himself from memberUids, but tries to evict Alice from members
   await assertFails(
     roomBob.update({

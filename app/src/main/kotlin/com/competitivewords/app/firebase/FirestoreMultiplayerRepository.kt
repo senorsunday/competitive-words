@@ -622,8 +622,14 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
+    /**
+     * [expectedMatchId] fences the update: it is written back unchanged, so if the room has moved on
+     * to a rematch the write would change `matchId`, which the rules reject for turn progress. A
+     * delayed publisher of an old match therefore cannot overwrite its successor's metadata.
+     */
     suspend fun updateRoomTurnProgress(
         roomId: String,
+        expectedMatchId: String,
         activeTurnUid: String,
         activeTurnName: String,
         turnNumber: Int,
@@ -636,6 +642,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         return try {
             roomRef.update(
                 mapOf(
+                    "matchId" to expectedMatchId,
                     "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
                     "activeTurnUid" to if (finished) "" else activeTurnUid.take(128),
                     "activeTurnName" to if (finished) "" else activeTurnName.trim().take(40),
@@ -653,8 +660,10 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
+    /** [expectedMatchId] fences the update the same way as in [updateRoomTurnProgress]. */
     suspend fun markRoomFinished(
         roomId: String,
+        expectedMatchId: String,
         turnNumber: Int? = null,
         scoresSummary: String? = null
     ): Result<Unit> {
@@ -662,6 +671,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         val roomRef = db.collection("rooms").document(roomId)
         val path = "rooms/$roomId"
         val updates = LinkedHashMap<String, Any>().apply {
+            put("matchId", expectedMatchId)
             put("status", RoomStatus.FINISHED)
             put("activeTurnUid", "")
             put("activeTurnName", "")
