@@ -198,7 +198,7 @@ object DailyBridgeEngine {
             // dictionary can't connect to, because every move must cross an anchor.
             for (single in lexicon.lexicons) {
                 for (w in single.words) {
-                    if (w.length >= 2 && w.all { it.isLetter() } && w !in candidates) {
+                    if (w.length in 2 until BOARD_SIZE && w.all { it.isLetter() } && w !in candidates) {
                         candidates.add(w)
                         if (candidates.size >= 1000) break
                     }

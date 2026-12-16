@@ -2,6 +2,7 @@ package com.competitivewords.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
+import org.junit.Assert.assertTrue
 
 /** Independent GIF89a reader for tests: walks blocks, reads palettes and timing, and LZW-decodes each frame. */
 object GifTestDecoder {
@@ -106,9 +107,11 @@ object GifTestDecoder {
         var bits = 0
         var pos = 0
         var clearCount = 0
-        while (outPos < pixelCount) {
+        // Decode until the end-of-information code, which GIF89a requires as the final image code.
+        var sawEnd = false
+        while (true) {
             while (bits < codeSize) {
-                if (pos >= data.size) fail("LZW stream ended after $outPos of $pixelCount pixels")
+                if (pos >= data.size) fail("LZW stream ended without an end code after $outPos of $pixelCount pixels")
                 bitBuf = bitBuf or ((data[pos++].toLong() and 0xFF) shl bits)
                 bits += 8
             }
@@ -119,8 +122,9 @@ object GifTestDecoder {
                 clearCount++
                 codeSize = minCodeSize + 1; next = end + 1; prev = -1; continue
             }
-            if (code == end) break
+            if (code == end) { sawEnd = true; break }
             if (prev == -1) {
+                if (outPos >= pixelCount) fail("LZW stream decodes more than $pixelCount pixels")
                 out[outPos++] = code; prev = code; first = code; continue
             }
             var sp = 0
@@ -129,13 +133,15 @@ object GifTestDecoder {
             while (c > end) { stack[sp++] = suffix[c]; c = prefix[c] }
             first = c
             stack[sp++] = c
-            while (sp > 0 && outPos < pixelCount) out[outPos++] = stack[--sp]
+            if (outPos + sp > pixelCount) fail("LZW stream decodes more than $pixelCount pixels")
+            while (sp > 0) out[outPos++] = stack[--sp]
             if (next < 4096) {
                 prefix[next] = prev; suffix[next] = first; next++
                 if (next == (1 shl codeSize) && codeSize < 12) codeSize++
             }
             prev = code
         }
+        assertTrue("LZW stream must end with the end code", sawEnd)
         assertEquals("Decoded pixel count", pixelCount, outPos)
         return out to clearCount
     }

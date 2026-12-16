@@ -159,8 +159,13 @@ class LocalWebHostServerTest {
             val (_, unchangedBody) = httpGet("$base/api/state?token=$token&version=$curVer")
             assertTrue(JSONObject(unchangedBody).getBoolean("unchanged"))
 
+            // Bump the version only once the poll is blocked in its wait, so the response proves
+            // that notifyStateChanged() woke it rather than an early version read.
+            val pollWaiting = java.util.concurrent.CountDownLatch(1)
+            server.onLongPollWaiting = { pollWaiting.countDown() }
+            var pollWasArmed = false
             val wakeTrigger = Thread {
-                Thread.sleep(150)
+                pollWasArmed = pollWaiting.await(4, java.util.concurrent.TimeUnit.SECONDS)
                 version.incrementAndGet()
                 server.notifyStateChanged()
             }.apply { start() }
@@ -168,6 +173,8 @@ class LocalWebHostServerTest {
             val (lpCode, lpBody) = httpGet("$base/api/state?token=$token&version=$curVer&waitMs=6000")
             val lpElapsed = System.currentTimeMillis() - lpStart
             wakeTrigger.join(4000)
+            server.onLongPollWaiting = null
+            assertTrue("Long poll never reached its wait", pollWasArmed)
             assertEquals(200, lpCode)
             val lpJson = JSONObject(lpBody)
             assertFalse("Long-poll should return updated state, not unchanged", lpJson.getBoolean("unchanged"))

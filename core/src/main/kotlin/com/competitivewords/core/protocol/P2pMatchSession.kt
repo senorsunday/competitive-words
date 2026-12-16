@@ -115,17 +115,21 @@ class P2pMatchSession(
         transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
 
         // Rebuild the missing set from the new transport: a peer that this transport can't reach is
-        // missing even if the old transport never reported it as disconnected.
-        val connectedNow = newTransport.connectedPeerIds()
-        val missingNow = activePhysicalPeers().filter { it != profile.publicKeyHex && it !in connectedNow }
-        disconnectedPeers.clear()
-        disconnectedPeers.addAll(missingNow)
-        val current = state
-        if (current != null) {
-            if (missingNow.isNotEmpty() && current.status == MatchStatus.IN_PROGRESS) {
-                updateState(current.copy(status = MatchStatus.PAUSED_DISCONNECTED))
-            } else if (missingNow.isEmpty() && current.status == MatchStatus.PAUSED_DISCONNECTED) {
-                updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+        // missing even if the old transport never reported it as disconnected. The snapshot read and
+        // the status decision run under the same lock as connection callbacks, so a callback either
+        // lands before the snapshot (and is reflected in it) or after (and updates the result).
+        synchronized(connectionLock) {
+            val connectedNow = newTransport.connectedPeerIds()
+            val missingNow = activePhysicalPeers().filter { it != profile.publicKeyHex && it !in connectedNow }
+            disconnectedPeers.clear()
+            disconnectedPeers.addAll(missingNow)
+            val current = state
+            if (current != null) {
+                if (missingNow.isNotEmpty() && current.status == MatchStatus.IN_PROGRESS) {
+                    updateState(current.copy(status = MatchStatus.PAUSED_DISCONNECTED))
+                } else if (missingNow.isEmpty() && current.status == MatchStatus.PAUSED_DISCONNECTED) {
+                    updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+                }
             }
         }
         sendLobbyHello()
@@ -508,7 +512,13 @@ class P2pMatchSession(
         }
     }
 
+    private val connectionLock = Any()
+
     private fun onConnectionChanged(peerId: String, connected: Boolean) {
+        synchronized(connectionLock) { applyConnectionChange(peerId, connected) }
+    }
+
+    private fun applyConnectionChange(peerId: String, connected: Boolean) {
         val current = state ?: return
         if (peerId !in activePhysicalPeers()) return
         if (!connected) {

@@ -4,6 +4,7 @@ import com.competitivewords.core.ai.AiCommentaryEngine
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.BoardDefense
+import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.ai.CommentaryCategory
 import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.FreeForAllEngine
@@ -277,7 +278,24 @@ class AiInformationParityTest {
             postShiftDefense < noShiftDefense
         )
 
-        // Also test 90° ring rotation shifting a tile beside a TW square!
+        // 90° ring rotation: CAT across row 2, with the new A at the ring's top middle (3, 2).
+        // A clockwise turn of the 3x3 ring at (2, 2) carries it to the right middle (4, 3),
+        // directly beside the TW at (5, 3).
+        val ringBoard = Board(
+            width = 7,
+            height = 7,
+            topology = BoardTopology(),
+            startZone = StartZone.forDimensions(7, 7),
+            bonusSquares = mapOf(Coord(5, 3) to BonusSquareType.TRIPLE_WORD)
+        ).withPlacements(
+            listOf(
+                PlacedTile(Coord(2, 2), Tile(11, "C", 3), 1),
+                PlacedTile(Coord(4, 2), Tile(12, "T", 1), 1)
+            )
+        )
+        val ringPlaced = listOf(PlacedTile(Coord(3, 2), Tile(13, "A", 1), 2))
+        val ringFormed = listOf(FormedWord("CAT", Axis.HORIZONTAL, listOf(Coord(2, 2), Coord(3, 2), Coord(4, 2)), 5))
+        val ringNoShiftDefense = BoardDefense.evaluate(ringBoard, ringPlaced, ringFormed, lex, symbols, hookFactor = 1.0)
         val ringShift = ScheduledBoardShift(
             axis = Axis.HORIZONTAL,
             index = 0,
@@ -288,11 +306,19 @@ class AiInformationParityTest {
             ringMinY = 2,
             ringSize = 3
         )
+        assertEquals(
+            "Clockwise ring turn must carry the top-middle tile to the right middle",
+            Coord(4, 3),
+            ShiftyBoardEngine.previewDestination(ringBoard.withPlacements(ringPlaced), Coord(3, 2), ringShift)
+        )
         val ringDefense = BoardDefense.evaluate(
-            board, placed, formed, lex, symbols, hookFactor = 1.0,
+            ringBoard, ringPlaced, ringFormed, lex, symbols, hookFactor = 1.0,
             imminentShift = ringShift, shiftTurnNumber = 2
         )
-        assertTrue("Ring shift defense should return finite value", ringDefense.isFinite())
+        assertTrue(
+            "Ring turn moving the new tile beside TW should worsen defense (noShift=$ringNoShiftDefense, ring=$ringDefense)",
+            ringDefense < ringNoShiftDefense
+        )
     }
 
     // -------------------------------------------------------------------------

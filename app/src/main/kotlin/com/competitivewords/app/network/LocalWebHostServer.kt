@@ -133,6 +133,13 @@ class LocalWebHostServer(
     val port: Int get() = serverSocket?.localPort ?: -1
 
     /** Wakes all long-polling `/api/state?waitMs=...` clients immediately when state changes (Issue #14). */
+    /**
+     * Test hook: runs while a long poll holds the version lock and is about to wait for
+     * [notifyStateChanged]. A signal sent after this runs is guaranteed to wake that poll.
+     * Must not block.
+     */
+    @Volatile internal var onLongPollWaiting: (() -> Unit)? = null
+
     fun notifyStateChanged() {
         versionLock.withLock {
             versionChanged.signalAll()
@@ -604,6 +611,7 @@ class LocalWebHostServer(
                                     val remaining = deadline - System.currentTimeMillis()
                                     if (remaining <= 0L) break
                                     try {
+                                        onLongPollWaiting?.invoke()
                                         versionChanged.await(remaining, TimeUnit.MILLISECONDS)
                                     } catch (_: InterruptedException) {
                                         break

@@ -141,6 +141,11 @@ class CoreEdgeCasesTest {
         val session = DailyBridgeEngine.generateDaily("2026-07-04", "en", CoreTestFixtures.lexicon("AA"))
         assertEquals("AA", session.northAnchorWord)
         assertEquals("AA", session.southAnchorWord)
+
+        // A word too long to fit across the board can't be an anchor, so the built-in pair is used.
+        val longOnly = DailyBridgeEngine.generateDaily("2026-07-04", "en", CoreTestFixtures.lexicon("ELEPHANTINE"))
+        assertEquals("NORTH", longOnly.northAnchorWord)
+        assertEquals("SOUTH", longOnly.southAnchorWord)
     }
 
     @Test
