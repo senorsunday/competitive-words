@@ -25,6 +25,27 @@ class LocalStorageBackupTest {
     private fun tempRepo(): LocalStorageRepository = AppTestFixtures.tempStorageRepo()
 
     @Test
+    fun aRejectedBackupLeavesEveryExistingFileUntouched() {
+        val root = Files.createTempDirectory("cw-restore-test").toFile()
+        val repo = LocalStorageRepository(root)
+        val historyFile = File(root, "match_history.json")
+        historyFile.writeText("[{\"matchId\":\"kept\"}]")
+        val before = historyFile.readText()
+        val backup = org.json.JSONObject().apply {
+            put("format", "competitive-words-backup")
+            put("history", org.json.JSONArray())
+            // Validated after the history section: the whole import must still be refused untouched.
+            put("network", org.json.JSONObject().put("signalingUrl", "ws://relay.example.com"))
+        }.toString()
+
+        val result = repo.importBackupJson(backup)
+
+        assertTrue(result.isFailure)
+        assertEquals(before, historyFile.readText())
+        assertFalse(File(root, "match_history.json.restore").exists())
+    }
+
+    @Test
     fun clearLocalDataReportsFilesItCouldNotDelete() {
         val root = Files.createTempDirectory("cw-clear-test").toFile()
         val repo = LocalStorageRepository(root)

@@ -2598,6 +2598,11 @@ class LocalStorageRepository(
         }
         val secretsOmitted = o.optBoolean("deviceSecretsOmitted", false)
         var sections = 0
+        // Every section is validated before anything is written: files are staged here and the
+        // profile and network settings are saved only after all of them are in place.
+        val stagedFiles = LinkedHashMap<File, String>()
+        val afterFiles = mutableListOf<() -> Unit>()
+        fun stage(target: File, content: String) { stagedFiles[target] = content }
         o.optJSONObject("profile")?.let { prof ->
             require(prof.has("displayName")) { "Invalid profile section" }
             val safeName = Ruleset.sanitizeName(prof.getString("displayName")).take(32).ifBlank { "Player" }
@@ -2623,48 +2628,50 @@ class LocalStorageRepository(
                 require(derivedPub.equals(importedPub, ignoreCase = true)) {
                     "Mismatched Ed25519 public/private keypair in backup profile"
                 }
-                saveProfile(
-                    PlayerProfile(
-                        displayName = safeName,
-                        avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
-                        publicKeyHex = derivedPub,
-                        privateKeyHex = importedPriv.lowercase()
-                    )
+                val restoredProfile = PlayerProfile(
+                    displayName = safeName,
+                    avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
+                    publicKeyHex = derivedPub,
+                    privateKeyHex = importedPriv.lowercase()
                 )
+                afterFiles += { saveProfile(restoredProfile) }
             } else {
                 require(secretsOmitted) { "Invalid profile section" }
                 // Secret-free cloud snapshot: preserve this device's Ed25519 keypair
-                val existing = loadOrCreateProfile()
-                saveProfile(
-                    existing.copy(
-                        displayName = safeName,
-                        avatarColorHex = prof.optLong("avatarColorHex", existing.avatarColorHex)
+                val avatarColor = if (prof.has("avatarColorHex")) prof.optLong("avatarColorHex") else null
+                afterFiles += {
+                    val existing = loadOrCreateProfile()
+                    saveProfile(
+                        existing.copy(
+                            displayName = safeName,
+                            avatarColorHex = avatarColor ?: existing.avatarColorHex
+                        )
                     )
-                )
+                }
             }
             sections++
         }
         o.optJSONArray("rulesets")?.let { arr ->
             require(arr.length() <= 200) { "Backup contains too many rulesets" }
-            writeAtomic(rulesetsFile, arr.toString(2))
+            stage(rulesetsFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("overrides")?.let { arr ->
             require(arr.length() <= 200) { "Backup contains too many override lists" }
-            writeAtomic(overridesFile, arr.toString(2))
+            stage(overridesFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("history")?.let { arr ->
             require(arr.length() <= 1000) { "Backup contains too many history entries" }
-            writeAtomic(historyFile, arr.toString(2))
+            stage(historyFile, arr.toString(2))
             sections++
         }
         o.optJSONObject("dailyProgress")?.let { dp ->
-            writeAtomic(dailyProgressFile, dp.toString(2))
+            stage(dailyProgressFile, dp.toString(2))
             sections++
         }
         o.optJSONObject("achievements")?.let { ach ->
-            writeAtomic(achievementsFile, ach.toString(2))
+            stage(achievementsFile, ach.toString(2))
             sections++
         }
         o.optJSONObject("network")?.let { net ->
@@ -2678,54 +2685,80 @@ class LocalStorageRepository(
                     .filter { it.lowercase().startsWith("stun:") && !it.contains('@') && !it.contains('/') && it.length <= 256 }
             }?.ifEmpty { NetworkSettings().stunUrls } ?: NetworkSettings().stunUrls
             val existingCred = if (net.has("turnCred")) net.optString("turnCred", "") else loadNetworkSettings().turnCredential
-            saveNetworkSettings(
-                NetworkSettings(
-                    signalingServerUrl = rawSignalingUrl,
-                    stunUrls = stuns,
-                    turnUrl = net.optString("turnUrl", "").trim().take(256),
-                    turnUsername = net.optString("turnUser", "").trim().take(128),
-                    turnCredential = existingCred.take(256),
-                    autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
-                    useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
-                )
+            val restoredNetwork = NetworkSettings(
+                signalingServerUrl = rawSignalingUrl,
+                stunUrls = stuns,
+                turnUrl = net.optString("turnUrl", "").trim().take(256),
+                turnUsername = net.optString("turnUser", "").trim().take(128),
+                turnCredential = existingCred.take(256),
+                autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
+                useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
             )
+            afterFiles += { saveNetworkSettings(restoredNetwork) }
             sections++
         }
         o.optJSONObject("accessibility")?.let { acc ->
-            writeAtomic(File(rootDir, "accessibility_settings.json"), acc.toString(2))
+            stage(File(rootDir, "accessibility_settings.json"), acc.toString(2))
             sections++
         }
         o.optJSONObject("quickPlay")?.let { qp ->
-            writeAtomic(quickPlayFile, qp.toString(2))
+            stage(quickPlayFile, qp.toString(2))
             sections++
         }
         o.optJSONArray("wordBank")?.let { wb ->
-            writeAtomic(wordBankFile, wb.toString(2))
+            stage(wordBankFile, wb.toString(2))
             sections++
         }
         o.optJSONObject("duplicateStats")?.let { ds ->
-            writeAtomic(duplicateStatsFile, ds.toString(2))
+            stage(duplicateStatsFile, ds.toString(2))
             sections++
         }
         o.optJSONArray("pinnedRulesets")?.let { pr ->
-            writeAtomic(pinnedRulesetsFile, pr.toString(2))
+            stage(pinnedRulesetsFile, pr.toString(2))
             sections++
         }
         o.optJSONObject("growingBoardStats")?.let { gb ->
-            writeAtomic(growingBoardStatsFile, gb.toString(2))
+            stage(growingBoardStatsFile, gb.toString(2))
             sections++
         }
         o.optJSONObject("itemModeProgress")?.let { imp ->
-            writeAtomic(itemModeProgressFile, imp.toString(2))
+            stage(itemModeProgressFile, imp.toString(2))
             sections++
         }
         o.optJSONArray("customThemes")?.let { ct ->
             val decoded = decodeCustomThemeDictionaries(ct)
-            writeAtomic(customThemesFile, encodeCustomThemeDictionaries(decoded).toString(2))
+            stage(customThemesFile, encodeCustomThemeDictionaries(decoded).toString(2))
             sections++
         }
         require(sections > 0) { "Backup file contained no restorable sections" }
+        commitStagedRestore(stagedFiles)
+        afterFiles.forEach { it() }
         sections
+    }
+
+    /**
+     * Writes every staged file to a temporary copy first, so a write failure leaves all originals
+     * untouched; only then are the copies moved over the originals.
+     */
+    private fun commitStagedRestore(staged: Map<File, String>) {
+        val temps = LinkedHashMap<File, File>()
+        try {
+            for ((target, content) in staged) {
+                target.parentFile?.mkdirs()
+                val tmp = File(target.parentFile, "${target.name}.restore")
+                tmp.writeText(content)
+                temps[target] = tmp
+            }
+        } catch (e: Exception) {
+            temps.values.forEach { try { it.delete() } catch (_: Throwable) {} }
+            throw e
+        }
+        for ((target, tmp) in temps) {
+            if (!tmp.renameTo(target)) {
+                target.writeText(tmp.readText())
+                try { tmp.delete() } catch (_: Throwable) {}
+            }
+        }
     }
 
     /**
