@@ -75,10 +75,15 @@ def utf16_len(text: str) -> int:
 
 
 def build_packs(source_dir: Path, out_dir: Path, base_url: str) -> None:
+    # Check the sources before touching the output, so a typo cannot replace manifest.json with an empty list.
+    if not source_dir.is_dir():
+        raise SystemExit(f"Source directory not found: {source_dir}")
+    candidates = sorted(source_dir.glob("*.lex")) + sorted(source_dir.glob("*.txt.gz")) + sorted(source_dir.glob("*.txt"))
+    if not candidates:
+        raise SystemExit(f"No .lex, .txt.gz or .txt word lists in {source_dir}; leaving existing output unchanged")
     out_dir.mkdir(parents=True, exist_ok=True)
     packs = []
     seen_langs: set[str] = set()
-    candidates = sorted(source_dir.glob("*.lex")) + sorted(source_dir.glob("*.txt.gz")) + sorted(source_dir.glob("*.txt"))
     for src_path in candidates:
         lang_code = detect_lang_code(src_path.name)
         if lang_code in seen_langs:

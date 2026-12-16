@@ -33,7 +33,7 @@ Step-by-step release checklist for submitting `Competitive Words` (`com.competit
     - `https://senorsunday.github.io/competitive-words/account-deletion.html`
 - [ ] **Decide on Google Play Games Services (`app/src/main/res/values/games-ids.xml`):**
   - Currently `PlayGamesInitProvider` is disabled (`enabled="false"`) and `games-ids.xml` contains placeholder IDs (`000000000000` / `TODO_REPLACE_*`).
-  - Either configure your real Play Console Games Project ID + 22 Achievement IDs + 5 Leaderboard IDs before launch, **or** ship v1.0 with Play Games disabled (`docs/PLAY_STORE_LISTING.md` already omits Play Games marketing claims).
+  - Either configure your real Play Console Games Project ID + 67 Achievement IDs + 5 Leaderboard IDs before launch, **or** ship v1.0 with Play Games disabled (`docs/PLAY_STORE_LISTING.md` already omits Play Games marketing claims).
 - [ ] **Add Play App Signing SHA-1 & SHA-256 to Firebase:**
   - Copy your **Play App Signing** SHA-1 and SHA-256 fingerprints from **Play Console → Setup → App signing** into Firebase Console so Google Sign-In works on Play Store builds (not only debug builds).
 - [ ] **Deploy latest `firestore.rules` to production Firebase project** before public release.

@@ -151,8 +151,9 @@ sequenceDiagram
 ### 3. Hybrid Transport & Signaling (`app/network/`, `signaling-server/`, ADR-0002)
 - `NearbyConnectionsTransport`: Google Play Services Nearby Connections (`P2P_STAR`) for zero-infrastructure Bluetooth / Wi-Fi Direct play.
 - `LanSocketTransport`: Android `NsdManager` (mDNS discovery) + framed TCP sockets on local Wi-Fi.
-- `WebRtcTransport`: WebRTC `PeerConnection` + reliable `DataChannel` negotiated via **6-character Room Codes** through `signaling-server/`.
-- **`signaling-server/`**: Minimal, zero-dependency Go WebSocket relay (`server.go`, `websocket.go`) holding ephemeral in-memory rooms with strict room capacity and TTL eviction. It relays only SDP/ICE signaling envelopes — never game state or private racks — and ships with a multi-stage distroless `Dockerfile`, `fly.toml`, and race-tested CI (`go test -race`).
+- `RemoteRelayTransport`: internet play through **6-character Room Codes** on `signaling-server/`. Encoded, end-to-end encrypted (P-256 ECDH + AES-256-GCM) `PeerMessage` traffic travels in `relay` envelopes through the server for the whole match, unless a direct link is active.
+- `DirectPeerLink`: zero-server `CW2:` invites. A small STUN client finds public endpoints, then direct TCP races UDP hole punching. This is custom STUN/UDP/TCP, not WebRTC.
+- **`signaling-server/`**: Minimal, zero-dependency Go WebSocket relay (`server.go`, `websocket.go`) holding ephemeral in-memory rooms with strict room capacity and TTL eviction. It forwards encrypted game traffic between room members for the duration of a match. Encryption keeps the payloads unreadable to the server, but the server is in the gameplay path, not a signaling-only service. It ships with a multi-stage distroless `Dockerfile`, `fly.toml`, and race-tested CI (`go test -race`).
 
 ---
 

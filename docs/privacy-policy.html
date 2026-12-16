@@ -112,7 +112,8 @@
 
     <h3>D. Optional Word Definitions (Wiktionary REST API)</h3>
     <p>
-      Triggered only when you tap <strong>Word Lookup</strong>. Sends an HTTPS request to Wikimedia's public REST API
+      Triggered when you tap <strong>Word Lookup</strong>, and when you open <strong>crossword export</strong>, which looks up clues for
+      up to 30 words that have no offline clue and are not already cached. Each lookup sends an HTTPS request to Wikimedia's public REST API
       (<code>https://&lt;lang&gt;.wiktionary.org/api/rest_v1/page/definition/&lt;word&gt;</code>) with only the word and language code — no user ID or token.
       Definitions are licensed under CC BY-SA 4.0 and subject to the Wikimedia Foundation Privacy Policy.
     </p>

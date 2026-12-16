@@ -3,7 +3,7 @@
 Competitive Words ships with **Google Play Games Services (PGS) v2** fully integrated in code (`com.google.android.gms:play-services-games-v2:21.0.0`):
 
 - **Silent & Manual Sign-In** ([`PlayGamesCoordinator`](../app/src/main/kotlin/com/competitivewords/app/playgames/PlayGamesCoordinator.kt)) — Respects offline play (`SUPPRESS_GAME_PROFILE_CREATION=true` in `AndroidManifest.xml`), keeps your local Ed25519 keypair as the primary P2P identity, and lets players sign in anytime from **Profile & Settings**.
-- **18 Achievements Sync** — Unlocks standard achievements and updates idempotent partial step counts (`setSteps`) after every finished Match, plus a native Play Achievements button in **Achievements** and **Settings**.
+- **67 Achievements Sync** — Unlocks standard achievements and updates idempotent partial step counts (`setSteps`) after every finished Match, plus a native Play Achievements button in **Achievements** and **Settings**.
 - **5 Competitive Leaderboards** — Submits Peak Elo, Highest Single-Word Score, Solitaire High Score, Daily Challenge High Score, and AI Ladder Levels Conquered, plus a native Leaderboards button in **Competitive Stats** and **Settings**.
 - **Cloud Saves (Snapshots)** — Saves and restores the full single-file JSON backup (`competitive_words_save_v1`) via Play Games Saved Games.
 
@@ -27,29 +27,78 @@ Until you paste your real Play Console IDs into `app/src/main/res/values/games-i
 1. In Play Console, go to **Play Games Services → Setup and management → Configuration → Properties**.
 2. Toggle **Saved Games** to **On**.
 
-### 3. Create the 18 Achievements
-Go to **Play Games Services → Setup and management → Achievements → Create achievement** and create these 18 entries (matching [`AchievementEngine`](../core/src/main/kotlin/com/competitivewords/core/engine/AchievementEngine.kt)):
+### 3. Create the 67 Achievements
+Go to **Play Games Services → Setup and management → Achievements → Create achievement** and create these 67 entries, one for every resource in [`games-ids.xml`](../app/src/main/res/values/games-ids.xml) (matching [`AchievementEngine`](../core/src/main/kotlin/com/competitivewords/core/engine/AchievementEngine.kt)). Create achievements with a target of 1 as **Standard** and the rest as **Incremental** with the listed total steps, because the app unlocks the first kind and sets steps on the second. Any resource left as a `TODO_` value is skipped when achievements sync.
 
 | Resource Key (`games-ids.xml`) | Suggested Display Name | Type | Total Steps |
 | :--- | :--- | :--- | :---: |
+| `achievement_first_special_mode` | Strategic Debut | Standard | — |
+| `achievement_first_daily_challenge` | Daily Challenger | Standard | — |
+| `achievement_first_word_lookup` | Dictionary Diver | Standard | — |
+| `achievement_first_puzzle_export` | Puzzle Publisher | Standard | — |
+| `achievement_first_custom_ruleset` | House Rules | Standard | — |
+| `achievement_first_theme_customized` | Personal Touch | Standard | — |
+| `achievement_first_shifty_play` | Tectonic First | Standard | — |
+| `achievement_first_growing_play` | Expanding Horizons | Standard | — |
+| `achievement_first_ffa_play` | Fast & Free | Standard | — |
+| `achievement_territory_victor` | Land Baron | Standard | — |
+| `achievement_territory_cluster_12` | Empire Builder | Incremental | `12` |
+| `achievement_draft_victor` | Draft Strategist | Standard | — |
+| `achievement_bomb_defuser_3` | Bomb Squad | Incremental | `3` |
+| `achievement_bomb_victor` | Blast Survivor | Standard | — |
+| `achievement_coop_team_victory` | Dream Team | Standard | — |
+| `achievement_coop_generous_gifter` | Generous Partner | Incremental | `3` |
+| `achievement_koth_victor` | Crown Holder | Standard | — |
+| `achievement_strategic_all_rounder` | Mode Connoisseur | Incremental | `5` |
+| `achievement_gridlock_solver` | Grid Shifter | Standard | — |
+| `achievement_gridlock_three_stars` | Gridlock Grandmaster | Standard | — |
+| `achievement_bridge_connector` | Bridge Architect | Standard | — |
+| `achievement_board_clear_perfect` | Spotless Sweep | Standard | — |
+| `achievement_clear_bag_victory` | Empty Bag Mastery | Standard | — |
+| `achievement_speed_blitz_150` | Lightning Lexicon | Incremental | `150` |
+| `achievement_speed_blitz_250` | Supersonic Scribe | Incremental | `250` |
+| `achievement_daily_puzzle_three_stars` | Perfect Play | Standard | — |
 | `achievement_first_victory` | First Victory | Standard | — |
-| `achievement_rising_champion` | Rising Champion (10 Wins) | Incremental | `10` |
-| `achievement_veteran_player` | Veteran Player (25 Matches) | Incremental | `25` |
-| `achievement_point_harvester` | Point Harvester (2,500 Total Pts) | Incremental | `2500` |
-| `achievement_score_titan` | Score Titan (10,000 Total Pts) | Incremental | `10000` |
-| `achievement_word_collector` | Word Collector (50 Words) | Incremental | `50` |
-| `achievement_lexicon_legend` | Lexicon Legend (500 Words) | Incremental | `500` |
-| `achievement_big_word_40` | Power Word (40+ Pt Word) | Incremental | `40` |
-| `achievement_monster_word_80` | Monster Word (80+ Pt Word) | Incremental | `80` |
-| `achievement_first_bingo` | Full-Rack Bonus | Standard | — |
-| `achievement_bingo_master` | Full-Rack Master (5 Full-Rack Bonuses) | Incremental | `5` |
-| `achievement_beat_hard_ai` | AI Tactician (Beat Lv. 7+ AI) | Incremental | `7` |
-| `achievement_grandmaster_slayer` | Grandmaster Slayer (Beat Lv. 12 AI) | Incremental | `12` |
-| `achievement_daily_challenges_7` | Daily Explorer (7 Daily Challenges) | Incremental | `7` |
-| `achievement_solitaire_250` | Solitaire Ace (250+ Pts) | Incremental | `250` |
-| `achievement_wrap_navigator` | Wrap Navigator (3 Wrapped Matches) | Incremental | `3` |
-| `achievement_architect` | Board Architect (3 Custom Rulesets) | Incremental | `3` |
-| `achievement_polyglot` | Polyglot (3 Languages Played) | Incremental | `3` |
+| `achievement_rising_champion` | Rising Champion | Incremental | `10` |
+| `achievement_veteran_player` | Veteran Player | Incremental | `25` |
+| `achievement_point_harvester` | Point Harvester | Incremental | `2500` |
+| `achievement_score_titan` | Score Titan | Incremental | `10000` |
+| `achievement_word_collector` | Word Collector | Incremental | `50` |
+| `achievement_lexicon_legend` | Lexicon Legend | Incremental | `500` |
+| `achievement_big_word_40` | Power Play | Incremental | `40` |
+| `achievement_monster_word_80` | Wordsmith Wonder | Incremental | `80` |
+| `achievement_first_bingo` | Full Rack! | Standard | — |
+| `achievement_bingo_master` | Full-Rack Master | Incremental | `5` |
+| `achievement_beat_hard_ai` | Bot Challenger | Incremental | `7` |
+| `achievement_grandmaster_slayer` | Grandmaster Slayer | Incremental | `12` |
+| `achievement_daily_challenges_7` | Daily Explorer | Incremental | `7` |
+| `achievement_solitaire_250` | Solo Virtuoso | Incremental | `250` |
+| `achievement_wrap_navigator` | Wrap Navigator | Incremental | `3` |
+| `achievement_architect` | Ruleset Architect | Incremental | `3` |
+| `achievement_polyglot` | Polyglot | Incremental | `3` |
+| `achievement_four_way_thinker` | Four-Way Thinker | Standard | — |
+| `achievement_mirror_master` | Mirror Master | Standard | — |
+| `achievement_palindrome_wizard` | Palindrome Wizard | Standard | — |
+| `achievement_hint_free_streak_5` | Pure Tactician | Incremental | `5` |
+| `achievement_item_drop_hunter` | Drop Hunter | Incremental | `2` |
+| `achievement_double_letter_play` | Seeing Double | Standard | — |
+| `achievement_tile_stack_play` | Tile Stacker | Standard | — |
+| `achievement_double_cross_play` | Double Cross | Incremental | `2` |
+| `achievement_solid_word_18` | Sharp Play | Incremental | `18` |
+| `achievement_rare_tile_strike` | Rare Strike | Standard | — |
+| `achievement_five_letter_word` | Five Alive | Incremental | `5` |
+| `achievement_edge_explorer` | Edge Explorer | Standard | — |
+| `achievement_grid_2x2_builder` | 2×2 Word Square | Standard | — |
+| `achievement_corner_conqueror` | Corner Conqueror | Standard | — |
+| `achievement_target_celestial` | Celestial Words | Standard | — |
+| `achievement_target_treasure` | Treasure Seeker | Standard | — |
+| `achievement_six_letter_word` | Six-Letter Pro | Incremental | `6` |
+| `achievement_target_zap` | Shock & Awe | Standard | — |
+| `achievement_hot_word_30` | Hot Streak | Incremental | `30` |
+| `achievement_palindrome_play` | Palindrome Artist | Standard | — |
+| `achievement_target_echo` | Echo Chamber | Standard | — |
+| `achievement_octo_wordsmith` | Octo-Wordsmith | Incremental | `8` |
+| `achievement_grid_3x3_master` | 3×3 Grid Master | Standard | — |
 
 ### 4. Create the 5 Leaderboards
 Go to **Play Games Services → Setup and management → Leaderboards → Create leaderboard** (all **Larger is better**, **Integer** format):

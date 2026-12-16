@@ -108,6 +108,9 @@ def download(url: str) -> bytes:
         return resp.read()
 
 
+RANK_CONTRACT_WORDS = ("CATS", "QUARTZ", "ZYZZYVA")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build compressed ENABLE1 English lexicon asset")
     parser.add_argument(
@@ -135,6 +138,11 @@ def main() -> None:
         type=Path,
         default=None,
         help="Optional local custom word list (.txt, one word per line) to intersect against",
+    )
+    parser.add_argument(
+        "--allow-coarse-ranks",
+        action="store_true",
+        help="Write the asset even when the ranks fail the bundled-asset contract (CATS < QUARTZ < ZYZZYVA)",
     )
     args = parser.parse_args()
 
@@ -205,6 +213,18 @@ def main() -> None:
             familiarity = {w: len(popular) for w in popular}
         except Exception as exc:
             print(f"Warning: could not load popular.txt ({exc}); proceeding without familiarity ranks")
+
+    # The bundled asset promises real familiarity ranks (BundledLexiconTest checks CATS < QUARTZ < ZYZZYVA).
+    # The popular.txt fallback yields at most two rank levels, so check before replacing the asset.
+    unranked = float("inf")
+    sample_ranks = [familiarity.get(w, unranked) for w in RANK_CONTRACT_WORDS]
+    meets_contract = all(a < b for a, b in zip(sample_ranks, sample_ranks[1:]))
+    if not meets_contract and not args.allow_coarse_ranks:
+        raise SystemExit(
+            "Rank data is too coarse for the bundled asset "
+            f"({', '.join(f'{w}={r}' for w, r in zip(RANK_CONTRACT_WORDS, sample_ranks))}). "
+            "Pass --scowl-final, or --allow-coarse-ranks for a non-bundled build. The existing asset was not changed."
+        )
 
     words = sorted(seen)
     out_lines = [

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -129,6 +130,11 @@ type SignalingServer struct {
 	trustFlyIP      bool
 	trustXFF        bool
 	nowFunc         func() time.Time
+
+	// Upgraded connections, tracked so shutdown can close them: http.Server.Shutdown ignores hijacked conns.
+	activeConns map[*wsConn]struct{}
+	handlers    sync.WaitGroup
+	draining    bool
 }
 
 func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
@@ -147,6 +153,63 @@ func NewSignalingServer(roomTTL time.Duration) *SignalingServer {
 		trustFlyIP:     strings.TrimSpace(os.Getenv("FLY_APP_NAME")) != "" || os.Getenv("TRUST_FLY_CLIENT_IP") == "1",
 		trustXFF:       os.Getenv("TRUST_X_FORWARDED_FOR") == "1",
 		nowFunc:        time.Now,
+		activeConns:    make(map[*wsConn]struct{}),
+	}
+}
+
+// trackConn registers an upgraded connection. It returns false once shutdown has begun.
+func (s *SignalingServer) trackConn(conn *wsConn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.draining {
+		return false
+	}
+	s.activeConns[conn] = struct{}{}
+	s.handlers.Add(1)
+	return true
+}
+
+func (s *SignalingServer) untrackConn(conn *wsConn) {
+	s.mu.Lock()
+	delete(s.activeConns, conn)
+	s.mu.Unlock()
+	s.handlers.Done()
+}
+
+// Shutdown stops admitting WebSocket upgrades, sends every open connection a close frame
+// (1001 going away), and waits for the handlers until ctx ends. Connections still open at the
+// deadline are force-closed.
+func (s *SignalingServer) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	s.draining = true
+	conns := make([]*wsConn, 0, len(s.activeConns))
+	for c := range s.activeConns {
+		conns = append(conns, c)
+	}
+	s.mu.Unlock()
+
+	goingAway := []byte{0x03, 0xE9} // status code 1001
+	for _, c := range conns {
+		_ = c.writeFrame(opCloseFrame, goingAway)
+		// Closing the socket ends the handler's blocking read so it can clean up and return.
+		_ = c.Close()
+	}
+
+	done := make(chan struct{})
+	go func() {
+		s.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		s.mu.Lock()
+		for c := range s.activeConns {
+			_ = c.Close()
+		}
+		s.mu.Unlock()
+		return ctx.Err()
 	}
 }
 
@@ -273,14 +336,28 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many active connections", http.StatusTooManyRequests)
 		return
 	}
+	s.mu.Lock()
+	draining := s.draining
+	s.mu.Unlock()
+	if draining {
+		s.releaseConnSlot(clientIP)
+		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := upgradeWebSocket(w, r)
 	if err != nil {
+		s.releaseConnSlot(clientIP)
+		return
+	}
+	if !s.trackConn(conn) {
+		_ = conn.Close()
 		s.releaseConnSlot(clientIP)
 		return
 	}
 	defer func() {
 		_ = conn.Close()
 		s.releaseConnSlot(clientIP)
+		s.untrackConn(conn)
 	}()
 
 	var currentRoom string
@@ -351,12 +428,8 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "room creation rate limit exceeded"})
 				continue
 			}
-			if currentRoom != "" {
-				s.removePeer(currentRoom, currentPeerID, conn)
-				currentRoom = ""
-				currentPeerID = ""
-			}
 			// Hold writeMu across room creation and response write so room_created always precedes any peer events.
+			// The new room is created before the old membership is dropped, so a failed create keeps it.
 			conn.writeMu.Lock()
 			code, hostToken, createErr := s.createRoom(peerID, conn)
 			if createErr != "" {
@@ -364,6 +437,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				conn.writeMu.Unlock()
 				continue
 			}
+			prevRoom, prevPeerID := currentRoom, currentPeerID
 			currentRoom = code
 			currentPeerID = peerID
 			writeErr := s.sendEnvelopeLocked(conn, SignalEnvelope{
@@ -375,6 +449,9 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				Capabilities: []string{"relay"},
 			})
 			conn.writeMu.Unlock()
+			if prevRoom != "" {
+				s.removePeer(prevRoom, prevPeerID, conn)
+			}
 			if writeErr != nil {
 				return
 			}
@@ -392,12 +469,10 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
-			if currentRoom != "" {
-				s.removePeer(currentRoom, currentPeerID, conn)
-				currentRoom = ""
-				currentPeerID = ""
-			}
+			// Re-joining the current room as the same peer is a no-op that re-sends room_joined.
+			sameMembership := currentRoom == code && currentPeerID == peerID
 			// Hold writeMu across join + room_joined write so room_joined always precedes relayed messages.
+			// The destination is joined before the old membership is dropped, so a failed join keeps it.
 			conn.writeMu.Lock()
 			existingPeers, others, joinErr := s.joinRoom(code, peerID, env.HostToken, conn)
 			if joinErr != "" {
@@ -405,6 +480,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				conn.writeMu.Unlock()
 				continue
 			}
+			prevRoom, prevPeerID := currentRoom, currentPeerID
 			currentRoom = code
 			currentPeerID = peerID
 			writeErr := s.sendEnvelopeLocked(conn, SignalEnvelope{
@@ -415,8 +491,14 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				Capabilities: []string{"relay"},
 			})
 			conn.writeMu.Unlock()
+			if !sameMembership && prevRoom != "" {
+				s.removePeer(prevRoom, prevPeerID, conn)
+			}
 			if writeErr != nil {
 				return
+			}
+			if sameMembership {
+				continue
 			}
 			for _, otherConn := range others {
 				if err := s.sendEnvelope(otherConn, SignalEnvelope{
