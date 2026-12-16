@@ -2428,5 +2428,6 @@
     <string name="sync_status_disconnected">Відключено</string>
     <string name="match_challenge_accept">Прийняти</string>
     <string name="settings_clear_local_partial">Деякі локальні дані не вдалося видалити (%1$d файлів). Спробуйте ще раз.</string>
+    <string name="status_web_background_unavailable">Android не триматиме ігровий сервер у фоні. Не закривайте застосунок, поки інші грають.</string>
 </resources>
 

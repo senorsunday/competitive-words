@@ -2424,5 +2424,6 @@
     <string name="sync_status_disconnected">Αποσυνδεδεμένο</string>
     <string name="match_challenge_accept">Αποδοχή</string>
     <string name="settings_clear_local_partial">Ορισμένα τοπικά δεδομένα δεν διαγράφηκαν (%1$d αρχεία). Δοκίμασε ξανά.</string>
+    <string name="status_web_background_unavailable">Το Android δεν θα κρατήσει τον διακομιστή του παιχνιδιού στο παρασκήνιο. Κράτα την εφαρμογή ανοιχτή όσο παίζουν οι άλλοι.</string>
 </resources>
 

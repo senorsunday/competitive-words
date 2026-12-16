@@ -1315,6 +1315,9 @@ class AppViewModel(
                     webHostUrls = emptyList(),
                     statusMessage = res().getString(R.string.status_web_error, err)
                 )
+            },
+            onBackgroundHostingUnavailable = {
+                postStatus(res().getString(R.string.status_web_background_unavailable))
             }
         )
     }

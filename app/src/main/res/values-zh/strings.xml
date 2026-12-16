@@ -2422,5 +2422,6 @@
     <string name="sync_status_disconnected">已断开连接</string>
     <string name="match_challenge_accept">接受</string>
     <string name="settings_clear_local_partial">部分本地数据无法删除（%1$d 个文件）。请重试。</string>
+    <string name="status_web_background_unavailable">Android 不会在后台保持游戏服务器运行。其他人游戏期间请保持此应用打开。</string>
 </resources>
 

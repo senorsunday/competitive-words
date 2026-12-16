@@ -2426,5 +2426,6 @@
     <string name="sync_status_disconnected">Déconnecté</string>
     <string name="match_challenge_accept">Accepter</string>
     <string name="settings_clear_local_partial">Certaines données locales n’ont pas pu être supprimées (%1$d fichiers). Réessayez.</string>
+    <string name="status_web_background_unavailable">Android ne gardera pas le serveur de jeu actif en arrière-plan. Laissez l’appli ouverte pendant que les autres jouent.</string>
 </resources>
 

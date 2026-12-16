@@ -44,6 +44,7 @@ class LocalWebHostService : Service() {
             }
         }.onFailure { err ->
             android.util.Log.w("LocalWebHostService", "Failed to start foreground web host service", err)
+            onForegroundUnavailable?.invoke()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -135,14 +136,24 @@ class LocalWebHostService : Service() {
         @Volatile
         var onStopRequested: (() -> Unit)? = null
 
-        fun start(context: Context, url: String) {
-            try {
-                val intent = Intent(context, LocalWebHostService::class.java).apply {
-                    action = ACTION_START
-                    putExtra(EXTRA_SERVER_URL, url)
-                }
-                context.startForegroundService(intent)
-            } catch (_: Throwable) {}
+        /** Called when Android refuses to promote the running service to the foreground. */
+        @Volatile
+        var onForegroundUnavailable: (() -> Unit)? = null
+
+        /**
+         * Asks Android to run the foreground service. Returns false when the launch is refused
+         * (e.g. a background start without an exemption); promotion can still fail later, which
+         * [onForegroundUnavailable] reports.
+         */
+        fun start(context: Context, url: String): Boolean = try {
+            val intent = Intent(context, LocalWebHostService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_SERVER_URL, url)
+            }
+            context.startForegroundService(intent) != null
+        } catch (err: Throwable) {
+            android.util.Log.w("LocalWebHostService", "Foreground web host service launch refused", err)
+            false
         }
 
         fun stop(context: Context) {

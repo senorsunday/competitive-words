@@ -29,14 +29,23 @@ internal class WebHostLifecycleCoordinator(
         bridge: WebHostBridge,
         onStopRequested: () -> Unit,
         onLive: (urls: List<String>, alreadyRunning: Boolean) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        /**
+         * The server runs, but Android would not keep it alive in the background: hosting only
+         * lasts while the app stays open. Reported after [onLive], from any thread.
+         */
+        onBackgroundHostingUnavailable: () -> Unit = {}
     ) {
         LocalWebHostService.onStopRequested = onStopRequested
+        LocalWebHostService.onForegroundUnavailable = {
+            if (synchronized(this) { server != null }) onBackgroundHostingUnavailable()
+        }
         val existing = server
         if (existing != null && existing.isRunning) {
             val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port) }
-            LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
+            val launched = LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
             onLive(urls, true)
+            if (!launched) onBackgroundHostingUnavailable()
             return
         }
         val htmlBytesProvider: () -> ByteArray = {
@@ -51,16 +60,18 @@ internal class WebHostLifecycleCoordinator(
             bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
             onStarted = { _, urls ->
                 // Ignore a start that finished after Stop, or after a newer start replaced this server.
+                var launched = true
                 val current = synchronized(this) {
                     (server === created).also { live ->
                         if (live) {
                             liveUrls = urls
-                            LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
+                            launched = LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
                         }
                     }
                 }
                 if (current) {
                     onLive(urls, false)
+                    if (!launched) onBackgroundHostingUnavailable()
                     bumpStateVersion()
                 } else {
                     created.close()
@@ -85,6 +96,7 @@ internal class WebHostLifecycleCoordinator(
     fun stop() {
         val discarded = synchronized(this) {
             LocalWebHostService.onStopRequested = null
+            LocalWebHostService.onForegroundUnavailable = null
             LocalWebHostService.stop(application)
             liveUrls = emptyList()
             server.also { server = null }

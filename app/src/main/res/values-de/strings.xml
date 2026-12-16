@@ -2424,5 +2424,6 @@
     <string name="sync_status_disconnected">Getrennt</string>
     <string name="match_challenge_accept">Annehmen</string>
     <string name="settings_clear_local_partial">Einige lokale Daten konnten nicht gelöscht werden (%1$d Dateien). Versuche es erneut.</string>
+    <string name="status_web_background_unavailable">Android hält den Spielserver nicht im Hintergrund aktiv. Lass die App geöffnet, solange die anderen spielen.</string>
 </resources>
 

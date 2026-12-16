@@ -2434,6 +2434,7 @@
     <string name="sync_status_disconnected">Disconnected</string>
     <string name="match_challenge_accept">Accept</string>
     <string name="settings_clear_local_partial">Some local data could not be deleted (%1$d files). Try again.</string>
+    <string name="status_web_background_unavailable">Android won\'t keep the game server running in the background. Keep this app open while others play.</string>
 </resources>
 
 
