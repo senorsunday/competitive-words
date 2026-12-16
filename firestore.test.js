@@ -1009,6 +1009,19 @@ test("Account deletion: non-host member deletes own FINISHED messages and remove
       createdAt: pastTimestamp(2000),
     })
   );
+  await assertSucceeds(
+    roomAlice.collection("messages").doc("m_alice").set({
+      senderUid: ALICE_UID,
+      senderPeerId: "peer_alice_hex",
+      targetPeerId: "",
+      messageType: "reaction",
+      clientSeq: 3,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { reactionId: "NICE_PLAY", senderName: "Alice" },
+      createdAt: pastTimestamp(1900),
+    })
+  );
+  await assertSucceeds(roomBob.collection("messages").doc("m_alice").get());
 
   // Bob cannot remove Alice instead of himself
   await assertFails(
@@ -1042,6 +1055,11 @@ test("Account deletion: non-host member deletes own FINISHED messages and remove
       updatedAt: pastTimestamp(1000),
     })
   );
+
+  // Leaving revokes reads of earlier messages that still list Bob; Alice keeps hers.
+  await assertFails(roomBob.collection("messages").doc("m_alice").get());
+  await assertFails(roomBob.collection("messages").where("memberUids", "array-contains", BOB_UID).get());
+  await assertSucceeds(roomAlice.collection("messages").doc("m_alice").get());
 });
 
 test("Room board dimension bounds: 4x4 and 100x100 succeed; <4 and >100 rejected", async () => {

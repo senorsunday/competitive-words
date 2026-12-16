@@ -367,7 +367,11 @@ service cloud.firestore {
         && resource.data.status in ['WAITING', 'FINISHED'];
 
       match /snapshots/{snapshotId} {
-        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        // Current membership of the room, not only the roster copied into this document: a player who
+        // leaves loses read access to the room's earlier snapshots and messages too.
+        allow get, list: if isSignedIn()
+          && request.auth.uid in resource.data.memberUids
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow create: if isSignedIn()
           && isValidId(roomId)
@@ -410,7 +414,11 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        // Current membership of the room, not only the roster copied into this document: a player who
+        // leaves loses read access to the room's earlier snapshots and messages too.
+        allow get, list: if isSignedIn()
+          && request.auth.uid in resource.data.memberUids
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow create: if isSignedIn()
           && isValidId(roomId)
