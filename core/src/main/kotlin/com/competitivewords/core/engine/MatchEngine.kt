@@ -1172,7 +1172,11 @@ object MatchEngine {
                     .joinToString(";") { "${it.coord.x},${it.coord.y}:${it.tileId}:${it.assignedBlankSymbol ?: ""}" }
                 val loops = a.chosenLoopStarts.entries.sortedBy { it.key }
                     .joinToString(",") { "${it.key}=${it.value}" }
-                "PLAY|$sortedPlacements|$loops"
+                // Steal the Blank trades are signed too; ordinary plays keep the original payload.
+                val exchanges = if (a.blankExchanges.isEmpty()) "" else "|EX:" + a.blankExchanges
+                    .sortedWith(compareBy({ it.boardCoord.y }, { it.boardCoord.x }))
+                    .joinToString(";") { "${it.boardCoord.x},${it.boardCoord.y}:${it.rackTileId}" }
+                "PLAY|$sortedPlacements|$loops$exchanges"
             }
             is TurnAction.TileSwap -> "SWAP|${a.tileIds.sorted().joinToString(",")}"
             is TurnAction.Pass -> "PASS"

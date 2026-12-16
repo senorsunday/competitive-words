@@ -358,6 +358,88 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun aStealTheBlankPlayIsVerifiedByTheOtherPeer() {
+        // A bag of only As and blanks, so the racks needed for a steal come up in a few deals.
+        var setup: Triple<P2pMatchSession, P2pMatchSession, MatchState>? = null
+        for (attempt in 0 until 30) {
+            val bus = InMemoryBus()
+            val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
+            val sessions = profiles.map { prof ->
+                val lex = LexiconLoader.loadFromText("en-a", "en", "A words", "AA\nAAA\nAAAA\nAAAAA")
+                P2pMatchSession(
+                    prof, bus.register(prof.publicKeyHex), CompositeLexicon(listOf(lex), splitDigraphs = true),
+                    mapOf(lex.ref.id to lex.ref.sha256), SecureRandom()
+                )
+            }
+            val ruleset = Ruleset(
+                id = "p2p-steal-blank",
+                name = "Steal the Blank",
+                boardWidth = 11,
+                boardHeight = 11,
+                lexiconRefs = listOf(sessions[0].lexicon.lexicons.first().ref),
+                customTileDistribution = TileDistribution(
+                    listOf(TileSpec("A", 20, 1), TileSpec("", 20, 0, isBlank = true))
+                ),
+                targetTileBagSize = 40,
+                rackSize = 7,
+                allowStealBlank = true,
+                overrideLock = false
+            )
+            val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+            sessions.forEach { it.sendLobbyHello() }
+            sessions[0].startMatchAsLobbyCreator("match-steal-$attempt", ruleset, seats)
+            val aliceRack = sessions[0].state!!.racks[0]!!
+            val bobRack = sessions[1].state!!.racks[1]!!
+            if (aliceRack.any { it.isBlank } && aliceRack.any { !it.isBlank } && bobRack.count { !it.isBlank } >= 2) {
+                setup = Triple(sessions[0], sessions[1], sessions[0].state!!)
+                break
+            }
+        }
+        val (alice, bob, start) = requireNotNull(setup) { "No deal gave the racks this test needs" }
+        val origin = start.board.startZone.squares().first()
+        fun at(dx: Int) = Coord(origin.x + dx, origin.y)
+
+        // Alice opens AA with a blank.
+        val aliceRack = alice.state!!.racks[0]!!
+        val blank = aliceRack.first { it.isBlank }
+        alice.submitLocalPlayWords(
+            0,
+            TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(at(0), blank.id, assignedBlankSymbol = "A"),
+                    TilePlacementInput(at(1), aliceRack.first { !it.isBlank }.id)
+                )
+            )
+        )
+        assertEquals(1, bob.state!!.activeSeatIndex)
+
+        // Bob trades an A for the blank and plays another A: AAA. He keeps the blank.
+        val bobAs = bob.state!!.racks[1]!!.filter { !it.isBlank }
+        bob.submitLocalPlayWords(
+            1,
+            TurnAction.PlayWords(
+                placements = listOf(TilePlacementInput(at(2), bobAs[1].id)),
+                blankExchanges = listOf(BlankExchange(at(0), bobAs[0].id))
+            )
+        )
+        assertEquals("Alice accepts the steal", 2, alice.state!!.turnHistory.size)
+        assertEquals(bob.state!!.scores, alice.state!!.scores)
+        assertTrue(bob.state!!.racks[1]!!.any { it.id == blank.id })
+
+        // Later Bob plays the blank he took back: AAAA.
+        alice.submitLocalPass(0)
+        bob.submitLocalPlayWords(
+            1,
+            TurnAction.PlayWords(listOf(TilePlacementInput(at(3), blank.id, assignedBlankSymbol = "A")))
+        )
+        assertEquals("Alice accepts the reclaimed blank", 4, alice.state!!.turnHistory.size)
+        assertEquals(bob.state!!.scores, alice.state!!.scores)
+        assertEquals(7, bob.state!!.racks[1]!!.size)
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
+
+    @Test
     fun rebindTransportMidMatchPreservesBoardRacksAndMentalPokerKeys() {
         val bus1 = InMemoryBus()
         val aliceProf = Ed25519.createProfile("Alice")

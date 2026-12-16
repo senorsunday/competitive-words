@@ -62,6 +62,9 @@ class P2pMatchSession(
     // Peers whose key locks each slot. Slots made by a Tile Swap after a resignation are locked only
     // by the peers still playing; every other slot is locked by all of physicalPeerIds.
     private val slotKeyHolders: MutableMap<Int, List<String>> = HashMap()
+    // Blanks a seat took back from the board with Steal the Blank. Everyone saw them on the board,
+    // so they are played and revealed without a Mental Poker slot.
+    private val reclaimedBlanksBySeat: MutableMap<Int, MutableSet<Int>> = HashMap()
     private var nextSyntheticSlotId: Int = 0
 
     // Pending Tile Swap state
@@ -220,11 +223,11 @@ class P2pMatchSession(
             val seatSlots = ownSlotIdsBySeat[seatIndex].orEmpty()
             val revealKeysHex = LinkedHashMap<Int, String>()
             val tileToSlot = LinkedHashMap<Int, Int>()
-            for (placement in action.placements) {
-                val slotId = requireNotNull(seatSlots[placement.tileId]) {
-                    "Missing Mental Poker slot mapping for tile ${placement.tileId}"
+            for (tileId in tilesNeedingOwnershipProof(current, seatIndex, action)) {
+                val slotId = requireNotNull(seatSlots[tileId]) {
+                    "Missing Mental Poker slot mapping for tile $tileId"
                 }
-                tileToSlot[placement.tileId] = slotId
+                tileToSlot[tileId] = slotId
                 revealKeysHex[slotId] = HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(slotId))
             }
 
@@ -599,6 +602,7 @@ class P2pMatchSession(
         nextSyntheticSlotId = expanded.size
         releasedKeysBySlot.clear()
         slotKeyHolders.clear()
+        reclaimedBlanksBySeat.clear()
         consumedSlotIds.clear()
         resignedPeerIds.clear()
         revealedEndGameRacks.clear()
@@ -856,10 +860,18 @@ class P2pMatchSession(
                     "Rejected Turn #${record.turnNumber}: drawnCount ${msg.drawnCount} does not match expected $expectedDrawCount"
                 }
 
-                // 2. Cryptographically verify Mental Poker tile ownership for every played Tile!
+                // 2. Cryptographically verify Mental Poker tile ownership for every rack Tile the turn
+                // uses: the placed tiles and any tile traded for a blank. Blanks taken back from the
+                // board are public and need no proof.
+                val heldReclaimed = reclaimedBlanksBySeat[record.seatIndex].orEmpty()
                 for (placement in action.placements) {
-                    val slotId = requireNotNull(msg.playedTileSlots[placement.tileId]) {
-                        "Missing slot mapping for played tile ${placement.tileId}"
+                    if (placement.tileId in heldReclaimed) {
+                        explicitPlayedTiles[placement.tileId] = tileCatalog.getValue(placement.tileId)
+                    }
+                }
+                for (tileId in tilesNeedingOwnershipProof(current, record.seatIndex, action)) {
+                    val slotId = requireNotNull(msg.playedTileSlots[tileId]) {
+                        "Missing slot mapping for played tile $tileId"
                     }
                     require(playedSlotsThisTurn.add(slotId)) {
                         "Rejected Turn #${record.turnNumber}: duplicate slot $slotId"
@@ -890,16 +902,16 @@ class P2pMatchSession(
                                 "Rejected Turn #${record.turnNumber}: missing key share for slot $slotId"
                             }
                         },
-                        claimedTileId = placement.tileId
+                        claimedTileId = tileId
                     )
                     require(verified) {
-                        "Rejected Turn #${record.turnNumber}: cryptographic Tile ownership proof failed for tile ${placement.tileId} (slot $slotId)"
+                        "Rejected Turn #${record.turnNumber}: cryptographic Tile ownership proof failed for tile ${tileId} (slot $slotId)"
                     }
                     allKeys[ownerPeer] = ownerKey
                     if (!isLocal && holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                         allKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
                     }
-                    explicitPlayedTiles[placement.tileId] = tileCatalog.getValue(placement.tileId)
+                    explicitPlayedTiles[tileId] = tileCatalog.getValue(tileId)
                 }
 
                 // 3. Independently validate word legality & exact score via MatchEngine
@@ -923,6 +935,17 @@ class P2pMatchSession(
                 if (isLocal) {
                     val seatSlots = ownSlotIdsBySeat[record.seatIndex]
                     for (p in action.placements) seatSlots?.remove(p.tileId)
+                    for (ex in action.blankExchanges) seatSlots?.remove(ex.rackTileId)
+                }
+                val reclaimedNow = reclaimedBlankIds(current, action)
+                if (reclaimedNow.isNotEmpty() || heldReclaimed.isNotEmpty()) {
+                    val placedIds = action.placements.map { it.tileId }.toSet()
+                    val stillHeld = (heldReclaimed + reclaimedNow) - placedIds
+                    if (stillHeld.isEmpty()) {
+                        reclaimedBlanksBySeat.remove(record.seatIndex)
+                    } else {
+                        reclaimedBlanksBySeat[record.seatIndex] = stillHeld.toMutableSet()
+                    }
                 }
 
                 // Apply Turn (draws happen right below via Mental Poker key sharing)
@@ -1285,6 +1308,10 @@ class P2pMatchSession(
             if (!pp.verifyPlayedTileOwnership(ciphertext, allKeys, tileId)) return
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
+        for (tileId in reclaimedBlanksBySeat[msg.seatIndex].orEmpty()) {
+            if (tileId in msg.rackTileSlots) return
+            verifiedTiles.add(tileCatalog[tileId] ?: return)
+        }
         revealedEndGameRacks[msg.seatIndex] = verifiedTiles
         completeEndGameIfAllRacksRevealed()
     }
@@ -1315,7 +1342,8 @@ class P2pMatchSession(
             val rack = current.racks[seat.seatIndex].orEmpty()
             if (rack.size != (current.rackCounts[seat.seatIndex] ?: rack.size)) continue
             val slots = ownSlotIdsBySeat[seat.seatIndex].orEmpty()
-            val tileSlots = rack.associate { tile -> tile.id to (slots[tile.id] ?: return) }
+            val reclaimed = reclaimedBlanksBySeat[seat.seatIndex].orEmpty()
+            val tileSlots = rack.filterNot { it.id in reclaimed }.associate { tile -> tile.id to (slots[tile.id] ?: return) }
             val revealKeys = tileSlots.values.associateWith { HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(it)) }
             revealedLocalSeats.add(seat.seatIndex)
             revealedEndGameRacks[seat.seatIndex] = rack
@@ -1367,6 +1395,20 @@ class P2pMatchSession(
     private fun physicalPeerForSeat(seat: PlayerSeat): String =
         if (seat.kind == PlayerKind.AI) requireNotNull(seat.aiRunnerPeerId) { "AI seat requires aiRunnerPeerId" }
         else seat.playerId
+
+    /** Ids of the board blanks this play takes back with Steal the Blank. */
+    private fun reclaimedBlankIds(state: MatchState, action: TurnAction.PlayWords): Set<Int> =
+        action.blankExchanges.mapNotNull { state.board.placedTiles[it.boardCoord]?.tile?.id }.toSet()
+
+    /**
+     * The rack tiles a play must prove it owns: every placed tile except blanks taken back from the
+     * board (this turn or earlier), plus each tile traded for a blank.
+     */
+    private fun tilesNeedingOwnershipProof(state: MatchState, seatIndex: Int, action: TurnAction.PlayWords): List<Int> {
+        val publicBlanks = reclaimedBlankIds(state, action) + reclaimedBlanksBySeat[seatIndex].orEmpty()
+        return (action.placements.map { it.tileId }.filterNot { it in publicBlanks } +
+            action.blankExchanges.map { it.rackTileId }).distinct()
+    }
 
     private fun activePhysicalPeers(): List<String> =
         physicalPeerIds.filter { it !in resignedPeerIds }
