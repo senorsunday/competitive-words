@@ -249,6 +249,8 @@ data class AppUiState(
     val gridlockSizePreset: com.competitivewords.core.engine.GridlockEngine.GridSizePreset =
         com.competitivewords.core.engine.GridlockEngine.GridSizePreset.LARGE,
     val gridlockLoading: Boolean = false,
+    /** Board size whose daily Gridlock couldn't start word-free with the installed dictionaries. */
+    val gridlockUnavailableSize: Int? = null,
     val dailyBridgeSession: com.competitivewords.core.engine.DailyBridgeEngine.BridgeSession? = null,
     val dailyBridgeLoading: Boolean = false,
     val boardClearSession: com.competitivewords.core.engine.DailyBoardClearEngine.BoardClearSession? = null,
@@ -9645,7 +9647,7 @@ class AppViewModel(
         ) {
             return
         }
-        _uiState.value = _uiState.value.copy(gridlockLoading = true, gridlockSizePreset = sizePreset)
+        _uiState.value = _uiState.value.copy(gridlockLoading = true, gridlockSizePreset = sizePreset, gridlockUnavailableSize = null)
         val generation = gridlockLoadGeneration.incrementAndGet()
         viewModelScope.launch(Dispatchers.Default) {
             val installed = _uiState.value.installedLexicons
@@ -9671,7 +9673,8 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     gridlockSession = session,
                     gridlockSizePreset = sizePreset,
-                    gridlockLoading = false
+                    gridlockLoading = false,
+                    gridlockUnavailableSize = if (session == null) sizePreset.size else null
                 )
             }
         }

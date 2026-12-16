@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Schieben</string>
     <string name="gridlock_loading_sized">Erstelle das heutige %1$d×%1$d-Buchstabengitter…</string>
+    <string name="gridlock_unavailable">Das heutige %1$d×%1$d-Gitter ließ sich mit deinen installierten Wörterbüchern nicht ohne Wörter starten. Probiere eine andere Größe oder ein anderes Wörterbuch.</string>
     <string name="gridlock_pick_size_heading">Gittergröße wählen</string>
     <string name="gridlock_menu_desc">Jedes Gitter startet gemischt ohne Wörter. Verschiebe Reihen und Spalten beliebig oft, um gekreuzte Wörter mit 3+ Buchstaben zu bilden.</string>
     <string name="gridlock_size_small_desc">25 Buchstaben • Schnelles Kurzrätsel</string>

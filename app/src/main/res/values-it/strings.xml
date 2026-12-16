@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Scorrimento %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Preparazione della griglia %1$d×%1$d di oggi…</string>
+    <string name="gridlock_unavailable">La griglia %1$d×%1$d di oggi non può iniziare senza parole con i dizionari installati. Prova un\'altra dimensione o un altro dizionario.</string>
     <string name="gridlock_pick_size_heading">Scegli la dimensione della griglia</string>
     <string name="gridlock_menu_desc">Ogni griglia inizia mescolata con zero parole. Scorri righe e colonne quante volte vuoi per creare parole incrociate di 3+ lettere.</string>
     <string name="gridlock_size_small_desc">25 lettere • Rompicapo veloce</string>

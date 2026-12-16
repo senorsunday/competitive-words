@@ -31,10 +31,10 @@ class GridlockEngineTest {
     @Test
     fun dailyGeneration_isDeterministicFull15x15WithNoBlanks() {
         val lex = testLexicon("CAT", "CATS", "DOG", "STAR", "PLANET", "QUARTZ")
-        val s1 = GridlockEngine.generateDailySession("2026-12-13", "en", lex)
-        val s2 = GridlockEngine.generateDailySession("2026-12-13", "en", lex)
-        val sOtherDay = GridlockEngine.generateDailySession("2026-12-14", "en", lex)
-        val sFrench = GridlockEngine.generateDailySession("2026-12-13", "fr", lex)
+        val s1 = GridlockEngine.generateDailySession("2026-12-13", "en", lex)!!
+        val s2 = GridlockEngine.generateDailySession("2026-12-13", "en", lex)!!
+        val sOtherDay = GridlockEngine.generateDailySession("2026-12-14", "en", lex)!!
+        val sFrench = GridlockEngine.generateDailySession("2026-12-13", "fr", lex)!!
 
         assertEquals(15, s1.currentGrid.size)
         assertTrue(s1.currentGrid.all { it.size == 15 })
@@ -66,7 +66,7 @@ class GridlockEngineTest {
         )
         val lex = testLexicon(*denseWords)
         for (date in listOf("2026-12-13", "2026-12-14", "2026-12-15")) {
-            val session = GridlockEngine.generateDailySession(date, "en", lex)
+            val session = GridlockEngine.generateDailySession(date, "en", lex)!!
             assertEquals("Starting grid for $date must have 0 valid words", 0, session.initialEvaluation.wordCount)
             assertEquals("Starting grid for $date must have 0 initial score", 0, session.initialEvaluation.totalScore)
             assertEquals(225, session.initialGrid.flatten().size)
@@ -74,9 +74,18 @@ class GridlockEngineTest {
     }
 
     @Test
+    fun dailyGenerationIsUnavailableWhenEveryArrangementHasWords() {
+        // Every 3-letter string is a word, so no arrangement of the tiles can start word-free.
+        val alphabet = ('A'..'Z').map { it.toString() }
+        val everyTriple = alphabet.flatMap { a -> alphabet.flatMap { b -> alphabet.map { c -> a + b + c } } }
+        val lex = CoreTestFixtures.lexicon(everyTriple, splitDigraphs = false)
+        assertNull(GridlockEngine.generateDailySession("2026-12-13", "en", lex, GridlockEngine.GridSizePreset.SMALL))
+    }
+
+    @Test
     fun cyclicRowAndColumnShiftsWrapAndUndoRestoresOriginalGrid() {
         val lex = testLexicon("CAT", "CATS", "TAN", "STAR")
-        val base = GridlockEngine.generateDailySession("2026-12-13", "en", lex)
+        val base = GridlockEngine.generateDailySession("2026-12-13", "en", lex)!!
         val origRow3 = base.currentGrid[3].map { it.symbol }
         val origCol5 = (0 until 15).map { y -> base.currentGrid[y][5].symbol }
 
@@ -136,7 +145,7 @@ class GridlockEngineTest {
     @Test
     fun unlimitedShiftsWorkBeyond25AndSubmitLocksFurtherShifts() {
         val lex = testLexicon("STAR", "PLANET", "QUARTZ")
-        var session = GridlockEngine.generateDailySession("2026-12-13", "en", lex)
+        var session = GridlockEngine.generateDailySession("2026-12-13", "en", lex)!!
 
         // Perform 40 shifts — no artificial move cap
         repeat(40) { i ->

@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Зсув %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Створюємо сьогоднішню сітку %1$d×%1$d…</string>
+    <string name="gridlock_unavailable">Сьогоднішню сітку %1$d×%1$d не вдалося почати без слів зі встановленими словниками. Спробуйте інший розмір чи словник.</string>
     <string name="gridlock_pick_size_heading">Виберіть розмір сітки</string>
     <string name="gridlock_menu_desc">Кожна сітка починається перемішаною без слів. Зсувайте рядки й стовпці скільки завгодно разів, щоб скласти перехресні слова від 3 літер.</string>
     <string name="gridlock_size_small_desc">25 літер • Швидка головоломка</string>

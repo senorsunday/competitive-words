@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Μετατόπιση %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Δημιουργία σημερινού πλέγματος %1$d×%1$d…</string>
+    <string name="gridlock_unavailable">Το σημερινό πλέγμα %1$d×%1$d δεν μπόρεσε να ξεκινήσει χωρίς λέξεις με τα εγκατεστημένα λεξικά σας. Δοκιμάστε άλλο μέγεθος ή λεξικό.</string>
     <string name="gridlock_pick_size_heading">Επιλέξτε μέγεθος πλέγματος</string>
     <string name="gridlock_menu_desc">Κάθε πλέγμα ξεκινά ανακατεμένο με μηδέν λέξεις. Σύρετε γραμμές και στήλες όσες φορές θέλετε για να σχηματίσετε διασταυρούμενες λέξεις 3+ γραμμάτων.</string>
     <string name="gridlock_size_small_desc">25 γράμματα • Γρήγορος γρίφος</string>

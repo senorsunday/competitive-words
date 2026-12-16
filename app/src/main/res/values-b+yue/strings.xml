@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d 滑動</string>
     <string name="gridlock_loading_sized">整緊今日 %1$d×%1$d 字母格仔…</string>
+    <string name="gridlock_unavailable">用你已安裝嘅字典，今日嘅 %1$d×%1$d 格仔冇辦法喺冇字嘅情況下開始。請試吓其他大細或者字典。</string>
     <string name="gridlock_pick_size_heading">揀格仔大細</string>
     <string name="gridlock_menu_desc">每個格仔開局都會洗勻到零詞。唔限次數滑動行同列，砌出交叉嘅 3 字母或以上詞語。</string>
     <string name="gridlock_size_small_desc">25 個字母 • 輕鬆快玩</string>

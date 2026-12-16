@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Glissement %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Création de la grille %1$d×%1$d du jour…</string>
+    <string name="gridlock_unavailable">La grille %1$d×%1$d du jour ne peut pas démarrer sans mots avec vos dictionnaires installés. Essayez une autre taille ou un autre dictionnaire.</string>
     <string name="gridlock_pick_size_heading">Choisissez la taille de la grille</string>
     <string name="gridlock_menu_desc">Chaque grille démarre mélangée sans aucun mot. Faites glisser lignes et colonnes autant que vous le souhaitez pour former des mots croisés de 3+ lettres.</string>
     <string name="gridlock_size_small_desc">25 lettres • Casse-tête rapide</string>

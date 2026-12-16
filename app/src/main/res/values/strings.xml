@@ -2228,6 +2228,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Shift</string>
     <string name="gridlock_loading_sized">Building today\'s %1$d×%1$d letter grid…</string>
+    <string name="gridlock_unavailable">Today\'s %1$d×%1$d grid couldn\'t start without words using your installed dictionaries. Try another size or dictionary.</string>
     <string name="gridlock_pick_size_heading">Choose Grid Size</string>
     <string name="gridlock_menu_desc">Every grid starts shuffled with zero words. Slide rows and columns as many times as you like to build intersecting 3+ letter words.</string>
     <string name="gridlock_size_small_desc">25 letters • Quick, bite-sized shift puzzle</string>

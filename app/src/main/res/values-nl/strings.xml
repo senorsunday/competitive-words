@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Schuiven</string>
     <string name="gridlock_loading_sized">Het %1$d×%1$d-letterraster van vandaag bouwen…</string>
+    <string name="gridlock_unavailable">Het %1$d×%1$d-rooster van vandaag kon met je geïnstalleerde woordenboeken niet zonder woorden beginnen. Probeer een ander formaat of woordenboek.</string>
     <string name="gridlock_pick_size_heading">Kies rastergrootte</string>
     <string name="gridlock_menu_desc">Elk raster begint geschud zonder woorden. Schuif rijen en kolommen zo vaak als je wilt om kruisende woorden van 3+ letters te maken.</string>
     <string name="gridlock_size_small_desc">25 letters • Snelle puzzel</string>

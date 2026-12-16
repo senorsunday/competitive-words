@@ -166,13 +166,14 @@ object GridlockEngine {
      * Uses largest-remainder proportional scaling of the language's non-blank tile distribution
      * to fill all squares fairly, then deterministically shuffles and swaps tiles until the
      * starting board has zero valid 3+ letter words in any row or column.
+     * Returns null when the tiles can't be arranged without words for [lexicon].
      */
     fun generateDailySession(
         isoDate: String = LocalDate.now().toString(),
         languageCode: String = "en",
         lexicon: CompositeLexicon,
         sizePreset: GridSizePreset = GridSizePreset.LARGE
-    ): GridlockSession {
+    ): GridlockSession? {
         val cleanLang = if (languageCode in LanguageRegistry.ALL_LANGUAGES) languageCode else "en"
         val seed = seedForDate(isoDate, cleanLang, sizePreset)
         val rng = Random(seed)
@@ -180,6 +181,9 @@ object GridlockEngine {
         val cells = buildDeterministicCellPool(cleanLang, rng, totalCells = sizePreset.totalCells)
         val grid = buildZeroWordStartingGrid(cells, lexicon, rng, gridSize = sizePreset.size)
         val initialEval = evaluateGrid(grid, lexicon)
+        // The puzzle promises a start with no words; some tile-and-dictionary combinations
+        // (a dictionary accepting most 3-letter strings) can't be arranged that way.
+        if (initialEval.words.isNotEmpty()) return null
         val base = initialEval.totalScore
         val oneStar = base + sizePreset.oneStarGain
         val twoStar = base + sizePreset.twoStarGain

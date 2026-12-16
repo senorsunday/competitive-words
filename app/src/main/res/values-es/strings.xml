@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Desplazamiento</string>
     <string name="gridlock_loading_sized">Creando la cuadrícula %1$d×%1$d de hoy…</string>
+    <string name="gridlock_unavailable">La cuadrícula de %1$d×%1$d de hoy no pudo empezar sin palabras con tus diccionarios instalados. Prueba otro tamaño u otro diccionario.</string>
     <string name="gridlock_pick_size_heading">Elige el tamaño de la cuadrícula</string>
     <string name="gridlock_menu_desc">Cada cuadrícula empieza mezclada con cero palabras. Desliza filas y columnas tantas veces como quieras para formar palabras cruzadas de 3+ letras.</string>
     <string name="gridlock_size_small_desc">25 letras • Rompecabezas rápido</string>

@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d 滑动</string>
     <string name="gridlock_loading_sized">正在生成今日 %1$d×%1$d 字母网格…</string>
+    <string name="gridlock_unavailable">使用已安装的词典，今日的 %1$d×%1$d 网格无法在没有单词的情况下开始。请尝试其他尺寸或词典。</string>
     <string name="gridlock_pick_size_heading">选择网格大小</string>
     <string name="gridlock_menu_desc">每个网格开局都会打乱为零词状态。不限次数滑动行与列，拼出交叉的 3 字母及以上单词。</string>
     <string name="gridlock_size_small_desc">25 个字母 • 快速小挑战</string>

@@ -227,8 +227,8 @@ class ThemeAndUpgradesTest {
         )
         val keys = mutableSetOf<String>()
         for (preset in GridlockEngine.GridSizePreset.entries) {
-            val s1 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)
-            val s2 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)
+            val s1 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)!!
+            val s2 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)!!
 
             assertEquals(preset.size, s1.gridSize)
             assertEquals(preset.size, s1.currentGrid.size)

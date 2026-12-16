@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Przesuwanie %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Tworzenie dzisiejszej siatki %1$d×%1$d…</string>
+    <string name="gridlock_unavailable">Dzisiejsza siatka %1$d×%1$d nie mogła zacząć się bez słów przy zainstalowanych słownikach. Spróbuj innego rozmiaru lub słownika.</string>
     <string name="gridlock_pick_size_heading">Wybierz rozmiar siatki</string>
     <string name="gridlock_menu_desc">Każda siatka zaczyna się potasowana bez żadnego słowa. Przesuwaj wiersze i kolumny bez limitu, aby tworzyć krzyżujące się słowa 3+ liter.</string>
     <string name="gridlock_size_small_desc">25 liter • Szybka łamigłówka</string>

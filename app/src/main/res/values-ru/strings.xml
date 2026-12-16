@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Сдвиг %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Создаём сегодняшнюю сетку %1$d×%1$d…</string>
+    <string name="gridlock_unavailable">Сегодняшнюю сетку %1$d×%1$d не удалось начать без слов с установленными словарями. Попробуйте другой размер или словарь.</string>
     <string name="gridlock_pick_size_heading">Выберите размер сетки</string>
     <string name="gridlock_menu_desc">Каждая сетка начинается перемешанной без слов. Сдвигайте строки и столбцы сколько угодно раз, чтобы составить пересекающиеся слова от 3 букв.</string>
     <string name="gridlock_size_small_desc">25 букв • Быстрая головоломка</string>

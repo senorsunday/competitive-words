@@ -423,7 +423,7 @@ class CoreDeepCoverageTest {
         assertEquals("2026-12-14_10", GridlockEngine.storageKeyFor("2026-12-14", GridSizePreset.MEDIUM))
         assertEquals("2026-12-14", GridlockEngine.storageKeyFor("2026-12-14", GridSizePreset.LARGE))
 
-        val smallSession = GridlockEngine.generateDailySession("2026-12-14", "en", lex, GridSizePreset.SMALL)
+        val smallSession = GridlockEngine.generateDailySession("2026-12-14", "en", lex, GridSizePreset.SMALL)!!
         assertEquals(5, smallSession.gridSize)
         assertEquals(0, smallSession.starsForScore(smallSession.oneStarThreshold - 1))
         assertEquals(1, smallSession.starsForScore(smallSession.oneStarThreshold))

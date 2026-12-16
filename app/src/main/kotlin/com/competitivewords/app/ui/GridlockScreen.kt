@@ -191,17 +191,30 @@ fun GridlockScreen(
         }
 
         if (session == null) {
-            GridlockSizePickerMenu(
-                uiState = uiState,
-                highContrast = highContrast,
-                onSelectSize = { preset ->
-                    highlightedWord = null
-                    viewModel.loadDailyGridlock(sizePreset = preset)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(pad)
-            )
+            Column(modifier = Modifier.fillMaxSize().padding(pad)) {
+                uiState.gridlockUnavailableSize?.let { size ->
+                    Text(
+                        text = tr(R.string.gridlock_unavailable, size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("gridlock_unavailable")
+                    )
+                }
+                GridlockSizePickerMenu(
+                    uiState = uiState,
+                    highContrast = highContrast,
+                    onSelectSize = { preset ->
+                        highlightedWord = null
+                        viewModel.loadDailyGridlock(sizePreset = preset)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
             return@Scaffold
         }
 

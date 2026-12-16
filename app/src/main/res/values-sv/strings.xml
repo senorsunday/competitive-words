@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • %2$d×%2$d Skjut</string>
     <string name="gridlock_loading_sized">Bygger dagens %1$d×%1$d-bokstavsrutnät…</string>
+    <string name="gridlock_unavailable">Dagens %1$d×%1$d-rutnät kunde inte starta utan ord med dina installerade ordlistor. Prova en annan storlek eller ordlista.</string>
     <string name="gridlock_pick_size_heading">Välj rutnätsstorlek</string>
     <string name="gridlock_menu_desc">Varje rutnät börjar blandat med noll ord. Skjut rader och kolumner hur många gånger du vill för att skapa korsande ord på 3+ bokstäver.</string>
     <string name="gridlock_size_small_desc">25 bokstäver • Snabbt pussel</string>

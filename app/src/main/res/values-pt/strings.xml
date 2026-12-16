@@ -2219,6 +2219,7 @@
     <!-- Daily Gridlock Size Picker Menu -->
     <string name="gridlock_subtitle_sized">%1$s • Deslize %2$d×%2$d</string>
     <string name="gridlock_loading_sized">Montando a grade %1$d×%1$d de hoje…</string>
+    <string name="gridlock_unavailable">A grade %1$d×%1$d de hoje não pôde começar sem palavras com seus dicionários instalados. Tente outro tamanho ou dicionário.</string>
     <string name="gridlock_pick_size_heading">Escolha o tamanho da grade</string>
     <string name="gridlock_menu_desc">Cada grade começa embaralhada sem palavras. Deslize linhas e colunas quantas vezes quiser para formar palavras cruzadas de 3+ letras.</string>
     <string name="gridlock_size_small_desc">25 letras • Desafio rápido</string>
