@@ -231,8 +231,34 @@ object DuplicateMatchEngine {
         } else {
             synthetic
         }
-        return MatchEngine.previewPlay(previewState, 0, TurnAction.PlayWords(placements), lexicon)
+        return withResolvedLoops(previewState, TurnAction.PlayWords(placements), lexicon).second
     }
+
+    /**
+     * Duplicate has no rotation picker, so a wrapped word with several valid readings is resolved
+     * the same way the AI does it: the most familiar reading, then the lowest start. Preview and
+     * resolution both call this, so the scored play is the one the player was shown.
+     */
+    internal fun withResolvedLoops(
+        state: MatchState,
+        action: TurnAction.PlayWords,
+        lexicon: CompositeLexicon
+    ): Pair<TurnAction.PlayWords, MatchEngine.MovePreviewResult> {
+        var current = action
+        var preview = MatchEngine.previewPlay(state, 0, current, lexicon)
+        repeat(MAX_LOOP_RESOLUTIONS) {
+            val ambiguous = preview as? MatchEngine.MovePreviewResult.AmbiguousCyclicLoop ?: return current to preview
+            if (current.chosenLoopStarts.containsKey(ambiguous.spanKey)) return current to preview
+            val pick = ambiguous.validRotations
+                .sortedWith(compareBy({ lexicon.wordRank(it.word) }, { it.rotationStart }))
+                .firstOrNull() ?: return current to preview
+            current = current.copy(chosenLoopStarts = current.chosenLoopStarts + (ambiguous.spanKey to pick.rotationStart))
+            preview = MatchEngine.previewPlay(state, 0, current, lexicon)
+        }
+        return current to preview
+    }
+
+    private const val MAX_LOOP_RESOLUTIONS = 4
 
     /**
      * Resolves a full Duplicate round: validates human action (PlayWords or Pass), computes AI's
@@ -247,10 +273,9 @@ object DuplicateMatchEngine {
     ): Pair<DuplicateSession, RoundOutcome> {
         require(!session.isFinished) { "Duplicate session is already finished" }
         val syntheticHuman = asSyntheticMatchState(session)
-        val humanPreview = when (humanAction) {
-            is TurnAction.PlayWords -> MatchEngine.previewPlay(syntheticHuman, 0, humanAction, lexicon)
-            else -> null
-        }
+        val resolvedHuman = (humanAction as? TurnAction.PlayWords)?.let { withResolvedLoops(syntheticHuman, it, lexicon) }
+        val humanPlay: TurnAction.PlayWords? = resolvedHuman?.first
+        val humanPreview = resolvedHuman?.second
         val humanValid = humanPreview as? MatchEngine.MovePreviewResult.Valid
         val humanScore = humanValid?.totalScore ?: 0
         val humanWords = humanValid?.formedWords?.map { it.word } ?: emptyList()
@@ -293,7 +318,7 @@ object DuplicateMatchEngine {
         }
 
         val chosenPlay: TurnAction.PlayWords? = when {
-            useHumanOnMaster && humanAction is TurnAction.PlayWords -> humanAction
+            useHumanOnMaster && humanPlay != null -> humanPlay
             !useHumanOnMaster && aiValid != null -> aiPlay
             else -> null
         }

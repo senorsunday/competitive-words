@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Не удалось открыть приложение для сообщений. Попробуйте другой вариант.</string>
     <string name="cloud_backup_save_ok">Копия сохранена в облаке.</string>
     <string name="lan_discovery_failed">Другие устройства не находят эту игру автоматически. Попросите игроков подключиться по адресу: %1$s</string>
+    <string name="match_a11y_focus_last_play">Показать последний ход</string>
+    <string name="decay_badge_grace">⏸ ОТСРОЧКА %1$d с</string>
+    <string name="decay_badge_urgent">⚠ РАСПАД %1$d с</string>
+    <string name="decay_badge_regular">РАСПАД %1$d с</string>
+    <string name="bonus_seed_invalid">Введите целое число от -9223372036854775808 до 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">«Применить» по-прежнему использует узор, показанный выше.</string>
+    <string name="coach_retry_btn">Повторить</string>
+    <string name="crossword_show_all_clues">Показать все подсказки (%1$d)</string>
+    <string name="crossword_show_fewer_clues">Показать меньше подсказок</string>
+    <string name="daily_puzzle_off_line">Ставьте фишки в один ряд или столбец, на одной линии с остальными.</string>
+    <string name="lexicon_downloaded_label">Загруженный словарь</string>
+    <string name="sync_lan_address_invalid">Введите адрес, например 192.168.1.12 или 192.168.1.12:41927. Адрес IPv6 с портом заключите в квадратные скобки, например [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Этот код не является приглашением в игру. Отсканируйте QR-код на другом устройстве.</string>
 </resources>
 

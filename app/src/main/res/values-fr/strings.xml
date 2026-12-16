@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Impossible d’ouvrir une app de messagerie. Essayez une autre option.</string>
     <string name="cloud_backup_save_ok">Sauvegarde enregistrée dans le cloud.</string>
     <string name="lan_discovery_failed">Les autres appareils ne trouvent pas cette partie automatiquement. Demandez aux joueurs de rejoindre avec l’adresse : %1$s</string>
+    <string name="match_a11y_focus_last_play">Centrer sur le dernier coup</string>
+    <string name="decay_badge_grace">⏸ GRÂCE %1$d s</string>
+    <string name="decay_badge_urgent">⚠ DÉCLIN %1$d s</string>
+    <string name="decay_badge_regular">DÉCLIN %1$d s</string>
+    <string name="bonus_seed_invalid">Saisissez un nombre entier entre -9223372036854775808 et 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Appliquer utilisera toujours le motif affiché ci-dessus.</string>
+    <string name="coach_retry_btn">Réessayer</string>
+    <string name="crossword_show_all_clues">Afficher les %1$d indices</string>
+    <string name="crossword_show_fewer_clues">Afficher moins d\'indices</string>
+    <string name="daily_puzzle_off_line">Placez les tuiles sur une seule ligne ou colonne, alignées avec vos autres tuiles.</string>
+    <string name="lexicon_downloaded_label">Dictionnaire téléchargé</string>
+    <string name="sync_lan_address_invalid">Saisissez une adresse comme 192.168.1.12 ou 192.168.1.12:41927. Mettez une adresse IPv6 entre crochets si vous ajoutez un port, comme [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Ce code n\'est pas une invitation de partie. Scannez le code QR affiché sur l\'autre appareil.</string>
 </resources>
 

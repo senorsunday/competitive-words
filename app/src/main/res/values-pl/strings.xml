@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Nie udało się otworzyć aplikacji do wiadomości. Wybierz inną opcję.</string>
     <string name="cloud_backup_save_ok">Kopia zapisana w chmurze.</string>
     <string name="lan_discovery_failed">Inne urządzenia nie znajdą tej gry automatycznie. Poproś graczy o dołączenie przez adres: %1$s</string>
+    <string name="match_a11y_focus_last_play">Pokaż ostatni ruch</string>
+    <string name="decay_badge_grace">⏸ KARENCJA %1$d s</string>
+    <string name="decay_badge_urgent">⚠ ROZPAD %1$d s</string>
+    <string name="decay_badge_regular">ROZPAD %1$d s</string>
+    <string name="bonus_seed_invalid">Wpisz liczbę całkowitą od -9223372036854775808 do 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Zastosuj nadal użyje wzoru pokazanego powyżej.</string>
+    <string name="coach_retry_btn">Spróbuj ponownie</string>
+    <string name="crossword_show_all_clues">Pokaż wszystkie wskazówki (%1$d)</string>
+    <string name="crossword_show_fewer_clues">Pokaż mniej wskazówek</string>
+    <string name="daily_puzzle_off_line">Układaj płytki w jednym rzędzie lub kolumnie, w linii z pozostałymi.</string>
+    <string name="lexicon_downloaded_label">Pobrany słownik</string>
+    <string name="sync_lan_address_invalid">Wpisz adres, np. 192.168.1.12 lub 192.168.1.12:41927. Adres IPv6 z portem umieść w nawiasach, np. [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Ten kod nie jest zaproszeniem do gry. Zeskanuj kod QR z drugiego urządzenia.</string>
 </resources>
 

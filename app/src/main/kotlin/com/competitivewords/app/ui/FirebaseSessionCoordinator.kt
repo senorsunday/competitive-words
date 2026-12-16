@@ -82,7 +82,13 @@ class FirebaseSessionCoordinator(
                             overwriteSettings = localHistoryEmpty
                         )
                     }
-                    merged.onSuccess { sections ->
+                    val mergeError = merged.exceptionOrNull()
+                    if (mergeError != null) {
+                        // The backup was found but couldn't be applied: report it and keep the old sync time.
+                        onCloudSyncStatusChanged(false, null, mergeError.localizedMessage ?: mergeError.javaClass.simpleName)
+                        return@onSuccess
+                    }
+                    merged.getOrNull()?.let { sections ->
                         if (sections > 0) onCloudBackupRestored(sections)
                     }
                 }

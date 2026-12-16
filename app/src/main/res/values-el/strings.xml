@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Δεν ήταν δυνατό να ανοίξει εφαρμογή μηνυμάτων. Δοκιμάστε άλλη επιλογή.</string>
     <string name="cloud_backup_save_ok">Το αντίγραφο αποθηκεύτηκε στο cloud.</string>
     <string name="lan_discovery_failed">Άλλες συσκευές δεν μπορούν να βρουν αυτό το παιχνίδι αυτόματα. Ζητήστε από τους παίκτες να συνδεθούν με τη διεύθυνση: %1$s</string>
+    <string name="match_a11y_focus_last_play">Εστίαση στην τελευταία κίνηση</string>
+    <string name="decay_badge_grace">⏸ ΧΑΡΙΤΟΣ %1$d δ</string>
+    <string name="decay_badge_urgent">⚠ ΦΘΟΡΑ %1$d δ</string>
+    <string name="decay_badge_regular">ΦΘΟΡΑ %1$d δ</string>
+    <string name="bonus_seed_invalid">Εισαγάγετε έναν ακέραιο από -9223372036854775808 έως 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Η Εφαρμογή θα χρησιμοποιήσει ακόμη το μοτίβο που φαίνεται παραπάνω.</string>
+    <string name="coach_retry_btn">Δοκιμάστε ξανά</string>
+    <string name="crossword_show_all_clues">Εμφάνιση και των %1$d στοιχείων</string>
+    <string name="crossword_show_fewer_clues">Εμφάνιση λιγότερων στοιχείων</string>
+    <string name="daily_puzzle_off_line">Τοποθετήστε τα πλακίδια σε μία γραμμή ή στήλη, στη σειρά με τα άλλα σας πλακίδια.</string>
+    <string name="lexicon_downloaded_label">Λεξικό που έχει ληφθεί</string>
+    <string name="sync_lan_address_invalid">Εισαγάγετε διεύθυνση όπως 192.168.1.12 ή 192.168.1.12:41927. Βάλτε διεύθυνση IPv6 σε αγκύλες όταν προσθέτετε θύρα, π.χ. [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Αυτός ο κωδικός δεν είναι πρόσκληση παιχνιδιού. Σαρώστε τον κωδικό QR της άλλης συσκευής.</string>
 </resources>
 

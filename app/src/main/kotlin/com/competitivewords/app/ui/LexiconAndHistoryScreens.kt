@@ -17,6 +17,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.competitivewords.app.data.LexiconPackRepository
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -63,6 +66,24 @@ fun LexiconManagerScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Download, import and catalog-refresh results (including failures) show here
+                    // so they're visible without leaving the manager.
+                    uiState.statusMessage?.takeIf { it.isNotBlank() }?.let { status ->
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+                            ) {
+                                Text(
+                                    status,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
                     item {
                         Text(
                             tr(R.string.lexicon_installed_heading),
@@ -75,7 +96,11 @@ fun LexiconManagerScreen(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${ref.displayName} (${ref.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (ref.isUserImported) tr(R.string.lexicon_imported_label) else tr(R.string.lexicon_builtin_label),
+                                    when {
+                                        ref.isUserImported -> tr(R.string.lexicon_imported_label)
+                                        LexiconPackRepository.isBundledId(ref.id) -> tr(R.string.lexicon_builtin_label)
+                                        else -> tr(R.string.lexicon_downloaded_label)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -171,15 +196,20 @@ fun MatchHistoryScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var importCodeInput by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
-    val filteredHistory = remember(uiState.matchHistory, searchQuery, filterTab, uiState.profile.displayName) {
+    val filteredHistory = remember(uiState.matchHistory, searchQuery, filterTab, uiState.profile.publicKeyHex) {
         val q = searchQuery.trim().lowercase()
+        val myKey = uiState.profile.publicKeyHex
         uiState.matchHistory.filter { h ->
             val passesFilter = when (filterTab) {
                 1 -> h.isFavorite
                 2 -> {
+                    // Same seat lookup as the stats: match the profile key. Only records that
+                    // carry no player IDs (older single-device saves) fall back to seat 0.
+                    val mySeat = h.playerIdsBySeat.entries.firstOrNull { it.value == myKey }?.key
+                        ?: if (h.playerIdsBySeat.isEmpty()) 0 else null
                     val top = h.finalScores.values.maxOrNull() ?: 0
-                    val seat0Score = h.finalScores[0] ?: Int.MIN_VALUE
-                    seat0Score == top && top > 0
+                    val myScore = mySeat?.let { h.finalScores[it] } ?: Int.MIN_VALUE
+                    myScore == top && top > 0
                 }
                 else -> true
             }

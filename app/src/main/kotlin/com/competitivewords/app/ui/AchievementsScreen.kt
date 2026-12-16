@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -286,13 +288,13 @@ internal fun AchievementProgressBarRow(
                 text = tr(R.string.ach_progress_fraction, progress.clampedCurrent, progress.targetValue),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (progress.isInProgress || progress.isUnlocked) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (progress.isUnlocked) visuals.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (progress.isUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = tr(R.string.ach_progress_percent, progress.progressPercent),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (progress.isUnlocked) visuals.accent else if (progress.isInProgress) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (progress.isUnlocked) MaterialTheme.colorScheme.onSurface else if (progress.isInProgress) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -683,9 +685,11 @@ fun AchievementsScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 56.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                selectedDifficulty = if (isSelected) null else diff
-                                            }
+                                            .selectable(
+                                                selected = isSelected,
+                                                role = Role.Tab,
+                                                onClick = { selectedDifficulty = if (isSelected) null else diff }
+                                            )
                                             .testTag("ach_difficulty_filter_${diff.name.lowercase()}")
                                     ) {
                                         Column(
@@ -909,7 +913,7 @@ private fun AchievementBadgeCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = when {
-                                progress.isUnlocked -> visuals.accent
+                                progress.isUnlocked -> MaterialTheme.colorScheme.onSurface
                                 progress.isInProgress -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }

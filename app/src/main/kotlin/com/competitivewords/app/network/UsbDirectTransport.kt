@@ -44,6 +44,33 @@ class UsbDirectTransport(
 
     companion object {
         const val DEFAULT_USB_TCP_PORT = 41928
+
+        /**
+         * Parses what a joiner typed: a bare address ("192.168.42.129", "fe80::1"), the host's
+         * "IP:port" display ("192.168.42.129:41928"), or a bracketed IPv6 with a port
+         * ("[fe80::1]:41928"). A bare IPv6 address takes [defaultPort]. Returns null when a port
+         * is present but isn't a number in 1..65535.
+         */
+        fun parseHostAndPort(input: String, defaultPort: Int = DEFAULT_USB_TCP_PORT): Pair<String, Int>? {
+            val text = input.trim()
+            if (text.startsWith("[")) {
+                val close = text.indexOf(']')
+                if (close <= 1) return null
+                val host = text.substring(1, close)
+                val rest = text.substring(close + 1)
+                if (rest.isEmpty()) return host to defaultPort
+                if (!rest.startsWith(":")) return null
+                val port = rest.substring(1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                return host to port
+            }
+            return if (text.count { it == ':' } == 1) {
+                val host = text.substringBefore(':')
+                val port = text.substringAfter(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                host to port
+            } else {
+                text to defaultPort
+            }
+        }
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
         private const val MAX_HANDSHAKE_BYTES = 8 * 1024
         private const val MAX_PEERS = 8

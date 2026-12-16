@@ -51,9 +51,11 @@ object MessageTurnShareHelper {
             putExtra("sms_body", messageBody)
         }
         return runCatching {
-            if (smsIntent.resolveActivity(context.packageManager) != null) {
+            // resolveActivity can miss SMS apps on Android 11+ (package visibility), so try the
+            // SMS intent first and use the generic chooser only if no app takes it.
+            try {
                 context.startActivity(smsIntent)
-            } else {
+            } catch (_: android.content.ActivityNotFoundException) {
                 val fallback = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, messageBody)

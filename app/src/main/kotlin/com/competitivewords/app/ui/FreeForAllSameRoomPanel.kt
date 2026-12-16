@@ -20,6 +20,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -459,6 +463,11 @@ internal fun FreeForAllSameRoomPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 56.dp)
+                    // Single-choice semantics so TalkBack says which transport is selected.
+                    .semantics {
+                        this.selected = selected
+                        role = Role.RadioButton
+                    }
                     .testTag("ffa_sameroom_opt_${transport.name.lowercase()}")
             ) {
                 Row(

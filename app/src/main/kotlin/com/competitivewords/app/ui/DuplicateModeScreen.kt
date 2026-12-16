@@ -301,6 +301,7 @@ fun DuplicateModeScreen(
                     onTapSquare = { coord ->
                         if (session.board.isBlocked(coord)) return@InteractiveBoardCanvas
                         if (draftMap.containsKey(coord)) {
+                            if (uiState.duplicateLoading) return@InteractiveBoardCanvas
                             viewModel.removeDuplicateDraftAt(coord)
                             cursor = coord
                         } else if (session.board.tileAt(coord) != null) {
@@ -398,7 +399,7 @@ fun DuplicateModeScreen(
                             border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(a11y.tileTheme)),
                             modifier = Modifier
                                 .size(46.dp)
-                                .clickable {
+                                .clickable(enabled = !uiState.duplicateLoading) {
                                     var target: Coord? = cursor
                                     var steps = 0
                                     while (
@@ -491,6 +492,7 @@ fun DuplicateModeScreen(
                 ) {
                     symbols.forEach { sym ->
                         FilledTonalButton(
+                            enabled = !uiState.duplicateLoading,
                             onClick = {
                                 viewModel.placeDuplicateDraft(coord, tile, sym)
                                 session?.let { s ->

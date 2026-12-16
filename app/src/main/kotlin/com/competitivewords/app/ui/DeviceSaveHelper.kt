@@ -36,6 +36,27 @@ object DeviceSaveHelper {
         return if (base.contains('.')) base else "$base.$fallbackExt"
     }
 
+    /**
+     * Writes to a sibling temporary file and moves it over [target] only after the write and close
+     * succeed, so a failed export never destroys an earlier one.
+     */
+    private fun writeReplacingAtomically(target: File, write: (java.io.OutputStream) -> Unit) {
+        val temp = File(target.parentFile, ".${target.name}.tmp")
+        try {
+            FileOutputStream(temp).use { out ->
+                write(out)
+                out.fd.sync()
+            }
+            if (!temp.renameTo(target)) {
+                // renameTo may refuse to replace on some filesystems; retry after removing the old file.
+                if ((target.exists() && !target.delete()) || !temp.renameTo(target)) throw java.io.IOException("Could not replace ${target.name}")
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
+    }
+
     fun savePngToGallery(
         context: Context,
         bitmap: Bitmap,
@@ -61,7 +82,9 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore output stream")
                     values.clear()
                     values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
@@ -71,7 +94,7 @@ object DeviceSaveHelper {
                 val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
                 val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
                 val outFile = File(dir, fileName)
-                FileOutputStream(outFile).use { fos ->
+                writeReplacingAtomically(outFile) { fos ->
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
                         throw IllegalStateException("PNG compression failed")
                     }
@@ -105,7 +128,9 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore output stream")
                     values.clear()
                     values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
@@ -115,7 +140,7 @@ object DeviceSaveHelper {
                 val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
                 val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
                 val outFile = File(dir, fileName)
-                outFile.writeBytes(bytes)
+                writeReplacingAtomically(outFile) { it.write(bytes) }
                 SaveResult(true, "$SUBFOLDER/$fileName")
             }
         }.getOrElse { SaveResult(false, "") }
@@ -152,7 +177,9 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore Downloads stream")
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
@@ -162,7 +189,7 @@ object DeviceSaveHelper {
                 val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
                 val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
                 val outFile = File(dir, fileName)
-                outFile.writeBytes(bytes)
+                writeReplacingAtomically(outFile) { it.write(bytes) }
                 SaveResult(true, "$SUBFOLDER/$fileName")
             }
         }.getOrElse { SaveResult(false, "") }

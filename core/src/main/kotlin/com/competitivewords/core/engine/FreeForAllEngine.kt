@@ -108,7 +108,9 @@ object FreeForAllEngine {
         val newlyOccupiedCoords: Set<Coord> = emptySet(),
         val boardExpandedByOneRing: Boolean = false,
         val botsCommittedPlay: List<Int> = emptyList(),
-        val botsForcedToReconsider: List<Int> = emptyList()
+        val botsForcedToReconsider: List<Int> = emptyList(),
+        /** Rings added during this step; several bot plays in one tick can each grow the board. */
+        val ringsAdded: Int = if (boardExpandedByOneRing) 1 else 0
     )
 
     // ---- Tunable Real-Time AI Balance Constants ----
@@ -633,6 +635,7 @@ object FreeForAllEngine {
         var current = session.copy(elapsedMillis = session.elapsedMillis + deltaMs)
         val allNewCoords = LinkedHashSet<Coord>()
         var expanded = false
+        var rings = 0
         val committedBots = mutableListOf<Int>()
         val reconsideredBots = mutableListOf<Int>()
 
@@ -678,8 +681,15 @@ object FreeForAllEngine {
                         )
                         if (res != null) {
                             current = res.session
+                            if (res.ringsAdded > 0) {
+                                // Earlier coordinates from this tick move with the board.
+                                val shifted = allNewCoords.map { Coord(it.x + res.ringsAdded, it.y + res.ringsAdded) }
+                                allNewCoords.clear()
+                                allNewCoords.addAll(shifted)
+                                rings += res.ringsAdded
+                                expanded = true
+                            }
                             allNewCoords.addAll(res.newlyOccupiedCoords)
-                            if (res.boardExpandedByOneRing) expanded = true
                             committedBots.add(seatIdx)
                             reconsideredBots.addAll(res.botsForcedToReconsider)
                         } else {
@@ -748,6 +758,7 @@ object FreeForAllEngine {
             session = current,
             newlyOccupiedCoords = allNewCoords,
             boardExpandedByOneRing = expanded,
+            ringsAdded = rings,
             botsCommittedPlay = committedBots,
             botsForcedToReconsider = reconsideredBots
         )

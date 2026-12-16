@@ -558,11 +558,16 @@ private fun RandomLayoutControls(
                 OutlinedTextField(
                     value = seedText,
                     onValueChange = { raw ->
-                        val cleaned = raw.filter { it.isDigit() || it == '-' }.take(18)
+                        // 20 characters fits any signed Long; longer input can't parse anyway.
+                        val cleaned = raw.filter { it.isDigit() || it == '-' }.take(20)
                         seedText = cleaned
                         cleaned.toLongOrNull()?.let(onSeedChange)
                     },
                     label = { Text(tr(R.string.bonus_seed_label)) },
+                    isError = seedText.isNotEmpty() && seedText != "-" && seedText.toLongOrNull() == null,
+                    supportingText = if (seedText.isNotEmpty() && seedText != "-" && seedText.toLongOrNull() == null) {
+                        { Text(tr(R.string.bonus_seed_invalid)) }
+                    } else null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -1266,6 +1271,8 @@ private fun offsetToBoardCoord(
     panOffset: Offset
 ): Coord? {
     val headerPad = if (showHeaders) min(canvasWidth, canvasHeight) * 0.06f else 0f
+    // The fixed coordinate headers are painted over the grid; taps on them don't paint cells.
+    if (headerPad > 6f && (offset.x < headerPad || offset.y < headerPad)) return null
     val availW = (canvasWidth - headerPad).coerceAtLeast(1f)
     val availH = (canvasHeight - headerPad).coerceAtLeast(1f)
     val cell = min(availW / boardWidth, availH / boardHeight) * zoom
@@ -1509,12 +1516,23 @@ private fun ExportBoardPatternDialog(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(jsonText.toByteArray(Charsets.UTF_8))
+            val saved = try {
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    false
+                } else {
+                    // use {} closes the stream; a failed close throws, so success means fully written.
+                    stream.use { out -> out.write(jsonText.toByteArray(Charsets.UTF_8)) }
+                    true
                 }
-                Toast.makeText(context, res.getString(R.string.pattern_saved_toast), Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                false
+            }
+            Toast.makeText(
+                context,
+                res.getString(if (saved) R.string.pattern_saved_toast else R.string.export_save_failed_toast),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1774,8 +1792,16 @@ private fun ImportBoardPatternDialog(
                             )
                         }
                     }
-                } else if (errorMsg != null) {
+                }
+                if (errorMsg != null) {
                     Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (parsedPattern != null) {
+                        Text(
+                            tr(R.string.pattern_import_error_keeps_preview),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         },

@@ -172,7 +172,7 @@ class RobolectricEdgeCasesTest {
             notificationsEnabled = true
         )
         val prefs = context.getSharedPreferences("cloud_turn_notif_watermarks", Context.MODE_PRIVATE)
-        assertEquals(2, prefs.getInt("turn_room-edge-1", -1))
+        assertEquals(2, prefs.getInt("turn_room-edge-1:match-edge-1", -1))
 
         // Notifications disabled still tracks newer turn watermark cleanly
         mgr.onMyRoomsUpdated(
@@ -181,10 +181,10 @@ class RobolectricEdgeCasesTest {
             activeViewingMatchId = null,
             notificationsEnabled = false
         )
-        assertEquals(3, prefs.getInt("turn_room-edge-1", -1))
+        assertEquals(3, prefs.getInt("turn_room-edge-1:match-edge-1", -1))
 
         // Background poll with empty room list is a safe no-op
         mgr.onBackgroundRoomsFetched(emptyList(), myUid = "uid-me", notificationsEnabled = true)
-        assertEquals(3, prefs.getInt("turn_room-edge-1", -1))
+        assertEquals(3, prefs.getInt("turn_room-edge-1:match-edge-1", -1))
     }
 }

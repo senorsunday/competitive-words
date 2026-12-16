@@ -195,12 +195,12 @@ fun FinishedMatchBoardScreen(
 
     fun jumpToMissedPlayInReplay(mp: MatchCoach.MissedPlayHighlight) {
         if (replayFrames.isNotEmpty()) {
-            val targetIdx = replayFrames.indexOfFirst { (it.activeRecord?.turnNumber ?: 0) >= mp.turnNumber }
-            if (targetIdx > 0) {
-                isAutoPlaying = false
-                // Show board state right before the missed turn so player can see the opening
-                replayStep = (targetIdx - 1).coerceIn(0, replayFrames.lastIndex)
-            }
+            // Show the board right before the missed turn: the last frame strictly earlier than it,
+            // or the opening frame when nothing came before. This also covers a missed pass or swap
+            // after the final word play, where no later frame exists.
+            val lastEarlier = replayFrames.indexOfLast { (it.activeRecord?.turnNumber ?: 0) < mp.turnNumber }
+            isAutoPlaying = false
+            replayStep = lastEarlier.coerceIn(0, replayFrames.lastIndex)
         }
         activeCoachGhost = mp
     }
@@ -634,7 +634,7 @@ fun FinishedMatchBoardScreen(
                                 onSelectMissedPlay = { mp -> jumpToMissedPlayInReplay(mp) }
                             )
                         }
-                        if (entry.turnSummaries.isNotEmpty()) {
+                        if (showTurnLog && entry.turnSummaries.isNotEmpty()) {
                             HorizontalDivider()
                             Text(tr(R.string.finished_turn_log), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                             for (line in entry.turnSummaries) {
@@ -927,7 +927,9 @@ private fun MomentumGraphCard(
                     }
                     .pointerInput(points) {
                         detectTapGestures { offset ->
-                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            // Same 12px inset and plot width the points are drawn with.
+                            val plotW = (size.width - 24f).coerceAtLeast(1f)
+                            val frac = ((offset.x - 12f) / plotW).coerceIn(0f, 1f)
                             val idx = (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
                             onJumpToStep(points[idx].stepIndex)
                         }

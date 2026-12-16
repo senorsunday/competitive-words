@@ -218,11 +218,24 @@ internal fun CoachLabTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (selectedLexId.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { loadLeaveQuiz() },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("coach_leave_quiz_retry_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr(R.string.coach_retry_btn))
+                        }
+                    }
                 } else {
-                    // Display Rack Tiles
-                    Row(
+                    // Display Rack Tiles: wraps onto a second line on narrow screens.
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         quiz.rack.forEach { tile ->
                             Surface(

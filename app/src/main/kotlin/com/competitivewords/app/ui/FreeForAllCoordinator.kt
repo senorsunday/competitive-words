@@ -312,14 +312,15 @@ internal class FreeForAllCoordinator(
             )
         }
 
-        // Shift human draft coordinates by (+1, +1) if Growing Board expanded by 1 ring during this tick
-        var shiftedExchanges = if (tickRes.boardExpandedByOneRing) {
-            currentBlankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + 1, it.boardCoord.y + 1)) }
+        // Shift human draft coordinates by every ring the Growing Board added during this tick
+        val rings = tickRes.ringsAdded
+        var shiftedExchanges = if (rings > 0) {
+            currentBlankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + rings, it.boardCoord.y + rings)) }
         } else {
             currentBlankExchanges
         }
-        var shiftedDrafts = if (tickRes.boardExpandedByOneRing) {
-            currentDrafts.map { it.copy(coord = Coord(it.coord.x + 1, it.coord.y + 1)) }
+        var shiftedDrafts = if (rings > 0) {
+            currentDrafts.map { it.copy(coord = Coord(it.coord.x + rings, it.coord.y + rings)) }
         } else {
             currentDrafts
         }

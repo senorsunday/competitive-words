@@ -432,8 +432,9 @@ fun GifExportOptionsDialog(
                                         }.getOrNull()
                                     }
                                     busy = false
-                                    if (gifFile != null) {
+                                    val shared = gifFile != null &&
                                         ReplayGifExporter.shareGifFile(context, gifFile, entry.rulesetName)
+                                    if (shared) {
                                         onDismiss()
                                     } else {
                                         Toast.makeText(

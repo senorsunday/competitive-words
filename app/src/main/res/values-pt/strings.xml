@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Não foi possível abrir um app de mensagens. Tente outra opção.</string>
     <string name="cloud_backup_save_ok">Backup salvo na nuvem.</string>
     <string name="lan_discovery_failed">Outros dispositivos não encontram este jogo automaticamente. Peça aos jogadores para entrar pelo endereço: %1$s</string>
+    <string name="match_a11y_focus_last_play">Focar a última jogada</string>
+    <string name="decay_badge_grace">⏸ CARÊNCIA %1$d s</string>
+    <string name="decay_badge_urgent">⚠ DECAIMENTO %1$d s</string>
+    <string name="decay_badge_regular">DECAIMENTO %1$d s</string>
+    <string name="bonus_seed_invalid">Introduza um número inteiro entre -9223372036854775808 e 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Aplicar continuará a usar o padrão mostrado acima.</string>
+    <string name="coach_retry_btn">Tentar novamente</string>
+    <string name="crossword_show_all_clues">Mostrar as %1$d pistas</string>
+    <string name="crossword_show_fewer_clues">Mostrar menos pistas</string>
+    <string name="daily_puzzle_off_line">Coloque as peças numa só linha ou coluna, alinhadas com as outras.</string>
+    <string name="lexicon_downloaded_label">Dicionário transferido</string>
+    <string name="sync_lan_address_invalid">Introduza um endereço como 192.168.1.12 ou 192.168.1.12:41927. Coloque um endereço IPv6 entre parênteses retos ao indicar uma porta, como [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Esse código não é um convite de jogo. Leia o código QR mostrado no outro dispositivo.</string>
 </resources>
 

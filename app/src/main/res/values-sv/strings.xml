@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Det gick inte att öppna en meddelandeapp. Prova ett annat alternativ.</string>
     <string name="cloud_backup_save_ok">Säkerhetskopian sparades i molnet.</string>
     <string name="lan_discovery_failed">Andra enheter hittar inte det här spelet automatiskt. Be spelarna ansluta med adressen: %1$s</string>
+    <string name="match_a11y_focus_last_play">Visa senaste draget</string>
+    <string name="decay_badge_grace">⏸ ANSTÅND %1$d s</string>
+    <string name="decay_badge_urgent">⚠ FÖRFALL %1$d s</string>
+    <string name="decay_badge_regular">FÖRFALL %1$d s</string>
+    <string name="bonus_seed_invalid">Ange ett heltal mellan -9223372036854775808 och 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Tillämpa använder fortfarande mönstret som visas ovan.</string>
+    <string name="coach_retry_btn">Försök igen</string>
+    <string name="crossword_show_all_clues">Visa alla %1$d ledtrådar</string>
+    <string name="crossword_show_fewer_clues">Visa färre ledtrådar</string>
+    <string name="daily_puzzle_off_line">Lägg brickorna i en rad eller kolumn, i linje med dina andra brickor.</string>
+    <string name="lexicon_downloaded_label">Nedladdad ordlista</string>
+    <string name="sync_lan_address_invalid">Ange en adress som 192.168.1.12 eller 192.168.1.12:41927. Sätt en IPv6-adress inom hakparentes när du anger port, t.ex. [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Koden är ingen spelinbjudan. Skanna QR-koden som visas på den andra enheten.</string>
 </resources>
 

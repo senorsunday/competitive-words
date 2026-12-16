@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">无法打开消息应用。请尝试其他选项。</string>
     <string name="cloud_backup_save_ok">备份已保存到云端。</string>
     <string name="lan_discovery_failed">其他设备无法自动找到此游戏。请让玩家通过地址加入：%1$s</string>
+    <string name="match_a11y_focus_last_play">聚焦上一步</string>
+    <string name="decay_badge_grace">⏸ 宽限 %1$d 秒</string>
+    <string name="decay_badge_urgent">⚠ 衰减 %1$d 秒</string>
+    <string name="decay_badge_regular">衰减 %1$d 秒</string>
+    <string name="bonus_seed_invalid">请输入 -9223372036854775808 到 9223372036854775807 之间的整数。</string>
+    <string name="pattern_import_error_keeps_preview">应用仍将使用上方显示的图案。</string>
+    <string name="coach_retry_btn">重试</string>
+    <string name="crossword_show_all_clues">显示全部 %1$d 条提示</string>
+    <string name="crossword_show_fewer_clues">显示较少提示</string>
+    <string name="daily_puzzle_off_line">请将字块放在同一行或同一列，与其他字块对齐。</string>
+    <string name="lexicon_downloaded_label">已下载的词典</string>
+    <string name="sync_lan_address_invalid">请输入地址，例如 192.168.1.12 或 192.168.1.12:41927。添加端口时，请将 IPv6 地址放在方括号中，例如 [fe80::1]:41927。</string>
+    <string name="sync_handoff_scan_rejected">该代码不是游戏邀请。请扫描另一台设备上显示的二维码。</string>
 </resources>
 

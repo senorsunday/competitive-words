@@ -11,6 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -43,6 +46,7 @@ fun MatchSyncMethodDialog(
     val clipboard = LocalClipboardManager.current
     var usbHostIp by remember { mutableStateOf(uiState.usbDirectIp) }
     var lanHostInput by remember { mutableStateOf("") }
+    var handoffScanError by remember { mutableStateOf<String?>(null) }
     var webrtcCodeInput by remember { mutableStateOf("") }
     var cloudCodeInput by remember { mutableStateOf("") }
     var showHandoffQr by remember { mutableStateOf(false) }
@@ -134,7 +138,10 @@ fun MatchSyncMethodDialog(
                         Text(tr(R.string.sync_show_handoff_qr_btn))
                     }
                     OutlinedButton(
-                        onClick = { showScanHandoffQr = true },
+                        onClick = {
+                            handoffScanError = null
+                            showScanHandoffQr = true
+                        },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("sync_scan_handoff_qr_btn")
@@ -143,6 +150,14 @@ fun MatchSyncMethodDialog(
                         Spacer(Modifier.width(6.dp))
                         Text(tr(R.string.qr_join_scan_btn))
                     }
+                }
+                handoffScanError?.let { err ->
+                    Text(
+                        err,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
                 }
 
                 // 1A. Direct USB Cable
@@ -224,10 +239,17 @@ fun MatchSyncMethodDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val lanParsed = com.competitivewords.app.network.UsbDirectTransport.parseHostAndPort(lanHostInput, LAN_DEFAULT_PORT)
+                            ?.takeIf { it.first.isNotBlank() }
+                        val lanInputInvalid = lanHostInput.isNotBlank() && lanParsed == null
                         OutlinedTextField(
                             value = lanHostInput,
                             onValueChange = { lanHostInput = it.trim() },
                             label = { Text(tr(R.string.sync_lan_connect_hint)) },
+                            isError = lanInputInvalid,
+                            supportingText = if (lanInputInvalid) {
+                                { Text(tr(R.string.sync_lan_address_invalid)) }
+                            } else null,
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -235,15 +257,13 @@ fun MatchSyncMethodDialog(
                         )
                         Button(
                             onClick = {
-                                val parts = lanHostInput.split(":")
-                                val host = parts.getOrNull(0)?.trim().orEmpty()
-                                val port = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 41927
-                                if (host.isNotBlank()) {
-                                    viewModel.switchActiveMatchSyncMode(ConnectionMode.LAN_WIFI)
-                                    viewModel.connectToLanHost(host, port)
-                                }
+                                // "::1" and other bare IPv6 literals keep the default port;
+                                // "[::1]:41927" or "192.168.1.5:41927" carry their own.
+                                val parsed = lanParsed ?: return@Button
+                                viewModel.switchActiveMatchSyncMode(ConnectionMode.LAN_WIFI)
+                                viewModel.connectToLanHost(parsed.first, parsed.second)
                             },
-                            enabled = lanHostInput.isNotBlank(),
+                            enabled = lanParsed != null,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("sync_lan_connect_btn")
@@ -617,8 +637,12 @@ fun MatchSyncMethodDialog(
             subtitle = tr(R.string.qr_scan_dialog_subtitle),
             onScanned = { scanned ->
                 showScanHandoffQr = false
-                viewModel.applyJoinInvitePayload(scanned)
-                onDismiss()
+                if (viewModel.applyJoinInvitePayload(scanned) != null) {
+                    onDismiss()
+                } else {
+                    // Rejected code: stay in the switch dialog so the player can scan again.
+                    handoffScanError = res.getString(R.string.sync_handoff_scan_rejected)
+                }
             },
             onDismiss = { showScanHandoffQr = false }
         )
@@ -747,3 +771,5 @@ fun MatchSyncStatusPill(
         }
     }
 }
+
+private const val LAN_DEFAULT_PORT = 41927

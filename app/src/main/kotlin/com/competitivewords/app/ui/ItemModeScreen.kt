@@ -658,6 +658,20 @@ fun ItemModeScreen(
                                     coord !in session.stackedCoords && coord !in session.cagedCoords
                                 ) {
                                     cursor = coord
+                                    // With a tile already selected, a legal stack target places it,
+                                    // the same way a tap on an empty square does.
+                                    val stackTile = if (a11y.tapTileFirstMode && !swapMode) {
+                                        remainingRack.firstOrNull { it.id == selectedTapTileId }
+                                    } else null
+                                    if (stackTile != null) {
+                                        selectedTapTileId = null
+                                        if (stackTile.isBlank) {
+                                            pendingBlank = coord to stackTile
+                                        } else {
+                                            viewModel.placeItemModeDraftTile(coord, stackTile.id, null)
+                                            advanceCursorFrom(coord)
+                                        }
+                                    }
                                     return@InteractiveBoardCanvas
                                 }
                                 val synthetic = ItemModeEngine.asSyntheticMatchState(session, humanSeat)
@@ -1077,7 +1091,7 @@ fun ItemModeScreen(
                         }
                         Button(
                             onClick = {
-                                if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                if (a11y.confirmPassAndSwap) {
                                     showItemSwapConfirm = true
                                 } else {
                                     viewModel.submitItemModeSwap(selectedSwapIds.toList())
@@ -1136,7 +1150,7 @@ fun ItemModeScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                if (a11y.confirmPassAndSwap) {
                                     showItemPassConfirm = true
                                 } else {
                                     viewModel.passItemModeTurn()

@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Kon geen berichtenapp openen. Probeer een andere optie.</string>
     <string name="cloud_backup_save_ok">Back-up opgeslagen in de cloud.</string>
     <string name="lan_discovery_failed">Andere apparaten kunnen dit spel niet automatisch vinden. Laat spelers meedoen via het adres: %1$s</string>
+    <string name="match_a11y_focus_last_play">Laatste zet tonen</string>
+    <string name="decay_badge_grace">⏸ RESPIJT %1$d s</string>
+    <string name="decay_badge_urgent">⚠ VERVAL %1$d s</string>
+    <string name="decay_badge_regular">VERVAL %1$d s</string>
+    <string name="bonus_seed_invalid">Voer een geheel getal in tussen -9223372036854775808 en 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Toepassen gebruikt nog steeds het patroon hierboven.</string>
+    <string name="coach_retry_btn">Opnieuw proberen</string>
+    <string name="crossword_show_all_clues">Alle %1$d aanwijzingen tonen</string>
+    <string name="crossword_show_fewer_clues">Minder aanwijzingen tonen</string>
+    <string name="daily_puzzle_off_line">Leg de stenen in één rij of kolom, op één lijn met je andere stenen.</string>
+    <string name="lexicon_downloaded_label">Gedownload woordenboek</string>
+    <string name="sync_lan_address_invalid">Voer een adres in zoals 192.168.1.12 of 192.168.1.12:41927. Zet een IPv6-adres met poort tussen haken, zoals [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Die code is geen speluitnodiging. Scan de QR-code op het andere apparaat.</string>
 </resources>
 

@@ -726,7 +726,7 @@ internal fun BagAndHistoryDialog(
     val res = LocalAppResources.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
-    val unseen = remember(match.board.placedTiles, match.racks, match.status, viewerSeatIndex) {
+    val unseen = remember(match.board.placedTiles, match.racks, match.rackCounts, match.remainingBagCount, match.status, viewerSeatIndex) {
         TileBagTracker.computeUnseenTiles(match, viewerSeatIndex)
     }
     val namesBySeat = remember(match.seats) { match.seats.associate { it.seatIndex to it.displayName } }

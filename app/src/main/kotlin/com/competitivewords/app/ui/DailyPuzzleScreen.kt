@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -443,10 +444,12 @@ fun DailyPuzzleScreen(
                                         ?.takeIf { spec.board.tileAt(it) == null && it !in draftMap }
                                         ?: spec.board.startZone.squares().firstOrNull { spec.board.tileAt(it) == null && it !in draftMap }
                                         ?: return@clickable
-                                    if (tile.isBlank) {
+                                    if (!viewModel.canPlaceDailyPuzzleTileAt(target)) {
+                                        // Keep the cursor where it is so the player can see the rejected square.
+                                        Toast.makeText(context, res.getString(R.string.daily_puzzle_off_line), Toast.LENGTH_SHORT).show()
+                                    } else if (tile.isBlank) {
                                         pendingBlankPlacement = tile to target
-                                    } else {
-                                        viewModel.placeDailyPuzzleTile(tile, target)
+                                    } else if (viewModel.placeDailyPuzzleTile(tile, target)) {
                                         advanceCursorFrom(target, cursorAxis, cursorStepDir)
                                     }
                                 }
@@ -531,9 +534,9 @@ fun DailyPuzzleScreen(
                     items(letters) { sym ->
                         FilledTonalButton(
                             onClick = {
-                                viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
+                                val placed = viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
                                 pendingBlankPlacement = null
-                                advanceCursorFrom(coord, cursorAxis, cursorStepDir)
+                                if (placed) advanceCursorFrom(coord, cursorAxis, cursorStepDir)
                             },
                             contentPadding = PaddingValues(4.dp),
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

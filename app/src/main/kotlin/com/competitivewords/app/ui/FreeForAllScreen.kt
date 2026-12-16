@@ -124,6 +124,8 @@ fun FreeForAllScreen(
     var scale by remember(session?.sessionId) { mutableFloatStateOf(1f) }
     var pan by remember(session?.sessionId) { mutableStateOf(Offset.Zero) }
     var pendingBlank by remember { mutableStateOf<Pair<Coord, Tile>?>(null) }
+    // A growing board shifts every coordinate, so a blank choice made before it grew is stale.
+    LaunchedEffect(session?.board?.width, session?.board?.height) { pendingBlank = null }
     var swapMode by remember(session?.sessionId) { mutableStateOf(false) }
     var selectedSwapIds by remember(session?.sessionId) { mutableStateOf(setOf<Int>()) }
     var inspectedTile by remember { mutableStateOf<PlayedTileInspection?>(null) }
@@ -135,6 +137,9 @@ fun FreeForAllScreen(
     var rackSortMode by remember { mutableStateOf(RackSortMode.SHUFFLE) }
     var selectedTapTileId by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
     var showFfaPlayConfirm by remember(session?.sessionId) { mutableStateOf(false) }
+    // The confirmation shows one specific draft; any change to it (including a board-growth shift)
+    // closes the dialog so the player confirms again.
+    LaunchedEffect(drafts) { showFfaPlayConfirm = false }
     var showFfaSwapConfirm by remember(session?.sessionId) { mutableStateOf(false) }
     val speakFfa = rememberLocalizedTtsSpeaker(
         enabled = a11y.announceTurnsAloud || a11y.showAccessibleNavigator,

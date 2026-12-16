@@ -199,10 +199,12 @@ internal fun rememberLocalizedTtsSpeaker(
     appLanguageCode: String
 ): (String) -> Unit {
     val context = LocalContext.current
+    // Use the resolved app language (system default already applied), not the raw override.
+    val effectiveLanguageCode = LocalAppLanguageCode.current.ifBlank { appLanguageCode }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
 
-    DisposableEffect(context, enabled, appLanguageCode) {
+    DisposableEffect(context, enabled, effectiveLanguageCode) {
         if (!enabled) {
             ttsEngine?.stop()
             ttsEngine?.shutdown()
@@ -214,7 +216,7 @@ internal fun rememberLocalizedTtsSpeaker(
             localTts = TextToSpeech(context.applicationContext) { status ->
                 val ok = status == TextToSpeech.SUCCESS
                 if (ok) {
-                    applyTtsLocale(localTts, appLanguageCode)
+                    applyTtsLocale(localTts, effectiveLanguageCode)
                 }
                 ttsReady = ok
             }

@@ -60,6 +60,9 @@ class LexiconPackRepository(private val context: Context) {
         const val BUNDLED_ZH_HANZI_ID = "zh-hanzi-starter-bundled"
         const val BUNDLED_YUE_JYUTPING_ID = "yue-jyutping-starter-bundled"
         const val BUNDLED_YUE_HANZI_ID = "yue-hanzi-starter-bundled"
+        /** Every pack shipped inside the app uses an ID ending in "-bundled". */
+        fun isBundledId(id: String): Boolean = id.endsWith("-bundled")
+
         const val DEFAULT_MANIFEST_URL =
             "https://senorsunday.github.io/competitive-words/lexicons/manifest.json"
 

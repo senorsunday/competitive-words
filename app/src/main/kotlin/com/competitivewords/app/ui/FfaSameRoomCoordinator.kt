@@ -116,6 +116,18 @@ internal class FfaSameRoomCoordinator(
 
     fun currentState(): FfaSameRoomState = state
 
+    /**
+     * A host that failed to start goes back to setup with its error showing. Only the transport
+     * that failed is torn down: a newer attempt that replaced it is left alone.
+     */
+    private fun failHostAttempt(failed: PeerTransport, error: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (activePeerTransport !== failed) return@post
+            stopAll(preserveTransport = true)
+            updateState { it.copy(errorMessage = error) }
+        }
+    }
+
     private fun updateState(transform: (FfaSameRoomState) -> FfaSameRoomState) {
         val next = synchronized(stateLock) {
             val updated = transform(state)
@@ -205,9 +217,7 @@ internal class FfaSameRoomCoordinator(
                     )
                 }
             },
-            onError = { err ->
-                updateState { it.copy(errorMessage = err) }
-            },
+            onError = { err -> failHostAttempt(transport, err) },
             onDiscoveryFailed = { port ->
                 val ip = resolveLocalIpv4Address() ?: "127.0.0.1"
                 updateState {
@@ -378,9 +388,7 @@ internal class FfaSameRoomCoordinator(
             )
         }
 
-        transport.startAdvertising { err ->
-            updateState { it.copy(errorMessage = err) }
-        }
+        transport.startAdvertising { err -> failHostAttempt(transport, err) }
     }
 
     fun startNearbyDiscovery() {
@@ -465,13 +473,14 @@ internal class FfaSameRoomCoordinator(
         }
 
         runCatching { transport.startHost(UsbDirectTransport.DEFAULT_USB_TCP_PORT) }
-            .onFailure { err ->
-                updateState { it.copy(errorMessage = err.message ?: "USB Direct host failed") }
-            }
+            .onFailure { err -> failHostAttempt(transport, err.message ?: "USB Direct host failed") }
     }
 
-    fun connectUsbHost(hostIp: String, port: Int = UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
-        val cleanIp = hostIp.trim()
+    fun connectUsbHost(hostIp: String, requestedPort: Int = UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
+        // Accepts the "IP:port" the host's waiting card shows, as well as a bare address.
+        val parsed = UsbDirectTransport.parseHostAndPort(hostIp, requestedPort)
+        val cleanIp = parsed?.first.orEmpty()
+        val port = parsed?.second ?: 0
         if (cleanIp.isEmpty() || port !in 1..65535 || !LocalWebHostServer.isStrictLocalIpOrLoopback(cleanIp)) {
             updateState { it.copy(errorMessage = "Enter a valid local USB or LAN IP address.") }
             return

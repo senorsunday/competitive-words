@@ -124,7 +124,7 @@ internal fun MatchFloatingScoreBadge(
                 shadowElevation = 6.dp,
                 border = BorderStroke(1.5.dp, Color.White),
                 modifier = Modifier
-                    .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                    .absoluteOffset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
                     .clip(RoundedCornerShape(16.dp))
                     .then(
                         if (isValid && onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -226,6 +226,12 @@ internal fun MatchRackAndActionsPanel(
     }
     var showPlayConfirmDialog by remember { mutableStateOf(false) }
     var showSwapConfirmDialog by remember { mutableStateOf(false) }
+    // If the previewed play stops being valid (e.g. the turn expired), drop the confirmation so
+    // the effect below reports it closed and the clock resumes.
+    val hasValidPreview = uiState.livePreview is MatchEngine.MovePreviewResult.Valid
+    LaunchedEffect(hasValidPreview) {
+        if (!hasValidPreview) showPlayConfirmDialog = false
+    }
     LaunchedEffect(showPlayConfirmDialog, showSwapConfirmDialog) {
         onPlayConfirmVisibleChanged(showPlayConfirmDialog || showSwapConfirmDialog)
     }

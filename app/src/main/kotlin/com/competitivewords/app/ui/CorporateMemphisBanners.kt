@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -518,7 +519,7 @@ internal fun OnboardingCorporateMemphisHero(
                 1 -> {
                     // High-contrast oversized tile next to a 2W bonus cell and active cursor square
                     Row(
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { },
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -556,7 +557,8 @@ internal fun OnboardingCorporateMemphisHero(
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(end = 14.dp),
+                            .padding(end = 14.dp)
+                            .clearAndSetSemantics { },
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -790,7 +792,8 @@ private fun MemphisTileRack(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
+        // Decorative: screen readers skip the tile letters and point values.
+        modifier = modifier.clearAndSetSemantics { },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -847,7 +850,7 @@ private fun MemphisMiniTile(
         shape = RoundedCornerShape(7.dp),
         shadowElevation = 1.dp,
         border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.size(sizeDp.dp)
+        modifier = Modifier.size(sizeDp.dp).clearAndSetSemantics { }
     ) {
         Box(Modifier.fillMaxSize()) {
             Text(

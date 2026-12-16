@@ -48,6 +48,17 @@ class BoardCoordinateMapperTest {
     }
 
     @Test
+    fun rejectsTorusTapsBeyondTheGhostStrips() {
+        val board = testBoard(10, 10, BoardTopology(wrapHorizontal = true, wrapVertical = true))
+        // At 2x, panned 400px right, the board starts at x=100, so x=25 is left of the ghost strip.
+        assertNull(BoardCoordinateMapper.coordAtCanvasPoint(board, 600f, 600f, 2f, 400f, 0f, 25f, 300f))
+        // Panned 120px down, the bottom ghost strip ends at y=720.
+        assertNull(BoardCoordinateMapper.coordAtCanvasPoint(board, 600f, 600f, 1f, 0f, 120f, 300f, 730f))
+        // The ghost strip itself still wraps.
+        assertEquals(Coord(9, 0), BoardCoordinateMapper.coordAtCanvasPoint(board, 600f, 600f, 1f, 0f, 0f, 25f, 75f))
+    }
+
+    @Test
     fun zoomPreservesSelectedCursorScreenPosition() {
         val board = testBoard(15, 15, BoardTopology(false, false))
         val targets = listOf(Coord(14, 0), Coord(11, 4), Coord(0, 14), Coord(7, 7))

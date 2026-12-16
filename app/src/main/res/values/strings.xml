@@ -2386,6 +2386,19 @@
     <string name="sms_turn_send_failed">Couldn’t open a messaging app. Try another option.</string>
     <string name="cloud_backup_save_ok">Backup saved to the cloud.</string>
     <string name="lan_discovery_failed">Other devices can’t find this game automatically. Ask players to join by address: %1$s</string>
+    <string name="match_a11y_focus_last_play">Focus last play</string>
+    <string name="decay_badge_grace">⏸ GRACE %1$ds</string>
+    <string name="decay_badge_urgent">⚠ DECAY %1$ds</string>
+    <string name="decay_badge_regular">DECAY %1$ds</string>
+    <string name="bonus_seed_invalid">Enter a whole number between -9223372036854775808 and 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Apply will still use the pattern shown above.</string>
+    <string name="coach_retry_btn">Try again</string>
+    <string name="crossword_show_all_clues">Show all %1$d clues</string>
+    <string name="crossword_show_fewer_clues">Show fewer clues</string>
+    <string name="daily_puzzle_off_line">Place tiles in one row or column, in line with your other tiles.</string>
+    <string name="lexicon_downloaded_label">Downloaded dictionary</string>
+    <string name="sync_lan_address_invalid">Enter an address like 192.168.1.12 or 192.168.1.12:41927. Put an IPv6 address in brackets when adding a port, like [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">That code isn\'t a game invite. Scan the QR code shown on the other device.</string>
 </resources>
 
 

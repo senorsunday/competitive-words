@@ -61,7 +61,8 @@ internal fun DragTilePinOverlay(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.offset { IntOffset(ghostLeft, ghostTop) }
+        // Absolute: the ghost tracks the finger's physical X in RTL layouts too.
+        modifier = Modifier.absoluteOffset { IntOffset(ghostLeft, ghostTop) }
     ) {
         Surface(
             color = BoardPalette.TileFaceDraft,

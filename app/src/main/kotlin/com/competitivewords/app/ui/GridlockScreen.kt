@@ -72,7 +72,8 @@ fun GridlockScreen(
     }
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    val returnToMenuOnBack = session != null && !loading
+    // Back while a puzzle is loading cancels that load and returns to the menu.
+    val returnToMenuOnBack = session != null || loading
     BackHandler(enabled = returnToMenuOnBack) {
         highlightedWord = null
         viewModel.openDailyGridlockMenu()
@@ -304,7 +305,8 @@ fun GridlockScreen(
                             },
                             onShift = { axis, index, delta ->
                                 val n = session.gridSize
-                                selectedCoord = when (axis) {
+                                val accepted = viewModel.shiftGridlock(axis, index, delta)
+                                if (accepted) selectedCoord = when (axis) {
                                     GridlockEngine.ShiftAxis.ROW -> if (selectedCoord.y == index) {
                                         val nx = ((selectedCoord.x + delta) % n + n) % n
                                         Coord(nx, index)
@@ -314,7 +316,7 @@ fun GridlockScreen(
                                         Coord(index, ny)
                                     } else Coord(index, selectedCoord.y.coerceIn(0, n - 1))
                                 }
-                                viewModel.shiftGridlock(axis, index, delta)
+                                accepted
                             },
                             modifier = Modifier
                                 .size(boardSide)
@@ -346,26 +348,22 @@ fun GridlockScreen(
                             onShiftRowLeft = {
                                 val r = clampedSel.y
                                 val nx = (clampedSel.x - 1 + n) % n
-                                selectedCoord = Coord(nx, r)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, -1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, -1)) selectedCoord = Coord(nx, r)
                             },
                             onShiftRowRight = {
                                 val r = clampedSel.y
                                 val nx = (clampedSel.x + 1) % n
-                                selectedCoord = Coord(nx, r)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, +1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, +1)) selectedCoord = Coord(nx, r)
                             },
                             onShiftColUp = {
                                 val c = clampedSel.x
                                 val ny = (clampedSel.y - 1 + n) % n
-                                selectedCoord = Coord(c, ny)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, -1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, -1)) selectedCoord = Coord(c, ny)
                             },
                             onShiftColDown = {
                                 val c = clampedSel.x
                                 val ny = (clampedSel.y + 1) % n
-                                selectedCoord = Coord(c, ny)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, +1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, +1)) selectedCoord = Coord(c, ny)
                             },
                             onSubmit = { viewModel.submitGridlock() }
                         )
@@ -631,7 +629,8 @@ private fun GridlockBoardCanvas(
     isDark: Boolean,
     highContrast: Boolean,
     onSelectCoord: (Coord) -> Unit,
-    onShift: (GridlockEngine.ShiftAxis, Int, Int) -> Unit,
+    /** Returns true when the shift was applied. */
+    onShift: (GridlockEngine.ShiftAxis, Int, Int) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val latestSession by rememberUpdatedState(session)
@@ -757,22 +756,26 @@ private fun GridlockBoardCanvas(
                             when (activeDragAxis) {
                                 GridlockEngine.ShiftAxis.ROW -> {
                                     while (accumX >= cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, +1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, +1)) break
                                         accumX -= cellPx
                                     }
                                     while (accumX <= -cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, -1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, -1)) break
                                         accumX += cellPx
                                     }
                                     activeDragOffsetPx = accumX.coerceIn(-cellPx * 0.95f, cellPx * 0.95f)
                                 }
                                 GridlockEngine.ShiftAxis.COLUMN -> {
                                     while (accumY >= cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, +1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, +1)) break
                                         accumY -= cellPx
                                     }
                                     while (accumY <= -cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, -1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, -1)) break
                                         accumY += cellPx
                                     }
                                     activeDragOffsetPx = accumY.coerceIn(-cellPx * 0.95f, cellPx * 0.95f)

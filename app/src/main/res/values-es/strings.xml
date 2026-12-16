@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">No se pudo abrir una app de mensajes. Prueba otra opción.</string>
     <string name="cloud_backup_save_ok">Copia guardada en la nube.</string>
     <string name="lan_discovery_failed">Otros dispositivos no pueden encontrar esta partida automáticamente. Pide a los jugadores que se unan con la dirección: %1$s</string>
+    <string name="match_a11y_focus_last_play">Enfocar la última jugada</string>
+    <string name="decay_badge_grace">⏸ GRACIA %1$d s</string>
+    <string name="decay_badge_urgent">⚠ DESGASTE %1$d s</string>
+    <string name="decay_badge_regular">DESGASTE %1$d s</string>
+    <string name="bonus_seed_invalid">Introduce un número entero entre -9223372036854775808 y 9223372036854775807.</string>
+    <string name="pattern_import_error_keeps_preview">Aplicar seguirá usando el patrón que se muestra arriba.</string>
+    <string name="coach_retry_btn">Reintentar</string>
+    <string name="crossword_show_all_clues">Mostrar las %1$d pistas</string>
+    <string name="crossword_show_fewer_clues">Mostrar menos pistas</string>
+    <string name="daily_puzzle_off_line">Coloca las fichas en una sola fila o columna, alineadas con tus otras fichas.</string>
+    <string name="lexicon_downloaded_label">Diccionario descargado</string>
+    <string name="sync_lan_address_invalid">Introduce una dirección como 192.168.1.12 o 192.168.1.12:41927. Pon una dirección IPv6 entre corchetes si añades un puerto, como [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Ese código no es una invitación de partida. Escanea el código QR que muestra el otro dispositivo.</string>
 </resources>
 

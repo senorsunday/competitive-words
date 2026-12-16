@@ -2376,5 +2376,18 @@
     <string name="sms_turn_send_failed">Keine Messaging-App konnte geöffnet werden. Versuche eine andere Option.</string>
     <string name="cloud_backup_save_ok">Sicherung in der Cloud gespeichert.</string>
     <string name="lan_discovery_failed">Andere Geräte finden dieses Spiel nicht automatisch. Bitte die Mitspieler, über diese Adresse beizutreten: %1$s</string>
+    <string name="match_a11y_focus_last_play">Letzten Zug anzeigen</string>
+    <string name="decay_badge_grace">⏸ SCHONFRIST %1$d s</string>
+    <string name="decay_badge_urgent">⚠ ZERFALL %1$d s</string>
+    <string name="decay_badge_regular">ZERFALL %1$d s</string>
+    <string name="bonus_seed_invalid">Gib eine ganze Zahl zwischen -9223372036854775808 und 9223372036854775807 ein.</string>
+    <string name="pattern_import_error_keeps_preview">Übernehmen verwendet weiterhin das oben gezeigte Muster.</string>
+    <string name="coach_retry_btn">Erneut versuchen</string>
+    <string name="crossword_show_all_clues">Alle %1$d Hinweise zeigen</string>
+    <string name="crossword_show_fewer_clues">Weniger Hinweise zeigen</string>
+    <string name="daily_puzzle_off_line">Lege die Steine in eine Zeile oder Spalte, in einer Linie mit deinen anderen Steinen.</string>
+    <string name="lexicon_downloaded_label">Heruntergeladenes Wörterbuch</string>
+    <string name="sync_lan_address_invalid">Gib eine Adresse wie 192.168.1.12 oder 192.168.1.12:41927 ein. Setze eine IPv6-Adresse mit Port in eckige Klammern, z. B. [fe80::1]:41927.</string>
+    <string name="sync_handoff_scan_rejected">Dieser Code ist keine Spieleinladung. Scanne den QR-Code auf dem anderen Gerät.</string>
 </resources>
 

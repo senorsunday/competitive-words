@@ -5304,6 +5304,8 @@ class AppViewModel(
     }
 
     fun placeDuplicateDraft(coord: Coord, tile: Tile, assignedBlankSymbol: String?) {
+        // The AI is resolving this round with the submitted draft; it can't change now.
+        if (_uiState.value.duplicateLoading) return
         val session = _uiState.value.duplicateSession ?: return
         val (nextDrafts, preview) = duplicateCoordinator.placeDraft(
             session = session,
@@ -5319,6 +5321,8 @@ class AppViewModel(
     }
 
     fun removeDuplicateDraftAt(coord: Coord) {
+        // The AI is resolving this round with the submitted draft; it can't change now.
+        if (_uiState.value.duplicateLoading) return
         val session = _uiState.value.duplicateSession ?: return
         val (nextDrafts, preview) = duplicateCoordinator.removeDraftAt(
             session = session,
@@ -5332,6 +5336,8 @@ class AppViewModel(
     }
 
     fun recallDuplicateDrafts() {
+        // The AI is resolving this round with the submitted draft; it can't change now.
+        if (_uiState.value.duplicateLoading) return
         _uiState.value = _uiState.value.copy(
             duplicateDrafts = emptyList(),
             duplicatePreview = null
@@ -9476,13 +9482,23 @@ class AppViewModel(
         }
     }
 
-    fun placeDailyPuzzleTile(tile: Tile, coord: Coord, assignedBlankSymbol: String? = null) {
-        val spec = _uiState.value.dailyPuzzle ?: return
-        val lex = dailyPuzzleLexicon ?: return
-        if (spec.board.tileAt(coord) != null) return
+    /** True when [coord] is empty and on the same line as the tiles already drafted. */
+    fun canPlaceDailyPuzzleTileAt(coord: Coord): Boolean {
+        val spec = _uiState.value.dailyPuzzle ?: return false
+        if (spec.board.tileAt(coord) != null) return false
         val current = _uiState.value.dailyPuzzleDrafts
-        if (current.any { it.coord == coord || it.tile.id == tile.id }) return
-        if (!isCollinearWithDrafts(current, coord)) return
+        if (current.any { it.coord == coord }) return false
+        return isCollinearWithDrafts(current, coord)
+    }
+
+    /** Returns true when the tile was added to the draft. */
+    fun placeDailyPuzzleTile(tile: Tile, coord: Coord, assignedBlankSymbol: String? = null): Boolean {
+        val spec = _uiState.value.dailyPuzzle ?: return false
+        val lex = dailyPuzzleLexicon ?: return false
+        if (spec.board.tileAt(coord) != null) return false
+        val current = _uiState.value.dailyPuzzleDrafts
+        if (current.any { it.coord == coord || it.tile.id == tile.id }) return false
+        if (!isCollinearWithDrafts(current, coord)) return false
         val nextDrafts = current + DraftPlacement(coord, tile, assignedBlankSymbol)
         val preview = MatchEngine.previewPlay(
             state = DailyPuzzleEngine.buildPuzzleState(spec),
@@ -9496,6 +9512,7 @@ class AppViewModel(
             dailyPuzzleAttempt = null
         )
         if (sfxEnabled()) GameSoundEffects.playTileTap()
+        return true
     }
 
     fun removeDailyPuzzleDraftAt(coord: Coord) {
@@ -9574,8 +9591,11 @@ class AppViewModel(
     // ---------- Daily Gridlock (15x15 Row/Column Shift Challenge) ----------
 
     private var gridlockLexicon: CompositeLexicon? = null
+    // Bumped by every load and by leaving to the menu, so only the newest load can publish.
+    private val gridlockLoadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun openDailyGridlockMenu() {
+        gridlockLoadGeneration.incrementAndGet()
         _uiState.value = _uiState.value.copy(
             gridlockSession = null,
             gridlockLoading = false
@@ -9597,6 +9617,7 @@ class AppViewModel(
             return
         }
         _uiState.value = _uiState.value.copy(gridlockLoading = true, gridlockSizePreset = sizePreset)
+        val generation = gridlockLoadGeneration.incrementAndGet()
         viewModelScope.launch(Dispatchers.Default) {
             val installed = _uiState.value.installedLexicons
             val matchingRefs = installed.filter { it.languageCode.equals(langCode, ignoreCase = true) }
@@ -9607,18 +9628,23 @@ class AppViewModel(
                 splitDigraphs = false,
                 overrides = WordOverrideList("daily-gridlock", "Daily Gridlock")
             )
-            gridlockLexicon = lex
             val session = com.competitivewords.core.engine.GridlockEngine.generateDailySession(
                 isoDate = isoDate,
                 languageCode = resolvedLang,
                 lexicon = lex,
                 sizePreset = sizePreset
             )
-            _uiState.value = _uiState.value.copy(
-                gridlockSession = session,
-                gridlockSizePreset = sizePreset,
-                gridlockLoading = false
-            )
+            withContext(Dispatchers.Main) {
+                // A newer load or leaving the puzzle makes this result stale; the session and
+                // its lexicon are published together or not at all.
+                if (gridlockLoadGeneration.get() != generation) return@withContext
+                gridlockLexicon = lex
+                _uiState.value = _uiState.value.copy(
+                    gridlockSession = session,
+                    gridlockSizePreset = sizePreset,
+                    gridlockLoading = false
+                )
+            }
         }
     }
 
@@ -9626,10 +9652,10 @@ class AppViewModel(
         axis: com.competitivewords.core.engine.GridlockEngine.ShiftAxis,
         index: Int,
         delta: Int
-    ) {
-        val session = _uiState.value.gridlockSession ?: return
-        val lex = gridlockLexicon ?: return
-        if (session.isSubmitted || (session.hasShiftLimit && session.shiftsRemaining <= 0)) return
+    ): Boolean {
+        val session = _uiState.value.gridlockSession ?: return false
+        val lex = gridlockLexicon ?: return false
+        if (session.isSubmitted || (session.hasShiftLimit && session.shiftsRemaining <= 0)) return false
         val prevScore = session.currentEvaluation.totalScore
         val next = com.competitivewords.core.engine.GridlockEngine.applyShift(
             session = session,
@@ -9638,7 +9664,7 @@ class AppViewModel(
             delta = delta,
             lexicon = lex
         )
-        if (next === session) return
+        if (next === session) return false
         if (sfxEnabled()) {
             if (next.currentEvaluation.totalScore > prevScore + 15) {
                 GameSoundEffects.playWordScored(next.currentEvaluation.totalScore >= next.twoStarThreshold)
@@ -9674,6 +9700,7 @@ class AppViewModel(
         } else {
             _uiState.value = _uiState.value.copy(gridlockSession = next)
         }
+        return true
     }
 
     fun undoGridlockShift() {
