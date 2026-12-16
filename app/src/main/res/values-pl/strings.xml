@@ -2444,5 +2444,6 @@
     <string name="status_p2p_swap_reclaimed_blank">Płytki blank odzyskanej z planszy nie można wymienić w tej grze.</string>
     <string name="web_host_cert_note">Przeglądarki gości ostrzegą, że certyfikat tej strony nie jest zaufany, bo utworzył go ten telefon. Aby sprawdzić, że połączyli się z tym telefonem, odcisk certyfikatu w ich przeglądarce powinien być taki sam:</string>
     <string name="status_web_https_unavailable">Nie udało się skonfigurować bezpiecznego połączenia, więc strona gry przez Wi-Fi nie jest szyfrowana. Hostuj tylko w zaufanej sieci.</string>
+    <string name="status_p2p_tile_bag_tampered">Urządzenie innego gracza wysłało worek z płytkami, który nie przeszedł kontroli uczciwości, więc ta gra nie może być kontynuowana. Rozpocznij nową grę.</string>
 </resources>
 

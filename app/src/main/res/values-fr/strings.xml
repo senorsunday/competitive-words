@@ -2442,5 +2442,6 @@
     <string name="status_p2p_swap_reclaimed_blank">Un joker repris sur le plateau ne peut pas être échangé dans cette partie.</string>
     <string name="web_host_cert_note">Les navigateurs des invités signaleront que le certificat de cette page n’est pas approuvé, car ce téléphone l’a créé. Pour vérifier qu’ils ont bien rejoint ce téléphone, l’empreinte du certificat dans leur navigateur doit correspondre à :</string>
     <string name="status_web_https_unavailable">Impossible d’établir une connexion sécurisée : la page de jeu Wi-Fi n’est pas chiffrée. N’héberge que sur un réseau de confiance.</string>
+    <string name="status_p2p_tile_bag_tampered">L’appareil d’un autre joueur a envoyé un sac de jetons qui n’a pas passé le contrôle d’équité, la partie ne peut donc pas continuer. Lance une nouvelle partie.</string>
 </resources>
 

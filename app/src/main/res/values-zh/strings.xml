@@ -2438,5 +2438,6 @@
     <string name="status_p2p_swap_reclaimed_blank">你从棋盘上取回的万能空白牌在本局中不能交换。</string>
     <string name="web_host_cert_note">访客的浏览器会提示此页面的证书不受信任，因为它由这部手机生成。要确认连到的是这部手机，他们浏览器中的证书指纹应与此一致：</string>
     <string name="status_web_https_unavailable">无法建立安全连接，因此 Wi-Fi 游戏页面未加密。请只在你信任的网络上主持。</string>
+    <string name="status_p2p_tile_bag_tampered">另一位玩家的设备发送的字牌袋未通过公平性检查，因此本局无法继续。请开始新的一局。</string>
 </resources>
 

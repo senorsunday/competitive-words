@@ -2440,5 +2440,6 @@
     <string name="status_p2p_swap_reclaimed_blank">Een blanco jokersteen die je van het bord hebt teruggenomen, kun je in deze partij niet ruilen.</string>
     <string name="web_host_cert_note">De browsers van gasten waarschuwen dat het certificaat van deze pagina niet vertrouwd is, omdat deze telefoon het heeft gemaakt. Om te controleren dat ze deze telefoon bereiken, moet de vingerafdruk van het certificaat in hun browser overeenkomen met:</string>
     <string name="status_web_https_unavailable">Er kon geen beveiligde verbinding worden opgezet, dus de wifi-spelpagina is niet versleuteld. Host alleen op een netwerk dat je vertrouwt.</string>
+    <string name="status_p2p_tile_bag_tampered">Het apparaat van een andere speler stuurde een letterzak die de eerlijkheidscontrole niet doorstond, dus dit spel kan niet verder. Begin een nieuw spel.</string>
 </resources>
 

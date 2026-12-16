@@ -2440,5 +2440,6 @@
     <string name="status_p2p_swap_reclaimed_blank">En blank bricka som du tog tillbaka från brädet kan inte bytas i den här matchen.</string>
     <string name="web_host_cert_note">Gästernas webbläsare varnar för att sidans certifikat inte är betrott, eftersom den här telefonen skapade det. För att kontrollera att de nått den här telefonen ska certifikatets fingeravtryck i webbläsaren stämma med:</string>
     <string name="status_web_https_unavailable">Det gick inte att ordna en säker anslutning, så spelsidan via wifi är inte krypterad. Var bara värd på ett nätverk du litar på.</string>
+    <string name="status_p2p_tile_bag_tampered">En annan spelares enhet skickade en brickpåse som inte klarade rättvisekontrollen, så det här spelet kan inte fortsätta. Starta ett nytt spel.</string>
 </resources>
 

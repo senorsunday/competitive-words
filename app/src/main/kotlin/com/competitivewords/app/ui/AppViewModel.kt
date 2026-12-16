@@ -3018,6 +3018,11 @@ class AppViewModel(
                 }
             }
         }
+        session.setTileBagViolationListener {
+            viewModelScope.launch(Dispatchers.Main) {
+                postStatus(res().getString(R.string.status_p2p_tile_bag_tampered))
+            }
+        }
         session.addStateListener { updated ->
             val prev = _uiState.value.activeMatch
             val nextCommentary = maybeGenerateAiCommentary(prev, updated)

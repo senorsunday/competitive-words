@@ -44,6 +44,7 @@ object WireCodec {
                 root.put("matchId", msg.matchId)
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.encryptedDeckHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.LockSlotsStep -> {
                 root.put("t", "mp_lock")
@@ -51,6 +52,7 @@ object WireCodec {
                 root.put("step", msg.stepIndex)
                 root.put("slots", JSONArray(msg.slotIds))
                 root.put("deck", JSONArray(msg.lockedDeckHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.DrawKeyShares -> {
                 root.put("t", "mp_draw")
@@ -66,6 +68,7 @@ object WireCodec {
                 root.put("pool", JSONArray(msg.poolSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.remaskedHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SwapShuffleStep -> {
                 root.put("t", "mp_swap_sh")
@@ -74,6 +77,7 @@ object WireCodec {
                 root.put("pool", JSONArray(msg.poolSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.shuffledHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SwapLockStep -> {
                 root.put("t", "mp_swap_lk")
@@ -82,6 +86,7 @@ object WireCodec {
                 root.put("slots", JSONArray(msg.newSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.lockedHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SignedTurnBroadcast -> {
                 root.put("t", "turn")
@@ -236,13 +241,15 @@ object WireCodec {
             "mp_shuffle" -> PeerMessage.ShuffleDeckStep(
                 matchId = root.getString("matchId"),
                 stepIndex = root.getInt("step"),
-                encryptedDeckHex = decodeStringList(root.getJSONArray("deck"))
+                encryptedDeckHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_lock" -> PeerMessage.LockSlotsStep(
                 matchId = root.getString("matchId"),
                 stepIndex = root.getInt("step"),
                 slotIds = decodeIntList(root.getJSONArray("slots")),
-                lockedDeckHex = decodeStringList(root.getJSONArray("deck"))
+                lockedDeckHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_draw" -> PeerMessage.DrawKeyShares(
                 matchId = root.getString("matchId"),
@@ -255,21 +262,24 @@ object WireCodec {
                 returnedSlotIds = decodeIntList(root.getJSONArray("ret")),
                 poolSlotIds = decodeIntList(root.getJSONArray("pool")),
                 stepIndex = root.getInt("step"),
-                remaskedHex = decodeStringList(root.getJSONArray("deck"))
+                remaskedHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_swap_sh" -> PeerMessage.SwapShuffleStep(
                 matchId = root.getString("matchId"),
                 swapperSeatIndex = root.getInt("seat"),
                 poolSlotIds = decodeIntList(root.getJSONArray("pool")),
                 stepIndex = root.getInt("step"),
-                shuffledHex = decodeStringList(root.getJSONArray("deck"))
+                shuffledHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_swap_lk" -> PeerMessage.SwapLockStep(
                 matchId = root.getString("matchId"),
                 swapperSeatIndex = root.getInt("seat"),
                 newSlotIds = decodeIntList(root.getJSONArray("slots")),
                 stepIndex = root.getInt("step"),
-                lockedHex = decodeStringList(root.getJSONArray("deck"))
+                lockedHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "turn" -> PeerMessage.SignedTurnBroadcast(
                 matchId = root.getString("matchId"),
@@ -794,6 +804,12 @@ object WireCodec {
             signatureHex = o.optString("sig", "").take(256)
         )
     }
+
+    /** A Mental Poker step's proof; bounded by the frame size, so it is only checked for shape here. */
+    private fun optProof(root: JSONObject): String? =
+        root.optString("pf", "").ifBlank { null }?.also {
+            require(it.length <= MAX_WIRE_BYTES) { "Wire proof exceeds safe size limit" }
+        }
 
     private fun decodeStringList(a: JSONArray, maxItems: Int = MAX_DECK_SLOTS): List<String> {
         require(a.length() <= maxItems) { "Wire list exceeds safe size limit ($maxItems)" }

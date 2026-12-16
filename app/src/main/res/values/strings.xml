@@ -2450,6 +2450,7 @@
     <string name="status_p2p_swap_reclaimed_blank">A blank you took back from the board can\'t be swapped in this match.</string>
     <string name="web_host_cert_note">Guests’ browsers will warn that this page’s certificate isn’t trusted, because this phone made it. To check they reached this phone, the certificate fingerprint in their browser should match:</string>
     <string name="status_web_https_unavailable">Couldn’t set up a secure connection, so the Wi-Fi game page isn’t encrypted. Host only on a network you trust.</string>
+    <string name="status_p2p_tile_bag_tampered">Another player’s device sent a tile bag that didn’t pass the fairness check, so this game can’t continue. Start a new game.</string>
 </resources>
 
 

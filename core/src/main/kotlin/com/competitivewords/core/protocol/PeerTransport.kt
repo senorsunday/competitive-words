@@ -36,14 +36,18 @@ sealed class PeerMessage {
     data class ShuffleDeckStep(
         val matchId: String,
         val stepIndex: Int,
-        val encryptedDeckHex: List<String>
+        val encryptedDeckHex: List<String>,
+        /** Proof the deck is the previous one shuffled under one exponent ([com.competitivewords.core.crypto.MentalPokerProofs]). */
+        val proof: String? = null
     ) : PeerMessage()
 
     data class LockSlotsStep(
         val matchId: String,
         val stepIndex: Int,
         val slotIds: List<Int>,
-        val lockedDeckHex: List<String>
+        val lockedDeckHex: List<String>,
+        /** Proof every slot was re-keyed from the same slot of the previous deck. */
+        val proof: String? = null
     ) : PeerMessage()
 
     // Private Tile draw: sender shares s_{sender, slotId}^-1 mod Q for target drawing peer
@@ -60,7 +64,8 @@ sealed class PeerMessage {
         val returnedSlotIds: List<Int>,
         val poolSlotIds: List<Int>,
         val stepIndex: Int,
-        val remaskedHex: List<String>
+        val remaskedHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     data class SwapShuffleStep(
@@ -68,7 +73,8 @@ sealed class PeerMessage {
         val swapperSeatIndex: Int,
         val poolSlotIds: List<Int>,
         val stepIndex: Int,
-        val shuffledHex: List<String>
+        val shuffledHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     data class SwapLockStep(
@@ -76,7 +82,8 @@ sealed class PeerMessage {
         val swapperSeatIndex: Int,
         val newSlotIds: List<Int>,
         val stepIndex: Int,
-        val lockedHex: List<String>
+        val lockedHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     // Signed Turn with Mental Poker ownership proof keys for played tiles
