@@ -1116,6 +1116,27 @@ object MatchEngine {
     }
 
     /**
+     * The score change end-game rack scoring gives each seat: minus its rack's points, and the
+     * player who went out (if any) gains everyone else's rack points.
+     */
+    fun endGameRackScoreDeltas(
+        seats: List<PlayerSeat>,
+        wentOutSeatIndex: Int?,
+        finalRacks: Map<Int, List<Tile>>
+    ): Map<Int, Int> {
+        val deltas = LinkedHashMap<Int, Int>()
+        var totalRemainingPoints = 0
+        for (seat in seats) {
+            if (seat.seatIndex == wentOutSeatIndex) continue
+            val rackSum = finalRacks[seat.seatIndex].orEmpty().sumOf { it.points }
+            deltas[seat.seatIndex] = -rackSum
+            totalRemainingPoints += rackSum
+        }
+        if (wentOutSeatIndex != null) deltas[wentOutSeatIndex] = totalRemainingPoints
+        return deltas
+    }
+
+    /**
      * Applies classic end-game remaining-rack scoring:
      * Each Player with tiles left loses the sum of their Rack points;
      * if a Player went out, they gain the sum of all opponents' remaining Rack points.
@@ -1129,16 +1150,8 @@ object MatchEngine {
         endActorName: String? = null
     ): MatchState {
         val finalScores = state.scores.toMutableMap()
-        var totalRemainingPoints = 0
-        for (seat in state.seats) {
-            if (seat.seatIndex == wentOutSeatIndex) continue
-            val rack = revealedFinalRacks[seat.seatIndex].orEmpty()
-            val rackSum = rack.sumOf { it.points }
-            finalScores[seat.seatIndex] = (finalScores[seat.seatIndex] ?: 0) - rackSum
-            totalRemainingPoints += rackSum
-        }
-        if (wentOutSeatIndex != null) {
-            finalScores[wentOutSeatIndex] = (finalScores[wentOutSeatIndex] ?: 0) + totalRemainingPoints
+        for ((seatIndex, delta) in endGameRackScoreDeltas(state.seats, wentOutSeatIndex, revealedFinalRacks)) {
+            finalScores[seatIndex] = (finalScores[seatIndex] ?: 0) + delta
         }
         return state.copy(
             scores = finalScores,

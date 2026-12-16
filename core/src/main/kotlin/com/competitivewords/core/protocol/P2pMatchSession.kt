@@ -73,6 +73,13 @@ class P2pMatchSession(
 
     // End-game revealed racks from remote peers
     private val revealedEndGameRacks: MutableMap<Int, List<Tile>> = HashMap()
+    // Rack reveals that arrived before this peer reached the end of the match (at most one per seat).
+    private val earlyRackReveals: MutableMap<Int, Pair<String, PeerMessage.EndGameRackReveal>> = HashMap()
+    // Set while a match that ends with rack scoring waits for every seat's verified rack. The state
+    // is already FINISHED so no turn is accepted, but listeners only hear about it once the racks
+    // are in and the final score is the same on every peer.
+    private var awaitingFinalRacks: Boolean = false
+    private var revealedLocalSeats: MutableSet<Int> = HashSet()
 
     private val stateListeners = mutableListOf<(MatchState) -> Unit>()
     private var turnStateSyncListener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)? = null
@@ -595,6 +602,9 @@ class P2pMatchSession(
         consumedSlotIds.clear()
         resignedPeerIds.clear()
         revealedEndGameRacks.clear()
+        earlyRackReveals.clear()
+        awaitingFinalRacks = false
+        revealedLocalSeats = HashSet()
         activeOverrideProposals.clear()
         pokerPeer = MentalPokerPeer(
             peerId = profile.publicKeyHex,
@@ -1247,6 +1257,14 @@ class P2pMatchSession(
         val ownerPeer = physicalPeerForSeat(seat)
         if (ownerPeer != fromPeerId) return
         if (msg.rackTileSlots.size > current.ruleset.rackSize) return
+        if (!awaitingFinalRacks) {
+            // The owner reached the end first (its last turn may still be on the way): keep the reveal
+            // until this peer gets there too.
+            if (current.status == MatchStatus.IN_PROGRESS || current.status == MatchStatus.PAUSED_DISCONNECTED) {
+                earlyRackReveals[msg.seatIndex] = fromPeerId to msg
+            }
+            return
+        }
 
         val verifiedTiles = mutableListOf<Tile>()
         val seenSlots = HashSet<Int>()
@@ -1268,6 +1286,79 @@ class P2pMatchSession(
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
         revealedEndGameRacks[msg.seatIndex] = verifiedTiles
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    /**
+     * Starts the end-game rack exchange: every peer reveals the racks of the seats it controls with
+     * ownership proofs, and the final score is computed only from verified racks, so every peer
+     * deducts the same points.
+     */
+    private fun beginEndGameRackReveal(finished: MatchState) {
+        awaitingFinalRacks = true
+        state = finished
+        revealLocalRacksWhenReady()
+        val early = earlyRackReveals.values.toList()
+        earlyRackReveals.clear()
+        for ((from, msg) in early) handleEndGameRackReveal(from, msg)
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun revealLocalRacksWhenReady() {
+        val current = state ?: return
+        val pp = pokerPeer ?: return
+        for (seat in current.seats) {
+            if (seat.seatIndex in current.resignedSeats || seat.seatIndex in revealedLocalSeats) continue
+            if (physicalPeerForSeat(seat) != profile.publicKeyHex) continue
+            // Wait for replacement draws still being decrypted, so the reveal is the whole rack.
+            if (pendingDrawSlotsBySeat[seat.seatIndex].orEmpty().isNotEmpty()) continue
+            val rack = current.racks[seat.seatIndex].orEmpty()
+            if (rack.size != (current.rackCounts[seat.seatIndex] ?: rack.size)) continue
+            val slots = ownSlotIdsBySeat[seat.seatIndex].orEmpty()
+            val tileSlots = rack.associate { tile -> tile.id to (slots[tile.id] ?: return) }
+            val revealKeys = tileSlots.values.associateWith { HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(it)) }
+            revealedLocalSeats.add(seat.seatIndex)
+            revealedEndGameRacks[seat.seatIndex] = rack
+            transport.broadcast(
+                PeerMessage.EndGameRackReveal(
+                    matchId = current.matchId,
+                    seatIndex = seat.seatIndex,
+                    rackSlotRevealKeysHex = revealKeys,
+                    rackTileSlots = tileSlots
+                )
+            )
+        }
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun completeEndGameIfAllRacksRevealed() {
+        if (!awaitingFinalRacks) return
+        val provisional = state ?: return
+        val playing = provisional.seats.filter { it.seatIndex !in provisional.resignedSeats }
+        for (seat in playing) {
+            val revealed = revealedEndGameRacks[seat.seatIndex] ?: return
+            if (revealed.size != (provisional.rackCounts[seat.seatIndex] ?: revealed.size)) return
+        }
+        awaitingFinalRacks = false
+        // Undo the deductions the engine made from this peer's partial view of the racks, then score
+        // the verified racks. A resigned seat's rack counts as empty on every peer.
+        val wentOut = if (provisional.endCode == MatchEndCode.PLAYER_EMPTIED_RACK) {
+            playing.firstOrNull { (provisional.rackCounts[it.seatIndex] ?: 0) == 0 }?.seatIndex
+        } else {
+            null
+        }
+        val localDeltas = MatchEngine.endGameRackScoreDeltas(provisional.seats, wentOut, provisional.racks)
+        val baseScores = provisional.scores.mapValues { (seatIndex, score) -> score - (localDeltas[seatIndex] ?: 0) }
+        val finalRacks = playing.associate { it.seatIndex to revealedEndGameRacks.getValue(it.seatIndex) }
+        val final = MatchEngine.finalizeEndGame(
+            state = provisional.copy(scores = baseScores),
+            wentOutSeatIndex = wentOut,
+            reason = provisional.endReason ?: "",
+            revealedFinalRacks = finalRacks,
+            endCode = provisional.endCode ?: MatchEndCode.FINISHED,
+            endActorName = provisional.endActorName
+        )
+        updateState(final)
     }
 
     private fun extractPhysicalPeerOrder(seatList: List<PlayerSeat>): List<String> =
@@ -1306,6 +1397,20 @@ class P2pMatchSession(
     }
 
     private fun updateState(newState: MatchState) {
+        if (awaitingFinalRacks) {
+            // Late draws and counts still land while the racks are collected; nobody hears about
+            // them until the final score is ready.
+            state = newState
+            revealLocalRacksWhenReady()
+            return
+        }
+        val previous = state
+        if (newState.status == MatchStatus.FINISHED && previous?.status != MatchStatus.FINISHED &&
+            newState.endCode in RACK_SCORED_ENDS
+        ) {
+            beginEndGameRackReveal(newState)
+            return
+        }
         state = newState
         synchronized(notifyLock) { pendingNotifications.addLast(newState) }
     }
@@ -1338,4 +1443,10 @@ class P2pMatchSession(
             for (l in stateListeners) l(next)
         }
     }
+
+    private companion object {
+        /** Ends whose final score depends on the racks left in hand. */
+        val RACK_SCORED_ENDS = setOf(MatchEndCode.PLAYER_EMPTIED_RACK, MatchEndCode.CONSECUTIVE_SCORELESS_TURNS)
+    }
 }
+

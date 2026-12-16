@@ -302,6 +302,62 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun aScorelessEndDeductsEveryVerifiedRackTheSameWayOnEveryPeer() {
+        val bus = InMemoryBus()
+        val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
+        val lexicons = profiles.map { makeTestLexicon() }
+        val checksums = lexicons.first().second
+        val sessions = profiles.mapIndexed { i, prof ->
+            P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, checksums, SecureRandom())
+        }
+        val (alice, bob) = sessions
+        val finishedSeen = sessions.map { session ->
+            val seen = mutableListOf<MatchState>()
+            session.addStateListener { if (it.status == MatchStatus.FINISHED) seen += it }
+            seen
+        }
+        val ruleset = Ruleset(
+            id = "p2p-scoreless-end",
+            name = "Scoreless end",
+            boardWidth = 11,
+            boardHeight = 11,
+            lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
+            targetTileBagSize = 40,
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+        sessions.forEach { it.sendLobbyHello() }
+        alice.startMatchAsLobbyCreator("match-scoreless-end", ruleset, seats)
+
+        // A swap (with draws from the re-locked bag) and then passes until the scoreless limit ends it.
+        alice.submitLocalTileSwap(0, alice.state!!.racks[0]!!.map { it.id }.take(2))
+        var turn = 1
+        while (alice.state!!.status == MatchStatus.IN_PROGRESS && turn < 40) {
+            val seat = alice.state!!.activeSeatIndex
+            sessions[seat].submitLocalPass(seat)
+            turn++
+        }
+        assertEquals(MatchStatus.FINISHED, alice.state!!.status)
+        assertEquals(MatchStatus.FINISHED, bob.state!!.status)
+
+        // Each peer only ever held its own rack, yet both deduct both racks.
+        val aliceRack = alice.state!!.racks[0]!!.sumOf { it.points }
+        val bobRack = bob.state!!.racks[1]!!.sumOf { it.points }
+        val expected = mapOf(0 to -aliceRack, 1 to -bobRack)
+        assertEquals(expected, alice.state!!.scores)
+        assertEquals(expected, bob.state!!.scores)
+        // The app hears about the end once, with the final score.
+        finishedSeen.forEach { seen ->
+            assertEquals(1, seen.size)
+            assertEquals(expected, seen.single().scores)
+        }
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
+
+    @Test
     fun rebindTransportMidMatchPreservesBoardRacksAndMentalPokerKeys() {
         val bus1 = InMemoryBus()
         val aliceProf = Ed25519.createProfile("Alice")
