@@ -2427,5 +2427,6 @@
     <string name="sync_status_connected">Połączono</string>
     <string name="sync_status_disconnected">Rozłączono</string>
     <string name="match_challenge_accept">Akceptuj</string>
+    <string name="settings_clear_local_partial">Nie udało się usunąć części danych lokalnych (%1$d plików). Spróbuj ponownie.</string>
 </resources>
 

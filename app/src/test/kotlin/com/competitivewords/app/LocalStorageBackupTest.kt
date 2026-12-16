@@ -25,6 +25,22 @@ class LocalStorageBackupTest {
     private fun tempRepo(): LocalStorageRepository = AppTestFixtures.tempStorageRepo()
 
     @Test
+    fun clearLocalDataReportsFilesItCouldNotDelete() {
+        val root = Files.createTempDirectory("cw-clear-test").toFile()
+        val repo = LocalStorageRepository(root)
+        repo.saveWordBank(listOf(com.competitivewords.core.engine.WordBankEntry(word = "CAT", bestScore = 5)))
+        // A non-empty directory where the history file belongs cannot be deleted with File.delete().
+        File(root, "match_history.json").apply { mkdirs(); File(this, "stuck").writeText("x") }
+
+        val leftovers = repo.clearAllLocalData(includeCustomRulesets = false)
+
+        assertEquals(listOf("match_history.json"), leftovers)
+        assertTrue("Deletable files are still removed", repo.loadWordBank().isEmpty())
+        File(root, "match_history.json").deleteRecursively()
+        assertEquals(emptyList<String>(), repo.clearAllLocalData(includeCustomRulesets = true))
+    }
+
+    @Test
     fun backupExportImportRoundTripPreservesProfileRulesetsHistoryWordBankDuplicateStatsAndInitialBag() {
         val src = tempRepo()
         val profile = src.loadOrCreateProfile("Tester")

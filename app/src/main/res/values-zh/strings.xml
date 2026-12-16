@@ -2421,5 +2421,6 @@
     <string name="sync_status_connected">已连接</string>
     <string name="sync_status_disconnected">已断开连接</string>
     <string name="match_challenge_accept">接受</string>
+    <string name="settings_clear_local_partial">部分本地数据无法删除（%1$d 个文件）。请重试。</string>
 </resources>
 

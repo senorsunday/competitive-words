@@ -2433,6 +2433,7 @@
     <string name="sync_status_connected">Connected</string>
     <string name="sync_status_disconnected">Disconnected</string>
     <string name="match_challenge_accept">Accept</string>
+    <string name="settings_clear_local_partial">Some local data could not be deleted (%1$d files). Try again.</string>
 </resources>
 
 

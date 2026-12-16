@@ -5187,9 +5187,8 @@ class AppViewModel(
         viewModelScope.launch {
             clockTickerJob?.cancel()
             clockTickerJob = null
-            val remainingGbSlots = withContext(Dispatchers.IO) {
-                storage.clearAllLocalData(includeCustomRulesets)
-                growingBoardCoordinator.clearAllSavedSlots()
+            val (leftoverFiles, remainingGbSlots) = withContext(Dispatchers.IO) {
+                storage.clearAllLocalData(includeCustomRulesets) to growingBoardCoordinator.clearAllSavedSlots()
             }
             localBagTiles.clear()
             currentMatchInitialBag = emptyList()
@@ -5242,6 +5241,14 @@ class AppViewModel(
                 quickPlaySettings = nextQuickPlay,
                 statusMessage = res().getString(R.string.settings_clear_local_done)
             )
+            if (leftoverFiles.isNotEmpty()) {
+                // Show what is really still stored, and say the clear was partial so it can be retried.
+                withContext(Dispatchers.IO) {
+                    reloadLocalProgressIntoUiState(
+                        res().getString(R.string.settings_clear_local_partial, leftoverFiles.size)
+                    )
+                }
+            }
             bumpWebStateVersion()
         }
     }

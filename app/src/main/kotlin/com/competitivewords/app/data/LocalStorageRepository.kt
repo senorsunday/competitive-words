@@ -724,27 +724,30 @@ class LocalStorageRepository(
         return synced to newlyUnlocked
     }
 
-    fun clearLocalStatsAndHistory() {
-        historyFile.delete()
-        legacyActiveMatchFile.delete()
-        activeMatchesDir.listFiles()?.forEach { it.delete() }
-        dailyProgressFile.delete()
-        achievementsFile.delete()
-        wordBankFile.delete()
-        duplicateStatsFile.delete()
-        growingBoardStatsFile.delete()
-        itemModeProgressFile.delete()
+    /** Deletes local stats and history. Returns the names of files that are still there afterwards. */
+    fun clearLocalStatsAndHistory(): List<String> {
+        val files = listOf(
+            historyFile, legacyActiveMatchFile, dailyProgressFile, achievementsFile, wordBankFile,
+            duplicateStatsFile, growingBoardStatsFile, itemModeProgressFile
+        ) + activeMatchesDir.listFiles().orEmpty()
+        return deleteAndListLeftovers(files)
     }
 
-    fun clearAllLocalData(includeCustomRulesets: Boolean) {
-        clearLocalStatsAndHistory()
-        if (includeCustomRulesets) {
-            rulesetsFile.delete()
-            overridesFile.delete()
-            pinnedRulesetsFile.delete()
-            quickPlayFile.delete()
-            customThemesFile.delete()
-        }
+    /**
+     * Deletes local data (and the custom rulesets when asked). Returns the names of files that could
+     * not be deleted, so the caller can report a partial clear instead of claiming success.
+     */
+    fun clearAllLocalData(includeCustomRulesets: Boolean): List<String> {
+        val leftovers = clearLocalStatsAndHistory()
+        if (!includeCustomRulesets) return leftovers
+        return leftovers + deleteAndListLeftovers(
+            listOf(rulesetsFile, overridesFile, pinnedRulesetsFile, quickPlayFile, customThemesFile)
+        )
+    }
+
+    private fun deleteAndListLeftovers(files: List<File>): List<String> = files.mapNotNull { file ->
+        file.delete()
+        file.name.takeIf { file.exists() }
     }
 
     fun loadOverrideLists(): List<WordOverrideList> {

@@ -2425,5 +2425,6 @@
     <string name="sync_status_connected">Conectado</string>
     <string name="sync_status_disconnected">Desconectado</string>
     <string name="match_challenge_accept">Aceitar</string>
+    <string name="settings_clear_local_partial">Alguns dados locais não puderam ser apagados (%1$d arquivos). Tente novamente.</string>
 </resources>
 

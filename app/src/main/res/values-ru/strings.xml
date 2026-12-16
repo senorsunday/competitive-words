@@ -2427,5 +2427,6 @@
     <string name="sync_status_connected">Подключено</string>
     <string name="sync_status_disconnected">Отключено</string>
     <string name="match_challenge_accept">Принять</string>
+    <string name="settings_clear_local_partial">Не удалось удалить часть локальных данных (%1$d файлов). Попробуйте ещё раз.</string>
 </resources>
 
