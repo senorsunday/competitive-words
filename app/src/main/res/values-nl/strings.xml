@@ -2425,5 +2425,6 @@
     <string name="match_challenge_accept">Accepteren</string>
     <string name="settings_clear_local_partial">Sommige lokale gegevens konden niet worden verwijderd (%1$d bestanden). Probeer het opnieuw.</string>
     <string name="status_web_background_unavailable">Android houdt de spelserver niet op de achtergrond actief. Houd deze app open terwijl de anderen spelen.</string>
+    <string name="status_match_start_failed">De partij kon niet starten: %1$s</string>
 </resources>
 

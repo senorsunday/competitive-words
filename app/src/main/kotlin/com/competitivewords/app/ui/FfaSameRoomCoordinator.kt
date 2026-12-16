@@ -109,6 +109,22 @@ internal class FfaSameRoomCoordinator(
     private val webTokenToPlayerId = ConcurrentHashMap<String, String>()
 
     @Volatile private var state: FfaSameRoomState = FfaSameRoomState()
+
+    // Set while a match is being created from a captured roster: new players are turned away (the
+    // match would have no seat for them) until the session is installed or startup fails.
+    // Reconnects for players already in the lobby or match stay open. Guarded by [stateLock].
+    private var admissionClosed = false
+
+    /** Captures the lobby roster for a new match and closes admission in the same step. */
+    fun captureRosterAndCloseAdmission(): List<FfaSameRoomPlayer> = synchronized(stateLock) {
+        admissionClosed = true
+        state.players
+    }
+
+    /** Reopens admission once the started session is installed (it then decides) or startup failed. */
+    fun reopenAdmission() {
+        synchronized(stateLock) { admissionClosed = false }
+    }
     @Volatile private var lanTransport: LanSocketTransport? = null
     @Volatile private var nearbyTransport: NearbyConnectionsTransport? = null
     @Volatile private var usbTransport: UsbDirectTransport? = null
@@ -637,6 +653,7 @@ internal class FfaSameRoomCoordinator(
                                 existingIdx >= 0 -> prev.players.mapIndexed { idx, p ->
                                     if (idx == existingIdx) p.copy(displayName = cleanName) else p
                                 }
+                                admissionClosed -> prev.players
                                 prev.players.size < prev.maxPlayers -> prev.players + FfaSameRoomPlayer(senderId, cleanName, isHost = false)
                                 else -> prev.players
                             }
@@ -816,6 +833,9 @@ internal class FfaSameRoomCoordinator(
                 }
 
                 val current = state
+                if (admissionClosed) {
+                    return WebJoinResult(false, error = "The match is starting. Join the next one.")
+                }
                 if (current.players.size >= current.maxPlayers) {
                     return WebJoinResult(false, error = "Room is full (${current.players.size}/${current.maxPlayers}).")
                 }

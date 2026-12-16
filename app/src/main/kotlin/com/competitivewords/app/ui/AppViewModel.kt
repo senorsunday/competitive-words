@@ -6365,7 +6365,7 @@ class AppViewModel(
         if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.growingBoardBusy) return
         val baseRuleset = _uiState.value.activeRuleset
         val mode = growingHardSameRoomCoordinator.resolvedMode()
-        val seats = sr.players.mapIndexed { idx, p ->
+        val seats = growingHardSameRoomCoordinator.captureRosterAndCloseAdmission().mapIndexed { idx, p ->
             PlayerSeat(idx, p.playerId, p.displayName, PlayerKind.HUMAN)
         }
         val connMode = when (sr.transport) {
@@ -6376,13 +6376,21 @@ class AppViewModel(
         }
         _uiState.value = _uiState.value.copy(growingBoardBusy = true, growingHardOnlineStatus = null)
         viewModelScope.launch(Dispatchers.Default) {
-            val outcome = growingBoardCoordinator.startMultiplayerSession(
-                mode = mode,
-                baseRuleset = baseRuleset,
-                seats = seats,
-                showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
-                hardModeDecay = true
-            )
+            val outcome = try {
+                growingBoardCoordinator.startMultiplayerSession(
+                    mode = mode,
+                    baseRuleset = baseRuleset,
+                    seats = seats,
+                    showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
+                    hardModeDecay = true
+                )
+            } catch (e: Exception) {
+                growingHardSameRoomCoordinator.reopenAdmission()
+                _uiState.value = _uiState.value.copy(growingBoardBusy = false)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                postStatus(res().getString(R.string.status_match_start_failed, e.message ?: e.javaClass.simpleName))
+                return@launch
+            }
             synchronized(gbStateLock) {
                 _uiState.value = _uiState.value.copy(
                     growingBoardSession = outcome.session,
@@ -6395,6 +6403,8 @@ class AppViewModel(
                     growingBoardBusy = false
                 )
             }
+            // The session now decides who may join (only its own seats while it runs).
+            growingHardSameRoomCoordinator.reopenAdmission()
             growingHardSameRoomCoordinator.broadcastSession(outcome.session)
         }
     }
@@ -7043,15 +7053,24 @@ class AppViewModel(
         val sr = _uiState.value.ffaSameRoom
         if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.freeForAllBusy) return
         val baseRuleset = _uiState.value.activeRuleset
-        val humanPlayers = sr.players.map { it.playerId to it.displayName }
+        val humanPlayers = ffaSameRoomCoordinator.captureRosterAndCloseAdmission()
+            .map { it.playerId to it.displayName }
         _uiState.value = _uiState.value.copy(freeForAllBusy = true, ffaOnlineStatus = null)
         viewModelScope.launch(Dispatchers.Default) {
-            val session = freeForAllCoordinator.startMultiplayerSession(
-                baseRuleset = baseRuleset,
-                humanPlayers = humanPlayers,
-                growingBoard = sr.growingBoard,
-                boardSizeOverride = if (sr.growingBoard) null else sr.boardSizeOverride
-            )
+            val session = try {
+                freeForAllCoordinator.startMultiplayerSession(
+                    baseRuleset = baseRuleset,
+                    humanPlayers = humanPlayers,
+                    growingBoard = sr.growingBoard,
+                    boardSizeOverride = if (sr.growingBoard) null else sr.boardSizeOverride
+                )
+            } catch (e: Exception) {
+                ffaSameRoomCoordinator.reopenAdmission()
+                _uiState.value = _uiState.value.copy(freeForAllBusy = false)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                postStatus(res().getString(R.string.status_match_start_failed, e.message ?: e.javaClass.simpleName))
+                return@launch
+            }
             synchronized(ffaStateLock) {
                 ffaSavedFinishedSessionId = null
                 _uiState.value = _uiState.value.copy(
@@ -7063,6 +7082,8 @@ class AppViewModel(
                     freeForAllPaused = false
                 )
             }
+            // The session now decides who may join (only its own seats while it runs).
+            ffaSameRoomCoordinator.reopenAdmission()
             ffaSameRoomCoordinator.broadcastSession(session)
         }
     }

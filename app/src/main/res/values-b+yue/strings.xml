@@ -2423,5 +2423,6 @@
     <string name="match_challenge_accept">接受</string>
     <string name="settings_clear_local_partial">有啲本機資料刪除唔到（%1$d 個檔案）。請再試。</string>
     <string name="status_web_background_unavailable">Android 唔會喺背景保持遊戲伺服器運行。其他人玩緊嘅時候請保持呢個 app 開住。</string>
+    <string name="status_match_start_failed">對局開始唔到：%1$s</string>
 </resources>
 

@@ -2427,5 +2427,6 @@
     <string name="match_challenge_accept">Aceptar</string>
     <string name="settings_clear_local_partial">No se pudieron borrar algunos datos locales (%1$d archivos). Inténtalo de nuevo.</string>
     <string name="status_web_background_unavailable">Android no mantendrá el servidor de la partida en segundo plano. Deja esta app abierta mientras los demás juegan.</string>
+    <string name="status_match_start_failed">No se pudo iniciar la partida: %1$s</string>
 </resources>
 

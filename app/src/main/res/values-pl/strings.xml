@@ -2429,5 +2429,6 @@
     <string name="match_challenge_accept">Akceptuj</string>
     <string name="settings_clear_local_partial">Nie udało się usunąć części danych lokalnych (%1$d plików). Spróbuj ponownie.</string>
     <string name="status_web_background_unavailable">Android nie utrzyma serwera gry w tle. Nie zamykaj aplikacji, gdy inni grają.</string>
+    <string name="status_match_start_failed">Nie udało się rozpocząć meczu: %1$s</string>
 </resources>
 

@@ -2425,5 +2425,6 @@
     <string name="match_challenge_accept">Godkänn</string>
     <string name="settings_clear_local_partial">Vissa lokala data kunde inte raderas (%1$d filer). Försök igen.</string>
     <string name="status_web_background_unavailable">Android håller inte spelservern igång i bakgrunden. Håll appen öppen medan de andra spelar.</string>
+    <string name="status_match_start_failed">Matchen kunde inte starta: %1$s</string>
 </resources>
 
