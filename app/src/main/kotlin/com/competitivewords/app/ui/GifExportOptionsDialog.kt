@@ -394,7 +394,9 @@ fun GifExportOptionsDialog(
                                         }
                                     }
                                     busy = false
-                                    if (saveResult.success) {
+                                    if (saveResult.awaitingPicker) {
+                                        // The document picker reports the outcome when the user finishes.
+                                    } else if (saveResult.success) {
                                         Toast.makeText(
                                             context,
                                             res.getString(R.string.export_saved_to_phone_toast, saveResult.locationLabel),

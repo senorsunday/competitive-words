@@ -268,7 +268,9 @@ fun ReplayExportDialog(
     val canExportReplay = entry.finalBoard != null
 
     fun showSaveFeedback(result: DeviceSaveHelper.SaveResult) {
-        if (result.success) {
+        if (result.awaitingPicker) {
+            // The document picker reports the outcome when the user finishes.
+        } else if (result.success) {
             Toast.makeText(
                 context,
                 res.getString(R.string.export_saved_to_phone_toast, result.locationLabel),

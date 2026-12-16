@@ -734,7 +734,9 @@ fun CrosswordExportDialog(
                                     )
                                 }
                                 renderingPng = false
-                                if (saveResult.success) {
+                                if (saveResult.awaitingPicker) {
+                                    // The document picker reports the outcome when the user finishes.
+                                } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
                                         context,
@@ -770,7 +772,9 @@ fun CrosswordExportDialog(
                                     )
                                 }
                                 renderingPng = false
-                                if (saveResult.success) {
+                                if (saveResult.awaitingPicker) {
+                                    // The document picker reports the outcome when the user finishes.
+                                } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
                                         context,

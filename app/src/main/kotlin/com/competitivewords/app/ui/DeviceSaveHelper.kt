@@ -7,15 +7,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Zero-permission Scoped Storage helper for saving match exports directly to the device:
  * - PNG cards, Word Search/Crossword sheets, and Animated Replay GIFs -> `Pictures/CompetitiveWords`
  * - Interactive HTML replays/puzzles, Text reports, CSV turn logs, JSON archives -> `Downloads/CompetitiveWords`
  *
- * Uses MediaStore on Android 10+ (API 29+) and app-scoped external storage on API 26–28,
- * requiring zero storage permissions in compliance with Google Play policies.
+ * Uses MediaStore on Android 10+ (API 29+). On API 26–28 it opens the system document picker
+ * ([legacyDocumentSaver], registered by the activity) so the user chooses a folder they can reach,
+ * without broad storage permission.
  */
 object DeviceSaveHelper {
 
@@ -23,8 +23,24 @@ object DeviceSaveHelper {
 
     data class SaveResult(
         val success: Boolean,
-        val locationLabel: String
+        val locationLabel: String,
+        /** The system document picker is open; it reports the outcome itself. */
+        val awaitingPicker: Boolean = false
     )
+
+    /**
+     * Opens the system "create document" picker for [fileName] and writes [bytes] to the chosen
+     * location, reporting the outcome. Returns false when no picker could be opened.
+     * Registered by the activity; used on Android 8 and 9, where MediaStore can't place files in
+     * shared Pictures or Downloads without storage permission.
+     */
+    @Volatile
+    var legacyDocumentSaver: ((fileName: String, mimeType: String, bytes: ByteArray) -> Boolean)? = null
+
+    private fun saveWithLegacyPicker(fileName: String, mimeType: String, bytes: () -> ByteArray): SaveResult {
+        val saver = legacyDocumentSaver ?: return SaveResult(false, "")
+        return if (saver(fileName, mimeType, bytes())) SaveResult(true, "", awaitingPicker = true) else SaveResult(false, "")
+    }
 
     private fun sanitizeFileName(raw: String, fallbackExt: String): String {
         val cleaned = raw
@@ -34,27 +50,6 @@ object DeviceSaveHelper {
             .take(72)
         val base = cleaned.ifBlank { "export_${System.currentTimeMillis()}" }
         return if (base.contains('.')) base else "$base.$fallbackExt"
-    }
-
-    /**
-     * Writes to a sibling temporary file and moves it over [target] only after the write and close
-     * succeed, so a failed export never destroys an earlier one.
-     */
-    private fun writeReplacingAtomically(target: File, write: (java.io.OutputStream) -> Unit) {
-        val temp = File(target.parentFile, ".${target.name}.tmp")
-        try {
-            FileOutputStream(temp).use { out ->
-                write(out)
-                out.fd.sync()
-            }
-            if (!temp.renameTo(target)) {
-                // renameTo may refuse to replace on some filesystems; retry after removing the old file.
-                if ((target.exists() && !target.delete()) || !temp.renameTo(target)) throw java.io.IOException("Could not replace ${target.name}")
-            }
-        } catch (t: Throwable) {
-            temp.delete()
-            throw t
-        }
     }
 
     fun savePngToGallery(
@@ -91,15 +86,13 @@ object DeviceSaveHelper {
                 }
                 SaveResult(true, "Pictures/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                writeReplacingAtomically(outFile) { fos ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
-                        throw IllegalStateException("PNG compression failed")
-                    }
+                saveWithLegacyPicker(fileName, "image/png") {
+                    java.io.ByteArrayOutputStream().also { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                            throw IllegalStateException("PNG compression failed")
+                        }
+                    }.toByteArray()
                 }
-                SaveResult(true, "$SUBFOLDER/$fileName")
             }
         }.getOrElse { SaveResult(false, "") }
     }
@@ -137,11 +130,7 @@ object DeviceSaveHelper {
                 }
                 SaveResult(true, "Pictures/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                writeReplacingAtomically(outFile) { it.write(bytes) }
-                SaveResult(true, "$SUBFOLDER/$fileName")
+                saveWithLegacyPicker(fileName, "image/gif") { bytes }
             }
         }.getOrElse { SaveResult(false, "") }
     }
@@ -186,11 +175,7 @@ object DeviceSaveHelper {
                 }
                 SaveResult(true, "Downloads/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                writeReplacingAtomically(outFile) { it.write(bytes) }
-                SaveResult(true, "$SUBFOLDER/$fileName")
+                saveWithLegacyPicker(fileName, mimeType) { bytes }
             }
         }.getOrElse { SaveResult(false, "") }
     }

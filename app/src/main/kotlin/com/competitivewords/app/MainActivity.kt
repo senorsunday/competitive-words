@@ -63,9 +63,53 @@ class MainActivity : ComponentActivity() {
     private val pendingJoinDeepLink = mutableStateOf<String?>(null)
     private val pendingUsbHostConfirm = mutableStateOf(false)
 
+    /** Bytes waiting for the user to pick a destination in the document picker (Android 8 and 9). */
+    private var pendingDocumentBytes: ByteArray? = null
+    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val bytes = pendingDocumentBytes
+        pendingDocumentBytes = null
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null || bytes == null) return@registerForActivityResult
+        val saved = runCatching {
+            contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) } ?: error("No output stream")
+        }.isSuccess
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        android.widget.Toast.makeText(
+            this,
+            if (saved) getString(R.string.export_saved_to_phone_toast, name) else getString(R.string.export_save_failed_toast),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private val legacySaver: (String, String, ByteArray) -> Boolean = { name, mime, bytes -> launchCreateDocument(name, mime, bytes) }
+
+    override fun onDestroy() {
+        // Don't keep a destroyed activity reachable from the save helper.
+        if (DeviceSaveHelper.legacyDocumentSaver === legacySaver) DeviceSaveHelper.legacyDocumentSaver = null
+        super.onDestroy()
+    }
+
+    private fun launchCreateDocument(fileName: String, mimeType: String, bytes: ByteArray): Boolean {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mimeType)
+            .putExtra(Intent.EXTRA_TITLE, fileName)
+        return runCatching {
+            pendingDocumentBytes = bytes
+            createDocumentLauncher.launch(intent)
+        }.onFailure { pendingDocumentBytes = null }.isSuccess
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            DeviceSaveHelper.legacyDocumentSaver = legacySaver
+        }
         window.setFormat(PixelFormat.RGBA_8888)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
