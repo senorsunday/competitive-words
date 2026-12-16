@@ -93,6 +93,10 @@ class MentalPokerPeer(
     private var activeDeckExponent: BigInteger? = null
     private val perSlotExponents: MutableMap<Int, BigInteger> = HashMap()
 
+    // Old slots a Tile Swap re-masked. Their keys stay live until the new bag commits, so an
+    // interrupted swap leaves the current bag drawable.
+    private var slotsRetiredBySwap: Set<Int> = emptySet()
+
     fun initialPlaintextDeck(): List<BigInteger> = (0 until totalTiles).map { tileIdToElement.getValue(it) }
 
     /**
@@ -197,13 +201,16 @@ class MentalPokerPeer(
      * so NO tile is ever exposed in plaintext during a Tile Swap.
      * Callers run this pass across all peers (non-swapping peers first), then run a joint
      * shuffleAndEncryptDeck + applyPerSlotKeys round on the resulting pool.
+     * The old slot keys are kept until [commitSwapKeys], so the current bag still works if the swap
+     * never finishes.
      */
     fun remaskSlotsToFreshDeckKey(slotCiphertexts: List<Pair<Int, BigInteger>>): List<BigInteger> {
         for ((_, ciphertext) in slotCiphertexts) MentalPokerGroup.requireValidGroupElement(ciphertext)
         val dNew = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = dNew
+        slotsRetiredBySwap = slotCiphertexts.map { it.first }.toSet()
         return slotCiphertexts.map { (slotId, ciphertext) ->
-            val oldS = perSlotExponents.remove(slotId)
+            val oldS = perSlotExponents[slotId]
             val exp = if (oldS != null) {
                 MentalPokerGroup.invertExponent(oldS).multiply(dNew).mod(MentalPokerGroup.Q)
             } else {
@@ -211,6 +218,15 @@ class MentalPokerPeer(
             }
             MentalPokerGroup.encrypt(ciphertext, exp)
         }
+    }
+
+    /**
+     * Called once the swapped bag is in place: forgets the keys of the slots that the last
+     * re-mask replaced. Until then they stay usable, so an abandoned swap changes nothing.
+     */
+    fun commitSwapKeys() {
+        for (slotId in slotsRetiredBySwap) perSlotExponents.remove(slotId)
+        slotsRetiredBySwap = emptySet()
     }
 
     /**

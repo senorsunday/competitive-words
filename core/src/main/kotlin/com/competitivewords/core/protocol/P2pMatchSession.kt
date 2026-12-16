@@ -1075,6 +1075,7 @@ class P2pMatchSession(
         lockedDeck: List<BigInteger>
     ) {
         val current = state ?: return
+        pokerPeer?.commitSwapKeys()
         nextSyntheticSlotId = maxOf(nextSyntheticSlotId, (newSlotIds.maxOrNull() ?: 0) + 1)
         undrawnSlotQueue.clear()
         for (i in newSlotIds.indices) {

@@ -105,6 +105,15 @@ class MentalPokerAndIdentityTest {
         val rm2 = p2.remaskSlotsToFreshDeckKey(swapPoolPairs)
         val rm3 = p3.remaskSlotsToFreshDeckKey(swapPoolSlots.zip(rm2))
         val rm1 = p1.remaskSlotsToFreshDeckKey(swapPoolSlots.zip(rm3))
+        // Until the new bag commits, the old bag still draws: an interrupted swap must not strand it.
+        assertEquals(
+            originalPoolTiles[1],
+            p1.decryptOwnDrawnSlot(
+                1,
+                lockedBag[1],
+                listOf(p2.releaseDecryptionKeyForSlot(1), p3.releaseDecryptionKeyForSlot(1))
+            )
+        )
         // Joint shuffle
         val sh2 = p2.shuffleRemaskedDeck(rm1)
         val sh3 = p3.shuffleRemaskedDeck(sh2)
@@ -114,6 +123,9 @@ class MentalPokerAndIdentityTest {
         val sl2 = p2.applyPerSlotKeys(sh1, newSlotIds)
         val sl3 = p3.applyPerSlotKeys(sl2, newSlotIds)
         val newLocked = p1.applyPerSlotKeys(sl3, newSlotIds)
+        // Committing the swapped bag retires the old slot keys.
+        listOf(p1, p2, p3).forEach { it.commitSwapKeys() }
+        assertThrows(IllegalArgumentException::class.java) { p2.releaseDecryptionKeyForSlot(1) }
 
         // Now Peer 3 voluntarily resigns and releases keys for slots 100..105
         val p3Released = p3.releaseAllUndrawnKeys(newSlotIds)
