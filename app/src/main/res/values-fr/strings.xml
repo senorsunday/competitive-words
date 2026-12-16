@@ -2428,5 +2428,6 @@
     <string name="settings_clear_local_partial">Certaines données locales n’ont pas pu être supprimées (%1$d fichiers). Réessayez.</string>
     <string name="status_web_background_unavailable">Android ne gardera pas le serveur de jeu actif en arrière-plan. Laissez l’appli ouverte pendant que les autres jouent.</string>
     <string name="status_match_start_failed">La partie n’a pas pu démarrer : %1$s</string>
+    <string name="crossword_lookup_clues_online">Chercher des indices en ligne pour %1$d mots (Wiktionary)</string>
 </resources>
 

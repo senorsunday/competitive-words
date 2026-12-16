@@ -2426,5 +2426,6 @@
     <string name="settings_clear_local_partial">Ορισμένα τοπικά δεδομένα δεν διαγράφηκαν (%1$d αρχεία). Δοκίμασε ξανά.</string>
     <string name="status_web_background_unavailable">Το Android δεν θα κρατήσει τον διακομιστή του παιχνιδιού στο παρασκήνιο. Κράτα την εφαρμογή ανοιχτή όσο παίζουν οι άλλοι.</string>
     <string name="status_match_start_failed">Η παρτίδα δεν μπόρεσε να ξεκινήσει: %1$s</string>
+    <string name="crossword_lookup_clues_online">Αναζήτηση στοιχείων online για %1$d λέξεις (Wiktionary)</string>
 </resources>
 

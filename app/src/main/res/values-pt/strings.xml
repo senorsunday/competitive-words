@@ -2428,5 +2428,6 @@
     <string name="settings_clear_local_partial">Alguns dados locais não puderam ser apagados (%1$d arquivos). Tente novamente.</string>
     <string name="status_web_background_unavailable">O Android não manterá o servidor do jogo em segundo plano. Mantenha o app aberto enquanto os outros jogam.</string>
     <string name="status_match_start_failed">Não foi possível iniciar a partida: %1$s</string>
+    <string name="crossword_lookup_clues_online">Buscar dicas online para %1$d palavras (Wiktionary)</string>
 </resources>
 

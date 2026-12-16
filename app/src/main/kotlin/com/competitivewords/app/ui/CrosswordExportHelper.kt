@@ -432,19 +432,25 @@ fun CrosswordExportDialog(
     var onlineCluesByWord by remember(entry.matchId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fetchingOnlineClues by remember(entry.matchId) { mutableStateOf(false) }
     var usedWiktionaryClues by remember(entry.matchId) { mutableStateOf(false) }
+    // Online clues send the board's words to Wiktionary, so they are fetched only when asked for.
+    var onlineLookupRequested by remember(entry.matchId) { mutableStateOf(false) }
 
     val basePuzzle = remember(entry.matchId, entry.finalBoard) {
         CrosswordExportHelper.buildPuzzleForEntry(entry)
     }
-
-    // Automatically enrich any words lacking an offline clue via Wiktionary REST API
-    LaunchedEffect(basePuzzle) {
-        if (basePuzzle == null || basePuzzle.totalWords == 0) return@LaunchedEffect
-        val wordsToLookup = basePuzzle.allEntries
+    val wordsWithoutOfflineClue = remember(basePuzzle) {
+        basePuzzle?.allEntries.orEmpty()
             .map { it.word.uppercase() }
             .distinct()
-            .filter { !CrosswordClueGenerator.hasOfflineDefinitionClue(it, basePuzzle.languageCode) }
+            .filter { !CrosswordClueGenerator.hasOfflineDefinitionClue(it, basePuzzle!!.languageCode) }
             .take(30)
+    }
+
+    // Enrich words lacking an offline clue via the Wiktionary REST API, once the player asks.
+    LaunchedEffect(basePuzzle, onlineLookupRequested) {
+        if (!onlineLookupRequested) return@LaunchedEffect
+        if (basePuzzle == null || basePuzzle.totalWords == 0) return@LaunchedEffect
+        val wordsToLookup = wordsWithoutOfflineClue
         if (wordsToLookup.isEmpty()) return@LaunchedEffect
 
         fetchingOnlineClues = true
@@ -652,6 +658,13 @@ fun CrosswordExportDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        } else if (!onlineLookupRequested && wordsWithoutOfflineClue.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onlineLookupRequested = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(tr(R.string.crossword_lookup_clues_online, wordsWithoutOfflineClue.size))
+                            }
                         }
                         if (puzzle.acrossEntries.isNotEmpty()) {
                             Text(

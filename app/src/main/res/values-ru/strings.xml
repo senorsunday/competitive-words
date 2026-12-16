@@ -2430,5 +2430,6 @@
     <string name="settings_clear_local_partial">Не удалось удалить часть локальных данных (%1$d файлов). Попробуйте ещё раз.</string>
     <string name="status_web_background_unavailable">Android не будет держать игровой сервер в фоне. Не закрывайте приложение, пока остальные играют.</string>
     <string name="status_match_start_failed">Не удалось начать матч: %1$s</string>
+    <string name="crossword_lookup_clues_online">Найти подсказки онлайн для %1$d слов (Wiktionary)</string>
 </resources>
 

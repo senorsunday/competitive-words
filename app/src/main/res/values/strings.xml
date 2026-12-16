@@ -2436,6 +2436,7 @@
     <string name="settings_clear_local_partial">Some local data could not be deleted (%1$d files). Try again.</string>
     <string name="status_web_background_unavailable">Android won\'t keep the game server running in the background. Keep this app open while others play.</string>
     <string name="status_match_start_failed">The match couldn\'t start: %1$s</string>
+    <string name="crossword_lookup_clues_online">Find clues online for %1$d words (Wiktionary)</string>
 </resources>
 
 

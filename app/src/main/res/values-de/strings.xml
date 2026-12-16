@@ -2426,5 +2426,6 @@
     <string name="settings_clear_local_partial">Einige lokale Daten konnten nicht gelöscht werden (%1$d Dateien). Versuche es erneut.</string>
     <string name="status_web_background_unavailable">Android hält den Spielserver nicht im Hintergrund aktiv. Lass die App geöffnet, solange die anderen spielen.</string>
     <string name="status_match_start_failed">Das Spiel konnte nicht starten: %1$s</string>
+    <string name="crossword_lookup_clues_online">Hinweise für %1$d Wörter online suchen (Wiktionary)</string>
 </resources>
 

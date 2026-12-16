@@ -2424,5 +2424,6 @@
     <string name="settings_clear_local_partial">部分本地数据无法删除（%1$d 个文件）。请重试。</string>
     <string name="status_web_background_unavailable">Android 不会在后台保持游戏服务器运行。其他人游戏期间请保持此应用打开。</string>
     <string name="status_match_start_failed">无法开始对局：%1$s</string>
+    <string name="crossword_lookup_clues_online">在线查找 %1$d 个单词的提示（Wiktionary）</string>
 </resources>
 
