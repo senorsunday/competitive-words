@@ -76,6 +76,8 @@ class GrowingBoardStorage(rootDir: File) {
                 put("lexIds", JSONArray(s.ruleset.lexiconRefs.map { it.id }))
                 put("lexLangs", JSONArray(s.ruleset.lexiconRefs.map { it.languageCode }))
                 put("lexNames", JSONArray(s.ruleset.lexiconRefs.map { it.displayName }))
+                // Content checksums let another device match an imported list it installed under its own ID.
+                put("lexShas", JSONArray(s.ruleset.lexiconRefs.map { it.sha256 }))
                 put("splitDigraphs", s.ruleset.splitDigraphsInMixedLanguage)
             })
 
@@ -132,6 +134,7 @@ class GrowingBoardStorage(rootDir: File) {
             val lexIds = rObj.optJSONArray("lexIds")
             val lexLangs = rObj.optJSONArray("lexLangs")
             val lexNames = rObj.optJSONArray("lexNames")
+            val lexShas = rObj.optJSONArray("lexShas")
             val lexRefs = buildList {
                 if (lexIds != null) {
                     for (i in 0 until lexIds.length()) {
@@ -140,7 +143,7 @@ class GrowingBoardStorage(rootDir: File) {
                                 id = lexIds.getString(i),
                                 languageCode = lexLangs?.optString(i, "en") ?: "en",
                                 displayName = lexNames?.optString(i, "English") ?: "English",
-                                sha256 = ""
+                                sha256 = lexShas?.optString(i, "")?.take(128) ?: ""
                             )
                         )
                     }
@@ -258,6 +261,9 @@ class GrowingBoardStorage(rootDir: File) {
                 ?.coerceIn(GrowingBoardEngine.LANGUAGE_SCALE_MIN, GrowingBoardEngine.LANGUAGE_SCALE_MAX)
                 ?: 1.0
 
+            val activeSeat = o.getInt("activeSeat")
+            // A save whose active seat isn't one of its seats can't be resumed.
+            if (seats.none { it.seatIndex == activeSeat }) return null
             return GrowingBoardSession(
                 sessionId = o.getString("sessionId"),
                 mode = mode,
@@ -266,7 +272,7 @@ class GrowingBoardStorage(rootDir: File) {
                 showAllRacks = o.optBoolean("showAllRacks", false),
                 racks = racks,
                 scores = scores,
-                activeSeatIndex = o.getInt("activeSeat"),
+                activeSeatIndex = activeSeat,
                 turnNumber = o.getInt("turnNumber"),
                 slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to slot),
                 playerStages = stages,
@@ -518,12 +524,17 @@ class GrowingBoardStorage(rootDir: File) {
         }
     }
 
-    fun deleteSlot(slotKey: String) {
-        safeSlotFile(slotKey)?.delete()
+    /** Deletes a slot; true when it is gone afterwards (an absent slot counts as deleted). */
+    fun deleteSlot(slotKey: String): Boolean {
+        val file = safeSlotFile(slotKey) ?: return true
+        file.delete()
+        return !file.exists()
     }
 
-    fun clearAllSlots() {
+    /** Deletes every slot; true only when none remain. */
+    fun clearAllSlots(): Boolean {
         slotsDir.listFiles()?.forEach { it.delete() }
+        return slotsDir.listFiles().isNullOrEmpty()
     }
 
     fun loadSession(slotKey: String): GrowingBoardSession? {

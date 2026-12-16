@@ -139,7 +139,14 @@ object GrowingBoardSessionCodec {
         // GrowingBoardStorage does. A pack that isn't installed here keeps its saved reference rather
         // than being swapped for whatever other packs share its language.
         val installedById = installedLexicons.associateBy { it.id }
-        val resolvedRefs = decoded.ruleset.lexiconRefs.map { ref -> installedById[ref.id] ?: ref }
+        val resolvedRefs = decoded.ruleset.lexiconRefs.map { ref ->
+            installedById[ref.id]
+                // An imported list installed here under its own ID matches by content checksum.
+                ?: ref.sha256.takeIf { it.isNotBlank() }?.let { sha ->
+                    installedLexicons.firstOrNull { it.sha256.equals(sha, ignoreCase = true) }
+                }
+                ?: ref
+        }
         decoded.copy(ruleset = decoded.ruleset.copy(lexiconRefs = resolvedRefs))
     }.getOrNull()
 

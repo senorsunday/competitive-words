@@ -512,9 +512,21 @@ object LanguageRegistry {
     }
 
     fun scaleDistribution(source: TileDistribution, targetTotal: Int): TileDistribution {
+        if (source.specs.none { it.count > 0 }) {
+            require(targetTotal >= 12) { "Target Tile Bag size must be at least 12" }
+            return source
+        }
+        return TileDistribution(scaleRowCounts(source, targetTotal).filter { it.count > 0 })
+    }
+
+    /**
+     * Scaled counts for each row of [source] with a positive count, in order and including rows that
+     * scale to zero, so callers can map results back to their source rows.
+     */
+    fun scaleRowCounts(source: TileDistribution, targetTotal: Int): List<TileSpec> {
         require(targetTotal >= 12) { "Target Tile Bag size must be at least 12" }
         val nonZero = source.specs.filter { it.count > 0 }
-        if (nonZero.isEmpty()) return source
+        if (nonZero.isEmpty()) return emptyList()
         val srcTotal = nonZero.sumOf { it.count }.toDouble().coerceAtLeast(1.0)
         val scaled = nonZero.map { spec ->
             val exact = (spec.count / srcTotal) * targetTotal
@@ -555,6 +567,6 @@ object LanguageRegistry {
             scaled[letter] = scaled[letter].copy(second = scaled[letter].second + 1)
         }
 
-        return TileDistribution(scaled.map { (spec, count, _) -> spec.copy(count = count) }.filter { it.count > 0 })
+        return scaled.map { (spec, count, _) -> spec.copy(count = count) }
     }
 }

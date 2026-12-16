@@ -179,7 +179,18 @@ class LocalWebHostServer(
                         break
                     }
                     // Track from acceptance so stop() also closes sockets still waiting in the queue.
-                    activeClientSockets.add(client)
+                    // Admission is serialized with stop()'s snapshot: a socket accepted after a stop
+                    // (stale generation) is closed here instead of being queued without an owner.
+                    val admitted = synchronized(socketAdmissionLock) {
+                        if (startGeneration.get() == gen) {
+                            activeClientSockets.add(client)
+                            true
+                        } else false
+                    }
+                    if (!admitted) {
+                        try { client.close() } catch (_: Throwable) {}
+                        break
+                    }
                     try {
                         clientExecutor.execute { handleClient(client) }
                     } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -201,8 +212,10 @@ class LocalWebHostServer(
         }
     }
 
+    private val socketAdmissionLock = Any()
+
     fun stop() {
-        startGeneration.incrementAndGet()
+        synchronized(socketAdmissionLock) { startGeneration.incrementAndGet() }
         // Synchronize with /api/join admission so no in-flight join can issue a token after stop() returns.
         synchronized(joinGateLock) {
             running = false
@@ -210,8 +223,9 @@ class LocalWebHostServer(
         notifyStateChanged()
         try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
-        val clients = activeClientSockets.toList()
-        activeClientSockets.clear()
+        val clients = synchronized(socketAdmissionLock) {
+            activeClientSockets.toList().also { activeClientSockets.clear() }
+        }
         for (c in clients) {
             try { c.close() } catch (_: Throwable) {}
         }
@@ -225,6 +239,7 @@ class LocalWebHostServer(
     fun close() {
         stop()
         acceptExecutor.shutdownNow()
+        // Handlers still queued never run; close their sockets (stop() already closed tracked ones).
         clientExecutor.shutdownNow()
     }
 

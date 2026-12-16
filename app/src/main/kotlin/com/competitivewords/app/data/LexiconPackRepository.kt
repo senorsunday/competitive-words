@@ -248,6 +248,12 @@ class LexiconPackRepository(private val context: Context) {
      * True when [id] names a bundled list or an installed pack whose file is present, i.e. when
      * [loadLexicon] would return that list rather than its bundled-English fallback.
      */
+    /** ID of an installed pack with this content checksum, if any (imports get device-local IDs). */
+    fun installedIdForChecksum(sha256: String): String? {
+        if (sha256.isBlank()) return null
+        return readInstalledIndex().firstOrNull { it.sha256.equals(sha256, ignoreCase = true) && isLexiconAvailable(it.id) }?.id
+    }
+
     fun isLexiconAvailable(id: String): Boolean {
         if (BUNDLED_BY_ID.containsKey(id)) return true
         if (!isValidPackId(id)) return false

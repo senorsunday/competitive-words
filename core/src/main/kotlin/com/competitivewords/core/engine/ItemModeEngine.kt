@@ -583,6 +583,8 @@ object ItemModeEngine {
         return AiPlayerEngine.AiTurnContext(
             knownOpponentRack = knownOppRack,
             revealedBagTiles = revealedBag,
+            // Wildcard Forge can turn a rack letter into a zero-point blank the inventory can't see.
+            rackTilesCanChange = true,
             bonusScoreEvaluator = evaluator
         )
     }

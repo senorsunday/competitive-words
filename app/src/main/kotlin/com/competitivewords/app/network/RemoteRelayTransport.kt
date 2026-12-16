@@ -85,6 +85,9 @@ class RemoteRelayTransport(
         // Sender and receiver share this limit, and it matches WireCodec.MAX_WIRE_BYTES and the
         // reliable-envelope payload cap so no layer rejects what another admits.
         private const val MAX_RELAY_CHUNKS = 192
+        /** Below the server's 120-frame burst and 60/s refill, leaving room for join/ping frames. */
+        private const val RELAY_PACE_BURST = 100
+        private const val RELAY_PACE_PER_SECOND = 50.0
         private const val MAX_RELAY_CHUNK_B64_CHARS = 48 * 1024
         private const val MAX_RELAY_CIPHERTEXT_BYTES = MAX_RELAY_CHUNKS * RELAY_CHUNK_RAW_BYTES
         private const val MAX_INBOUND_CHUNK_BUFFERS = 32
@@ -554,14 +557,55 @@ class RemoteRelayTransport(
         }
     }
 
+    /**
+     * The signaling server allows a burst of 120 frames per connection, refilled at 60 per second, and
+     * drops the connection beyond that. Relay frames go out in order through one sender thread that
+     * stays under that budget, so a large multipart message (up to [MAX_RELAY_CHUNKS] chunks) gets
+     * through without blocking the caller.
+     */
+    private val pacedSender = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "cw-relay-sender").apply { isDaemon = true }
+    }
+    private var paceTokens = RELAY_PACE_BURST.toDouble()
+    private var paceRefilledAtNs = System.nanoTime()
+
+    private fun awaitPaceToken() {
+        while (true) {
+            val now = System.nanoTime()
+            paceTokens = minOf(
+                RELAY_PACE_BURST.toDouble(),
+                paceTokens + (now - paceRefilledAtNs) / 1e9 * RELAY_PACE_PER_SECOND
+            )
+            paceRefilledAtNs = now
+            if (paceTokens >= 1.0) {
+                paceTokens -= 1.0
+                return
+            }
+            val waitMs = ((1.0 - paceTokens) / RELAY_PACE_PER_SECOND * 1000).toLong().coerceAtLeast(1L)
+            Thread.sleep(waitMs)
+        }
+    }
+
     private fun sendEnvelope(targetPeerId: String, payload: JSONObject) {
-        val ws = relaySocket ?: return
+        if (relaySocket == null) return
         val envelopeType = if (serverSupportsRelayType) "relay" else "ice"
-        ws.send(JSONObject().apply {
+        val frame = JSONObject().apply {
             put("type", envelopeType)
             put("target", targetPeerId)
             put("payload", payload)
-        }.toString())
+        }.toString()
+        try {
+            pacedSender.execute {
+                try {
+                    awaitPaceToken()
+                } catch (_: InterruptedException) {
+                    return@execute
+                }
+                relaySocket?.send(frame)
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Transport closed.
+        }
     }
 
     private fun disconnectAllRelayPeers() {
@@ -670,6 +714,7 @@ class RemoteRelayTransport(
         peerChannelLocks.clear()
         inboundChunkBuffers.clear()
         inboundChunkStartedAt.clear()
+        pacedSender.shutdownNow()
         directLink.closeAll()
     }
 }

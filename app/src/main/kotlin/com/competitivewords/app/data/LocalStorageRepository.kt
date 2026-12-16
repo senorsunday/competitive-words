@@ -2440,8 +2440,12 @@ class LocalStorageRepository(
                 put("deviceSecretsOmitted", true)
             }
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (profileFile.exists()) {
+            if (profileFile.exists() || includeDeviceSecrets) {
                 val p = try { loadOrCreateProfile() } catch (_: Throwable) { null }
+                // A backup that promises the identity key must contain it; fail rather than report success.
+                if (p == null && includeDeviceSecrets) {
+                    throw IllegalStateException("Couldn't read the profile's identity key")
+                }
                 if (p != null) {
                     // Sealing runs outside any catch: if encryption fails the export must fail,
                     // never silently drop (or worse, fall back to a plaintext) identity key.

@@ -108,7 +108,7 @@ A reusable named collection of Added Words and Banned Words that can be attached
 _Avoid_: House list, custom list
 
 **Override Lock**:
-A pre-Match Ruleset option (enabled by default) that freezes Word Overrides once a Match begins; when disabled before the Match, human Players may unanimously approve additions or bans for future turns.
+A pre-Match Ruleset option (off by default) that freezes Word Overrides once a Match begins; when disabled before the Match, human Players may unanimously approve additions or bans for future turns.
 _Avoid_: Rule freeze, dictionary lock
 
 ### Modes, Progression & Sharing

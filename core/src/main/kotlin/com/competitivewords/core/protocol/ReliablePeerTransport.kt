@@ -47,6 +47,8 @@ class ReliablePeerTransport(
     /** Messages accepted (and ACKed) before an upstream listener existed; replayed when one is set. */
     private val earlyMessages = ArrayDeque<Pair<String, PeerMessage>>()
     private val upstreamLock = Any()
+    /** True while [setMessageListener] replays the backlog; live messages queue behind it meanwhile. */
+    private var drainingBacklog = false
 
     init {
         delegate.setMessageListener { fromPeerId, msg ->
@@ -81,13 +83,25 @@ class ReliablePeerTransport(
     }
 
     override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
-        val backlog = synchronized(upstreamLock) {
+        synchronized(upstreamLock) {
             upstreamListener = listener
-            val pending = earlyMessages.toList()
-            earlyMessages.clear()
-            pending
+            drainingBacklog = true
         }
-        backlog.forEach { (from, msg) -> listener(from, msg) }
+        // Replay buffered messages first; anything arriving meanwhile joins the queue, so the consumer
+        // sees every message in arrival order (e.g. a RulesetSync before the shuffle that needs it).
+        while (true) {
+            val batch = synchronized(upstreamLock) {
+                if (earlyMessages.isEmpty()) {
+                    drainingBacklog = false
+                    null
+                } else {
+                    val pending = earlyMessages.toList()
+                    earlyMessages.clear()
+                    pending
+                }
+            } ?: break
+            batch.forEach { (from, msg) -> listener(from, msg) }
+        }
     }
 
     override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
@@ -222,9 +236,18 @@ class ReliablePeerTransport(
      */
     private fun deliverUpstream(fromPeerId: String, message: PeerMessage) {
         val listener = synchronized(upstreamLock) {
-            upstreamListener ?: run {
-                if (earlyMessages.size < MAX_EARLY_MESSAGES) earlyMessages.addLast(fromPeerId to message)
-                null
+            val current = upstreamListener
+            when {
+                current == null -> {
+                    if (earlyMessages.size < MAX_EARLY_MESSAGES) earlyMessages.addLast(fromPeerId to message)
+                    null
+                }
+                drainingBacklog -> {
+                    // Already ACKed: queue behind the backlog rather than overtake it.
+                    earlyMessages.addLast(fromPeerId to message)
+                    null
+                }
+                else -> current
             }
         } ?: return
         listener(fromPeerId, message)

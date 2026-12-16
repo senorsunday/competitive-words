@@ -2532,16 +2532,11 @@ class AppViewModel(
                 cloudBackupLastSyncedEpochMs = null,
                 cloudBackupError = null
             )
-        } else {
-            // The account is still signed in: bring back the polling and observers torn down above.
-            restoreCloudServicesAfterFailedDeletion()
         }
+        // On failure, cloud services stay stopped too: cleanup may already have removed some data, and a
+        // restarted profile sync could recreate the profile while a retry is finishing the erasure.
+        // They start again with the next app launch or sign-in.
         return result
-    }
-
-    /** Restarts cloud services when account deletion fails or is cancelled while the user stays signed in. */
-    fun restoreCloudServicesAfterFailedDeletion() {
-        if (firebaseCoordinator.isEnabled && firestoreRepo != null) startCloudServices()
     }
 
     fun leaveFirebaseRoom() {
@@ -5166,7 +5161,7 @@ class AppViewModel(
         viewModelScope.launch {
             clockTickerJob?.cancel()
             clockTickerJob = null
-            withContext(Dispatchers.IO) {
+            val remainingGbSlots = withContext(Dispatchers.IO) {
                 storage.clearAllLocalData(includeCustomRulesets)
                 growingBoardCoordinator.clearAllSavedSlots()
             }
@@ -5203,7 +5198,7 @@ class AppViewModel(
                 growingBoardDrafts = emptyList(),
                 growingBoardPreview = null,
                 growingBoardBusy = false,
-                savedGrowingBoardSlots = emptyList(),
+                savedGrowingBoardSlots = remainingGbSlots,
                 growingBoardStats = GrowingBoardStatsSummary(),
                 itemModeSession = null,
                 itemModeDrafts = emptyList(),
@@ -6078,7 +6073,6 @@ class AppViewModel(
         decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession,
         targetMode: ConnectionMode
     ): Boolean {
-        warnIfGrowingBoardPacksMissing(decoded)
         val cur = _uiState.value.growingBoardSession
         if (cur != null && !GrowingBoardSessionCodec.isNewerThan(decoded, cur)) {
             return false
@@ -6114,6 +6108,8 @@ class AppViewModel(
                 )
             )
         }
+        // After the loaded-turn status, so the missing-pack warning is the one left showing.
+        warnIfGrowingBoardPacksMissing(decoded)
         if (isLocalGrowingBoardPlayersTurn(decoded, _uiState.value) && sfxEnabled()) {
             GameSoundEffects.playTurnReady()
         }
@@ -6347,7 +6343,6 @@ class AppViewModel(
     private fun applyIncomingSameRoomGrowingHardSession(
         decoded: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
     ) {
-        warnIfGrowingBoardPacksMissing(decoded)
         synchronized(gbStateLock) {
             val state = _uiState.value
             val current = state.growingBoardSession
@@ -6374,6 +6369,7 @@ class AppViewModel(
                 growingBoardBusy = if (turnChanged) false else state.growingBoardBusy
             )
         }
+        warnIfGrowingBoardPacksMissing(decoded)
     }
 
     private fun handleHostGrowingHardSameRoomActionRequest(
@@ -6839,7 +6835,6 @@ class AppViewModel(
     private fun applyIncomingOnlineGrowingHardSnapshot(snapshotJson: String) {
         if (!GrowingBoardSessionCodec.isGrowingBoardSnapshot(snapshotJson)) return
         val decoded = GrowingBoardSessionCodec.decode(snapshotJson, _uiState.value.installedLexicons) ?: return
-        warnIfGrowingBoardPacksMissing(decoded)
         synchronized(gbStateLock) {
             val state = _uiState.value
             val current = state.growingBoardSession
@@ -6860,6 +6855,7 @@ class AppViewModel(
                 growingBoardBusy = if (turnChanged) false else state.growingBoardBusy
             )
         }
+        warnIfGrowingBoardPacksMissing(decoded)
     }
 
     fun buildGrowingBoardReplayEntry(slotKey: Int? = null): MatchHistoryEntry? {

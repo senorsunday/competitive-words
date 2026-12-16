@@ -78,6 +78,11 @@ object AiPlayerEngine {
         val knownOpponentRack: Pair<Int, List<Tile>>? = null,
         /** Legally revealed bag composition (e.g., Item Mode REVEAL_BAG); order is never read. */
         val revealedBagTiles: List<Tile>? = null,
+        /**
+         * True where effects can turn rack letters into zero-point tiles outside the distribution (Item
+         * Mode's Wildcard Forge), so the unseen-tile inventory can't bound opponents' rack points.
+         */
+        val rackTilesCanChange: Boolean = false,
         /** Evaluates public mode-specific bonuses/penalties (Item Drops, Word Stealer, Growing bonuses). */
         val bonusScoreEvaluator: ((List<TilePlacementInput>, List<FormedWord>, Int) -> Double)? = null
     )
@@ -790,7 +795,9 @@ object AiPlayerEngine {
         private val opponentScores: Map<Int, Int>,
         private val opponentRackCounts: Map<Int, Int>,
         /** Handicap blanks granted so far: zero-point tiles outside the distribution that [unseen] can't see. */
-        private val grantedBlankCount: Int = 0
+        private val grantedBlankCount: Int = 0,
+        /** False when opponents' racks may hold tiles the inventory doesn't know about; then no deduction. */
+        private val inventoryBoundsRacks: Boolean = true
     ) {
         /** Estimated final margin if the game ended now (each player loses their own rack points). */
         /**
@@ -803,7 +810,7 @@ object AiPlayerEngine {
             val cheapestFirst = (List(grantedBlankCount) { 0 } + unseen.map { it.points }).sorted()
             val bestOpp = opponentScores.maxOfOrNull { (seat, score) ->
                 val count = opponentRackCounts[seat] ?: 0
-                score - cheapestFirst.take(count).sum()
+                if (inventoryBoundsRacks) score - cheapestFirst.take(count).sum() else score
             } ?: return 0
             return mine - bestOpp
         }
@@ -923,7 +930,8 @@ object AiPlayerEngine {
                     myScore = myScore,
                     opponentScores = oppScores,
                     opponentRackCounts = opponents.associateWith { state.rackCounts[it] ?: 0 },
-                    grantedBlankCount = (state.nextHandicapTileId - MatchState.FIRST_HANDICAP_TILE_ID).coerceAtLeast(0)
+                    grantedBlankCount = (state.nextHandicapTileId - MatchState.FIRST_HANDICAP_TILE_ID).coerceAtLeast(0),
+                    inventoryBoundsRacks = !context.rackTilesCanChange && !context.dynamicBag
                 )
             }
 

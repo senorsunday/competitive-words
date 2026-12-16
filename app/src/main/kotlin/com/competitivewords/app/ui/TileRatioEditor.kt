@@ -362,14 +362,6 @@ private fun TileRatioStudioDialog(
     val isScaled = breakdown.totalTiles > 0 && breakdown.totalTiles != effectiveBagSize
     // A symbol can have several rows (e.g. two "A" rows with different points), so each row is
     // identified by its position in [specs]; list keys, edits and scaled counts all use that index.
-    val rowKeys = remember(specs) {
-        val seen = HashMap<String, Int>()
-        specs.map { spec ->
-            val base = if (spec.isBlank) "__BLANK__" else "sym_${spec.symbol}"
-            val n = seen.merge(base, 1, Int::plus)!!
-            if (n == 1) base else "$base#$n"
-        }
-    }
     val scaledCountByIndex = remember(specs, effectiveBagSize, isScaled) {
         if (!isScaled || effectiveBagSize < 12) {
             emptyMap()
@@ -378,8 +370,9 @@ private fun TileRatioStudioDialog(
             if (active == null) {
                 emptyMap()
             } else {
-                // toActiveDistribution keeps the count > 0 rows in order, and scaling maps them one to one.
-                val scaled = LanguageRegistry.scaleDistribution(active, effectiveBagSize).specs
+                // toActiveDistribution keeps the count > 0 rows in order, and scaleRowCounts maps them one
+                // to one (rows that scale to zero included), so the zip lines up with the source rows.
+                val scaled = LanguageRegistry.scaleRowCounts(active, effectiveBagSize)
                 val activeIndices = specs.indices.filter { specs[it].count > 0 }
                 activeIndices.zip(scaled).associate { (index, spec) -> index to spec.count }
             }
@@ -525,7 +518,7 @@ private fun TileRatioStudioDialog(
                 ) {
                     items(
                         items = filteredSpecs,
-                        key = { rowKeys[it.index] }
+                        key = { "row_${it.index}" }
                     ) { (specIndex, spec) ->
                         val sharePct = if (breakdown.totalTiles > 0) {
                             (spec.count * 100.0) / breakdown.totalTiles.toDouble()
