@@ -114,6 +114,41 @@ class TransportAndWireCodecLoopbackTest {
     }
 
     @Test
+    fun usbDirectTransport_stopClosesAHandshakeInProgressAndNeverReportsItConnected() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val host = Ed25519.createProfile("UsbHost")
+        val hostUsb = UsbDirectTransport(
+            context = context,
+            localPeerId = host.publicKeyHex,
+            displayName = "UsbHost",
+            localPrivateKeyHex = host.privateKeyHex
+        )
+        val connected = AtomicInteger()
+        hostUsb.setConnectionListener { _, isConnected -> if (isConnected) connected.incrementAndGet() }
+        try {
+            val port = hostUsb.startHost(port = 0, bindAddress = java.net.InetAddress.getLoopbackAddress())
+            java.net.Socket("127.0.0.1", port).use { sock ->
+                sock.soTimeout = 5_000
+                val dis = java.io.DataInputStream(sock.getInputStream())
+                // Read the host's key exchange, then stop the host before answering it.
+                dis.readFully(ByteArray(dis.readInt()))
+                hostUsb.stop()
+                val closed = try {
+                    dis.read() == -1
+                } catch (_: java.net.SocketException) {
+                    true
+                } catch (_: java.net.SocketTimeoutException) {
+                    false
+                }
+                assertTrue("Stop must close a socket that is still handshaking", closed)
+            }
+            assertEquals(0, connected.get())
+        } finally {
+            hostUsb.stop()
+        }
+    }
+
+    @Test
     fun usbDirectTransport_encryptedEd25519Loopback_authenticatesAndRejectsDowngrade() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val hostProfile = Ed25519.createProfile("UsbHost")

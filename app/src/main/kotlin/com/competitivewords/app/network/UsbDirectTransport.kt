@@ -106,6 +106,12 @@ class UsbDirectTransport(
     // Point-to-point Android USB Accessory streams
     private val accessoryOutputs = ConcurrentHashMap<String, DataOutputStream>()
 
+    // Sockets accepted or connecting that have not registered a session yet. Stop closes them too,
+    // and a handshake that finishes after Stop (or after a restart) is rejected by its generation.
+    private val pendingSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
+    private val registrationLock = Any()
+
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var accessoryFd: ParcelFileDescriptor? = null
     @Volatile private var running = false
@@ -147,6 +153,7 @@ class UsbDirectTransport(
     fun startHost(port: Int = DEFAULT_USB_TCP_PORT, bindAddress: InetAddress? = null): Int {
         stop()
         running = true
+        val gen = generation.get()
 
         // 1. Attach any open USB Accessory stream immediately if permitted
         connectedUsbAccessory()?.let { acc ->
@@ -176,12 +183,14 @@ class UsbDirectTransport(
             while (running) {
                 try {
                     val sock = srv.accept()
+                    if (!trackPending(sock, gen)) break
                     val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
                     if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || tcpSessions.size >= MAX_PEERS) {
+                        pendingSockets.remove(sock)
                         try { sock.close() } catch (_: Throwable) {}
                         continue
                     }
-                    handleTcpPeerSocket(sock)
+                    handleTcpPeerSocket(sock, gen)
                 } catch (_: Exception) {
                     if (!running) break
                 }
@@ -194,6 +203,7 @@ class UsbDirectTransport(
         val trimmedHost = hostIp.trim()
         stop()
         running = true
+        val gen = generation.get()
 
         connectedUsbAccessory()?.let { acc ->
             // Permission doesn't guarantee a descriptor; fall through to TCP if the accessory won't open.
@@ -213,13 +223,21 @@ class UsbDirectTransport(
             var attempt = 0
             while (running && attempt < 3) {
                 attempt++
+                val sock = Socket()
                 try {
-                    val sock = Socket()
+                    if (!trackPending(sock, gen)) return@execute
                     sock.connect(InetSocketAddress(trimmedHost, port), 4000)
+                    if (generation.get() != gen) {
+                        pendingSockets.remove(sock)
+                        try { sock.close() } catch (_: Throwable) {}
+                        return@execute
+                    }
                     onStatusUpdate("Connected over USB ($trimmedHost:$port)")
-                    handleTcpPeerSocket(sock)
+                    handleTcpPeerSocket(sock, gen)
                     return@execute
                 } catch (e: Exception) {
+                    pendingSockets.remove(sock)
+                    try { sock.close() } catch (_: Throwable) {}
                     if (attempt >= 3 || !running) {
                         onStatusUpdate("USB connect failed: ${e.message}")
                     } else {
@@ -273,7 +291,19 @@ class UsbDirectTransport(
         return true
     }
 
-    private fun handleTcpPeerSocket(socket: Socket) {
+    /** Tracks [socket] until it registers; false (and the socket closed) if [gen] was already stopped. */
+    private fun trackPending(socket: Socket, gen: Int): Boolean {
+        synchronized(registrationLock) {
+            if (running && generation.get() == gen) {
+                pendingSockets.add(socket)
+                return true
+            }
+        }
+        try { socket.close() } catch (_: Throwable) {}
+        return false
+    }
+
+    private fun handleTcpPeerSocket(socket: Socket, gen: Int) {
         ioExecutor.execute {
             var registeredSession: TcpPeerSession? = null
             try {
@@ -354,9 +384,15 @@ class UsbDirectTransport(
                     safetyCode = safetyCode,
                     authenticated = authenticated
                 )
-                if (tcpSessions.size >= MAX_PEERS) return@execute
-                // Atomic registration prevents a rogue socket from hijacking an active peerId
-                if (tcpSessions.putIfAbsent(remotePeerId, session) != null) return@execute
+                // Register only while this transport generation is still running (Stop may have
+                // happened during the handshake); atomic registration also keeps a rogue socket
+                // from hijacking an active peerId.
+                val registered = synchronized(registrationLock) {
+                    pendingSockets.remove(socket)
+                    running && generation.get() == gen && tcpSessions.size < MAX_PEERS &&
+                        tcpSessions.putIfAbsent(remotePeerId, session) == null
+                }
+                if (!registered) return@execute
                 registeredSession = session
                 socket.soTimeout = 0
                 connectionListener?.invoke(remotePeerId, true)
@@ -385,6 +421,7 @@ class UsbDirectTransport(
             } catch (_: Exception) {
                 // Socket closed, timeout, handshake failure, or AEAD verification failure
             } finally {
+                pendingSockets.remove(socket)
                 val session = registeredSession
                 if (session != null && tcpSessions.remove(session.peerId, session)) {
                     connectionListener?.invoke(session.peerId, false)
@@ -481,7 +518,12 @@ class UsbDirectTransport(
     override fun connectedPeerIds(): Set<String> = tcpSessions.keys + accessoryOutputs.keys
 
     fun stop() {
-        running = false
+        synchronized(registrationLock) {
+            running = false
+            generation.incrementAndGet()
+            pendingSockets.forEach { try { it.close() } catch (_: Throwable) {} }
+            pendingSockets.clear()
+        }
         try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
         try { accessoryFd?.close() } catch (_: Throwable) {}
