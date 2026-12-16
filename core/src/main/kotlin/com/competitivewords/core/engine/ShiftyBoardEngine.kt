@@ -457,6 +457,34 @@ object ShiftyBoardEngine {
         return null
     }
 
+    /** Prefix counts of squares matching [predicate], by row and by column. */
+    private class PerimeterCounter(width: Int, height: Int, predicate: (Coord) -> Boolean) {
+        // rows[y][x] = matches in row y before column x; cols[x][y] = matches in column x before row y.
+        private val rows = Array(height) { IntArray(width + 1) }
+        private val cols = Array(width) { IntArray(height + 1) }
+
+        init {
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    val hit = if (predicate(Coord(x, y))) 1 else 0
+                    rows[y][x + 1] = rows[y][x] + hit
+                    cols[x][y + 1] = cols[x][y] + hit
+                }
+            }
+        }
+
+        private fun row(y: Int, fromX: Int, toX: Int) = rows[y][toX + 1] - rows[y][fromX]
+        private fun col(x: Int, fromY: Int, toY: Int) = if (toY < fromY) 0 else cols[x][toY + 1] - cols[x][fromY]
+
+        /** Matches on the perimeter of the [size]x[size] square at ([minX], [minY]), each counted once. */
+        fun onPerimeter(minX: Int, minY: Int, size: Int): Int {
+            val maxX = minX + size - 1
+            val maxY = minY + size - 1
+            return row(minY, minX, maxX) + row(maxY, minX, maxX) +
+                col(minX, minY + 1, maxY - 1) + col(maxX, minY + 1, maxY - 1)
+        }
+    }
+
     private fun pickNextRingShift(
         board: Board,
         ruleset: Ruleset,
@@ -484,22 +512,17 @@ object ShiftyBoardEngine {
             if (placed.isEmpty()) {
                 return pickInitialRingShift(board, ruleset, triggerAfterTurnNumber, rng)
             }
+            // Row and column prefix counts of occupied and blocked squares, so each candidate
+            // perimeter is counted in O(1) instead of scanning every placed tile.
+            val occupied = PerimeterCounter(board.width, board.height) { c -> c in placed }
+            val blocked = PerimeterCounter(board.width, board.height) { c -> board.isBlocked(c) }
             for (size in 2..maxSize) {
                 val listForSize = mutableListOf<RingSpec>()
                 for (minY in 0..(board.height - size)) {
-                    val maxY = minY + size - 1
                     for (minX in 0..(board.width - size)) {
-                        val maxX = minX + size - 1
-                        var count = 0
-                        for (c in placed) {
-                            if (c.x in minX..maxX && c.y in minY..maxY &&
-                                (c.x == minX || c.x == maxX || c.y == minY || c.y == maxY)
-                            ) {
-                                count++
-                            }
-                        }
+                        val count = occupied.onPerimeter(minX, minY, size)
                         if (count == 0) continue
-                        if (!isRingValid(board, minX, minY, size)) continue
+                        if (blocked.onPerimeter(minX, minY, size) > 0) continue
                         listForSize += RingSpec(minX, minY, size, count)
                     }
                 }

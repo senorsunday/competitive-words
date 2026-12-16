@@ -461,6 +461,47 @@ class ShiftyBoardEngineTest {
         assertTrue("Fully random ring selection should sample multiple sizes including 2x2", 2 in observedSizes && observedSizes.size >= 3)
     }
 
+    /** Ring picks on random 12x9 boards with blocked squares, as "minX,minY,size,dir" per seed. */
+    private fun randomRingPicks(): List<String> {
+        val rules = Ruleset(
+            id = "ring-any",
+            name = "Any Rings",
+            boardWidth = 12,
+            boardHeight = 9,
+            shiftyIntervalTurns = 3,
+            shiftyLineShiftsEnabled = false,
+            shiftyRingRotationEnabled = true,
+            shiftyRingCenterOnly = false
+        )
+        return (1..40).map { seed ->
+            val rng = kotlin.random.Random(seed)
+            val base = MatchEngine.createBoard(rules)
+            val blockedSquares = (0 until 4).associate {
+                Coord(rng.nextInt(12), rng.nextInt(9)) to BonusSquareType.BLOCKED
+            }
+            val board = base.copy(bonusSquares = base.bonusSquares + blockedSquares)
+            val tiles = (0 until 3 + rng.nextInt(25)).mapNotNull { i ->
+                val c = Coord(rng.nextInt(12), rng.nextInt(9))
+                if (board.isBlocked(c)) null else PlacedTile(c, Tile(i + 1, "A", 1), 1)
+            }
+            val picked = ShiftyBoardEngine.pickNextShift(
+                board = board.withPlacements(tiles),
+                matchId = "perim-$seed",
+                ruleset = rules,
+                triggerAfterTurnNumber = seed * 3,
+                previousShift = null
+            )
+            picked?.let { "${it.ringMinX},${it.ringMinY},${it.ringSize},${it.direction}" } ?: "none"
+        }
+    }
+
+    @Test
+    fun ringPickWithPrefixCountsMatchesThePerTileScan() {
+        // Picks recorded with the earlier per-tile perimeter scan: the faster count must not
+        // change deterministic shift selection.
+        assertEquals(GOLDEN_RING_PICKS, randomRingPicks().joinToString(";"))
+    }
+
     @Test
     fun codecsRoundTripRingRotationOptionsAndShifts() {
         val ringRuleset = shiftyPreset().copy(
@@ -658,3 +699,13 @@ class ShiftyBoardEngineTest {
         assertEquals(listOf("V", "O", "W"), tapRotatedO.words.first().letterParts.map { it.symbol })
     }
 }
+
+private const val GOLDEN_RING_PICKS =
+    "0,1,8,CLOCKWISE;4,0,6,CLOCKWISE;7,4,2,CLOCKWISE;4,0,8,COUNTER_CLOCKWISE;6,2,4,COUNTER_CLOCKWISE;" +
+    "2,0,6,COUNTER_CLOCKWISE;7,2,2,CLOCKWISE;3,0,8,CLOCKWISE;0,4,5,COUNTER_CLOCKWISE;1,3,5,CLOCKWISE;" +
+    "7,1,4,CLOCKWISE;2,0,5,COUNTER_CLOCKWISE;5,4,5,CLOCKWISE;0,4,2,COUNTER_CLOCKWISE;6,2,6,CLOCKWISE;" +
+    "3,4,5,CLOCKWISE;5,1,7,COUNTER_CLOCKWISE;9,2,3,COUNTER_CLOCKWISE;5,2,5,COUNTER_CLOCKWISE;5,4,5,CLOCKWISE;" +
+    "4,3,6,COUNTER_CLOCKWISE;4,0,7,CLOCKWISE;3,0,6,COUNTER_CLOCKWISE;0,0,7,CLOCKWISE;1,2,3,CLOCKWISE;" +
+    "5,1,6,CLOCKWISE;4,4,5,CLOCKWISE;3,1,4,COUNTER_CLOCKWISE;4,0,8,CLOCKWISE;3,0,6,CLOCKWISE;" +
+    "2,0,3,COUNTER_CLOCKWISE;2,0,2,COUNTER_CLOCKWISE;0,1,7,CLOCKWISE;6,5,4,CLOCKWISE;8,0,2,COUNTER_CLOCKWISE;" +
+    "1,2,6,CLOCKWISE;4,0,7,COUNTER_CLOCKWISE;1,1,3,COUNTER_CLOCKWISE;1,4,5,COUNTER_CLOCKWISE;8,0,3,COUNTER_CLOCKWISE"
