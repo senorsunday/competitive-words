@@ -76,6 +76,26 @@ class SecurityHardeningTest {
     }
 
     @Test
+    fun keystoreRecordFormatRejectsModifiedCiphertextThroughGcmAuthentication() {
+        // A software AES key stands in for the Keystore key: the record format and GCM checks are the same.
+        val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val secret = "super-secret-ed25519-key-material"
+        val record = SecretStorageCipher.encryptWithKeystoreKey(key, secret)
+        assertTrue(record.startsWith("ks1:"))
+        assertEquals("An unmodified record decrypts", secret, SecretStorageCipher.decryptWithKeystoreKey(key, record))
+
+        val bytes = java.util.Base64.getDecoder().decode(record.removePrefix("ks1:"))
+        for (index in listOf(0, 12, bytes.size - 1)) { // IV, first ciphertext byte, last tag byte
+            val modified = bytes.copyOf().also { it[index] = (it[index].toInt() xor 0x01).toByte() }
+            val tampered = "ks1:" + java.util.Base64.getEncoder().encodeToString(modified)
+            assertEquals(record.length, tampered.length)
+            assertNull("Byte $index modified must fail authentication", SecretStorageCipher.decryptWithKeystoreKey(key, tampered))
+        }
+        val otherKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        assertNull("A different key must fail authentication", SecretStorageCipher.decryptWithKeystoreKey(otherKey, record))
+    }
+
+    @Test
     fun localStorageRepositoryEncryptsSecretsAndMigratesLegacyPlaintext() {
         val tempRoot = Files.createTempDirectory("cw-sec-repo").toFile()
         val secretsDir = File(tempRoot, "cw_secrets")
@@ -519,35 +539,66 @@ class SecurityHardeningTest {
 
     @Test
     fun localWebHostLongPollCapLeavesWorkersAvailableForGameplayApi() {
-        val bridge = AppTestFixtures.StubWebHostBridge()
+        val version = java.util.concurrent.atomic.AtomicLong(1L)
+        val bridge = AppTestFixtures.StubWebHostBridge(versionProvider = { version.get() })
         val pollThreads = mutableListOf<Thread>()
+        val parkedResults = java.util.concurrent.ConcurrentLinkedQueue<Pair<Int, String>>()
         try {
-            AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
-                // Flood 18 concurrent long-polls (exceeding MAX_CONCURRENT_LONG_POLLS = 16)
-                val excessReturnedImmediately = CountDownLatch(2)
-                repeat(18) {
+            AppTestFixtures.withLocalWebHostServer(bridge) { server, boundPort ->
+                // Each poll thread reports once when it first enters the wait.
+                val parkedThreadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+                val allParked = CountDownLatch(16)
+                server.onLongPollWaiting = {
+                    if (parkedThreadIds.add(Thread.currentThread().id)) allParked.countDown()
+                }
+                // Fill the cap (MAX_CONCURRENT_LONG_POLLS = 16) with polls that stay parked.
+                repeat(16) {
                     val t = Thread {
                         try {
-                            val (status, _, _) = rawHttp(
+                            val (status, _, body) = rawHttp(
                                 boundPort,
-                                "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                                "GET /api/state?version=1&waitMs=15000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n",
+                                readTimeoutMs = 20_000
                             )
-                            if (status == 200) excessReturnedImmediately.countDown()
+                            parkedResults.add(status to body)
                         } catch (_: Throwable) {}
                     }.apply { isDaemon = true; start() }
                     pollThreads.add(t)
                 }
-                // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 8 seconds
-                assertTrue(
-                    "Excess long-polls beyond cap should return immediately instead of starving workers",
-                    excessReturnedImmediately.await(5, TimeUnit.SECONDS)
-                )
-                // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
+                assertTrue("16 long-polls should be parked in the wait", allParked.await(10, TimeUnit.SECONDS))
+
+                // Two more polls exceed the cap and return at once, still unchanged.
+                repeat(2) {
+                    val started = System.nanoTime()
+                    val (status, _, body) = rawHttp(
+                        boundPort,
+                        "GET /api/state?version=1&waitMs=15000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                    )
+                    val tookMs = (System.nanoTime() - started) / 1_000_000
+                    assertEquals(200, status)
+                    assertTrue(JSONObject(body).getBoolean("unchanged"))
+                    assertTrue("Excess long-poll should not wait (took ${tookMs}ms)", tookMs < 3_000)
+                }
+                // Gameplay/info endpoints stay responsive while the 16 polls are parked.
                 val (infoStatus, _, _) = rawHttp(
                     boundPort,
                     "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
                 )
                 assertEquals(200, infoStatus)
+                assertTrue("Parked polls must still be waiting", parkedResults.isEmpty())
+
+                // A new state version wakes every parked poll with the new state.
+                version.incrementAndGet()
+                server.notifyStateChanged()
+                pollThreads.forEach { it.join(10_000) }
+                server.onLongPollWaiting = null
+                assertEquals(16, parkedResults.size)
+                for ((status, body) in parkedResults) {
+                    assertEquals(200, status)
+                    val json = JSONObject(body)
+                    assertFalse(json.optBoolean("unchanged", false))
+                    assertEquals(2L, json.getLong("version"))
+                }
             }
         } finally {
             pollThreads.forEach { it.join(1000) }
@@ -1054,9 +1105,9 @@ class SecurityHardeningTest {
         assertFalse(cleaned.contains('\u0000'))
     }
 
-    private fun rawHttp(port: Int, request: String): Triple<Int, Map<String, String>, String> {
+    private fun rawHttp(port: Int, request: String, readTimeoutMs: Int = 5_000): Triple<Int, Map<String, String>, String> {
         Socket("127.0.0.1", port).use { sock ->
-            sock.soTimeout = 5_000
+            sock.soTimeout = readTimeoutMs
             val out = OutputStreamWriter(sock.getOutputStream(), StandardCharsets.ISO_8859_1)
             out.write(request)
             out.flush()

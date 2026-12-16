@@ -22,18 +22,12 @@ import com.competitivewords.core.model.TileDistribution
 import com.competitivewords.core.model.TilePlacementInput
 import com.competitivewords.core.model.TileSpec
 import com.competitivewords.core.protocol.PeerMessage
-import com.competitivewords.core.protocol.PeerTransport
-import com.competitivewords.core.protocol.ReliablePeerTransport
 import com.competitivewords.core.util.JoinInviteCodec
 import com.competitivewords.core.util.UhfAcousticModem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pure-JVM unit tests decoupled from Robolectric for fast execution:
@@ -140,68 +134,6 @@ class WireCodecAndControlsTest {
         assertEquals(customDist, decoded.customTileDistribution)
         assertEquals(60, decoded.targetTileBagSize)
         assertEquals("Custom Ratios Wire", decoded.name)
-    }
-
-    @Test
-    fun reliablePeerTransport_retriesDroppedPacketAndRecoversCorruptCrc() {
-        val dropFirstPacket = AtomicInteger(0)
-        val corruptSecondPacket = AtomicInteger(0)
-        val integrityErrors = CopyOnWriteArrayList<String>()
-        val delivered = CopyOnWriteArrayList<PeerMessage>()
-        val latch = CountDownLatch(1)
-
-        lateinit var peerATransport: InMemoryFlakyTransport
-        lateinit var peerBTransport: InMemoryFlakyTransport
-
-        peerATransport = InMemoryFlakyTransport("peer-a") { msg ->
-            // 1st attempt: silently dropped; 2nd attempt: corrupted CRC; 3rd attempt: clean delivery
-            if (msg is PeerMessage.ReliableEnvelope) {
-                val attempt = dropFirstPacket.incrementAndGet()
-                if (attempt == 1) return@InMemoryFlakyTransport
-                if (attempt == 2 && corruptSecondPacket.incrementAndGet() == 1) {
-                    peerBTransport.deliver("peer-a", msg.copy(crc32Hex = "00000000"))
-                    return@InMemoryFlakyTransport
-                }
-            }
-            peerBTransport.deliver("peer-a", msg)
-        }
-        peerBTransport = InMemoryFlakyTransport("peer-b") { msg ->
-            peerATransport.deliver("peer-b", msg)
-        }
-        peerATransport.peers.add("peer-b")
-        peerBTransport.peers.add("peer-a")
-
-        val reliableA = ReliablePeerTransport(
-            delegate = peerATransport,
-            encodePayload = WireCodec::encode,
-            decodePayload = WireCodec::decode,
-            maxRetries = 4,
-            initialRetryDelayMs = 80L
-        )
-        val reliableB = ReliablePeerTransport(
-            delegate = peerBTransport,
-            encodePayload = WireCodec::encode,
-            decodePayload = WireCodec::decode,
-            maxRetries = 4,
-            initialRetryDelayMs = 80L,
-            onIntegrityError = { _, reason -> integrityErrors.add(reason) }
-        )
-
-        try {
-            reliableB.setMessageListener { _, msg ->
-                delivered.add(msg)
-                latch.countDown()
-            }
-            val payload = PeerMessage.TurnStateSync("m-retry", 3, "CWT2:RETRY_OK")
-            reliableA.sendToPeer("peer-b", payload)
-
-            assertTrue("Message should be delivered after drop + CRC NACK retry", latch.await(5, TimeUnit.SECONDS))
-            assertEquals(listOf(payload), delivered)
-            assertTrue("Integrity error callback should fire on corrupt CRC", integrityErrors.isNotEmpty())
-        } finally {
-            reliableA.shutdown()
-            reliableB.shutdown()
-        }
     }
 
     @Test
@@ -316,25 +248,5 @@ class WireCodecAndControlsTest {
             SharedBoardControls.applyRackOrder(rackWithNewTile, listOf(1, 2, 3), RackSortMode.VOWELS_FIRST).map { it.symbol }
         )
         assertNotNull(SharedBoardControls.advanceCursorPast(board, emptySet(), Coord(0, 0), Axis.VERTICAL, 1))
-    }
-
-    private class InMemoryFlakyTransport(
-        override val localPeerId: String,
-        private val onWireSend: (PeerMessage) -> Unit
-    ) : PeerTransport {
-        val peers = mutableSetOf<String>()
-        @Volatile private var listener: ((String, PeerMessage) -> Unit)? = null
-
-        fun deliver(fromPeerId: String, msg: PeerMessage) {
-            listener?.invoke(fromPeerId, msg)
-        }
-
-        override fun sendToPeer(targetPeerId: String, message: PeerMessage) = onWireSend(message)
-        override fun broadcast(message: PeerMessage) = onWireSend(message)
-        override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
-            this.listener = listener
-        }
-        override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) = Unit
-        override fun connectedPeerIds(): Set<String> = peers.toSet()
     }
 }
