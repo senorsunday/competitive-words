@@ -1234,6 +1234,29 @@ class AiInformationParityTest {
         assertTrue("Shifty HTML export should emit per-frame tiles arrays", html.contains("\"tiles\":["))
         assertTrue("Pre-shift HTML frame should place C at (4,4)", html.contains("{\"x\":4,\"y\":4,\"sym\":\"C\""))
         assertTrue("Post-shift HTML frame should place C at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"C\""))
+        val htmlFrames = exportedFrameTiles(html)
+        assertEquals(3, htmlFrames.size)
+        assertTrue("Frame 1 (pre-shift) must hold C at (4,4)", htmlFrames[1].any { it.startsWith("{\"x\":4,\"y\":4,\"sym\":\"C\"") })
+        assertFalse("Frame 1 must not hold C at (5,4) yet", htmlFrames[1].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"C\"") })
+        assertTrue("Frame 2 (post-shift) must hold C at (5,4)", htmlFrames[2].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"C\"") })
+    }
+
+    /** Per-frame tile objects from the exported replay's DATA.frames, in frame order. */
+    private fun exportedFrameTiles(html: String): List<List<String>> {
+        val framesStart = html.indexOf("\"frames\":[")
+        assertTrue("Export must contain a frames array", framesStart >= 0)
+        val out = mutableListOf<List<String>>()
+        var i = framesStart
+        while (true) {
+            val t = html.indexOf("\"tiles\":[", i)
+            if (t < 0) break
+            val start = t + "\"tiles\":[".length
+            val end = html.indexOf(']', start)
+            val body = html.substring(start, end)
+            out += if (body.isEmpty()) emptyList() else body.split("},{").map { if (it.startsWith("{")) it else "{$it" }
+            i = end
+        }
+        return out
     }
 
     @Test
@@ -1826,8 +1849,12 @@ class AiInformationParityTest {
         // HTML export must emit per-frame tiles for Steal-the-Blank games too
         val html = com.competitivewords.core.util.ReplayHtmlExporter.exportHtml(decoded, shareCode = encoded)
         assertTrue("HTML export must include per-frame tiles when blankExchanges occur", html.contains("\"tiles\":["))
-        assertTrue("HTML Frame 1 must show blank A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":0,\"blank\":true"))
-        assertTrue("HTML Frame 2 must show real A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":1,\"blank\":false"))
+        val htmlFrames = exportedFrameTiles(html)
+        assertEquals(3, htmlFrames.size)
+        assertTrue("HTML Frame 1 must show blank A at (5,4)", htmlFrames[1].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":0,\"blank\":true") })
+        assertTrue("HTML Frame 1 must not yet hold (7,4)", htmlFrames[1].none { it.startsWith("{\"x\":7,\"y\":4,") })
+        assertTrue("HTML Frame 2 must show real A at (5,4)", htmlFrames[2].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":1,\"blank\":false") })
+        assertTrue("HTML Frame 2 must show stolen blank S at (7,4)", htmlFrames[2].any { it.startsWith("{\"x\":7,\"y\":4,\"sym\":\"S\",\"pts\":0,\"blank\":true") })
     }
 }
 

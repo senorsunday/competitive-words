@@ -300,6 +300,20 @@ class GrowingBoardBalanceTest {
         val slot = session.sharedSlot()
         val frames = MatchReplay.buildFrames(slot.board, slot.turnHistory, listOf(0, 1))
         assertEquals(slot.turnHistory.size + 1, frames.size)
+        assertTrue(frames[0].board.placedTiles.isEmpty())
+        assertEquals("Final replay frame must match the shared board", slot.board.placedTiles, frames.last().board.placedTiles)
+        val playFrames = frames.drop(1)
+        for ((k, frame) in playFrames.withIndex()) {
+            val turn = frame.turnNumber
+            assertEquals(
+                "Frame ${k + 1} must hold exactly the tiles placed by turn $turn",
+                slot.board.placedTiles.filterValues { it.placedOnTurn <= turn }.keys,
+                frame.board.placedTiles.keys
+            )
+            if (k > 0) assertTrue(frame.board.placedTiles.keys.containsAll(playFrames[k - 1].board.placedTiles.keys))
+        }
+        // Replay frames are drawn on the final (expanded) board, so early tiles appear at their shifted coordinates.
+        assertEquals(slot.board.width, frames[1].board.width)
     }
 
     @Test
@@ -333,21 +347,24 @@ class GrowingBoardBalanceTest {
                 sawDivergentBoundaries = true
                 val smallerSeat = if (s0 < s1) 0 else 1
                 val masked = GrowingBoardEngine.boardMaskedForSeat(session, smallerSeat)
-                if (!masked.placedTiles.containsKey(Coord(0, 0))) {
+                val largerSeat = 1 - smallerSeat
+                val largerView = GrowingBoardEngine.boardMaskedForSeat(session, largerSeat)
+                if (!masked.placedTiles.containsKey(Coord(0, 0)) && session.unlockedSizeForSeat(largerSeat) >= largerView.width) {
                     assertEquals(BonusSquareType.BLOCKED, masked.bonusAt(Coord(0, 0)))
+                    assertNotEquals(
+                        "The same outer square stays open for the seat that expanded",
+                        BonusSquareType.BLOCKED,
+                        largerView.bonusAt(Coord(0, 0))
+                    )
                     verifiedOuterRingBlockedForSmallerPlayer = true
                 }
             }
             steps++
         }
 
-        assertTrue(
-            "Competitive players share one board while boundaries expand individually",
-            sawDivergentBoundaries || session.unlockedSizeForSeat(0) > 5 || session.unlockedSizeForSeat(1) > 5
-        )
-        if (sawDivergentBoundaries) {
-            assertTrue("Outer ring must be blocked for trailing player", verifiedOuterRingBlockedForSmallerPlayer)
-        }
+        // Seed 314 (Pro vs Novice) deterministically makes one seat expand while the other stays behind.
+        assertTrue("Competitive boundaries must diverge for this seed", sawDivergentBoundaries)
+        assertTrue("Outer ring must be blocked for trailing player", verifiedOuterRingBlockedForSmallerPlayer)
     }
 
     @Test
@@ -772,30 +789,45 @@ class GrowingBoardBalanceTest {
 
         // 4. Smart refill vowel/consonant pity nudges skewed bags back toward ~40% vowels
         val dist = com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(listOf("en"), false)
+        val vowelsSet = setOf("A", "E", "I", "O", "U")
+        fun vowels(tiles: List<Tile>) = tiles.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+
+        // Guaranteed-blank refills are checked on their own.
+        val (blankRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
+            distribution = dist,
+            count = 20,
+            startTileId = 50,
+            existingBag = emptyList(),
+            guaranteeBlank = true,
+            rng = Random(2026)
+        )
+        assertEquals(20, blankRefill.size)
+        assertTrue("Guaranteed blank must be present", blankRefill.any { it.isBlank })
+
+        // Only the existing bag differs between these two refills: same seed, count and blank setting.
         val consonantHeavyBag = (1..20).map { Tile(id = it, symbol = "T", points = 1) }
         val (vowelRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
             distribution = dist,
             count = 20,
             startTileId = 100,
             existingBag = consonantHeavyBag,
-            guaranteeBlank = true,
+            guaranteeBlank = false,
             rng = Random(2026)
         )
         assertEquals(20, vowelRefill.size)
-        assertTrue("Guaranteed blank must be present", vowelRefill.any { it.isBlank })
-        val vowelsSet = setOf("A", "E", "I", "O", "U")
-        val vowelsInConsonantPity = vowelRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+        val vowelsInConsonantPity = vowels(vowelRefill)
 
         val vowelHeavyBag = (1..20).map { Tile(id = it, symbol = "A", points = 1) }
         val (consonantRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
             distribution = dist,
             count = 20,
-            startTileId = 200,
+            startTileId = 100,
             existingBag = vowelHeavyBag,
             guaranteeBlank = false,
             rng = Random(2026)
         )
-        val vowelsInVowelPity = consonantRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+        assertEquals(20, consonantRefill.size)
+        val vowelsInVowelPity = vowels(consonantRefill)
         assertTrue(
             "Consonant-heavy bag refill ($vowelsInConsonantPity vowels) should add more vowels than vowel-heavy bag refill ($vowelsInVowelPity vowels)",
             vowelsInConsonantPity > vowelsInVowelPity

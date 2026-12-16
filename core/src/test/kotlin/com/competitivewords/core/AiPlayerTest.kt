@@ -65,6 +65,19 @@ class AiPlayerTest {
             if (tier == 12) level12Score = valid.totalScore
         }
         assertTrue("Level 12 ($level12Score) should outscore Level 1 ($level1Score)", level12Score >= level1Score)
+
+        // The override supplies the only legal word for this rack, so the AI must search added words.
+        val onlyAdded = WordOverrideList(id = "ov2", name = "Only added", addedWords = setOf("XYZZY"))
+        val addedLex = richEnglishLexicon(onlyAdded)
+        val addedRack = listOf(Tile(0, "X", 8), Tile(1, "Y", 4), Tile(2, "Z", 10), Tile(3, "Z", 10), Tile(4, "Y", 4))
+        val addedState = MatchEngine.createInitialState(
+            "ai-ov-added", Ruleset.classic().copy(wordOverrides = onlyAdded), seats,
+            mapOf(0 to addedRack, 1 to emptyList()), mapOf(0 to 5, 1 to 7), 50
+        )
+        val addedAction = AiPlayerEngine.chooseTurn(addedState, 0, addedLex, 12, symbols, budgetMs = 1_500L, rng = Random(42))
+        assertTrue("AI should play the added word, got $addedAction", addedAction is TurnAction.PlayWords)
+        val addedPreview = MatchEngine.previewPlay(addedState, 0, addedAction as TurnAction.PlayWords, addedLex)
+        assertEquals(listOf("XYZZY"), (addedPreview as MatchEngine.MovePreviewResult.Valid).formedWords.map { it.word })
     }
 
     @Test
@@ -379,6 +392,25 @@ class AiPlayerTest {
             val d = AiPlayerEngine.decide(state, 0, lex, tier = 9, activeSymbols = symbols, rng = Random(42), style = style)
             assertEquals("Style $style should play STARTER", AiPlayerEngine.DecisionKind.PLAY, d.kind)
         }
+
+        // Paired case: MU keeps a strong STREA leave, STREAM scores more but strands the U.
+        // Balanced follows the leave and plays MU; Wordsmith's length preference picks STREAM.
+        val pairLex = CoreTestFixtures.lexicon("MU", "STREAM")
+        val pairRack = listOf(
+            Tile(0, "S", 1), Tile(1, "T", 1), Tile(2, "A", 1), Tile(3, "R", 1),
+            Tile(4, "E", 1), Tile(5, "M", 1), Tile(6, "U", 1)
+        )
+        val pairState = MatchEngine.createInitialState(
+            "styles-pair", ruleset, seats, mapOf(0 to pairRack, 1 to emptyList()), mapOf(0 to 7, 1 to 7), 80
+        )
+        fun wordsFor(style: AiStyle): List<String> {
+            val d = AiPlayerEngine.decide(pairState, 0, pairLex, tier = 9, activeSymbols = symbols, rng = Random(42), style = style)
+            val play = d.action as TurnAction.PlayWords
+            val valid = MatchEngine.previewPlay(pairState, 0, play, pairLex) as MatchEngine.MovePreviewResult.Valid
+            return valid.formedWords.map { it.word }
+        }
+        assertEquals(listOf("MU"), wordsFor(AiStyle.BALANCED))
+        assertEquals(listOf("STREAM"), wordsFor(AiStyle.WORDSMITH))
     }
 
     @Test

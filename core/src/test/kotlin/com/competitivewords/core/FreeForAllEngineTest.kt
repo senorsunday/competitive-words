@@ -217,6 +217,17 @@ class FreeForAllEngineTest {
             seatIndices = finished.seats.map { it.seatIndex }
         )
         assertEquals(playTurns.size + 1, frames.size)
+        assertTrue("Opening frame must be empty", frames[0].board.placedTiles.isEmpty())
+        val catCoords = setOf(Coord(4, 5), Coord(5, 5), Coord(6, 5))
+        assertEquals(catCoords, frames[1].board.placedTiles.keys)
+        assertEquals("CAT", catCoords.sortedBy { it.x }.joinToString("") { frames[1].board.placedTiles.getValue(it).tile.symbol })
+        assertEquals(catCoords + Coord(5, 4) + Coord(5, 6), frames[2].board.placedTiles.keys)
+        assertEquals("O", frames[2].board.placedTiles.getValue(Coord(5, 4)).tile.symbol)
+        val botFrameIdx = playTurns.indexOfFirst { it.seatIndex > 0 } + 1
+        assertTrue(botFrameIdx >= 3)
+        val botCoords = (playTurns[botFrameIdx - 1].action as TurnAction.PlayWords).placements.map { it.coord }
+        assertTrue("Bot play must appear in its frame", botCoords.all { it in frames[botFrameIdx].board.placedTiles })
+        assertEquals(finished.board.placedTiles, frames.last().board.placedTiles)
     }
 
     @Test

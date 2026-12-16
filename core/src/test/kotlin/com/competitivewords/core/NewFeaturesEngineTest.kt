@@ -108,17 +108,30 @@ class NewFeaturesEngineTest {
             PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN),
             PlayerSeat(1, "ai1", "AI", PlayerKind.AI, aiTier = 9)
         )
-        val aiState = afterAlice.copy(seats = aiSeats)
+        // Bob holds only a real 'A' and the lexicon has only CAT/CATS, so the sole legal play is to reclaim
+        // the blank with that 'A' and play it as 'S' to form CATS.
+        val stealOnlyLex = CoreTestFixtures.lexicon("CAT", "CATS")
+        val aiState = afterAlice.copy(
+            seats = aiSeats,
+            racks = afterAlice.racks + (1 to listOf(Tile(10, "A", 1))),
+            rackCounts = afterAlice.rackCounts + (1 to 1)
+        )
         val aiDecision = AiPlayerEngine.decide(
             state = aiState,
             seatIndex = 1,
-            lexicon = lex,
+            lexicon = stealOnlyLex,
             tier = 9,
-            activeSymbols = listOf("A", "C", "E", "R", "S", "T"),
+            activeSymbols = listOf("A", "C", "S", "T"),
             budgetMs = 300L,
             rng = Random(123)
         )
-        assertTrue("AI should produce a valid move", aiDecision.action is TurnAction.PlayWords)
+        val aiPlay = aiDecision.action as? TurnAction.PlayWords
+        assertNotNull("AI should find the steal-the-blank play, got ${aiDecision.action}", aiPlay)
+        assertEquals(listOf(Coord(8, 7)), aiPlay!!.blankExchanges.map { it.boardCoord })
+        assertEquals(listOf(10), aiPlay.blankExchanges.map { it.rackTileId })
+        val aiPreview = MatchEngine.previewPlay(aiState, 1, aiPlay, stealOnlyLex)
+        assertTrue("AI steal move must validate, got $aiPreview", aiPreview is MatchEngine.MovePreviewResult.Valid)
+        assertEquals(listOf("CATS"), (aiPreview as MatchEngine.MovePreviewResult.Valid).formedWords.map { it.word })
     }
 
     @Test
@@ -144,13 +157,16 @@ class NewFeaturesEngineTest {
         val lex = richLexicon()
         val p1 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)
         val p2 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)
-        assertEquals(p1.board.placedTiles.keys, p2.board.placedTiles.keys)
-        assertEquals(p1.rack.map { it.id }, p2.rack.map { it.id })
+        assertTrue("Fixture puzzle must be playable", p1.optimalScore > 0)
+        assertTrue("Fixture puzzle must have a solution", p1.optimalPlacements.isNotEmpty())
+        assertEquals(p1.board.placedTiles, p2.board.placedTiles)
+        assertEquals(p1.rack, p2.rack)
         assertEquals(p1.optimalScore, p2.optimalScore)
+        assertEquals(p1.optimalPlacements, p2.optimalPlacements)
         assertEquals(11, p1.ruleset.boardWidth)
         assertEquals(11, p1.ruleset.boardHeight)
 
-        if (p1.optimalPlacements.isNotEmpty()) {
+        run {
             val attempt = DailyPuzzleEngine.evaluateAttempt(p1, p1.optimalPlacements, lex)
             assertTrue("Optimal placements must validate cleanly", attempt.isValid)
             assertEquals(p1.optimalScore, attempt.score)

@@ -1309,12 +1309,24 @@ class ItemModeEngineTest {
         assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.MIRROR_CHARM))
         assertNull(ItemModeEngine.useItem(s, 0, 4000, ItemTarget.None))
 
+        // A history holding only the user's own activation must not be mirrorable.
+        val selfOnly = s.copy(recentActivatedItems = listOf(0 to ItemType.DOUBLE_WORD_BLESSING))
+        assertNull(selfOnly.lastMirrorableItemForSeat(0))
+        assertFalse(ItemModeEngine.canUseItem(selfOnly, 0, ItemType.MIRROR_CHARM))
+        assertNull(ItemModeEngine.useItem(selfOnly, 0, 4000, ItemTarget.None))
+
         // Seat 1 activates DOUBLE_WORD_BLESSING -> Seat 0 can now mirror it
         val seat1Turn = withItem(s.copy(activeSeatIndex = 1, itemsUsedThisTurn = 0), 1, ItemType.DOUBLE_WORD_BLESSING, 4001)
         val afterOpp = ItemModeEngine.useItem(seat1Turn, 1, 4001, ItemTarget.None)!!
         assertEquals(ItemType.DOUBLE_WORD_BLESSING, afterOpp.lastMirrorableItemForSeat(0))
 
-        val backToSeat0 = afterOpp.copy(activeSeatIndex = 0, itemsUsedThisTurn = 0)
+        // The user's own later activation (a different effect) must be skipped in favor of the opponent's.
+        val backToSeat0 = afterOpp.copy(
+            activeSeatIndex = 0,
+            itemsUsedThisTurn = 0,
+            recentActivatedItems = afterOpp.recentActivatedItems + (0 to ItemType.GILD_TILE)
+        )
+        assertEquals(ItemType.DOUBLE_WORD_BLESSING, backToSeat0.lastMirrorableItemForSeat(0))
         assertTrue(ItemModeEngine.canUseItem(backToSeat0, 0, ItemType.MIRROR_CHARM))
         val mirrored = ItemModeEngine.useItem(backToSeat0, 0, 4000, ItemTarget.None)!!
         assertEquals(0, mirrored.doubleWordArmedSeat)
