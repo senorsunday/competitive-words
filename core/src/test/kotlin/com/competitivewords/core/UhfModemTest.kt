@@ -109,6 +109,12 @@ class UhfModemTest {
     }
 
     @Test
+    fun theCrcTrailerDoesNotShrinkTheLargestAcceptedPayload() {
+        // Before the CRC trailer, 64 chunks of 48 bytes carried up to 3,072 bytes.
+        assertTrue(UhfAcousticModem.MAX_PAYLOAD_BYTES >= 64 * UhfAcousticModem.MAX_CHUNK_BYTES)
+    }
+
+    @Test
     fun chunksFromTwoSendersWithTheSamePacketIdAreNeverJoined() {
         val band = UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
         val rng = Random(7)

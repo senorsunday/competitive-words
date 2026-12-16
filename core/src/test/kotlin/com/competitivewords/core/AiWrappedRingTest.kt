@@ -64,4 +64,28 @@ class AiWrappedRingTest {
         assertEquals(setOf(Coord(3, 0), Coord(3, 1)), move.placements.map { it.coord }.toSet())
         assertTrue(MatchEngine.previewPlay(state, 0, move, CoreTestFixtures.lexicon("CAT", "SCAT", "AS")) is MatchEngine.MovePreviewResult.Valid)
     }
+
+    @Test
+    fun aRingIsFoundEvenWhenNoWordStartsWithTheRowsExistingLetters() {
+        // C A T S on a five-wide wrapped row, and only the rotation E-C-A-T-S is a word: the
+        // linear prefix CATS leads nowhere in the dictionary, but the ring still closes.
+        val ruleset = Ruleset.classic().copy(
+            boardWidth = 5,
+            boardHeight = 5,
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = false)
+        )
+        val rack = CoreTestFixtures.tilesOf("E")
+        val base = MatchEngine.createInitialState("ring5", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to 1, 1 to 7), 20)
+        val cats = CoreTestFixtures.tilesOf("CATS", startId = 100)
+        val state = base.copy(
+            board = base.board.copy(
+                placedTiles = cats.mapIndexed { x, t -> Coord(x, 2) to PlacedTile(Coord(x, 2), t, 0) }.toMap()
+            ),
+            turnNumber = 1
+        )
+        val move = choose(state, "ECATS")
+        assertTrue("Expected the ring play, got $move", move is TurnAction.PlayWords)
+        move as TurnAction.PlayWords
+        assertEquals(listOf(Coord(4, 2)), move.placements.map { it.coord })
+    }
 }

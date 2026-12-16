@@ -168,11 +168,16 @@ object CrosswordExporter {
         // Index turn metadata for words played during the match
         val wordMeta = HashMap<String, WordPlayMeta>()
         val reverseWords = HashSet<String>()
+        // Direction of each play by the squares it covered, in the cropped grid's coordinates.
+        val reversedBySquares = HashMap<Pair<Axis, Set<Coord>>, Boolean>()
         for (rec in playTurnRecords.sortedBy { it.turnNumber }) {
             val pName = playerNamesBySeat[rec.seatIndex]
             for (fw in rec.formedWords) {
                 val upper = fw.word.uppercase()
                 if (fw.isReversed) reverseWords.add(upper)
+                if (fw.coords.isNotEmpty()) {
+                    reversedBySquares[fw.axis to fw.coords.mapTo(HashSet()) { Coord(it.x - minX, it.y - minY) }] = fw.isReversed
+                }
                 wordMeta.putIfAbsent(upper, WordPlayMeta(pName, rec.turnNumber, fw.score))
             }
         }
@@ -194,7 +199,9 @@ object CrosswordExporter {
             val fwd = sb.toString()
             // Symbols can span several characters (e.g. CH), so reverse by square, not by character.
             val rev = forwardCoords.asReversed().joinToString("") { cellLetters.getValue(it) }
-            val reversed = rev in reverseWords && fwd !in reverseWords
+            // The play on these exact squares decides; records without squares fall back to spelling.
+            val reversed = reversedBySquares[axis to forwardCoords.toSet()]
+                ?: (rev in reverseWords && fwd !in reverseWords)
             val word = if (reversed) rev else fwd
             runs += Run(
                 axis = axis,

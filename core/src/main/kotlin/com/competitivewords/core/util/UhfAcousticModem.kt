@@ -32,13 +32,14 @@ object UhfAcousticModem {
     const val SAMPLE_RATE: Int = 44_100
     const val SYMBOL_SAMPLES: Int = 735 // Exact 16.67 ms at 44100 Hz -> 60 Hz DFT bin spacing
     const val MAX_CHUNK_BYTES: Int = 48
-    const val MAX_TOTAL_CHUNKS: Int = 64
+    /** One chunk more than the 64 * 48 bytes payloads could use before the CRC trailer, so it costs no room. */
+    const val MAX_TOTAL_CHUNKS: Int = 65
 
     private const val FRAME_MAGIC: Byte = 0x55
     private const val HEADER_BYTES: Int = 8
     private const val PAYLOAD_CRC_BYTES: Int = 4
 
-    /** The largest payload [modulatePacket] accepts. */
+    /** The largest payload [modulatePacket] accepts (at least the 3,072 bytes accepted before the CRC trailer). */
     const val MAX_PAYLOAD_BYTES: Int = MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES - PAYLOAD_CRC_BYTES
     private const val CRC_BYTES: Int = 2
     private const val TAPER_SAMPLES: Int = 64

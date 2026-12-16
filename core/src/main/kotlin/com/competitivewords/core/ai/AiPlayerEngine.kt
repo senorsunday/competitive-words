@@ -288,6 +288,14 @@ object AiPlayerEngine {
         val visibleAnchors = applyBoardVision(allAnchors, profile.boardVision, rng)
         val preferLongerFirst = tier >= 6
         val flipAxes = publicState.board.isEmpty() && rng.nextBoolean()
+        // A limited search may need a full-vision retry; leave it a fifth of the turn when the first
+        // search would otherwise take all of it. Unlimited searches keep the whole share.
+        val mayNeedRetry = limits != MoveGenerator.Limits.UNLIMITED || visibleAnchors.size < allAnchors.size
+        val firstSearchDeadlineNs = if (mayNeedRetry) {
+            minOf(searchDeadlineNs, startNs + (budgetMs * 0.8 * 1_000_000L).toLong())
+        } else {
+            searchDeadlineNs
+        }
 
         var genResult = MoveGenerator(
             state = publicState,
@@ -296,7 +304,7 @@ object AiPlayerEngine {
             lexicon = lexicon,
             blankChoices = blankChoices,
             limits = limits,
-            deadlineNs = searchDeadlineNs,
+            deadlineNs = firstSearchDeadlineNs,
             perOffsetCap = if (tier >= 7) 600 else 300,
             rawGlobalCap = if (tier >= 7) 18_000 else 8_000,
             englishValues = englishValues,
@@ -770,6 +778,8 @@ object AiPlayerEngine {
                     flipAxes = false,
                     trackOnlyBest = true
                 ).bestReplyScore(BoardGeometry.findAnchorSquares(simState.board))
+                // A search that timed out before looking at any square compared nothing.
+                if (!best.completed) break
                 sum += best.score
                 if (exactEndgame && best.usesAllTiles) {
                     // Opponent goes out next: they also collect our leftover tiles
@@ -1066,7 +1076,8 @@ object AiPlayerEngine {
             /** True when the deadline stopped the search, so an empty result is inconclusive. */
             val timedOut: Boolean = false
         )
-        data class BestReply(val score: Int, val usesAllTiles: Boolean)
+        /** [completed] is false when the search ran out of time before it looked at any square. */
+        data class BestReply(val score: Int, val usesAllTiles: Boolean, val completed: Boolean = true)
 
         private class CrossInfo(
             val allowed: Set<String>,
@@ -1136,8 +1147,11 @@ object AiPlayerEngine {
 
         fun bestReplyScore(anchors: List<Coord>): BestReply {
             run(anchors, anchors)
-            return BestReply(bestScore, bestUsesAll)
+            val nothingToSearch = anchors.isEmpty() || rack.isEmpty()
+            return BestReply(bestScore, bestUsesAll, completed = nothingToSearch || anchorsSearched > 0)
         }
+
+        private var anchorsSearched = 0
 
         private fun run(anchors: List<Coord>, allAnchors: List<Coord>) {
             if (anchors.isEmpty() || rack.isEmpty()) return
@@ -1146,6 +1160,7 @@ object AiPlayerEngine {
             for (anchor in prioritized) {
                 for (axis in axes) {
                     if (timeUp() || (!trackOnlyBest && rawResults.size >= rawGlobalCap)) return
+                    anchorsSearched++
                     generateAt(anchor, axis, stepDir = 1)
                     val allowRev = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
                     if (allowRev && !timeUp() && (trackOnlyBest || rawResults.size < rawGlobalCap)) {
@@ -1166,6 +1181,9 @@ object AiPlayerEngine {
         private fun generateAt(anchor: Coord, axis: Axis, stepDir: Int) {
             val axisLength = if (axis == Axis.HORIZONTAL) board.width else board.height
             val wraps = if (axis == Axis.HORIZONTAL) board.topology.wrapHorizontal else board.topology.wrapVertical
+            // Ring completions don't depend on any linear prefix being in the trie (the prefix from
+            // the line's first square may itself be banned), so search them on their own, once per line.
+            if (wraps && stepDir == 1) searchRingCompletions(anchor, axis, axisLength)
             val backDir = -stepDir
             val prev = board.topology.step(anchor, axis, backDir, board.width, board.height)
 
@@ -1420,6 +1438,72 @@ object AiPlayerEngine {
                 c = board.topology.step(cell, axis, 1, board.width, board.height)
             }
             return out
+        }
+
+        private val ringLinesSearched = HashSet<Pair<Axis, Int>>()
+
+        /**
+         * Fills every empty square of [anchor]'s wrapped line (when there are few enough) with rack
+         * tiles and keeps the fillings where some rotation of the whole ring is a word.
+         */
+        private fun searchRingCompletions(anchor: Coord, axis: Axis, axisLength: Int) {
+            val lineIndex = if (axis == Axis.HORIZONTAL) anchor.y else anchor.x
+            if (!ringLinesSearched.add(axis to lineIndex)) return
+            val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, lineIndex) else Coord(lineIndex, 0)
+            val line = ArrayList<Coord>(axisLength)
+            var c: Coord? = lineStart
+            repeat(axisLength) {
+                val cell = c ?: return
+                line += cell
+                c = board.topology.step(cell, axis, 1, board.width, board.height)
+            }
+            if (line.toSet().size != axisLength) return
+            val empties = line.filter { board.tileAt(it) == null }
+            if (empties.isEmpty() || empties.size > MAX_RING_FILL || empties.size > maxTiles || empties.size > rack.size) return
+            if (empties.any { board.isBlocked(it) }) return
+            if (anchor !in empties) return
+            val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            val existingSum = line.sumOf { board.tileAt(it)?.tile?.points ?: 0 }
+            val crossByCoord = empties.associateWith { crossInfo(it, axis) }
+            if (crossByCoord.values.any { it != null && it.allowed.isEmpty() }) return
+
+            fun fill(idx: Int, letterSum: Int, wordMult: Int, crossTotal: Int, leaveHint: Double) {
+                if (timeUp() || offsetCapReached()) return
+                val cell = empties[idx]
+                val crossInfo = crossByCoord[cell]
+                val bonus = board.bonusAt(cell)
+                val tried = HashSet<String>()
+                for (i in rack.indices) {
+                    if (used[i]) continue
+                    val tile = rack[i]
+                    val symbols = if (tile.isBlank) blankChoices else listOf(tile.symbol)
+                    for (sym in symbols) {
+                        if (!tried.add(if (tile.isBlank) "?$sym" else sym)) continue
+                        if (crossInfo != null && sym !in crossInfo.allowed) continue
+                        val pts = if (tile.isBlank) 0 else tile.points * bonus.letterMultiplier
+                        val crossDelta = if (crossInfo != null) (crossInfo.neighborPointSum + pts) * bonus.wordMultiplier else 0
+                        used[i] = true
+                        placed.add(TilePlacementInput(cell, tile.id, assignedBlankSymbol = if (tile.isBlank) sym else null))
+                        if (idx == empties.lastIndex) {
+                            val ring = ringSymbols(axis, lineStart, axisLength, cell, sym)
+                            val rank = ring?.let { ringWordRank(it, allowReverse) }
+                            if (rank != null) {
+                                // Closed loops are always checked by MatchEngine before they are kept.
+                                recordRaw(
+                                    axis, letterSum + pts, wordMult * bonus.wordMultiplier, crossTotal + crossDelta,
+                                    leaveHint - singleTileLeave[i], axisLength, rank, true
+                                )
+                            }
+                        } else {
+                            fill(idx + 1, letterSum + pts, wordMult * bonus.wordMultiplier, crossTotal + crossDelta, leaveHint - singleTileLeave[i])
+                        }
+                        placed.removeAt(placed.lastIndex)
+                        used[i] = false
+                    }
+                }
+            }
+            offsetAdded = 0
+            fill(0, existingSum, 1, 0, totalSingleLeave)
         }
 
         /** Tries every rack tile on the square that closes a wrapped line into a ring. */
@@ -1748,6 +1832,8 @@ object AiPlayerEngine {
         }
 
         companion object {
+            /** Most empty squares a ring completion fills in one move (keeps the search small). */
+            private const val MAX_RING_FILL = 3
             private val AXES_HV = arrayOf(Axis.HORIZONTAL, Axis.VERTICAL)
             private val AXES_VH = arrayOf(Axis.VERTICAL, Axis.HORIZONTAL)
         }

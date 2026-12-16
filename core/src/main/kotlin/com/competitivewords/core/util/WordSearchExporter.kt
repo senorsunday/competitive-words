@@ -2,6 +2,7 @@ package com.competitivewords.core.util
 
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.FormedWord
 import com.competitivewords.core.model.Coord
 import com.competitivewords.core.model.TurnRecord
 import com.competitivewords.core.tiles.LanguageRegistry
@@ -135,6 +136,15 @@ object WordSearchExporter {
             .map { it.word.uppercase() }
             .toSet()
 
+        // The words as played, by the squares they cover: a run that matches one takes its direction
+        // (and, for a full wrapped line, its starting square) from the play, not from its spelling.
+        val playedBySquares = HashMap<Pair<Axis, Set<Coord>>, FormedWord>()
+        for (rec in playTurnRecords.sortedBy { it.turnNumber }) {
+            for (fw in rec.formedWords) {
+                if (fw.coords.isNotEmpty()) playedBySquares[fw.axis to fw.coords.toSet()] = fw
+            }
+        }
+
         // Scan each row and column for runs of 2+ tiles. On a wrapped axis a run may cross the
         // edge, and a fully occupied wrapped line is one run that visits each square once.
         fun scanLine(line: List<Coord>, wraps: Boolean, axis: Axis) {
@@ -142,8 +152,17 @@ object WordSearchExporter {
             val occupied = BooleanArray(n) { board.placedTiles[line[it]] != null }
             val firstEmpty = occupied.indexOfFirst { !it }
             if (firstEmpty < 0 && !wraps) {
-                if (n >= 2) addRun(line, axis, results, reverseSpelledWords, board)
+                if (n >= 2) addRun(line, axis, results, reverseSpelledWords, board, playedBySquares)
                 return
+            }
+            if (firstEmpty < 0 && n >= 2) {
+                // A full wrapped line: read it the way it was played, if a saved loop word covers it.
+                val loop = playedBySquares[axis to line.toSet()]?.takeIf { it.isClosedLoop && it.coords.size == n }
+                if (loop != null) {
+                    val word = loop.coords.joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
+                    results.add(HiddenWord(word = word, axis = axis, start = loop.coords.first(), end = loop.coords.last(), coords = loop.coords))
+                    return
+                }
             }
             // Start just after an empty square so no run is split at the edge when wrapping.
             val startIdx = if (wraps && firstEmpty >= 0) firstEmpty + 1 else 0
@@ -153,11 +172,11 @@ object WordSearchExporter {
                 if (board.placedTiles[c] != null) {
                     run += c
                 } else {
-                    if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board)
+                    if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board, playedBySquares)
                     run.clear()
                 }
             }
-            if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board)
+            if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board, playedBySquares)
         }
         for (y in 0 until h) scanLine(List(w) { Coord(it, y) }, board.topology.wrapHorizontal, Axis.HORIZONTAL)
         for (x in 0 until w) scanLine(List(h) { Coord(x, it) }, board.topology.wrapVertical, Axis.VERTICAL)
@@ -170,12 +189,17 @@ object WordSearchExporter {
         axis: Axis,
         results: MutableList<HiddenWord>,
         reverseSpelledWords: Set<String>,
-        board: Board
+        board: Board,
+        playedBySquares: Map<Pair<Axis, Set<Coord>>, FormedWord> = emptyMap()
     ) {
         val fwd = coords.joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
         // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
         val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
-        val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
+        // The play on these exact squares decides the direction; older records without squares fall
+        // back to the spelling.
+        val played = playedBySquares[axis to coords.toSet()]
+        val reversed = if (played != null) played.isReversed else rev in reverseSpelledWords && fwd !in reverseSpelledWords
+        val wordText = if (reversed) rev else fwd
         results.add(HiddenWord(word = wordText, axis = axis, start = coords.first(), end = coords.last(), coords = coords))
     }
 
@@ -313,7 +337,7 @@ function lineBetween(a,b,prev){
 }
 function cellAt(ev){const el=document.elementFromPoint(ev.clientX,ev.clientY);return el&&el.classList.contains('cell')?[+el.dataset.x,+el.dataset.y]:null;}
 gridEl.addEventListener('pointerdown',ev=>{const p=cellAt(ev);if(!p)return;dragStart=p;dragLine=[p];render();});
-window.addEventListener('pointermove',ev=>{if(!dragStart)return;const p=cellAt(ev);if(!p)return;dragLine=lineBetween(dragStart,p,dragLine[dragLine.length-1]);render();});
+window.addEventListener('pointermove',ev=>{if(!dragStart)return;const p=cellAt(ev);if(!p)return;const end=dragLine[dragLine.length-1];if(end&&end[0]===p[0]&&end[1]===p[1])return;dragLine=lineBetween(dragStart,p,end);render();});
 window.addEventListener('pointerup',()=>{
   if(!dragStart)return;
   const cells=dragLine.map(p=>GRID[p[1]][p[0]]);
