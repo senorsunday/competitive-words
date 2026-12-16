@@ -121,8 +121,24 @@ class RobolectricEdgeCasesTest {
         assertEquals("GIF89a", String(waveBytes.copyOfRange(0, 6), Charsets.US_ASCII))
         assertEquals(0x3B.toByte(), waveBytes.last())
         val wave = parseGifStructure(waveBytes)
-        assertTrue("loopForever=true must include the NETSCAPE2.0 loop extension", wave.loops)
         assertEquals("An inverted clip range collapses to the final frame only", 1, wave.frameCount)
+        // A single frame has nothing to loop, so the encoder leaves out the loop extension.
+        assertFalse(wave.loops)
+
+        // A multi-frame export with looping on must carry the NETSCAPE2.0 loop extension.
+        val loopFile = ReplayGifExporter.generateReplayGifFile(
+            context = context,
+            entry = AppTestFixtures.sampleMatchHistoryEntry(matchId = "loop-all"),
+            options = GifExportOptions(
+                sizePreset = GifSizePreset.COMPACT,
+                frameDelayMs = 300,
+                loopForever = true
+            )
+        )
+        assertNotNull(loopFile)
+        val looping = parseGifStructure(loopFile!!.readBytes())
+        assertTrue("Replay should have several frames, got ${looping.frameCount}", looping.frameCount >= 2)
+        assertTrue("loopForever=true must include the NETSCAPE2.0 loop extension", looping.loops)
     }
 
     /** Walks GIF blocks: image frame count, per-frame delays (centiseconds), and whether NETSCAPE2.0 looping is present. */

@@ -230,6 +230,21 @@ class SecurityHardeningTest {
             File(dataDir, "player_profile.json").writeText(tamperedJson.toString(2))
             val reloaded = repo.loadOrCreateProfile()
             assertEquals(realProfile.publicKeyHex, reloaded.publicKeyHex)
+
+            // Legacy profile with no encrypted store: only the private key is trustworthy, and the stored
+            // public key disagrees. The reload must derive the key rather than return the stored one.
+            File(secretsDir, "device_secrets.enc").delete()
+            val legacyProfile = Ed25519.createProfile("Legacy")
+            File(dataDir, "player_profile.json").writeText(
+                JSONObject().apply {
+                    put("displayName", "Legacy")
+                    put("privateKeyHex", legacyProfile.privateKeyHex)
+                    put("publicKeyHex", "11".repeat(32))
+                }.toString(2)
+            )
+            val legacyReloaded = LocalStorageRepository(dataDir, secretsDir).loadOrCreateProfile()
+            assertEquals(legacyProfile.privateKeyHex, legacyReloaded.privateKeyHex)
+            assertEquals(legacyProfile.publicKeyHex, legacyReloaded.publicKeyHex)
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -647,12 +662,28 @@ class SecurityHardeningTest {
         val tempRoot = Files.createTempDirectory("cw-growing-sec").toFile()
         try {
             val storage = GrowingBoardStorage(tempRoot)
+            // Use a real, readable session so a null load proves the traversal was refused,
+            // not that the outside file failed to parse.
+            val session = com.competitivewords.core.engine.GrowingBoardEngine.startSession(
+                sessionId = "gb-traversal-1",
+                mode = com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO,
+                baseRuleset = Ruleset.classic(),
+                seats = listOf(PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN)),
+                hardModeDecay = false,
+                rng = kotlin.random.Random(5L)
+            )
+            storage.saveSession(session)
+            assertNotNull("A saved session must load by its normal slot key", storage.loadSession(session.slotKey))
+            val insideFile = File(File(tempRoot, "growing_board_slots"), session.slotKey + ".json")
+            assertTrue(insideFile.exists())
             val outsideSecret = File(tempRoot, "sensitive.json")
-            outsideSecret.writeText("{\"secret\":true}")
+            insideFile.copyTo(outsideSecret)
 
             assertNull("Traversal load must be rejected", storage.loadSession("../sensitive"))
             storage.deleteSlot("../sensitive")
             assertTrue("Traversal delete must not delete files outside growing_board_slots", outsideSecret.exists())
+            assertTrue("Deleting the valid inside slot still works", storage.deleteSlot(session.slotKey))
+            assertNull(storage.loadSession(session.slotKey))
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -718,18 +749,33 @@ class SecurityHardeningTest {
             deflater.end()
         }
         val b64Bomb = Base64.getUrlEncoder().withoutPadding().encodeToString(compressedBomb)
+        fun messages(t: Throwable?): String = generateSequence(t) { it.cause }.joinToString(" | ") { it.message.orEmpty() }
         val bombResult = runCatching { MessageTurnCodec.decode("CWT2:$b64Bomb") }
         assertTrue(
             "Decompression bomb exceeding 512 KB must be rejected by MessageTurnCodec",
             bombResult.isFailure
         )
+        // The size limit must be what rejected it, not a later parser error.
+        assertTrue(messages(bombResult.exceptionOrNull()), messages(bombResult.exceptionOrNull()).contains("exceeds safe decompressed limit"))
 
-        // Malformed / preset-dictionary-like deflate headers must fail cleanly without hanging
+        // Malformed / preset-dictionary-like deflate headers must fail cleanly, within a bounded time.
         val malformed = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x78, 0xBB.toByte(), 0x00, 0x01))
-        val bpRes = runCatching { BoardPatternCodec.decode("CWP1:$malformed") }
-        assertTrue(bpRes.isFailure || bpRes.getOrNull() == null)
-        val rsRes = runCatching { RulesetCodec.decode("CW2:$malformed") }
-        assertTrue(rsRes.isFailure || rsRes.getOrNull() == null)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            fun <T> boundedFailure(label: String, block: () -> T): Throwable? {
+                val result = executor.submit(java.util.concurrent.Callable { runCatching(block) })
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS) // a decoder that stops making progress fails here
+                return if (result.isFailure) result.exceptionOrNull() else {
+                    assertNull("$label must not decode a malformed stream", result.getOrNull())
+                    null
+                }
+            }
+            // CWB1: is the compact board-pattern prefix, so this reaches the compact (deflate) decoder.
+            boundedFailure("Compact board pattern") { BoardPatternCodec.decode(BoardPatternCodec.PREFIX_V1 + malformed) }
+            boundedFailure("Ruleset code") { RulesetCodec.decode("CW2:$malformed") }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test

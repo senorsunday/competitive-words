@@ -10,6 +10,7 @@ import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.ReliablePeerTransport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,8 +150,10 @@ class TransportAndWireCodecLoopbackTest {
             assertTrue("USB host should bind ephemeral localhost port", port > 0)
 
             val roguePubHex = Ed25519.createProfile("Rogue").publicKeyHex
+            val hostReportedPeers = java.util.Collections.synchronizedList(mutableListOf<String>())
+            hostUsb.setConnectionListener { id, connected -> if (connected) hostReportedPeers.add(id) }
             java.net.Socket("127.0.0.1", port).use { rogueSock ->
-                rogueSock.soTimeout = 2_000
+                rogueSock.soTimeout = 5_000
                 val dis = java.io.DataInputStream(rogueSock.getInputStream())
                 val dos = java.io.DataOutputStream(rogueSock.getOutputStream())
                 val hostKxLen = dis.readInt()
@@ -165,12 +168,21 @@ class TransportAndWireCodecLoopbackTest {
                 dos.writeInt(fakeKx.size)
                 dos.write(fakeKx)
                 dos.flush()
-                Thread.sleep(150L)
+                // Keep the socket open and wait (bounded by soTimeout) for the host to close it.
+                val eof = try {
+                    dis.read() == -1
+                } catch (_: java.net.SocketTimeoutException) {
+                    false
+                } catch (_: java.io.IOException) {
+                    true // connection reset by the host
+                }
+                assertTrue("Host must close an unsigned downgrade handshake", eof)
             }
-            assertTrue(
-                "Unsigned Ed25519 downgrade peer must not be registered",
-                !hostUsb.connectedPeerIds().contains(roguePubHex)
+            assertFalse(
+                "Unsigned Ed25519 downgrade peer must never be reported as connected",
+                hostReportedPeers.contains(roguePubHex)
             )
+            assertFalse(hostUsb.connectedPeerIds().contains(roguePubHex))
 
             guestUsb.connectToHost("127.0.0.1", port)
             val deadline = System.currentTimeMillis() + 10_000L
@@ -181,11 +193,12 @@ class TransportAndWireCodecLoopbackTest {
             }
             assertTrue("Host should authenticate Ed25519 USB guest", hostUsb.isPeerAuthenticated(guestPubHex))
             assertTrue("Guest should authenticate Ed25519 USB host", guestUsb.isPeerAuthenticated(hostPubHex))
-            assertEquals(
-                "Both peers should derive identical 6-digit SAS safety code",
-                hostUsb.peerSafetyCode(guestPubHex),
-                guestUsb.peerSafetyCode(hostPubHex)
-            )
+            val hostSas = hostUsb.peerSafetyCode(guestPubHex)
+            val guestSas = guestUsb.peerSafetyCode(hostPubHex)
+            val sasFormat = Regex("^\\d{3} \\d{3}$")
+            assertTrue("Host SAS must be a six-digit code, was $hostSas", hostSas != null && sasFormat.matches(hostSas))
+            assertTrue("Guest SAS must be a six-digit code, was $guestSas", guestSas != null && sasFormat.matches(guestSas))
+            assertEquals("Both peers should derive identical 6-digit SAS safety code", hostSas, guestSas)
 
             val expected = PeerMessage.FfaSnapshotSync("ffa-usb-1", 4, "{\"fmt\":\"cw_ffa_v1\"}")
             hostUsb.sendToPeer(guestPubHex, expected)
