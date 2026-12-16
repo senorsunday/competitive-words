@@ -169,16 +169,20 @@ class CoreDeepCoverageTest {
         assertTrue(MatchCoach.findTopMissedPlays(listOf(snapGood), lex, activeSymbols, maxResults = 0).isEmpty())
         assertTrue(MatchCoach.findTopMissedPlays(listOf(snapOneTile), lex, activeSymbols, minGain = 0).isEmpty())
 
+        // Ranking and filtering run with the search clock frozen, so a scheduler pause can't expire
+        // the 200 ms budget; deadline expiry is checked on its own below.
         for (mode in CoachMode.entries) {
-            val top = MatchCoach.findTopMissedPlays(
-                snapshots = listOf(snapGood, snapOneTile, snapSecond),
-                lexicon = lex,
-                activeSymbols = activeSymbols,
-                minGain = 5,
-                maxResults = 1,
-                perTurnBudgetMs = 200L,
-                coachMode = mode
-            )
+            val top = CoreTestFixtures.withUnboundedAiSearch {
+                MatchCoach.findTopMissedPlays(
+                    snapshots = listOf(snapGood, snapOneTile, snapSecond),
+                    lexicon = lex,
+                    activeSymbols = activeSymbols,
+                    minGain = 5,
+                    maxResults = 1,
+                    perTurnBudgetMs = 200L,
+                    coachMode = mode
+                )
+            }
             assertEquals("Expected 1 capped result for $mode", 1, top.size)
             val h = top.first()
             assertEquals(mode, h.coachMode)
@@ -188,13 +192,33 @@ class CoreDeepCoverageTest {
         }
 
         // High minGain filters out all turns
-        val filtered = MatchCoach.findTopMissedPlays(
-            snapshots = listOf(snapGood),
-            lexicon = lex,
-            activeSymbols = activeSymbols,
-            minGain = 500
-        )
+        val filtered = CoreTestFixtures.withUnboundedAiSearch {
+            MatchCoach.findTopMissedPlays(
+                snapshots = listOf(snapGood),
+                lexicon = lex,
+                activeSymbols = activeSymbols,
+                minGain = 500
+            )
+        }
         assertTrue(filtered.isEmpty())
+
+        // Deadline expiry: a clock that jumps a second per reading expires every search at once.
+        // The coach must skip those turns cleanly rather than report a half-searched suggestion.
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val expired = try {
+            MatchCoach.findTopMissedPlays(
+                snapshots = listOf(snapGood, snapSecond),
+                lexicon = lex,
+                activeSymbols = activeSymbols,
+                minGain = 5,
+                perTurnBudgetMs = 200L
+            )
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertTrue("Expired searches yield no suggestions, got $expired", expired.isEmpty())
     }
 
     // =========================================================================

@@ -131,33 +131,53 @@ class CoreSecurityHardeningTest {
         assertEquals("match-sec-1", originalMatchId)
         assertNotNull(sBob.state)
 
-        // 1. Mid-match RulesetSync from Mallory must be ignored and not reset the active match
+        // Each check is isolated: every rejected message fails exactly one condition, and a control
+        // that passes all of them is accepted.
+
+        // 1a. Mid-match RulesetSync from Alice, a seated member: only the active-match guard applies.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.RulesetSync(matchId = "reset-by-member", ruleset = ruleset, seats = seats)
+        )
+        assertEquals("A member can't reset an active match", originalMatchId, sBob.matchId)
+        // 1b. Same from Mallory, who also isn't a member: still ignored.
         tBob.inject(
             fromPeer = mallory.publicKeyHex,
-            msg = PeerMessage.RulesetSync(
-                matchId = "forged-match-id",
-                ruleset = ruleset,
-                seats = seats
-            )
+            msg = PeerMessage.RulesetSync(matchId = "forged-match-id", ruleset = ruleset, seats = seats)
         )
         assertEquals(originalMatchId, sBob.matchId)
 
-        // 2. Spoofed WordOverrideProposed claiming Alice as proposer but sent by Mallory must be rejected
+        // 2a. Sent by Alice but claiming Bob (also seated) as proposer: only the identity check fails.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.WordOverrideProposed(
+                matchId = originalMatchId!!, proposalId = "claims-bob", word = "ZZZZ", isBan = false,
+                proposedByPlayerId = bob.publicKeyHex
+            )
+        )
+        assertFalse("Proposer must be the sender", "claims-bob" in sBob.activeOverrideProposals)
+        // 2b. Mallory proposing as herself: identity matches, but she holds no seat.
         tBob.inject(
             fromPeer = mallory.publicKeyHex,
             msg = PeerMessage.WordOverrideProposed(
-                matchId = originalMatchId!!,
-                proposalId = "spoof-prop-1",
-                word = "ZZZZ",
-                isBan = false,
+                matchId = originalMatchId, proposalId = "unseated", word = "ZZZZ", isBan = false,
+                proposedByPlayerId = mallory.publicKeyHex
+            )
+        )
+        assertFalse("Proposer must hold a seat", "unseated" in sBob.activeOverrideProposals)
+        // 2c. Control: Alice proposing as herself is accepted.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.WordOverrideProposed(
+                matchId = originalMatchId, proposalId = "genuine", word = "ZZZZ", isBan = false,
                 proposedByPlayerId = alice.publicKeyHex
             )
         )
-        assertTrue("Spoofed override proposal must be rejected", sBob.activeOverrideProposals.isEmpty())
+        assertTrue("A seated sender proposing as herself is accepted", "genuine" in sBob.activeOverrideProposals)
 
-        // 3. Spoofed ResignKeyRelease claiming Alice resigned but sent by Mallory with invalid signature must be rejected
-        val forgedRecord = TurnRecord(
-            turnNumber = 1,
+        // 3. Resignations: sender and signature are checked separately.
+        val unsignedRecord = TurnRecord(
+            turnNumber = sBob.state!!.turnNumber,
             seatIndex = 0,
             playerId = alice.publicKeyHex,
             action = TurnAction.Resign,
@@ -166,16 +186,22 @@ class CoreSecurityHardeningTest {
             timestampEpochMs = 1_700_000_000_000L,
             signatureHex = "00".repeat(64)
         )
-        tBob.inject(
-            fromPeer = mallory.publicKeyHex,
+        val signedRecord = com.competitivewords.core.engine.MatchEngine.signTurnRecord(originalMatchId, unsignedRecord, alice.privateKeyHex)
+        fun resign(from: String, record: TurnRecord) = tBob.inject(
+            fromPeer = from,
             msg = PeerMessage.ResignKeyRelease(
-                matchId = originalMatchId,
-                seatIndex = 0,
-                record = forgedRecord,
-                releasedUndrawnKeysHex = emptyMap()
+                matchId = originalMatchId, seatIndex = 0, record = record, releasedUndrawnKeysHex = emptyMap()
             )
         )
-        assertFalse("Spoofed resignation must not mark Alice resigned", 0 in sBob.state!!.resignedSeats)
+        // 3a. Validly signed by Alice but relayed by Mallory: only the sender check fails.
+        resign(mallory.publicKeyHex, signedRecord)
+        assertFalse("Only Alice's peer may deliver her resignation", 0 in sBob.state!!.resignedSeats)
+        // 3b. From Alice's peer with a bad signature: only the signature check fails.
+        resign(alice.publicKeyHex, unsignedRecord)
+        assertFalse("An unsigned resignation must be rejected", 0 in sBob.state!!.resignedSeats)
+        // 3c. Control: Alice's peer with her valid signature is accepted.
+        resign(alice.publicKeyHex, signedRecord)
+        assertTrue("A signed resignation from Alice's peer is accepted", 0 in sBob.state!!.resignedSeats)
     }
 
     @Test

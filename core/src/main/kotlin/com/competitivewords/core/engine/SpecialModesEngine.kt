@@ -951,7 +951,8 @@ object SpecialModesEngine {
 
     fun applyAiTurn(
         session: SpecialModeSession,
-        lexicon: CompositeLexicon
+        lexicon: CompositeLexicon,
+        rng: Random = Random.Default
     ): SpecialModeSession {
         if (session.isFinished) return session
         if (session.awaitingDraftPick) {
@@ -980,6 +981,7 @@ object SpecialModesEngine {
             tier = active.aiTier ?: 5,
             activeSymbols = symbols,
             budgetMs = if (session.modeKind == SpecialModeKind.THEME_MODE) 1100L else 900L,
+            rng = rng,
             style = active.aiStyle
         )
         var afterAction = when (action) {

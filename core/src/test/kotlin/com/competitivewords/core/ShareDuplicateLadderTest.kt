@@ -115,7 +115,10 @@ class ShareDuplicateLadderTest {
                 TilePlacementInput(Coord(9, 7), 3)
             )
         )
-        val (nextSession, outcome) = DuplicateMatchEngine.resolveRound(session, humanPlay, lex, Random(1))
+        // Frozen search clock: the AI's reply depends on the seed, not on the 900 ms deadline.
+        val (nextSession, outcome) = CoreTestFixtures.withUnboundedAiSearch {
+            DuplicateMatchEngine.resolveRound(session, humanPlay, lex, Random(1))
+        }
         assertEquals(1, outcome.roundNumber)
         assertTrue(outcome.humanScore > 0)
         assertTrue(outcome.aiScore >= outcome.humanScore) // AI finds CATS/CAST (4 letters) >= CAT (3 letters)

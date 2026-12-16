@@ -72,7 +72,9 @@ class GrowingBoardBalanceTest {
             val rng = Random(seed)
             var step = 0
             while (!session.isFinished && step < maxTurns) {
-                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 140L)
+                // A budget far above the search's real cost (a few ms a turn here), so results depend on
+                // the seed, not on how fast the machine running the test is.
+                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 60_000L)
                 step++
             }
             return session
@@ -128,6 +130,10 @@ class GrowingBoardBalanceTest {
         assertTrue(
             "AI below level 9 should lose most of the time (<50% win rate), got $sub9Wins/$sub9Total ($summary)",
             sub9Wins * 2 < sub9Total
+        )
+        assertTrue(
+            "Strong AI (Lv10) should clear the challenge in at least half the trials, got $lv10Wins/${seeds.size} ($summary)",
+            lv10Wins * 2 >= seeds.size
         )
         assertTrue(
             "Strong AI (Lv10) should clear the challenge more often than sub-9 AI ($summary)",

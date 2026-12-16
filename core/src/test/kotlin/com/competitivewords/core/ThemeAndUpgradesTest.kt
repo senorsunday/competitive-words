@@ -108,16 +108,18 @@ class ThemeAndUpgradesTest {
         assertEquals("Swap must draw a replacement", session.matchState.racks[0]!!.size, swappedRack.size)
 
         // Simulate 10 AI turns to verify real crossword formation and zero stalling
+        // Seeded AI with its search clock frozen: the play count depends on Theme rules, not machine speed.
         var wordsPlayed = 0
-        repeat(10) {
+        val aiRng = Random(4242)
+        CoreTestFixtures.withUnboundedAiSearch { repeat(10) {
             if (!session.isFinished) {
                 val prevPlaced = session.matchState.board.placedTiles.size
-                session = SpecialModesEngine.applyAiTurn(session, lex)
+                session = SpecialModesEngine.applyAiTurn(session, lex, aiRng)
                 if (session.matchState.board.placedTiles.size > prevPlaced) {
                     wordsPlayed++
                 }
             }
-        }
+        } }
         assertTrue("AI vs AI Theme Mode should play multiple real words (played $wordsPlayed)", wordsPlayed >= 5)
         assertTrue(
             "All formed words on board must belong to the FOODS theme dictionary",
@@ -201,11 +203,14 @@ class ThemeAndUpgradesTest {
         assertEquals(ThemeModeEngine.MAX_RACK_SIZE, session.matchState.racks[0]?.size)
 
         var plays = 0
-        repeat(8) {
-            if (!session.isFinished) {
-                val before = session.matchState.board.placedTiles.size
-                session = SpecialModesEngine.applyAiTurn(session, lex)
-                if (session.matchState.board.placedTiles.size > before) plays++
+        val aiRng = Random(5151)
+        CoreTestFixtures.withUnboundedAiSearch {
+            repeat(8) {
+                if (!session.isFinished) {
+                    val before = session.matchState.board.placedTiles.size
+                    session = SpecialModesEngine.applyAiTurn(session, lex, aiRng)
+                    if (session.matchState.board.placedTiles.size > before) plays++
+                }
             }
         }
         assertTrue("AI vs AI custom theme match should play multiple words (played $plays)", plays >= 4)
