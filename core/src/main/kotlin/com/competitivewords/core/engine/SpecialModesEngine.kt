@@ -453,12 +453,13 @@ object SpecialModesEngine {
         val doneDrafting = remainingDraft == 0 || nextMarket.isEmpty()
 
         val nextActiveSeat = if (doneDrafting) nextActiveSeatIndex(session.matchState, seat) else seat
-        val nextState = session.matchState.copy(
+        var nextState = session.matchState.copy(
             racks = updatedRacks,
             rackCounts = updatedCounts,
             remainingBagCount = nextBag.size + nextMarket.size,
             activeSeatIndex = nextActiveSeat
         )
+        if (doneDrafting) nextState = endIfScorelessLimitReached(nextState)
         return session.copy(
             matchState = nextState,
             remainingBag = nextBag,
@@ -466,6 +467,20 @@ object SpecialModesEngine {
             pendingDraftSeatIndex = if (doneDrafting) null else seat,
             pendingDraftCount = if (doneDrafting) 0 else remainingDraft,
             lastEventMessage = if (doneDrafting) null else "Draft $remainingDraft more tile${if (remainingDraft == 1) "" else "s"}"
+        )
+    }
+
+    /** A completed Draft swap may be the scoreless turn that ends the match (as MatchEngine's swap does). */
+    private fun endIfScorelessLimitReached(state: MatchState): MatchState {
+        if (state.status != MatchStatus.IN_PROGRESS) return state
+        val activePlayerCount = state.seats.size - state.resignedSeats.size
+        val threshold = state.ruleset.scorelessTurnsMultiplier * activePlayerCount
+        if (state.consecutiveScorelessTurns < threshold) return state
+        return MatchEngine.finalizeEndGame(
+            state = state,
+            wentOutSeatIndex = null,
+            reason = "Ended after ${state.consecutiveScorelessTurns} consecutive scoreless Turns",
+            endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
         )
     }
 
@@ -927,12 +942,25 @@ object SpecialModesEngine {
             val nextRack = rack.filterNot { it.id in swapSet }
             val updatedRacks = session.matchState.racks.toMutableMap().apply { put(seat, nextRack) }
             val updatedCounts = session.matchState.rackCounts.toMutableMap().apply { put(seat, nextRack.size) }
+            // The swap is a scoreless turn: record it once and count it now. The end-of-match check
+            // waits until the replacement picks settle (pickDraftTile), so rack penalties use full racks.
+            val swapRecord = TurnRecord(
+                turnNumber = session.matchState.turnNumber,
+                seatIndex = seat,
+                playerId = session.matchState.seats[seat].playerId,
+                action = TurnAction.TileSwap(toReturn.map { it.id }),
+                formedWords = emptyList(),
+                scoreDelta = 0,
+                timestampEpochMs = System.currentTimeMillis()
+            )
             return session.copy(
                 matchState = session.matchState.copy(
                     racks = updatedRacks,
                     rackCounts = updatedCounts,
                     remainingBagCount = nextBag.size + session.marketTiles.size,
-                    turnNumber = session.matchState.turnNumber + 1
+                    turnNumber = session.matchState.turnNumber + 1,
+                    consecutiveScorelessTurns = session.matchState.consecutiveScorelessTurns + 1,
+                    turnHistory = session.matchState.turnHistory + swapRecord
                 ),
                 remainingBag = nextBag,
                 pendingDraftSeatIndex = seat,

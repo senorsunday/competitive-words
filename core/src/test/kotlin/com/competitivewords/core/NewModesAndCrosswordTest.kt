@@ -464,6 +464,40 @@ class NewModesAndCrosswordTest {
     }
 
     @Test
+    fun draftModeSwapsAreRecordedScorelessTurnsThatCanEndTheMatch() {
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.DRAFT,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 12L
+        )
+        val state = session.matchState
+        val threshold = state.ruleset.scorelessTurnsMultiplier * state.seats.size
+        var swaps = 0
+        var scoreless = 0
+        while (!session.isFinished && scoreless < threshold) {
+            if (scoreless % 2 == 0) {
+                session = SpecialModesEngine.applyPass(session)
+            } else {
+                val seat = session.activeSeatIndex
+                val rackBefore = session.matchState.racks[seat].orEmpty()
+                session = SpecialModesEngine.applySwap(session, rackBefore.take(2).map { it.id })
+                assertTrue(session.awaitingDraftPick)
+                if (scoreless + 1 >= threshold) assertFalse("Ends only after the picks settle", session.isFinished)
+                session = SpecialModesEngine.autoPickRemainingDraft(session)
+                assertEquals(rackBefore.size, session.matchState.racks[seat]?.size)
+                swaps++
+            }
+            scoreless++
+        }
+        assertTrue(swaps >= 1)
+        assertTrue("Draft swaps count toward the scoreless-turn limit", session.isFinished)
+        assertEquals(MatchEndCode.CONSECUTIVE_SCORELESS_TURNS, session.matchState.endCode)
+        assertEquals(swaps, session.matchState.turnHistory.count { it.action is TurnAction.TileSwap })
+    }
+
+    @Test
     fun bombSquaresMode_defusesForBonusAndDetonatesOnZero() {
         val lex = testLexicon()
         var session = SpecialModesEngine.createSession(
