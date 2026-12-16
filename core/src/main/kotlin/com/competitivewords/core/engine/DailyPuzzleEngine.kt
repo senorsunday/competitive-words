@@ -119,6 +119,18 @@ object DailyPuzzleEngine {
         languageCode: String = "en",
         lexicon: CompositeLexicon,
         lexiconRefs: List<LexiconRef> = emptyList()
+    ): DailyPuzzleSpec? =
+        // Every player must get the same puzzle and star thresholds for a date, so the searches
+        // run to completion instead of stopping at a device-speed-dependent deadline.
+        AiPlayerEngine.withDeterministicSearch {
+            generateDailyPuzzleDeterministically(isoDate, languageCode, lexicon, lexiconRefs)
+        }
+
+    private fun generateDailyPuzzleDeterministically(
+        isoDate: String,
+        languageCode: String,
+        lexicon: CompositeLexicon,
+        lexiconRefs: List<LexiconRef>
     ): DailyPuzzleSpec? {
         val cleanLang = if (languageCode in LanguageRegistry.ALL_LANGUAGES) languageCode else "en"
         val seed = seedForDate(isoDate, cleanLang)

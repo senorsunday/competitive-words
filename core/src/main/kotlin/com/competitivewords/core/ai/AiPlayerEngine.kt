@@ -34,6 +34,26 @@ object AiPlayerEngine {
     @Volatile
     internal var searchClockNs: () -> Long = { System.nanoTime() }
 
+    /** The search clock as deadlines see it: frozen inside [withDeterministicSearch]. */
+    internal fun searchNowNs(): Long = if (deterministicSearch.get()) 0L else searchClockNs()
+
+    private val deterministicSearch: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+
+    /**
+     * Runs [block] on this thread with search deadlines switched off, so every search completes and
+     * the result depends only on the inputs and seeds, never on device speed. For content that must
+     * come out the same on every device, such as the Daily Puzzle.
+     */
+    fun <T> withDeterministicSearch(block: () -> T): T {
+        val previous = deterministicSearch.get()
+        deterministicSearch.set(true)
+        try {
+            return block()
+        } finally {
+            deterministicSearch.set(previous)
+        }
+    }
+
     class ScoredCandidate internal constructor(
         val action: TurnAction.PlayWords,
         val rawScore: Int,
@@ -183,7 +203,7 @@ object AiPlayerEngine {
         lexicon.root
         val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
         if (allAnchors.isEmpty()) return LegalPlaySearch.NONE
-        val deadlineNs = AiPlayerEngine.searchClockNs() + budgetMs * 1_000_000L
+        val deadlineNs = AiPlayerEngine.searchNowNs() + budgetMs * 1_000_000L
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
         val genResult = MoveGenerator(
             state = publicState,
@@ -236,7 +256,7 @@ object AiPlayerEngine {
         // otherwise first-turn trie construction on mobile CPUs can exhaust budgetMs before searching any moves!
         lexicon.root
 
-        val startNs = AiPlayerEngine.searchClockNs()
+        val startNs = AiPlayerEngine.searchNowNs()
         val deadlineNs = startNs + budgetMs * 1_000_000L
         val searchShare = when (coachMode) {
             RackLeaveEvaluator.CoachMode.MAX_POINTS,
@@ -336,7 +356,7 @@ object AiPlayerEngine {
                     )
                     val stealDeadlineNs = minOf(
                         deadlineNs,
-                        AiPlayerEngine.searchClockNs() + minOf(budgetMs / 3L, 260L) * 1_000_000L
+                        AiPlayerEngine.searchNowNs() + minOf(budgetMs / 3L, 260L) * 1_000_000L
                     )
                     val stolenGen = MoveGenerator(
                         state = stolenState,
@@ -476,7 +496,7 @@ object AiPlayerEngine {
         if (coachMode == RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL) {
             val defPool = candidates.sortedByDescending { it.equity }.take(40)
             for (c in defPool) {
-                if (AiPlayerEngine.searchClockNs() >= deadlineNs) break
+                if (AiPlayerEngine.searchNowNs() >= deadlineNs) break
                 c.defenseValue = BoardDefense.evaluate(
                     before = publicState.board,
                     placed = c.placedTiles,
@@ -507,7 +527,7 @@ object AiPlayerEngine {
         if (defenseScale > 0.0) {
             val pool = candidates.sortedByDescending { it.equity }.take(if (tier >= 7) 100 else 50)
             for (c in pool) {
-                if (AiPlayerEngine.searchClockNs() >= deadlineNs) break
+                if (AiPlayerEngine.searchNowNs() >= deadlineNs) break
                 c.defenseValue = BoardDefense.evaluate(
                     before = publicState.board,
                     placed = c.placedTiles,
@@ -572,7 +592,7 @@ object AiPlayerEngine {
         // ---- 6. Look-ahead: opponent's best reply (sampled mid-game, exact in a 2-player endgame or active PEEK_RACK) ----
         var shortlist: List<ScoredCandidate>? = null
         val opponentSeat = situation.nextOpponentSeat
-        if (!context.cooperative && !context.simultaneousDuplicate && opponentSeat != null && AiPlayerEngine.searchClockNs() < deadlineNs) {
+        if (!context.cooperative && !context.simultaneousDuplicate && opponentSeat != null && AiPlayerEngine.searchNowNs() < deadlineNs) {
             val oppRackCount = publicState.rackCounts[opponentSeat] ?: publicState.ruleset.rackSize
             val peekedOppRack = context.knownOpponentRack?.takeIf { it.first == opponentSeat }?.second
             val isExact2pEndgame = bag == 0 &&
@@ -725,7 +745,7 @@ object AiPlayerEngine {
                 boardAfterMove
             }
             for (oppRack in sampledRacks) {
-                val now = AiPlayerEngine.searchClockNs()
+                val now = AiPlayerEngine.searchNowNs()
                 if (now >= deadlineNs) break
                 val remainingSims = (totalSims - simsDone).coerceAtLeast(1)
                 val sliceNs = (deadlineNs - now) / remainingSims
@@ -1105,7 +1125,7 @@ object AiPlayerEngine {
             val verified = ArrayList<ScoredCandidate>(finalists.size)
             for (raw in finalists) {
                 // Past the turn deadline, stop once at least one legal move is verified.
-                if (verified.isNotEmpty() && AiPlayerEngine.searchClockNs() >= verifyDeadlineNs) {
+                if (verified.isNotEmpty() && AiPlayerEngine.searchNowNs() >= verifyDeadlineNs) {
                     hitDeadline = true
                     break
                 }
@@ -1138,7 +1158,7 @@ object AiPlayerEngine {
         private var hitDeadline = false
 
         private fun timeUp(): Boolean {
-            if (AiPlayerEngine.searchClockNs() >= deadlineNs) hitDeadline = true
+            if (AiPlayerEngine.searchNowNs() >= deadlineNs) hitDeadline = true
             return hitDeadline
         }
         private fun offsetCapReached() = offsetAdded >= perOffsetCap || (!trackOnlyBest && rawResults.size >= rawGlobalCap)

@@ -293,6 +293,21 @@ class CoreCoverageGapsTest {
         val tooLong = CoreTestFixtures.lexicon(listOf("CONVERSATION"), splitDigraphs = false)
         assertNull(CoreTestFixtures.withUnboundedAiSearch { DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", tooLong) })
 
+        // A slow device (here a clock that jumps a second per reading) gets the same puzzle as a fast one.
+        val fast = CoreTestFixtures.withUnboundedAiSearch { DailyPuzzleEngine.generateDailyPuzzle("2026-06-04", "en", lex)!! }
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val slow = try {
+            DailyPuzzleEngine.generateDailyPuzzle("2026-06-04", "en", lex)!!
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertEquals(fast.board, slow.board)
+        assertEquals(fast.rack.map { it.id }, slow.rack.map { it.id })
+        assertEquals(fast.optimalScore, slow.optimalScore)
+        assertEquals(fast.threeStarThreshold, slow.threeStarThreshold)
+
         // Evaluating optimal placements reproduces exact optimal score and 3 stars / 100%
         val optAttempt = DailyPuzzleEngine.evaluateAttempt(specA, specA.optimalPlacements, lex)
         assertTrue("Optimal play must evaluate as valid", optAttempt.isValid)
