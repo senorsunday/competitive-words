@@ -518,6 +518,21 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
         if (rank < node.frequencyRank) node.frequencyRank = rank
         return
     }
+    // The greedy path (longest digraph at each position) goes in first, so the fan-out cap below can
+    // never drop the segmentation the previous tokenizer used; the single-letter path stays too.
+    run {
+        val longestFirst = digraphs.filter { it.length > 1 }.sortedByDescending { it.length }
+        var node = root
+        var pos = 0
+        while (pos < word.length) {
+            val symbol = longestFirst.firstOrNull { word.startsWith(it, pos) } ?: word.substring(pos, pos + 1)
+            node = node.children.getOrPut(symbol) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+            pos += symbol.length
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+    }
     var produced = 0
     fun walk(node: TrieNode, pos: Int) {
         if (produced >= MAX_TRIE_SEGMENTATIONS) return

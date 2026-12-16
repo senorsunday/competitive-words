@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Ничья: %1$s (%2$d очк.)</string>
     <string name="backup_export_choice_lost">Резервная копия не сохранена, потому что приложение перезапустилось, пока был открыт выбор файла. Экспортируйте ещё раз.</string>
     <string name="growing_board_missing_lexicon">В этой игре используется список слов, не установленный здесь: %1$s. Установите его, чтобы продолжить.</string>
+    <string name="sms_turn_send_failed">Не удалось открыть приложение для сообщений. Попробуйте другой вариант.</string>
+    <string name="cloud_backup_save_ok">Копия сохранена в облаке.</string>
 </resources>
 

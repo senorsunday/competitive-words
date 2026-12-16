@@ -217,7 +217,9 @@ fun FinishedMatchBoardScreen(
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
             playRecords = entry.playTurnRecords,
-            finalBoard = finalBoard
+            finalBoard = finalBoard,
+            rackSize = entry.rackSize,
+            fullRackBonus = entry.fullRackBonus
         )
         try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {

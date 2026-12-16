@@ -264,6 +264,7 @@ fun MessageTurnSendDialog(
     val clipboard = LocalClipboardManager.current
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
+    var sendFailed by remember { mutableStateOf(false) }
     val activeSmsBody = remember(match, turnCode, useWebRedirect, smsBody) {
         if (turnCode.isNotBlank()) {
             com.competitivewords.core.util.MessageTurnCodec.formatShareMessage(
@@ -292,11 +293,21 @@ fun MessageTurnSendDialog(
                     compact = true,
                     tagPrefix = "sms_dialog_link_format"
                 )
+                if (sendFailed) {
+                    Text(
+                        tr(R.string.sms_turn_send_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Button(
                     onClick = {
-                        MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)
-                        onSent()
-                        onDismiss()
+                        if (MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -309,15 +320,19 @@ fun MessageTurnSendDialog(
                 }
                 FilledTonalButton(
                     onClick = {
-                        MessageTurnShareHelper.sendViaMmsRcsWithBoard(
+                        val sent = MessageTurnShareHelper.sendViaMmsRcsWithBoard(
                             context = context,
                             match = match,
                             messageBody = activeSmsBody,
                             boardTheme = boardTheme,
                             tileTheme = tileTheme
                         )
-                        onSent()
-                        onDismiss()
+                        if (sent) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -330,9 +345,12 @@ fun MessageTurnSendDialog(
                 }
                 FilledTonalButton(
                     onClick = {
-                        MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)
-                        onSent()
-                        onDismiss()
+                        if (MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()

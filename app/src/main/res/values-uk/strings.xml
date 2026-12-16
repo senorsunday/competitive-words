@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Нічия: %1$s (%2$d оч.)</string>
     <string name="backup_export_choice_lost">Резервну копію не збережено, бо застосунок перезапустився, поки було відкрито вибір файлу. Експортуйте ще раз.</string>
     <string name="growing_board_missing_lexicon">Ця гра використовує список слів, не встановлений тут: %1$s. Установіть його, щоб грати далі.</string>
+    <string name="sms_turn_send_failed">Не вдалося відкрити застосунок для повідомлень. Спробуйте інший варіант.</string>
+    <string name="cloud_backup_save_ok">Копію збережено в хмарі.</string>
 </resources>
 

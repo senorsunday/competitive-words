@@ -497,11 +497,14 @@ object MatchEngine {
             0
         }
         // Summed as Long and capped, so an extreme imported bonus can't wrap to a negative score.
-        val total = (formedWords.sumOf { it.score.toLong() } + fullRackBonus)
+        val wordTotal = formedWords.sumOf { it.score.toLong() }
+        val total = (wordTotal + fullRackBonus)
             .coerceIn(-MAX_SINGLE_PLAY_SCORE.toLong(), MAX_SINGLE_PLAY_SCORE.toLong()).toInt()
+        // If the cap bit, report only the part of the bonus that was actually awarded.
+        val awardedBonus = (total.toLong() - wordTotal).coerceIn(0L, fullRackBonus.toLong()).toInt()
         return MovePreviewResult.Valid(
             formedWords = formedWords,
-            fullRackBonusAwarded = fullRackBonus,
+            fullRackBonusAwarded = awardedBonus,
             totalScore = total,
             unverifiedWords = unverifiedWords
         )

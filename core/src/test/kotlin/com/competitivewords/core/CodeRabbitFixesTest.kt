@@ -70,4 +70,32 @@ class CodeRabbitFixesMoreTest {
         val d = decoded.bonusLayout.density
         assertTrue(d.doubleLetterRatio + d.tripleLetterRatio + d.doubleWordRatio + d.tripleWordRatio <= 1.0)
     }
+
+    @Test
+    fun trieKeepsGreedyDigraphPathBeyondSegmentationCap() {
+        val root = com.competitivewords.core.lexicon.TrieNode()
+        val word = "CHCHCHCHCHCHCHA"
+        com.competitivewords.core.lexicon.insertAllSegmentations(root, word, rank = 1, digraphs = listOf("CH"))
+        fun reaches(path: List<String>): Boolean {
+            var node = root
+            for (sym in path) node = node.children[sym] ?: return false
+            return node.isTerminal
+        }
+        assertTrue("all-digraph path", reaches(List(7) { "CH" } + "A"))
+        assertTrue("single-letter path", reaches(word.map { it.toString() }))
+    }
+
+    @Test
+    fun veryLongOverrideWordDoesNotOverflowTrieInsertion() {
+        val root = com.competitivewords.core.lexicon.TrieNode()
+        val word = "CH".repeat(20_000)
+        com.competitivewords.core.lexicon.insertAllSegmentations(root, word, rank = 1, digraphs = listOf("CH"))
+        assertTrue(root.children.isNotEmpty())
+    }
+
+    @Test
+    fun cappedFullRackPlayReportsOnlyTheAwardedBonus() {
+        val decoded = RulesetCodec.decode(RulesetCodec.encode(Ruleset.classic().copy(fullRackBonus = 5_000)))
+        assertTrue(decoded.fullRackBonus <= 1_000)
+    }
 }

@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Unentschieden: %1$s (%2$d Pkt.)</string>
     <string name="backup_export_choice_lost">Die Sicherung wurde nicht gespeichert, weil die App neu gestartet wurde, während die Dateiauswahl offen war. Bitte erneut exportieren.</string>
     <string name="growing_board_missing_lexicon">Dieses Spiel nutzt eine Wortliste, die hier nicht installiert ist: %1$s. Installiere sie, um weiterzuspielen.</string>
+    <string name="sms_turn_send_failed">Keine Messaging-App konnte geöffnet werden. Versuche eine andere Option.</string>
+    <string name="cloud_backup_save_ok">Sicherung in der Cloud gespeichert.</string>
 </resources>
 

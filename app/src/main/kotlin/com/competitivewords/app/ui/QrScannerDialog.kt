@@ -165,8 +165,10 @@ fun QrScannerDialog(
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPerm = granted
     }
-    // One result per dialog: the camera, manual Import and Cancel all go through this gate.
+    // One result per dialog: the camera, manual Import and Cancel all go through this main-thread gate.
     val handledOnce = remember { AtomicBoolean(false) }
+    // Analyzer-side only: stops decoding further frames once one has been queued for the gate.
+    val frameQueued = remember { AtomicBoolean(false) }
     val dialogOpen = remember { AtomicBoolean(true) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val cameraBinding = remember {
@@ -238,7 +240,7 @@ fun QrScannerDialog(
                                         .build()
                                     analysis.setAnalyzer(analysisExecutor) { proxy: ImageProxy ->
                                         try {
-                                            if (handledOnce.get()) return@setAnalyzer
+                                            if (handledOnce.get() || frameQueued.get()) return@setAnalyzer
                                             val yPlane = proxy.planes.firstOrNull() ?: return@setAnalyzer
                                             val buf = yPlane.buffer
                                             val data = ByteArray(buf.remaining())
@@ -256,10 +258,10 @@ fun QrScannerDialog(
                                             val bitmap = BinaryBitmap(HybridBinarizer(source))
                                             val decoded = runCatching { reader.decode(bitmap, hints) }.getOrNull()
                                             val text = decoded?.text?.trim()
-                                            if (!text.isNullOrBlank() && handledOnce.compareAndSet(false, true)) {
+                                            if (!text.isNullOrBlank() && frameQueued.compareAndSet(false, true)) {
                                                 ContextCompat.getMainExecutor(ctx).execute {
-                                                    // Dropped if the dialog was cancelled after this frame was decoded.
-                                                    if (dialogOpen.compareAndSet(true, false)) onScanned(text)
+                                                    // Dropped by the gate if Cancel or Import already finished the dialog.
+                                                    if (dialogOpen.get()) finishWith(text)
                                                 }
                                             }
                                         } finally {

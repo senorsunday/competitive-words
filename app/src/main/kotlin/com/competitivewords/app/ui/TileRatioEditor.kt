@@ -696,7 +696,7 @@ private fun TileRatioEditorRow(
                     )
                     FilledTonalIconButton(
                         onClick = { onCountChange(spec.count + 1) },
-                        enabled = spec.count < 99,
+                        enabled = spec.count < TileRatioPresets.MAX_TILE_COUNT,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("tile_ratio_inc_$tileKey")
@@ -748,7 +748,7 @@ private fun TileRatioEditorRow(
                         )
                         OutlinedIconButton(
                             onClick = { onPointsChange(spec.points + 1) },
-                            enabled = spec.points < 25,
+                            enabled = spec.points < TileRatioPresets.MAX_TILE_POINTS,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("tile_ratio_pts_inc_$tileKey")

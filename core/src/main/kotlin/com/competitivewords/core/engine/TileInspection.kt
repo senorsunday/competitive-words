@@ -239,7 +239,7 @@ object TileInspector {
             symbol = placed.tile.effectiveSymbol,
             points = placed.tile.points,
             isBlank = placed.tile.isBlank,
-            placedOnTurn = placed.placedOnTurn,
+            placedOnTurn = exchangeRecord?.turnNumber ?: placed.placedOnTurn,
             placedBySeatIndex = placedBySeat,
             placedByName = placedByName,
             words = matchingBreakdowns.sortedBy { it.turnNumber },

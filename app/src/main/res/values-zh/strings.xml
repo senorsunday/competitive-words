@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">平局：%1$s（%2$d 分）</string>
     <string name="backup_export_choice_lost">由于文件选择器打开时应用重新启动，备份未保存。请重新导出。</string>
     <string name="growing_board_missing_lexicon">此游戏使用的词表未在本设备安装：%1$s。安装后即可继续。</string>
+    <string name="sms_turn_send_failed">无法打开消息应用。请尝试其他选项。</string>
+    <string name="cloud_backup_save_ok">备份已保存到云端。</string>
 </resources>
 

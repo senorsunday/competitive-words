@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Oavgjort: %1$s (%2$d p)</string>
     <string name="backup_export_choice_lost">Säkerhetskopian sparades inte eftersom appen startade om medan filväljaren var öppen. Exportera igen.</string>
     <string name="growing_board_missing_lexicon">Det här spelet använder en ordlista som inte är installerad här: %1$s. Installera den för att fortsätta.</string>
+    <string name="sms_turn_send_failed">Det gick inte att öppna en meddelandeapp. Prova ett annat alternativ.</string>
+    <string name="cloud_backup_save_ok">Säkerhetskopian sparades i molnet.</string>
 </resources>
 

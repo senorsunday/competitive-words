@@ -113,7 +113,9 @@ object ReplayShareHelper {
         totalTurns = entry.totalTurns,
         endReason = entry.endReason,
         playRecords = entry.playTurnRecords,
-        finalBoard = entry.finalBoard
+        finalBoard = entry.finalBoard,
+        rackSize = entry.rackSize,
+        fullRackBonus = entry.fullRackBonus
     )
 
     fun shareRichTextReport(context: Context, entry: MatchHistoryEntry): Boolean = runCatching {

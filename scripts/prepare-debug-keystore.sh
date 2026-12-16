@@ -7,7 +7,15 @@ cd "$ROOT_DIR"
 if [ -f debug.keystore ]; then
     echo "debug.keystore already exists."
 elif [ -f debug.keystore.base64 ]; then
-    base64 -d debug.keystore.base64 > debug.keystore
+    # Decode to a temp file first so a bad base64 file can't leave a broken debug.keystore behind.
+    tmp="$(mktemp debug.keystore.XXXXXX)"
+    if base64 -d debug.keystore.base64 > "$tmp"; then
+        mv "$tmp" debug.keystore
+    else
+        rm -f "$tmp"
+        echo "debug.keystore.base64 could not be decoded." >&2
+        exit 1
+    fi
     echo "Restored debug.keystore from debug.keystore.base64."
 else
     keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \

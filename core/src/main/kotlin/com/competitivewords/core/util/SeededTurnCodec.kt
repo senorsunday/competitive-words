@@ -95,6 +95,9 @@ object SeededTurnCodec {
             check.state.pendingBoardShift != state.pendingBoardShift ||
             check.state.lastBoardShift != state.lastBoardShift ||
             check.state.matchId != state.matchId ||
+            // Rule values the codec clamps must survive unchanged, or the full-state format is needed.
+            check.state.ruleset.fullRackBonus != state.ruleset.fullRackBonus ||
+            check.state.ruleset.rackSize != state.ruleset.rackSize ||
             // Player IDs must survive too, or the importer's seat identity check rejects an honest turn.
             check.state.seats.map { it.playerId } != state.seats.map { it.playerId } ||
             // A replay can match the scores and bag size but still deal different tiles (e.g. a swap replayed

@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Pareggio: %1$s (%2$d punti)</string>
     <string name="backup_export_choice_lost">Il backup non è stato salvato perché l’app si è riavviata mentre il selettore file era aperto. Esporta di nuovo.</string>
     <string name="growing_board_missing_lexicon">Questa partita usa un elenco di parole non installato qui: %1$s. Installalo per continuare.</string>
+    <string name="sms_turn_send_failed">Impossibile aprire un’app di messaggi. Prova un’altra opzione.</string>
+    <string name="cloud_backup_save_ok">Backup salvato nel cloud.</string>
 </resources>
 

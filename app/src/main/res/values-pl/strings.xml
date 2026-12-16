@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Remis: %1$s (%2$d pkt)</string>
     <string name="backup_export_choice_lost">Kopia zapasowa nie została zapisana, bo aplikacja uruchomiła się ponownie, gdy wybór pliku był otwarty. Wyeksportuj ponownie.</string>
     <string name="growing_board_missing_lexicon">Ta gra używa listy słów, której tu nie zainstalowano: %1$s. Zainstaluj ją, aby grać dalej.</string>
+    <string name="sms_turn_send_failed">Nie udało się otworzyć aplikacji do wiadomości. Wybierz inną opcję.</string>
+    <string name="cloud_backup_save_ok">Kopia zapisana w chmurze.</string>
 </resources>
 

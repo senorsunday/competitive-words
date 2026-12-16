@@ -493,7 +493,8 @@ object RulesetCodec {
         val autoScaleBag = kv["asb"] != "0"
         val targetBag = if (autoScaleBag) null else kv["tbg"]?.toIntOrNull()?.coerceIn(12, 10_000)
         val rackSize = (kv["rs"]?.toIntOrNull() ?: 7).coerceIn(3, 12)
-        val fullRackBonus = (kv["frb"]?.toIntOrNull() ?: 50).coerceAtLeast(0)
+        // Same bound as the protobuf format, so every decode path agrees on the bonus.
+        val fullRackBonus = (kv["frb"]?.toIntOrNull() ?: 50).coerceIn(0, MAX_FULL_RACK_BONUS)
         val minSwap = (kv["msb"]?.toIntOrNull() ?: 7).coerceAtLeast(1)
 
         val clockModes = MatchClockMode.entries

@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">打和：%1$s（%2$d 分）</string>
     <string name="backup_export_choice_lost">揀檔案嗰陣個 app 重新啟動咗，所以備份冇儲存。請再匯出一次。</string>
     <string name="growing_board_missing_lexicon">呢局用咗一個呢部機冇裝嘅詞表：%1$s。裝咗先可以繼續玩。</string>
+    <string name="sms_turn_send_failed">開唔到訊息 app，試吓第二個選項。</string>
+    <string name="cloud_backup_save_ok">已經將備份儲存到雲端。</string>
 </resources>
 

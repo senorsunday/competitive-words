@@ -686,7 +686,7 @@ class AppViewModel(
                 cloudBackupError = err,
                 statusMessage = when {
                     !showStatus -> _uiState.value.statusMessage
-                    !syncing && err == null && epochMs != null -> res().getString(R.string.pgs_cloud_save_ok)
+                    !syncing && err == null && epochMs != null -> res().getString(R.string.cloud_backup_save_ok)
                     !syncing && err != null -> res().getString(R.string.backup_error, err)
                     else -> _uiState.value.statusMessage
                 }

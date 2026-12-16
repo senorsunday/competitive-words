@@ -332,6 +332,21 @@ fun BonusLayoutControlsSection(
 
         // 5. Preview / Interactive Custom Painter
         if (bonusKind != BonusLayoutKind.CUSTOM) {
+            // Undo can bring back a generated layout; keep history reachable outside the painter.
+            if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalIconButton(
+                        onClick = { performUndo() },
+                        enabled = undoStack.isNotEmpty(),
+                        modifier = Modifier.size(48.dp).testTag("bonus_preview_undo_btn")
+                    ) { Icon(AppIcons.Undo, tr(R.string.bonus_tool_undo)) }
+                    FilledTonalIconButton(
+                        onClick = { performRedo() },
+                        enabled = redoStack.isNotEmpty(),
+                        modifier = Modifier.size(48.dp).testTag("bonus_preview_redo_btn")
+                    ) { Icon(AppIcons.Replay, tr(R.string.bonus_tool_redo)) }
+                }
+            }
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 InteractiveBonusCanvas(
                     width = width,
@@ -1637,11 +1652,14 @@ private fun ImportBoardPatternDialog(
         else runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
     }
     val importScope = rememberCoroutineScope()
+    // Bumped on every file pick and text edit, so a slow read can't overwrite newer input.
+    var importGeneration by remember { mutableStateOf(0) }
 
     val openFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            val generation = ++importGeneration
             importScope.launch {
                 // Read a bounded prefix off the main thread; anything larger can't be a valid board.
                 val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1652,6 +1670,7 @@ private fun ImportBoardPatternDialog(
                         }
                     }.getOrNull()
                 }
+                if (generation != importGeneration) return@launch
                 if (!loaded.isNullOrBlank()) {
                     rawText = loaded
                     errorMsg = null
@@ -1687,6 +1706,7 @@ private fun ImportBoardPatternDialog(
                 OutlinedTextField(
                     value = rawText,
                     onValueChange = {
+                        importGeneration++
                         rawText = it
                         errorMsg = null
                     },
@@ -1762,7 +1782,8 @@ private fun ImportBoardPatternDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val decoded = parsedPattern ?: runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
+                    val decoded = parsedPattern ?: if (rawText.length > MAX_PATTERN_INPUT_CHARS) null
+                        else runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
                     if (decoded == null) {
                         errorMsg = res.getString(R.string.pattern_import_error)
                     } else {

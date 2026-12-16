@@ -253,7 +253,7 @@ class LocalWebHostServer(
                 // Absolute deadline for the whole request (headers + body), independent of per-read activity.
                 // Long-poll waiting happens after parsing and is bounded separately.
                 val input = BufferedInputStream(
-                    DeadlineInputStream(s.getInputStream(), System.currentTimeMillis() + REQUEST_READ_DEADLINE_MS)
+                    DeadlineInputStream(s.getInputStream(), System.currentTimeMillis() + REQUEST_READ_DEADLINE_MS, s)
                 )
                 val parsed = try {
                     readHttpRequest(input, remoteIp)
@@ -1283,12 +1283,16 @@ class LocalWebHostServer(
 /** Fails reads once [deadlineEpochMs] has passed, so a slow client can't hold a worker indefinitely. */
 private class DeadlineInputStream(
     private val delegate: java.io.InputStream,
-    private val deadlineEpochMs: Long
+    private val deadlineEpochMs: Long,
+    private val socket: Socket? = null
 ) : java.io.InputStream() {
+    /** Fails once the deadline has passed; otherwise caps the next blocking read at the time left. */
     private fun check() {
-        if (System.currentTimeMillis() > deadlineEpochMs) {
+        val remaining = deadlineEpochMs - System.currentTimeMillis()
+        if (remaining <= 0) {
             throw java.net.SocketTimeoutException("Request read deadline exceeded")
         }
+        socket?.let { runCatching { it.soTimeout = remaining.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt() } }
     }
 
     override fun read(): Int {

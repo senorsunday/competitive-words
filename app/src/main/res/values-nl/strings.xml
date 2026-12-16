@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Gelijkspel: %1$s (%2$d ptn)</string>
     <string name="backup_export_choice_lost">De back-up is niet opgeslagen omdat de app opnieuw is gestart terwijl de bestandskiezer open was. Exporteer opnieuw.</string>
     <string name="growing_board_missing_lexicon">Dit spel gebruikt een woordenlijst die hier niet is geïnstalleerd: %1$s. Installeer die om verder te spelen.</string>
+    <string name="sms_turn_send_failed">Kon geen berichtenapp openen. Probeer een andere optie.</string>
+    <string name="cloud_backup_save_ok">Back-up opgeslagen in de cloud.</string>
 </resources>
 

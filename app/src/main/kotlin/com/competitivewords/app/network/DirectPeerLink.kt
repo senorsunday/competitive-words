@@ -676,6 +676,8 @@ internal class DirectPeerLink(
         // An undecodable message still takes its place in the order, so later messages aren't held behind it.
         val msg = if (tooLarge) null else runCatching { WireCodec.decode(assembled.toByteArray()) }.getOrNull()
         synchronized(session.readyMessages) {
+            // Delivery may have skipped past this ID while it was being assembled; never rewind.
+            if (msgId < session.nextDeliverMsgId) return
             session.readyMessages[msgId] = msg
         }
         deliverInOrder(session, remotePeerId, now)

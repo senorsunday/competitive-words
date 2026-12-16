@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -96,7 +95,7 @@ internal fun SettingsDeleteAccountDialog(
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteAccountError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val partialDeletionMessage = stringResource(R.string.settings_delete_account_partial)
+    val partialDeletionMessage = tr(R.string.settings_delete_account_partial)
 
     AlertDialog(
         onDismissRequest = {

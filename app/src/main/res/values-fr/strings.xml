@@ -2373,5 +2373,7 @@
     <string name="ffa_finished_tie">Égalité : %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">La sauvegarde n’a pas été enregistrée car l’app a redémarré pendant que le sélecteur de fichiers était ouvert. Exportez à nouveau.</string>
     <string name="growing_board_missing_lexicon">Cette partie utilise une liste de mots non installée ici : %1$s. Installez-la pour continuer.</string>
+    <string name="sms_turn_send_failed">Impossible d’ouvrir une app de messagerie. Essayez une autre option.</string>
+    <string name="cloud_backup_save_ok">Sauvegarde enregistrée dans le cloud.</string>
 </resources>
 

@@ -2383,6 +2383,8 @@
     <string name="ffa_finished_tie">Tie: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">The backup wasn’t saved because the app restarted while the file picker was open. Please export again.</string>
     <string name="growing_board_missing_lexicon">This game uses a word list that isn’t installed here: %1$s. Install it to keep playing.</string>
+    <string name="sms_turn_send_failed">Couldn’t open a messaging app. Try another option.</string>
+    <string name="cloud_backup_save_ok">Backup saved to the cloud.</string>
 </resources>
 
 

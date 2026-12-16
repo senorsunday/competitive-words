@@ -12,7 +12,9 @@ KOTLIN_STDLIB="$GRADLE_LIB/kotlin-stdlib-1.9.22.jar"
 JUNIT_JAR="$GRADLE_LIB/junit-4.13.2.jar"
 HAMCREST_JAR="$GRADLE_LIB/hamcrest-core-1.3.jar"
 # :core compiles against zstd-jni (core/build.gradle.kts); point ZSTD_JAR at a local copy of that jar.
-ZSTD_JAR="${ZSTD_JAR:-$(find "$HOME/.gradle" "$GRADLE_LIB" -name 'zstd-jni-*.jar' 2>/dev/null | head -n 1)}"
+# Only the binary artifact: skip -sources/-javadoc jars, and tolerate a missing search directory.
+ZSTD_JAR="${ZSTD_JAR:-$({ find "$HOME/.gradle" "$GRADLE_LIB" -name 'zstd-jni-*.jar' \
+    ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null || true; } | head -n 1)}"
 if [[ -z "$ZSTD_JAR" || ! -f "$ZSTD_JAR" ]]; then
     echo "zstd-jni jar not found; set ZSTD_JAR to its path." >&2
     exit 1

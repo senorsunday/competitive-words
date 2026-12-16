@@ -788,7 +788,9 @@ object AiPlayerEngine {
         val scorelessTurnWouldEndGameWhileTrailing: Boolean,
         private val myScore: Int,
         private val opponentScores: Map<Int, Int>,
-        private val opponentRackCounts: Map<Int, Int>
+        private val opponentRackCounts: Map<Int, Int>,
+        /** Handicap blanks granted so far: zero-point tiles outside the distribution that [unseen] can't see. */
+        private val grantedBlankCount: Int = 0
     ) {
         /** Estimated final margin if the game ended now (each player loses their own rack points). */
         /**
@@ -797,7 +799,8 @@ object AiPlayerEngine {
          */
         fun guaranteedFinalLead(myRack: List<Tile>): Int {
             val mine = myScore - myRack.sumOf { it.points }
-            val cheapestFirst = unseen.map { it.points }.sorted()
+            // Any granted blank could be in an opponent's rack, so count them as the cheapest tiles.
+            val cheapestFirst = (List(grantedBlankCount) { 0 } + unseen.map { it.points }).sorted()
             val bestOpp = opponentScores.maxOfOrNull { (seat, score) ->
                 val count = opponentRackCounts[seat] ?: 0
                 score - cheapestFirst.take(count).sum()
@@ -919,7 +922,8 @@ object AiPlayerEngine {
                     scorelessTurnWouldEndGameWhileTrailing = endsOnScoreless && lead <= 0,
                     myScore = myScore,
                     opponentScores = oppScores,
-                    opponentRackCounts = opponents.associateWith { state.rackCounts[it] ?: 0 }
+                    opponentRackCounts = opponents.associateWith { state.rackCounts[it] ?: 0 },
+                    grantedBlankCount = (state.nextHandicapTileId - MatchState.FIRST_HANDICAP_TILE_ID).coerceAtLeast(0)
                 )
             }
 
