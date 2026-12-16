@@ -99,6 +99,9 @@ object RulesetCodec {
             writeUInt32(18, ruleset.matchClock.perTurnSeconds)
             writeUInt32(19, ruleset.matchClock.chessTotalSeconds)
             writeUInt32(20, ruleset.matchClock.overtimePolicy.ordinal)
+            if (ruleset.matchClock.overtimePenaltyPerMinute != 10) {
+                writeUInt32(34, ruleset.matchClock.overtimePenaltyPerMinute.coerceIn(0, 1_000), omitIfDefault = false)
+            }
         }
         var flags = 0
         if (ruleset.freePlayHonorRules) flags = flags or FLAG_FREE_PLAY
@@ -170,6 +173,7 @@ object RulesetCodec {
         var perTurnSec = 90
         var chessTotalSec = 900
         var overtimePolicy = ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
+        var overtimePenaltyPerMinute = 10
         var flags = 0
         var challengePolicy = ChallengePolicy.NONE
         val addedWords = LinkedHashSet<String>()
@@ -280,6 +284,7 @@ object RulesetCodec {
                     shiftyIntervalTurns = if (v in 2..12) v else 0
                 }
                 33 -> scorelessTurnsMultiplier = reader.readUInt32().coerceIn(1, MAX_SCORELESS_TURNS_MULTIPLIER)
+                34 -> overtimePenaltyPerMinute = reader.readUInt32().coerceIn(0, 1_000)
                 else -> reader.skipField(wire)
             }
         }
@@ -343,7 +348,8 @@ object RulesetCodec {
                 mode = clockMode,
                 perTurnSeconds = perTurnSec,
                 chessTotalSeconds = chessTotalSec,
-                overtimePolicy = overtimePolicy
+                overtimePolicy = overtimePolicy,
+                overtimePenaltyPerMinute = overtimePenaltyPerMinute
             ),
             wordOverrides = WordOverrideList(
                 id = "imported-$newId",

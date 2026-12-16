@@ -104,7 +104,7 @@ class ProtoSchemaCompatibilityTest {
         rackSize = 8,
         fullRackBonus = 40,
         minBagSizeForSwap = 5,
-        matchClock = Ruleset.classic().matchClock.copy(mode = MatchClockMode.CHESS_CLOCK),
+        matchClock = MatchClockConfig(MatchClockMode.CHESS_CLOCK, perTurnSeconds = 45, chessTotalSeconds = 600, overtimePenaltyPerMinute = 15),
         handicapBlankDeficit = 60,
         customTileDistribution = TileDistribution(listOf(TileSpec("", 2, 0, isBlank = true), TileSpec("A", 9, 1))),
         shiftyIntervalTurns = 4,
@@ -129,8 +129,10 @@ class ProtoSchemaCompatibilityTest {
 
     @Test
     fun rulesetPayloadMatchesSchema() {
-        walk("RulesetProto", RulesetCodec.encodeProtoBytes(richRuleset()))
-        assertTrue(visited.getValue("RulesetProto").containsAll((25..33).toList()))
+        val bytes = RulesetCodec.encodeProtoBytes(richRuleset())
+        walk("RulesetProto", bytes)
+        assertTrue(visited.getValue("RulesetProto").containsAll((25..34).toList()))
+        assertEquals(richRuleset().matchClock, RulesetCodec.decodeProtoBytes(bytes).matchClock)
     }
 
     @Test
@@ -175,11 +177,23 @@ class ProtoSchemaCompatibilityTest {
                 lastBoardShiftBeforePlay = lineShift, shiftHistorySizeBeforePlay = 1,
                 handicapGrantSeatIndex = 1, handicapGrantTileId = 9001, handicapPrevTriggeredTurn = 1
             ),
-            handicapLastTriggeredTurnBySeat = mapOf(1 to 2)
+            handicapLastTriggeredTurnBySeat = mapOf(1 to 2),
+            remainingClockMillis = mapOf(0 to 61_500L, 1 to -2_000L),
+            scoreAdjustments = listOf(ScoreAdjustmentRecord(2, 1, -10))
         )
-        walk("TurnPacketProto", MessageTurnCodec.encodeProtoBytes(state, listOf(Tile(7, "Q", 10))))
+        val bytes = MessageTurnCodec.encodeProtoBytes(state, listOf(Tile(7, "Q", 10)))
+        walk("TurnPacketProto", bytes)
+        // The full-state format keeps the clock and its penalties.
+        val decoded = MessageTurnCodec.decodeProtoBytes(bytes).state
+        assertEquals(state.ruleset.matchClock, decoded.ruleset.matchClock)
+        assertEquals(state.remainingClockMillis, decoded.remainingClockMillis)
+        assertEquals(state.scoreAdjustments, decoded.scoreAdjustments)
+        // The same through the shareable turn code when it falls back to the full-state format.
+        val viaCode = MessageTurnCodec.decode(MessageTurnCodec.encode(state.copy(bagSeed = null), listOf(Tile(7, "Q", 10)))).state
+        assertEquals(state.ruleset.matchClock, viaCode.ruleset.matchClock)
+        assertEquals(state.remainingClockMillis, viaCode.remainingClockMillis)
         val top = visited.getValue("TurnPacketProto")
-        assertTrue(top.containsAll((25..29).toList() + (40..45).toList()))
+        assertTrue(top.containsAll((25..29).toList() + (40..52).toList()))
         assertTrue(7 in visited.getValue("PacketTurnRecordProto"))
         assertEquals((1..19).toSet(), visited.getValue("PendingChallengeProto"))
     }

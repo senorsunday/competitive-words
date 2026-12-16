@@ -429,6 +429,28 @@ object MessageTurnCodec {
             }
         }
         writeUInt32(45, state.nextHandicapTileId)
+        // Match clock (fields 46-51). Untimed matches omit them and decode as untimed.
+        val clock = r.matchClock
+        if (clock.mode != MatchClockMode.NONE) {
+            writeUInt32(46, clock.mode.ordinal, omitIfDefault = false)
+            writeUInt32(47, clock.perTurnSeconds, omitIfDefault = false)
+            writeUInt32(48, clock.chessTotalSeconds, omitIfDefault = false)
+            writeUInt32(49, clock.overtimePolicy.ordinal, omitIfDefault = false)
+            writeUInt32(50, clock.overtimePenaltyPerMinute, omitIfDefault = false)
+            for ((seat, millis) in state.remainingClockMillis.entries.sortedBy { it.key }) {
+                writeMessage(51) {
+                    writeUInt32(1, seat, omitIfDefault = false)
+                    writeSInt64(2, millis, omitIfDefault = false)
+                }
+            }
+        }
+        for (adj in state.scoreAdjustments) {
+            writeMessage(52) {
+                writeUInt32(1, adj.turnNumber, omitIfDefault = false)
+                writeUInt32(2, adj.seatIndex, omitIfDefault = false)
+                writeSInt32(3, adj.delta, omitIfDefault = false)
+            }
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray): DecodedTurn {
@@ -471,6 +493,13 @@ object MessageTurnCodec {
         var handicapBlankDeficit = 0
         val handicapLastTriggered = LinkedHashMap<Int, Int>()
         var nextHandicapTileId = 100_000
+        var clockMode = MatchClockMode.NONE
+        var clockPerTurnSeconds = MatchClockConfig().perTurnSeconds
+        var clockChessTotalSeconds = MatchClockConfig().chessTotalSeconds
+        var clockOvertimePolicy = MatchClockConfig().overtimePolicy
+        var clockPenaltyPerMinute = MatchClockConfig().overtimePenaltyPerMinute
+        val clockMillis = LinkedHashMap<Int, Long>()
+        val scoreAdjustments = ArrayList<ScoreAdjustmentRecord>()
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
@@ -519,6 +548,41 @@ object MessageTurnCodec {
                     handicapLastTriggered[seat] = turn
                 }
                 45 -> nextHandicapTileId = reader.readUInt32()
+                46 -> clockMode = MatchClockMode.entries.getOrElse(reader.readUInt32()) { MatchClockMode.NONE }
+                47 -> clockPerTurnSeconds = reader.readUInt32().coerceIn(15, 300)
+                48 -> clockChessTotalSeconds = reader.readUInt32().coerceIn(60, 7200)
+                49 -> clockOvertimePolicy = ChessOvertimePolicy.entries.getOrElse(reader.readUInt32()) { clockOvertimePolicy }
+                50 -> clockPenaltyPerMinute = reader.readUInt32().coerceIn(0, 1_000)
+                51 -> {
+                    val sub = reader.readSubMessage()
+                    var seat = -1
+                    var millis = 0L
+                    while (sub.hasRemaining()) {
+                        val t = sub.readTag()
+                        when (sub.fieldNumber(t)) {
+                            1 -> seat = sub.readUInt32()
+                            2 -> millis = sub.readSInt64()
+                            else -> sub.skipField(sub.wireType(t))
+                        }
+                    }
+                    if (seat in 0 until 16) clockMillis[seat] = millis
+                }
+                52 -> {
+                    val sub = reader.readSubMessage()
+                    var turn = 0
+                    var seat = 0
+                    var delta = 0
+                    while (sub.hasRemaining()) {
+                        val t = sub.readTag()
+                        when (sub.fieldNumber(t)) {
+                            1 -> turn = sub.readUInt32()
+                            2 -> seat = sub.readUInt32()
+                            3 -> delta = sub.readSInt32()
+                            else -> sub.skipField(sub.wireType(t))
+                        }
+                    }
+                    scoreAdjustments += ScoreAdjustmentRecord(turn, seat, delta)
+                }
                 19 -> {
                     val tmp = ArrayList<Int>()
                     if (wire == ProtoWire.WIRE_LENGTH_DELIMITED) reader.readPackedUInt32(tmp)
@@ -1001,7 +1065,14 @@ object MessageTurnCodec {
                 addedWords = addedWords,
                 bannedWords = bannedWords
             ),
-            handicapBlankDeficit = handicapBlankDeficit
+            handicapBlankDeficit = handicapBlankDeficit,
+            matchClock = MatchClockConfig(
+                mode = clockMode,
+                perTurnSeconds = clockPerTurnSeconds,
+                chessTotalSeconds = clockChessTotalSeconds,
+                overtimePolicy = clockOvertimePolicy,
+                overtimePenaltyPerMinute = clockPenaltyPerMinute
+            )
         )
         val board = Board(
             width = width,
@@ -1038,7 +1109,9 @@ object MessageTurnCodec {
             lastBoardShift = lastBoardShift,
             shiftHistory = if (shiftHistory.isNotEmpty()) shiftHistory else listOfNotNull(lastBoardShift),
             handicapLastTriggeredTurnBySeat = handicapLastTriggered,
-            nextHandicapTileId = nextHandicapTileId
+            nextHandicapTileId = nextHandicapTileId,
+            remainingClockMillis = if (clockMode != MatchClockMode.NONE) clockMillis else emptyMap(),
+            scoreAdjustments = scoreAdjustments
         )
         return DecodedTurn(state = state, remainingBagTiles = remainingBag)
     }

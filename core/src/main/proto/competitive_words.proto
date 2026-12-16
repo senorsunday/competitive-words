@@ -48,6 +48,7 @@ message RulesetProto {
   repeated TileSpecProto custom_tile_distribution = 31;
   uint32 shifty_interval_turns = 32;
   uint32 scoreless_turns_multiplier = 33; // absent means 2
+  uint32 clock_overtime_penalty_per_minute = 34; // absent means 10
 }
 
 message TileSpecProto {
@@ -262,6 +263,25 @@ message TurnPacketProto {
   uint32 handicap_blank_deficit = 43;
   repeated HandicapTriggerProto handicap_last_triggered = 44;
   uint32 next_handicap_tile_id = 45;
+  // Match clock: written only for timed matches.
+  uint32 clock_mode = 46;
+  uint32 clock_per_turn_seconds = 47;
+  uint32 clock_chess_total_seconds = 48;
+  uint32 clock_overtime_policy = 49;
+  uint32 clock_overtime_penalty_per_minute = 50;
+  repeated RemainingClockProto remaining_clocks = 51;
+  repeated ScoreAdjustmentProto score_adjustments = 52; // e.g. clock overtime penalties
+}
+
+message RemainingClockProto {
+  uint32 seat_index = 1;
+  sint64 remaining_millis = 2;
+}
+
+message ScoreAdjustmentProto {
+  uint32 turn_number = 1;
+  uint32 seat_index = 2;
+  sint32 delta = 3;
 }
 
 message JoinInviteProto {
