@@ -436,6 +436,8 @@ class P2pMatchSession(
         val current = state ?: return
         val pending = current.pendingSeatChangeProposal ?: return
         if (msg.matchId != current.matchId || msg.proposalId != pending.proposalId) return
+        // A veto is final for this proposal; only a new proposal ID can collect approvals again.
+        if (pending.vetoedBySeat != null) return
         val voterSeat = current.seats.getOrNull(msg.voterSeatIndex) ?: return
         if (physicalPeerForSeat(voterSeat) != fromPeerId) return
         if (!msg.approve) {
@@ -1144,6 +1146,7 @@ class P2pMatchSession(
         val proposal = activeOverrideProposals[proposalId] ?: return
         if (proposal.rejectedBy != null) {
             activeOverrideProposals.remove(proposalId)
+            updateState(current)
             return
         }
         val activeHumanIds = current.seats
@@ -1154,6 +1157,9 @@ class P2pMatchSession(
             activeOverrideProposals.remove(proposalId)
             val updated = MatchEngine.applyApprovedWordOverride(current, proposal, lexicon)
             updateState(updated)
+        } else {
+            // Publish the opened or updated proposal so listeners copy it into UI state.
+            updateState(current)
         }
     }
 

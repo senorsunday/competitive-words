@@ -565,7 +565,7 @@ class CoreEdgeCasesTest {
                 addedWords = setOf("ZQX"),
                 bannedWords = setOf("QI")
             ),
-            remainingClockMillis = mapOf(0 to 240_000L, 1 to 180_000L)
+            remainingClockMillis = mapOf(0 to 240_500L, 1 to -1_250L) // sub-second and overtime clocks must survive
         )
         var bag = deal.remainingBag
         val emptyLex = CoreTestFixtures.EMPTY_LEXICON
@@ -627,8 +627,8 @@ class CoreEdgeCasesTest {
         assertEquals(bag.size, decoded.remainingBagTiles.size)
         assertEquals(setOf("ZQX"), decoded.state.activeOverrides.addedWords)
         assertEquals(setOf("QI"), decoded.state.activeOverrides.bannedWords)
-        assertEquals(240_000L, decoded.state.remainingClockMillis[0])
-        assertEquals(180_000L, decoded.state.remainingClockMillis[1])
+        assertEquals(240_500L, decoded.state.remainingClockMillis[0])
+        assertEquals(-1_250L, decoded.state.remainingClockMillis[1])
         assertTrue("eloFrozen flag must survive CWT3 round-trip", decoded.state.eloFrozen)
     }
 

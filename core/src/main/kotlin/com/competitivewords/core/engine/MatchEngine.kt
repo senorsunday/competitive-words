@@ -648,7 +648,42 @@ object MatchEngine {
             )
         }
         val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
-        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(shifted))
+        val beforeHandicap = resetPerTurnClockIfNeeded(shifted)
+        val afterHandicap = applyHandicapBlankIfEligible(beforeHandicap)
+        val pendingAfter = afterHandicap.pendingChallenge
+        if (pendingAfter == null || afterHandicap.nextHandicapTileId == beforeHandicap.nextHandicapTileId) {
+            return afterHandicap
+        }
+        // The grant was decided on a provisional score. Remember it so an upheld challenge can take it back.
+        val grantedSeat = afterHandicap.activeSeatIndex
+        return afterHandicap.copy(
+            pendingChallenge = pendingAfter.copy(
+                handicapGrantSeatIndex = grantedSeat,
+                handicapGrantTileId = beforeHandicap.nextHandicapTileId,
+                handicapPrevTriggeredTurn = beforeHandicap.handicapLastTriggeredTurnBySeat[grantedSeat]
+            )
+        )
+    }
+
+    /** Takes back a handicap blank granted on the provisional score of a play that was then voided. */
+    private fun revokeProvisionalHandicapGrant(state: MatchState, pending: PendingChallenge): MatchState {
+        val seat = pending.handicapGrantSeatIndex ?: return state
+        val tileId = pending.handicapGrantTileId ?: return state
+        val rack = state.racks[seat]
+        val rackHadTile = rack?.any { it.id == tileId } == true
+        val racks = if (rackHadTile) state.racks + (seat to rack!!.filterNot { it.id == tileId }) else state.racks
+        val counts = if (rackHadTile) {
+            state.rackCounts + (seat to ((state.rackCounts[seat] ?: rack!!.size) - 1).coerceAtLeast(0))
+        } else {
+            state.rackCounts
+        }
+        val prev = pending.handicapPrevTriggeredTurn
+        val triggered = if (prev == null) {
+            state.handicapLastTriggeredTurnBySeat - seat
+        } else {
+            state.handicapLastTriggeredTurnBySeat + (seat to prev)
+        }
+        return state.copy(racks = racks, rackCounts = counts, handicapLastTriggeredTurnBySeat = triggered)
     }
 
     /**
@@ -734,10 +769,12 @@ object MatchEngine {
                 lastBoardShift = revertedLastShift,
                 shiftHistory = revertedShiftHistory
             )
-            val nextState = ShiftyBoardEngine.advanceShiftIfDue(
-                state = rawRevertedState,
+            val shiftedReverted = ShiftyBoardEngine.advanceShiftIfDue(
+                state = revokeProvisionalHandicapGrant(rawRevertedState, pending),
                 completedTurnNumber = (pending.turnNumber - 1).coerceAtLeast(0)
             )
+            // Re-check eligibility against the settled scores.
+            val nextState = applyHandicapBlankIfEligible(shiftedReverted)
             return ChallengeOutcome(
                 newState = nextState,
                 upheld = true,

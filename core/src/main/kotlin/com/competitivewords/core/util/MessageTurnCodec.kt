@@ -172,7 +172,7 @@ object MessageTurnCodec {
         val raw = CompactCompression.decompress(compressed)
         require(raw.isNotEmpty()) { "Empty CWT3 payload" }
         return when (raw[0].toInt() and 0xFF) {
-            3, 6 -> SeededTurnCodec.decodeCompressedBytes(compressed)
+            3, 6, 7 -> SeededTurnCodec.decodeCompressedBytes(compressed)
             4, 5 -> decodeProtoBytes(raw.copyOfRange(1, raw.size))
             else -> throw IllegalArgumentException("Unsupported CWT3 inner version: ${raw[0].toInt() and 0xFF}")
         }
@@ -412,6 +412,9 @@ object MessageTurnCodec {
                     }
                 }
                 writeSInt32(16, pc.shiftHistorySizeBeforePlay ?: -1, omitIfDefault = false)
+                pc.handicapGrantSeatIndex?.let { writeUInt32(17, it, omitIfDefault = false) }
+                pc.handicapGrantTileId?.let { writeUInt32(18, it, omitIfDefault = false) }
+                pc.handicapPrevTriggeredTurn?.let { writeUInt32(19, it, omitIfDefault = false) }
             }
         }
         // Word overrides and handicap state (fields 40-45). Older packets omit them and decode to the defaults.
@@ -808,6 +811,9 @@ object MessageTurnCodec {
                     var pendingShiftBefore: ScheduledBoardShift? = null
                     var lastShiftBefore: ExecutedBoardShift? = null
                     var shiftHistSizeBefore: Int? = null
+                    var handicapGrantSeat: Int? = null
+                    var handicapGrantTile: Int? = null
+                    var handicapPrevTriggered: Int? = null
                     val shiftKinds = ShiftKind.entries
                     while (sub.hasRemaining()) {
                         val st = sub.readTag()
@@ -914,6 +920,9 @@ object MessageTurnCodec {
                                 val v = sub.readSInt32()
                                 shiftHistSizeBefore = if (v >= 0) v else null
                             }
+                            17 -> handicapGrantSeat = sub.readUInt32()
+                            18 -> handicapGrantTile = sub.readUInt32()
+                            19 -> handicapPrevTriggered = sub.readUInt32()
                             else -> sub.skipField(sw)
                         }
                     }
@@ -936,7 +945,10 @@ object MessageTurnCodec {
                         moverRackCountBeforePlay = rackCountBefore,
                         pendingBoardShiftBeforePlay = pendingShiftBefore,
                         lastBoardShiftBeforePlay = lastShiftBefore,
-                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore,
+                        handicapGrantSeatIndex = handicapGrantSeat,
+                        handicapGrantTileId = handicapGrantTile,
+                        handicapPrevTriggeredTurn = handicapPrevTriggered
                     )
                     rawPendingChallengeBoardTiles = if (hasBoardBefore) boardBeforePlaced else null
                 }

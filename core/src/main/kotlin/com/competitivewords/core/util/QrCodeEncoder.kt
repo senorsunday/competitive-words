@@ -111,10 +111,15 @@ object QrCodeEncoder {
      */
     fun encode(text: String): QrMatrix {
         val bytes = text.toByteArray(StandardCharsets.UTF_8)
-        val spec = VERSION_SPECS.firstOrNull { bytes.size <= it.maxBytePayload }
+        // ISO/IEC 18004 defaults Byte mode to ISO-8859-1, so non-ASCII payloads carry a UTF-8 ECI
+        // header (12 bits, which rounds the header up by exactly one codeword). ASCII payloads keep
+        // the plain path and its full capacity.
+        val needsUtf8Eci = bytes.any { it < 0 }
+        val eciOverheadBytes = if (needsUtf8Eci) 1 else 0
+        val spec = VERSION_SPECS.firstOrNull { bytes.size + eciOverheadBytes <= it.maxBytePayload }
             ?: throw IllegalArgumentException("Payload too long for QR versions 1-20: ${bytes.size} bytes")
 
-        val codewords = buildFinalCodewords(bytes, spec)
+        val codewords = buildFinalCodewords(bytes, spec, needsUtf8Eci)
         val size = spec.size
         val isFunction = BooleanArray(size * size)
         val baseModules = BooleanArray(size * size)
@@ -140,7 +145,7 @@ object QrCodeEncoder {
         return QrMatrix(spec.version, size, bestMask, bestModules)
     }
 
-    private fun buildFinalCodewords(bytes: ByteArray, spec: VersionSpec): IntArray {
+    private fun buildFinalCodewords(bytes: ByteArray, spec: VersionSpec, utf8Eci: Boolean = false): IntArray {
         val totalDataBits = spec.totalDataCodewords * 8
         val bits = ArrayList<Int>(totalDataBits)
 
@@ -150,6 +155,11 @@ object QrCodeEncoder {
             }
         }
 
+        if (utf8Eci) {
+            // ECI mode indicator (0111) + designator 26 (UTF-8) in the one-byte form
+            appendBits(0b0111, 4)
+            appendBits(26, 8)
+        }
         // Byte mode indicator (0100) + 8-bit length (V1–9) or 16-bit length (V10–20)
         appendBits(0b0100, 4)
         appendBits(bytes.size, if (spec.version <= 9) 8 else 16)

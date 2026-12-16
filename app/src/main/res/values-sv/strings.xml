@@ -2414,5 +2414,6 @@
     <string name="turn_recap_passed">%1$s stod över</string>
     <string name="turn_recap_resigned">%1$s gav upp</string>
     <string name="turn_recap_match_ended">Matchen är slut</string>
+    <string name="practice_rack_unavailable">Inga ord kan bildas av det här stället i den här ordlistan. Prova en annan ordlista eller ett annat övningsläge.</string>
 </resources>
 

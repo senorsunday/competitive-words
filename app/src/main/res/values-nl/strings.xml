@@ -2414,5 +2414,6 @@
     <string name="turn_recap_passed">%1$s paste</string>
     <string name="turn_recap_resigned">%1$s gaf op</string>
     <string name="turn_recap_match_ended">Spel beëindigd</string>
+    <string name="practice_rack_unavailable">Met dit rekje kan in dit woordenboek geen woord worden gemaakt. Probeer een ander woordenboek of een andere oefenmodus.</string>
 </resources>
 

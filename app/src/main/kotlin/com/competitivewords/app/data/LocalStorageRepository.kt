@@ -3443,6 +3443,9 @@ class LocalStorageRepository(
                         }
                         pc.lastBoardShiftBeforePlay?.let { put("lastShiftBefore", encodeExecutedBoardShift(it)) }
                         pc.shiftHistorySizeBeforePlay?.let { put("shiftHistSizeBefore", it) }
+                        pc.handicapGrantSeatIndex?.let { put("hcSeat", it) }
+                        pc.handicapGrantTileId?.let { put("hcTile", it) }
+                        pc.handicapPrevTriggeredTurn?.let { put("hcPrevTurn", it) }
                     })
                 }
             }
@@ -3668,7 +3671,10 @@ class LocalStorageRepository(
                         moverRackCountBeforePlay = rackCountBefore,
                         pendingBoardShiftBeforePlay = pendingShiftBefore,
                         lastBoardShiftBeforePlay = lastShiftBefore,
-                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore,
+                        handicapGrantSeatIndex = if (pc.has("hcSeat")) pc.getInt("hcSeat") else null,
+                        handicapGrantTileId = if (pc.has("hcTile")) pc.getInt("hcTile") else null,
+                        handicapPrevTriggeredTurn = if (pc.has("hcPrevTurn")) pc.getInt("hcPrevTurn") else null
                     )
                 }
             )

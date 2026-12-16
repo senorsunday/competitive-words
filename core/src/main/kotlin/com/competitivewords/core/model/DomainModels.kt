@@ -582,7 +582,13 @@ data class PendingChallenge(
     val moverRackCountBeforePlay: Int? = null,
     val pendingBoardShiftBeforePlay: ScheduledBoardShift? = null,
     val lastBoardShiftBeforePlay: ExecutedBoardShift? = null,
-    val shiftHistorySizeBeforePlay: Int? = null
+    val shiftHistorySizeBeforePlay: Int? = null,
+    /** Seat that received a handicap blank right after this play, while its score was still provisional. */
+    val handicapGrantSeatIndex: Int? = null,
+    /** ID of that handicap blank, removed again if the challenge is upheld. */
+    val handicapGrantTileId: Int? = null,
+    /** The seat's handicap cooldown turn before the grant (null when it had never triggered). */
+    val handicapPrevTriggeredTurn: Int? = null
 )
 
 data class MatchState(

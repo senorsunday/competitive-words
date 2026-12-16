@@ -2418,5 +2418,6 @@
     <string name="turn_recap_passed">%1$s пропустив(-ла) хід</string>
     <string name="turn_recap_resigned">%1$s здався(-лася)</string>
     <string name="turn_recap_match_ended">Гру завершено</string>
+    <string name="practice_rack_unavailable">З цієї підставки не можна скласти жодного слова в цьому словнику. Спробуйте інший словник або режим тренування.</string>
 </resources>
 

@@ -2414,5 +2414,6 @@
     <string name="turn_recap_passed">%1$s hat gepasst</string>
     <string name="turn_recap_resigned">%1$s hat aufgegeben</string>
     <string name="turn_recap_match_ended">Spiel beendet</string>
+    <string name="practice_rack_unavailable">Mit dieser Ablage lässt sich in diesem Wörterbuch kein Wort bilden. Versuche ein anderes Wörterbuch oder einen anderen Übungsmodus.</string>
 </resources>
 

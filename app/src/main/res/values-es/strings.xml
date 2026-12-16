@@ -2416,5 +2416,6 @@
     <string name="turn_recap_passed">%1$s pasó</string>
     <string name="turn_recap_resigned">%1$s se rindió</string>
     <string name="turn_recap_match_ended">Partida terminada</string>
+    <string name="practice_rack_unavailable">No se puede formar ninguna palabra con este atril en este diccionario. Prueba otro diccionario u otro modo de práctica.</string>
 </resources>
 

@@ -72,7 +72,12 @@ fun PracticeToolsScreen(
         rackJob?.cancel()
         rackJob = scope.launch {
             try {
-                challenge = load()
+                val loaded = load()
+                challenge = loaded
+                if (loaded != null && loaded.isUnavailable) {
+                    feedbackPositive = false
+                    feedbackMsg = practiceRes.getString(R.string.practice_rack_unavailable)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

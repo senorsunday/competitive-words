@@ -55,7 +55,11 @@ object DeterministicTileBag {
 object SeededTurnCodec {
 
     private const val FORMAT_VERSION_V3: Int = 3
-    private const val FORMAT_VERSION: Int = 6
+    private const val MAX_CLOCK_MILLIS: Long = 86_400_000L * 30L
+    /** Version 6 stored clocks in whole seconds. */
+    private const val FORMAT_VERSION_V6: Int = 6
+    /** Version 7 stores clocks as zigzag-encoded signed milliseconds. */
+    private const val FORMAT_VERSION: Int = 7
     private const val FLAG_PRESET_RULESET: Int = 1 shl 0
     private const val FLAG_HAS_CLOCK: Int = 1 shl 1
     private const val FLAG_HAS_OVERRIDES: Int = 1 shl 2
@@ -103,7 +107,12 @@ object SeededTurnCodec {
             // A replay can match the scores and bag size but still deal different tiles (e.g. a swap replayed
             // in a different rack order), so the racks and the ordered bag must match too.
             state.seats.any { seat -> rackKey(check.state.racks[seat.seatIndex]) != rackKey(state.racks[seat.seatIndex]) } ||
-            check.remainingBagTiles.map { tileKey(it) } != remainingBagTiles.map { tileKey(it) }
+            check.remainingBagTiles.map { tileKey(it) } != remainingBagTiles.map { tileKey(it) } ||
+            // Clocks are part of the transfer: a lossy round trip would change when a turn times out.
+            (state.ruleset.matchClock.mode != MatchClockMode.NONE && state.remainingClockMillis.isNotEmpty() &&
+                state.seats.any { seat ->
+                    check.state.remainingClockMillis[seat.seatIndex] != (state.remainingClockMillis[seat.seatIndex] ?: 0L)
+                })
         ) {
             return null
         }
@@ -211,8 +220,8 @@ object SeededTurnCodec {
 
         if (hasClock) {
             for (seat in state.seats) {
-                val sec = ((state.remainingClockMillis[seat.seatIndex] ?: 0L) / 1000L).coerceAtLeast(0L)
-                writeVarLong(headerOut, sec)
+                val ms = state.remainingClockMillis[seat.seatIndex] ?: 0L
+                writeVarLong(headerOut, (ms shl 1) xor (ms shr 63))
             }
         }
 
@@ -344,7 +353,7 @@ object SeededTurnCodec {
     private fun decodeBitPackedRaw(raw: ByteArray): MessageTurnCodec.DecodedTurn {
         val inp = ByteReader(raw)
         val version = inp.readByte()
-        require(version == FORMAT_VERSION || version == FORMAT_VERSION_V3) {
+        require(version == FORMAT_VERSION || version == FORMAT_VERSION_V6 || version == FORMAT_VERSION_V3) {
             "Unsupported CWT3 format version: $version"
         }
         val flags = inp.readByte()
@@ -398,7 +407,12 @@ object SeededTurnCodec {
         val clockMillis = LinkedHashMap<Int, Long>()
         if ((flags and FLAG_HAS_CLOCK) != 0) {
             for (s in seats) {
-                clockMillis[s.seatIndex] = inp.readVarLong().coerceIn(0L, 86_400L * 30L) * 1000L
+                clockMillis[s.seatIndex] = if (version >= FORMAT_VERSION) {
+                    val zz = inp.readVarLong()
+                    ((zz ushr 1) xor -(zz and 1L)).coerceIn(-MAX_CLOCK_MILLIS, MAX_CLOCK_MILLIS)
+                } else {
+                    inp.readVarLong().coerceIn(0L, 86_400L * 30L) * 1000L
+                }
             }
         }
 

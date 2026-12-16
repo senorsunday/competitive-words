@@ -312,12 +312,8 @@ object UhfAcousticModem {
             if (safeLen == 0) return
 
             totalSamplesProcessed += safeLen.toLong()
-            if (pendingPacketKey != -1L && totalSamplesProcessed - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
-                pendingPacketKey = -1L
-                pendingTotalChunks = 0
-                pendingUpdatedAtSample = 0L
-                receivedChunks.clear()
-            }
+            // Pending chunks expire relative to where each decoded frame ends (see assembleChunk),
+            // not the end of this read, so a large read cannot drop a frame that ended in time.
 
             buffer = when {
                 safeLen >= maxBufferSamples -> {
@@ -342,6 +338,7 @@ object UhfAcousticModem {
             }
 
             updateSignalLevel(chunk, safeLen)
+            val bufferStartSample = totalSamplesProcessed - buffer.size
 
             val minFrameSymbols = SYNC_SYMBOLS.size + (HEADER_BYTES + CRC_BYTES) * 4
             val minFrameSamples = minFrameSymbols * symSamples
@@ -385,7 +382,7 @@ object UhfAcousticModem {
                             val payload = fullBody.copyOfRange(HEADER_BYTES, HEADER_BYTES + pLen)
                             val frame = DecodedFrame(pType, pId, cIdx, cTotal, payload)
                             onFrame(frame)
-                            assembleChunk(frame)?.let(onPacket)
+                            assembleChunk(frame, bufferStartSample + frameEnd)?.let(onPacket)
                             pos = frameEnd
                             continue
                         } else {
@@ -408,11 +405,26 @@ object UhfAcousticModem {
             if (buffer.size > maxBufferSamples) {
                 buffer = buffer.copyOfRange(buffer.size - maxBufferSamples / 2, buffer.size)
             }
+            // Every sample before the retained buffer has been scanned, so no frame that could still
+            // complete the pending packet starts there. Expire once that scanned point passes the window.
+            val scannedThroughSample = totalSamplesProcessed - buffer.size
+            if (pendingPacketKey != -1L && scannedThroughSample - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
+                receivedChunks.clear()
+            }
         }
 
-        private fun assembleChunk(frame: DecodedFrame): DecodedPacket? {
+        private fun assembleChunk(frame: DecodedFrame, frameEndSample: Long): DecodedPacket? {
             if (frame.totalChunks == 1) {
                 return DecodedPacket(frame.type, frame.packetId, frame.payload)
+            }
+            if (pendingPacketKey != -1L && frameEndSample - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
+                receivedChunks.clear()
             }
             val key = (frame.type.code.toLong() shl 16) or (frame.packetId.toLong() shl 8) or frame.totalChunks.toLong()
             if (key != pendingPacketKey) {
@@ -420,7 +432,7 @@ object UhfAcousticModem {
                 pendingTotalChunks = frame.totalChunks
                 receivedChunks.clear()
             }
-            pendingUpdatedAtSample = totalSamplesProcessed
+            pendingUpdatedAtSample = frameEndSample
             receivedChunks[frame.chunkIndex] = frame.payload
             if (receivedChunks.size == frame.totalChunks) {
                 val maxAssembledBytes = MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES

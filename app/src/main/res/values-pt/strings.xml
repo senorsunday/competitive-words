@@ -2416,5 +2416,6 @@
     <string name="turn_recap_passed">%1$s passou</string>
     <string name="turn_recap_resigned">%1$s desistiu</string>
     <string name="turn_recap_match_ended">Jogo terminado</string>
+    <string name="practice_rack_unavailable">Nenhuma palavra pode ser formada com este suporte neste dicionário. Tente outro dicionário ou modo de prática.</string>
 </resources>
 

@@ -131,3 +131,57 @@ class BoardPatternJsonValidationTest {
         assertTrue(failed)
     }
 }
+
+class QrUtf8EciTest {
+    @Test
+    fun nonAsciiPayloadReservesRoomForTheUtf8Eci() {
+        // Version 1-M holds 14 Byte-mode bytes. A 14-byte non-ASCII payload needs one more
+        // codeword for the ECI header, so it moves to version 2.
+        val ascii = "ABCDEFGHIJKLMN"
+        val utf8 = "ABCDEFGHIJKLé" // 12 + 2 bytes
+        assertEquals(14, utf8.toByteArray(Charsets.UTF_8).size)
+        assertEquals(1, com.competitivewords.core.util.QrCodeEncoder.encode(ascii).version)
+        assertEquals(2, com.competitivewords.core.util.QrCodeEncoder.encode(utf8).version)
+    }
+}
+
+class HandicapChallengeRevertTest {
+    @Test
+    fun upheldChallengeTakesBackAHandicapBlankGrantedOnTheBluff() {
+        val lex = CoreTestFixtures.lexicon("CAT", "AT", splitDigraphs = true)
+        // A tiny deficit so any scoring bluff makes the challenger trail by enough.
+        val ruleset = Ruleset.classic().copy(
+            challengePolicy = com.competitivewords.core.model.ChallengePolicy.DOUBLE_CHALLENGE,
+            handicapBlankDeficit = 5
+        )
+        val seats = CoreTestFixtures.twoHumanSeats()
+        val aliceRack = listOf(
+            com.competitivewords.core.model.Tile(1, "Z", 10),
+            com.competitivewords.core.model.Tile(2, "X", 8)
+        )
+        val bobRack = listOf(com.competitivewords.core.model.Tile(4, "C", 3))
+        val initial = MatchEngine.createInitialState(
+            matchId = "hcap-chal",
+            ruleset = ruleset,
+            seats = seats,
+            initialRacks = mapOf(0 to aliceRack, 1 to bobRack),
+            initialRackCounts = mapOf(0 to 2, 1 to 1),
+            remainingBagCount = 50
+        )
+        val bluff = com.competitivewords.core.model.TurnAction.PlayWords(
+            listOf(
+                com.competitivewords.core.model.TilePlacementInput(com.competitivewords.core.model.Coord(7, 7), 1),
+                com.competitivewords.core.model.TilePlacementInput(com.competitivewords.core.model.Coord(8, 7), 2)
+            )
+        )
+        val afterBluff = MatchEngine.applyPlayWords(initial, 0, bluff, lex, emptyList())
+        assertEquals("Bob gets a provisional handicap blank", 2, afterBluff.racks[1]!!.size)
+        assertEquals(1, afterBluff.pendingChallenge?.handicapGrantSeatIndex)
+
+        val upheld = MatchEngine.applyChallenge(afterBluff, 1, lex)
+        assertTrue(upheld.upheld)
+        assertEquals(listOf(4), upheld.newState.racks[1]!!.map { it.id })
+        assertEquals(1, upheld.newState.rackCounts[1])
+        assertFalse(upheld.newState.handicapLastTriggeredTurnBySeat.containsKey(1))
+    }
+}

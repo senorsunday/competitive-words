@@ -2414,5 +2414,6 @@
     <string name="turn_recap_passed">%1$s πάσαρε</string>
     <string name="turn_recap_resigned">%1$s παραιτήθηκε</string>
     <string name="turn_recap_match_ended">Το παιχνίδι τελείωσε</string>
+    <string name="practice_rack_unavailable">Δεν σχηματίζεται καμία λέξη με αυτά τα πλακίδια σε αυτό το λεξικό. Δοκιμάστε άλλο λεξικό ή άλλη λειτουργία εξάσκησης.</string>
 </resources>
 

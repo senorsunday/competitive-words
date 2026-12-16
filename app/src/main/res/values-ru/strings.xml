@@ -2418,5 +2418,6 @@
     <string name="turn_recap_passed">%1$s пропустил(а) ход</string>
     <string name="turn_recap_resigned">%1$s сдался(-лась)</string>
     <string name="turn_recap_match_ended">Игра окончена</string>
+    <string name="practice_rack_unavailable">Из этой подставки нельзя составить ни одного слова в этом словаре. Попробуйте другой словарь или режим тренировки.</string>
 </resources>
 

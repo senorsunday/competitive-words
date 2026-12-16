@@ -37,6 +37,13 @@ object RackPracticeEngine {
     ) {
         val mirrorOrPalindromeCount: Int
             get() = validWords.count { it.isPalindrome || it.reverseWord != null }
+
+        /**
+         * True when no word can be made from [tiles] in the chosen dictionary (or no rack could be
+         * dealt at all). Callers should offer another dictionary or mode instead of a dead rack.
+         */
+        val isUnavailable: Boolean
+            get() = validWords.isEmpty()
     }
 
     enum class GuessRejectReason {
@@ -273,6 +280,7 @@ object RackPracticeEngine {
         }
 
         if (mode == PracticeMode.HIGH_VALUE_DUMP) {
+            if (pool.isEmpty()) return PracticeChallenge(drawRack(pool), emptyList(), 0, false, mode)
             val heavyPool = pool.filter { it.points >= 5 }.ifEmpty { pool.sortedByDescending { it.points }.take(12) }
             val heavySymbols = heavyPool.map { it.symbol }.toSet()
             var bestHeavy: PracticeChallenge? = null
