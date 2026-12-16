@@ -5952,11 +5952,11 @@ class AppViewModel(
     private var growingBoardPendingDecaySeconds = 0
     private var growingBoardPendingDecayTurnKey: String? = null
 
-    private fun decayTurnKey(session: GrowingBoardSession): String =
+    private fun decayTurnKey(session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession): String =
         "${session.sessionId}#${session.turnNumber}#${session.activeSeatIndex}"
 
     /** The pending seconds for [session]'s turn; seconds counted in another turn or game are dropped. */
-    private fun pendingDecaySecondsFor(session: GrowingBoardSession): Int = synchronized(growingBoardDecayQueueLock) {
+    private fun pendingDecaySecondsFor(session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession): Int = synchronized(growingBoardDecayQueueLock) {
         val key = decayTurnKey(session)
         if (key != growingBoardPendingDecayTurnKey) {
             growingBoardPendingDecaySeconds = 0
