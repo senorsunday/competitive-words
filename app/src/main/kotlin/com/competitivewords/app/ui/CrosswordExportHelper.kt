@@ -149,11 +149,11 @@ object CrosswordExportHelper {
             lineHeight = fontSize * 1.35f
             acrossLines = puzzle.acrossEntries.flatMap { e ->
                 val ans = if (includeAnswerKey) " [${e.word}]" else ""
-                wrapLine("${e.number}. ${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
+                wrapLine("${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
             }
             downLines = puzzle.downEntries.flatMap { e ->
                 val ans = if (includeAnswerKey) " [${e.word}]" else ""
-                wrapLine("${e.number}. ${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
+                wrapLine("${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
             }
             val clueRows = maxOf(acrossLines.size, downLines.size)
             neededHeight = cluesTop + cluesHeaderH + 14f + clueRows * lineHeight + footerH
@@ -663,7 +663,7 @@ fun CrosswordExportDialog(
                             puzzle.acrossEntries.take(if (showAllClues) Int.MAX_VALUE else CLUE_PREVIEW_COUNT).forEach { e ->
                                 CrosswordClueRow(
                                     entry = e,
-                                    hintText = e.hintFor(hintStyle, customHints),
+                                    hintText = e.directionMarker + e.hintFor(hintStyle, customHints),
                                     showAnswer = showAnswerKey,
                                     onEdit = {
                                         editDraft = e.hintFor(hintStyle, customHints)
@@ -682,7 +682,7 @@ fun CrosswordExportDialog(
                             puzzle.downEntries.take(if (showAllClues) Int.MAX_VALUE else CLUE_PREVIEW_COUNT).forEach { e ->
                                 CrosswordClueRow(
                                     entry = e,
-                                    hintText = e.hintFor(hintStyle, customHints),
+                                    hintText = e.directionMarker + e.hintFor(hintStyle, customHints),
                                     showAnswer = showAnswerKey,
                                     onEdit = {
                                         editDraft = e.hintFor(hintStyle, customHints)

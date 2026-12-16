@@ -38,9 +38,19 @@ object CrosswordExporter {
         val lengthOnlyHint: String,
         val playedBy: String? = null,
         val turnNumber: Int? = null,
-        val pointsScored: Int? = null
+        val pointsScored: Int? = null,
+        /** Solved right to left (Across) or bottom to top (Down); [coords] are in solving order. */
+        val reversed: Boolean = false
     ) {
         val key: String get() = entryId()
+
+        /** Arrow shown before a reversed clue: the direction the answer is written. */
+        val directionMarker: String
+            get() = when {
+                !reversed -> ""
+                axis == Axis.HORIZONTAL -> "← "
+                else -> "↑ "
+            }
 
         fun hintFor(style: HintStyle, customOverrides: Map<String, String> = emptyMap()): String {
             val custom = customOverrides[entryId()]?.trim()
@@ -167,84 +177,64 @@ object CrosswordExporter {
             }
         }
 
-        // Standard crossword numbering: scan row by row, left to right
-        val cellNumbers = LinkedHashMap<Coord, Int>()
-        val acrossEntries = ArrayList<CrosswordEntry>()
-        val downEntries = ArrayList<CrosswordEntry>()
-        var nextNumber = 1
-
+        // Collect every across and down run. A run recorded as a reversed play is solved from its
+        // far end, so its coordinates (and its numbered start square) follow the reading order.
+        data class Run(val axis: Axis, val coords: List<Coord>, val word: String, val reversed: Boolean, val meta: WordPlayMeta?)
+        val runs = ArrayList<Run>()
+        fun collectRun(axis: Axis, from: Coord) {
+            val forwardCoords = ArrayList<Coord>()
+            val sb = StringBuilder()
+            var cur = from
+            while (cur.x < croppedW && cur.y < croppedH) {
+                val sym = cellLetters[cur] ?: break
+                forwardCoords.add(cur)
+                sb.append(sym)
+                cur = if (axis == Axis.HORIZONTAL) Coord(cur.x + 1, cur.y) else Coord(cur.x, cur.y + 1)
+            }
+            val fwd = sb.toString()
+            // Symbols can span several characters (e.g. CH), so reverse by square, not by character.
+            val rev = forwardCoords.asReversed().joinToString("") { cellLetters.getValue(it) }
+            val reversed = rev in reverseWords && fwd !in reverseWords
+            val word = if (reversed) rev else fwd
+            runs += Run(
+                axis = axis,
+                coords = if (reversed) forwardCoords.asReversed().toList() else forwardCoords,
+                word = word,
+                reversed = reversed,
+                meta = wordMeta[word] ?: wordMeta[fwd]
+            )
+        }
         for (y in 0 until croppedH) {
             for (x in 0 until croppedW) {
                 val c = Coord(x, y)
                 if (c !in cellLetters) continue
-
-                val startsAcross = (Coord(x - 1, y) !in cellLetters) && (Coord(x + 1, y) in cellLetters)
-                val startsDown = (Coord(x, y - 1) !in cellLetters) && (Coord(x, y + 1) in cellLetters)
-
-                if (!startsAcross && !startsDown) continue
-
-                val num = nextNumber++
-                cellNumbers[c] = num
-
-                if (startsAcross) {
-                    val coords = ArrayList<Coord>()
-                    val sb = StringBuilder()
-                    var cx = x
-                    while (cx < croppedW) {
-                        val cur = Coord(cx, y)
-                        val sym = cellLetters[cur] ?: break
-                        coords.add(cur)
-                        sb.append(sym)
-                        cx++
-                    }
-                    val fwd = sb.toString()
-                    val rev = fwd.reversed()
-                    val displayWord = if (rev in reverseWords && fwd !in reverseWords) rev else fwd
-                    val meta = wordMeta[displayWord] ?: wordMeta[fwd]
-                    acrossEntries.add(
-                        buildEntry(
-                            number = num,
-                            axis = Axis.HORIZONTAL,
-                            word = displayWord,
-                            start = c,
-                            coords = coords,
-                            meta = meta,
-                            languageCode = cleanLang,
-                            seed = hashSeed(title, num, 0, displayWord)
-                        )
-                    )
-                }
-
-                if (startsDown) {
-                    val coords = ArrayList<Coord>()
-                    val sb = StringBuilder()
-                    var cy = y
-                    while (cy < croppedH) {
-                        val cur = Coord(x, cy)
-                        val sym = cellLetters[cur] ?: break
-                        coords.add(cur)
-                        sb.append(sym)
-                        cy++
-                    }
-                    val fwd = sb.toString()
-                    val rev = fwd.reversed()
-                    val displayWord = if (rev in reverseWords && fwd !in reverseWords) rev else fwd
-                    val meta = wordMeta[displayWord] ?: wordMeta[fwd]
-                    downEntries.add(
-                        buildEntry(
-                            number = num,
-                            axis = Axis.VERTICAL,
-                            word = displayWord,
-                            start = c,
-                            coords = coords,
-                            meta = meta,
-                            languageCode = cleanLang,
-                            seed = hashSeed(title, num, 1, displayWord)
-                        )
-                    )
-                }
+                if (Coord(x - 1, y) !in cellLetters && Coord(x + 1, y) in cellLetters) collectRun(Axis.HORIZONTAL, c)
+                if (Coord(x, y - 1) !in cellLetters && Coord(x, y + 1) in cellLetters) collectRun(Axis.VERTICAL, c)
             }
         }
+
+        // Standard numbering: each solving start square, row by row, left to right.
+        val cellNumbers = LinkedHashMap<Coord, Int>()
+        runs.map { it.coords.first() }
+            .distinct()
+            .sortedWith(compareBy<Coord> { it.y }.thenBy { it.x })
+            .forEachIndexed { idx, c -> cellNumbers[c] = idx + 1 }
+
+        fun toEntry(run: Run): CrosswordEntry {
+            val num = cellNumbers.getValue(run.coords.first())
+            return buildEntry(
+                number = num,
+                axis = run.axis,
+                word = run.word,
+                start = run.coords.first(),
+                coords = run.coords,
+                meta = run.meta,
+                languageCode = cleanLang,
+                seed = hashSeed(title, num, if (run.axis == Axis.HORIZONTAL) 0 else 1, run.word)
+            ).copy(reversed = run.reversed)
+        }
+        val acrossEntries = runs.filter { it.axis == Axis.HORIZONTAL }.map(::toEntry).sortedBy { it.number }
+        val downEntries = runs.filter { it.axis == Axis.VERTICAL }.map(::toEntry).sortedBy { it.number }
 
         return CrosswordPuzzle(
             title = title.ifBlank { "Crossword" },
@@ -376,7 +366,7 @@ object CrosswordExporter {
             appendLine("ACROSS:")
             for (e in puzzle.acrossEntries) {
                 val ansSuffix = if (includeAnswerKey) " [${e.word}]" else ""
-                appendLine("  ${e.number}. ${e.hintFor(hintStyle, customHints)}$ansSuffix")
+                appendLine("  ${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ansSuffix")
             }
         }
         if (puzzle.downEntries.isNotEmpty()) {
@@ -384,8 +374,12 @@ object CrosswordExporter {
             appendLine("DOWN:")
             for (e in puzzle.downEntries) {
                 val ansSuffix = if (includeAnswerKey) " [${e.word}]" else ""
-                appendLine("  ${e.number}. ${e.hintFor(hintStyle, customHints)}$ansSuffix")
+                appendLine("  ${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ansSuffix")
             }
+        }
+        if (puzzle.allEntries.any { it.reversed }) {
+            appendLine()
+            appendLine("← and ↑ mark answers written right to left or bottom to top, starting at their number.")
         }
     }.trimEnd()
 
@@ -423,10 +417,13 @@ object CrosswordExporter {
 
         fun entriesToJson(list: List<CrosswordEntry>): String = list.joinToString(",", "[", "]") { e ->
             val coordsJson = e.coords.joinToString(",", "[", "]") { c -> "[${c.x},${c.y}]" }
-            val clue = jsonEscape(e.hintFor(hintStyle, customHints))
+            val clue = jsonEscape(e.directionMarker + e.hintFor(hintStyle, customHints))
             """{"n":${e.number},"w":"${jsonEscape(e.word)}","h":"$clue","c":$coordsJson}"""
         }
 
+        val reversedNote = if (puzzle.allEntries.any { it.reversed }) {
+            " ← and ↑ clues are written right to left or bottom to top, starting at their number."
+        } else ""
         val acrossJson = entriesToJson(puzzle.acrossEntries)
         val downJson = entriesToJson(puzzle.downEntries)
 
@@ -485,7 +482,7 @@ button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
       <button id="btnPrint" class="primary">Print</button>
     </div>
   </div>
-  <div class="active-bar" id="activeBar">Click any square or clue to start solving.</div>
+  <div class="active-bar" id="activeBar">Click any square or clue to start solving.$reversedNote</div>
   <div class="layout">
     <div class="grid" id="grid"></div>
     <div class="clues">

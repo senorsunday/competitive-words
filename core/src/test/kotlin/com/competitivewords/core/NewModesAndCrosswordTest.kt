@@ -50,6 +50,40 @@ class NewModesAndCrosswordTest {
     // ==================== 1. Crossword Exporter with Hints ====================
 
     @Test
+    fun crosswordReversedEntriesAreNumberedAndSolvedFromTheirFarEnd() {
+        // The board reads T-A-C across and C-O-D down; the plays were reversed CAT and DOC.
+        val placed = mutableMapOf<Coord, PlacedTile>()
+        fun put(x: Int, y: Int, id: Int, sym: String) { placed[Coord(x, y)] = PlacedTile(Coord(x, y), Tile(id, sym, 1), 1) }
+        put(5, 7, 1, "T"); put(6, 7, 2, "A"); put(7, 7, 3, "C"); put(7, 8, 4, "O"); put(7, 9, 5, "D")
+        val records = listOf(
+            TurnRecord(1, 0, "p1", TurnAction.PlayWords(emptyList()),
+                listOf(FormedWord("CAT", Axis.HORIZONTAL, emptyList(), score = 5, isReversed = true)), 5, 1L),
+            TurnRecord(2, 1, "p2", TurnAction.PlayWords(emptyList()),
+                listOf(FormedWord("DOC", Axis.VERTICAL, emptyList(), score = 4, isReversed = true)), 4, 2L)
+        )
+        val puzzle = CrosswordExporter.buildFromBoard("Rev", makeBoard(15, placed), records)
+        val across = puzzle.acrossEntries.single()
+        val down = puzzle.downEntries.single()
+        assertEquals("CAT", across.word)
+        assertTrue(across.reversed)
+        assertEquals(listOf(Coord(2, 0), Coord(1, 0), Coord(0, 0)), across.coords)
+        assertEquals(Coord(2, 0), across.start)
+        assertEquals("DOC", down.word)
+        assertEquals(listOf(Coord(2, 2), Coord(2, 1), Coord(2, 0)), down.coords)
+        assertEquals(mapOf(Coord(2, 0) to 1, Coord(2, 2) to 2), puzzle.cellNumbers)
+        assertEquals(1, across.number)
+        assertEquals(2, down.number)
+        // Each answer's first letter sits on its first solving square.
+        assertEquals("C", puzzle.cellLetters[across.coords.first()])
+        assertEquals("D", puzzle.cellLetters[down.coords.first()])
+        val html = CrosswordExporter.exportInteractiveHtml(puzzle)
+        assertTrue(html.contains("\"c\":[[2,0],[1,0],[0,0]]"))
+        val text = CrosswordExporter.formatPlainText(puzzle)
+        assertTrue(text.contains("1. ← "))
+        assertTrue(text.contains("2. ↑ "))
+    }
+
+    @Test
     fun crosswordExporter_extractsNumberedEntriesHintsAndHtml() {
         val placed = mutableMapOf<Coord, PlacedTile>()
         "STAR".forEachIndexed { idx, ch ->
