@@ -34,6 +34,39 @@ class WordSearchExporterTest {
     }
 
     @Test
+    fun wrappedRowsAndColumnsKeepWordsThatCrossTheEdge() {
+        fun t(x: Int, y: Int, id: Int, s: String) = Coord(x, y) to PlacedTile(Coord(x, y), Tile(id, s, 1), 1)
+        val placed = mapOf(
+            // Row 2: C at column 6, then A, T at columns 0 and 1 reads CAT across the wrap.
+            t(6, 2, 1, "C"), t(0, 2, 2, "A"), t(1, 2, 3, "T"),
+            // Column 4 fully occupied by D-O-G-S-H-O-E on a 7-high board: one run, each square once.
+            t(4, 0, 10, "D"), t(4, 1, 11, "O"), t(4, 2, 12, "G"), t(4, 3, 13, "S"),
+            t(4, 4, 14, "H"), t(4, 5, 15, "O"), t(4, 6, 16, "E")
+        )
+        val wrapped = Board(
+            width = 7, height = 7,
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = true),
+            bonusSquares = emptyMap(),
+            startZone = com.competitivewords.core.model.StartZone(3..3, 3..3),
+            placedTiles = placed
+        )
+        val puzzle = WordSearchExporter.buildFromBoard("Wrap", wrapped, languageCode = "en", seed = 1L)
+        val cat = puzzle.words.single { it.word == "CAT" }
+        assertEquals(listOf(Coord(6, 2), Coord(0, 2), Coord(1, 2)), cat.coords)
+        assertFalse("AT alone is only part of CAT", puzzle.words.any { it.word == "AT" })
+        val column = puzzle.words.single { it.coords.all { c -> c.x == 4 } && it.coords.size > 1 }
+        assertEquals("DOGSHOE", column.word)
+        assertEquals(7, column.coords.toSet().size)
+        assertTrue(puzzle.wrapHorizontal && puzzle.wrapVertical)
+        assertTrue(WordSearchExporter.exportInteractiveHtml(puzzle).contains("const WRAP_H=true,WRAP_V=true;"))
+
+        // The same tiles without wrapping: the edge splits CAT, leaving AT.
+        val flat = WordSearchExporter.buildFromBoard("Flat", wrapped.copy(topology = BoardTopology()), languageCode = "en", seed = 1L)
+        assertTrue(flat.words.any { it.word == "AT" })
+        assertFalse(flat.words.any { it.word == "CAT" })
+    }
+
+    @Test
     fun buildFromBoard_fillsEveryCellAndPreservesAllPlayedWords() {
         val board = sampleBoard()
         val puzzle = WordSearchExporter.buildFromBoard(

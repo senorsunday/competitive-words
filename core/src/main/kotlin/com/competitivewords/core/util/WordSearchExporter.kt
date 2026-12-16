@@ -36,7 +36,10 @@ object WordSearchExporter {
         /** Coordinates that belonged to real played tiles from the match (answer key cells). */
         val originalTileCoords: Set<Coord>,
         /** Words present on the board, sorted alphabetically for the Word Bank. */
-        val words: List<HiddenWord>
+        val words: List<HiddenWord>,
+        /** Rows (and columns) continue across the edge, so hidden words can wrap. */
+        val wrapHorizontal: Boolean = false,
+        val wrapVertical: Boolean = false
     ) {
         /** Deduplicated alphabetical word bank strings. */
         val wordBank: List<String> get() = words.map { it.word }.distinct().sorted()
@@ -102,7 +105,9 @@ object WordSearchExporter {
             languageCode = cleanLang,
             grid = grid,
             originalTileCoords = originalCoords,
-            words = extractedWords
+            words = extractedWords,
+            wrapHorizontal = finalBoard.topology.wrapHorizontal,
+            wrapVertical = finalBoard.topology.wrapVertical
         )
     }
 
@@ -130,79 +135,48 @@ object WordSearchExporter {
             .map { it.word.uppercase() }
             .toSet()
 
-        // Scan horizontal contiguous runs of length >= 2
-        for (y in 0 until h) {
-            var x = 0
-            while (x < w) {
-                if (board.placedTiles[Coord(x, y)] == null) {
-                    x++
-                    continue
-                }
-                val startX = x
-                val coords = ArrayList<Coord>()
-                val sb = StringBuilder()
-                while (x < w) {
-                    val c = Coord(x, y)
-                    val placed = board.placedTiles[c] ?: break
-                    coords.add(c)
-                    sb.append(placed.tile.effectiveSymbol.uppercase())
-                    x++
-                }
-                if (coords.size >= 2) {
-                    val fwd = sb.toString()
-                    // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
-                    val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
-                    val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
-                    results.add(
-                        HiddenWord(
-                            word = wordText,
-                            axis = Axis.HORIZONTAL,
-                            start = Coord(startX, y),
-                            end = Coord(x - 1, y),
-                            coords = coords
-                        )
-                    )
+        // Scan each row and column for runs of 2+ tiles. On a wrapped axis a run may cross the
+        // edge, and a fully occupied wrapped line is one run that visits each square once.
+        fun scanLine(line: List<Coord>, wraps: Boolean, axis: Axis) {
+            val n = line.size
+            val occupied = BooleanArray(n) { board.placedTiles[line[it]] != null }
+            val firstEmpty = occupied.indexOfFirst { !it }
+            if (firstEmpty < 0 && !wraps) {
+                if (n >= 2) addRun(line, axis, results, reverseSpelledWords, board)
+                return
+            }
+            // Start just after an empty square so no run is split at the edge when wrapping.
+            val startIdx = if (wraps && firstEmpty >= 0) firstEmpty + 1 else 0
+            val order = if (wraps) List(n) { line[(startIdx + it) % n] } else line
+            val run = ArrayList<Coord>()
+            for (c in order) {
+                if (board.placedTiles[c] != null) {
+                    run += c
+                } else {
+                    if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board)
+                    run.clear()
                 }
             }
+            if (run.size >= 2) addRun(run.toList(), axis, results, reverseSpelledWords, board)
         }
-
-        // Scan vertical contiguous runs of length >= 2
-        for (x in 0 until w) {
-            var y = 0
-            while (y < h) {
-                if (board.placedTiles[Coord(x, y)] == null) {
-                    y++
-                    continue
-                }
-                val startY = y
-                val coords = ArrayList<Coord>()
-                val sb = StringBuilder()
-                while (y < h) {
-                    val c = Coord(x, y)
-                    val placed = board.placedTiles[c] ?: break
-                    coords.add(c)
-                    sb.append(placed.tile.effectiveSymbol.uppercase())
-                    y++
-                }
-                if (coords.size >= 2) {
-                    val fwd = sb.toString()
-                    // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
-                    val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
-                    val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
-                    results.add(
-                        HiddenWord(
-                            word = wordText,
-                            axis = Axis.VERTICAL,
-                            start = Coord(x, startY),
-                            end = Coord(x, y - 1),
-                            coords = coords
-                        )
-                    )
-                }
-            }
-        }
+        for (y in 0 until h) scanLine(List(w) { Coord(it, y) }, board.topology.wrapHorizontal, Axis.HORIZONTAL)
+        for (x in 0 until w) scanLine(List(h) { Coord(x, it) }, board.topology.wrapVertical, Axis.VERTICAL)
 
         return results.sortedWith(compareBy<HiddenWord> { it.word }.thenBy { it.start.y }.thenBy { it.start.x })
+    }
+
+    private fun addRun(
+        coords: List<Coord>,
+        axis: Axis,
+        results: MutableList<HiddenWord>,
+        reverseSpelledWords: Set<String>,
+        board: Board
+    ) {
+        val fwd = coords.joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
+        // Reverse tile order, keeping each tile's letters (a CH tile stays "CH").
+        val rev = coords.asReversed().joinToString("") { board.placedTiles.getValue(it).tile.effectiveSymbol.uppercase() }
+        val wordText = if (rev in reverseSpelledWords && fwd !in reverseSpelledWords) rev else fwd
+        results.add(HiddenWord(word = wordText, axis = axis, start = coords.first(), end = coords.last(), coords = coords))
     }
 
     /**
@@ -296,6 +270,7 @@ const GRID=$gridJson;
 const WORDS=$wordsJson;
 const ORIG=$origJson;
 const W=${puzzle.width},H=${puzzle.height};
+const WRAP_H=${puzzle.wrapHorizontal},WRAP_V=${puzzle.wrapVertical};
 const gridEl=document.getElementById('grid');
 const bankEl=document.getElementById('bank');
 const statusEl=document.getElementById('status');
@@ -316,14 +291,29 @@ function render(){
   for(const w of uniqueWords){const sp=document.createElement('div');sp.className='w-item'+(foundSet.has(w)?' done':'');sp.textContent=w;bankEl.appendChild(sp);}
   statusEl.textContent=W+'×'+H+' Word Search • '+foundSet.size+' / '+uniqueWords.length+' found';
 }
-function lineBetween(a,b){
-  if(a[0]===b[0]){const s=Math.min(a[1],b[1]),e=Math.max(a[1],b[1]),out=[];for(let y=s;y<=e;y++)out.push([a[0],y]);return out;}
-  if(a[1]===b[1]){const s=Math.min(a[0],b[0]),e=Math.max(a[0],b[0]),out=[];for(let x=s;x<=e;x++)out.push([x,a[1]]);return out;}
-  return [a];
+// Squares from a to b along one axis, stepping by dir and wrapping at the edge (n squares).
+function walk(a,b,axis,dir,n){
+  const out=[a];let cur=a;
+  for(let i=0;i<n&&(cur[0]!==b[0]||cur[1]!==b[1]);i++){
+    cur=axis==='x'?[(cur[0]+dir+n)%n,cur[1]]:[cur[0],(cur[1]+dir+n)%n];out.push(cur);
+  }
+  return out;
+}
+// The direct line, or on a wrapped axis the way round the edge: whichever continues the
+// path the pointer is on (else the shorter), so words crossing the edge can be selected.
+function lineBetween(a,b,prev){
+  let options=[];
+  if(a[1]===b[1]){options.push(walk(a,b,'x',b[0]>=a[0]?1:-1,W));if(WRAP_H&&a[0]!==b[0])options.push(walk(a,b,'x',b[0]>a[0]?-1:1,W));}
+  else if(a[0]===b[0]){options.push(walk(a,b,'y',b[1]>=a[1]?1:-1,H));if(WRAP_V&&a[1]!==b[1])options.push(walk(a,b,'y',b[1]>a[1]?-1:1,H));}
+  else return [a];
+  const has=(line,p)=>p&&line.some(q=>q[0]===p[0]&&q[1]===p[1]);
+  const cont=options.filter(o=>has(o,prev));
+  const pool=cont.length?cont:options;
+  return pool.reduce((m,o)=>o.length<m.length?o:m);
 }
 function cellAt(ev){const el=document.elementFromPoint(ev.clientX,ev.clientY);return el&&el.classList.contains('cell')?[+el.dataset.x,+el.dataset.y]:null;}
 gridEl.addEventListener('pointerdown',ev=>{const p=cellAt(ev);if(!p)return;dragStart=p;dragLine=[p];render();});
-window.addEventListener('pointermove',ev=>{if(!dragStart)return;const p=cellAt(ev);if(!p)return;dragLine=lineBetween(dragStart,p);render();});
+window.addEventListener('pointermove',ev=>{if(!dragStart)return;const p=cellAt(ev);if(!p)return;dragLine=lineBetween(dragStart,p,dragLine[dragLine.length-1]);render();});
 window.addEventListener('pointerup',()=>{
   if(!dragStart)return;
   const cells=dragLine.map(p=>GRID[p[1]][p[0]]);
