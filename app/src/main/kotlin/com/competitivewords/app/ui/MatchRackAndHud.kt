@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,9 @@ internal fun MatchFloatingScoreBadge(
 
     AnimatedVisibility(
         visible = visible && center != null && livePreview != null,
+        // Pin to the physical top-left: the badge uses an absolute offset, and the board's Box would
+        // otherwise place this root at its right edge in RTL.
+        modifier = Modifier.fillMaxSize().wrapContentSize(AbsoluteAlignment.TopLeft),
         enter = fadeIn() + scaleIn(
             initialScale = 0.72f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)

@@ -1118,6 +1118,23 @@ fun GrowingBoardScreen(
         @Composable
         fun GrowingBoardRackAndActions(useFlowRack: Boolean, modifier: Modifier = Modifier) {
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Shown on this screen because it has no general status line: Play stays disabled while
+                // a pack is missing, and a failed save would otherwise go unnoticed until the app closes.
+                val missingPacks = remember(session.ruleset) { viewModel.growingBoardMissingPackNames(session) }
+                if (!session.isFinished && missingPacks.isNotEmpty()) {
+                    Text(
+                        tr(R.string.growing_board_missing_lexicon, missingPacks.joinToString()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                if (uiState.growingBoardSaveFailed && !session.isFinished) {
+                    Text(
+                        tr(R.string.growing_board_save_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (session.mode == GrowingBoardMode.COOPERATIVE && session.showAllRacks && !session.isFinished) {
                     CooperativeTeammateRacksStrip(
                         session = session,

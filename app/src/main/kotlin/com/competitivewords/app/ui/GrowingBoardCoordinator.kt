@@ -33,7 +33,9 @@ internal class GrowingBoardCoordinator(
         val savedHistory: List<MatchHistoryEntry>? = null,
         val finishedEntry: MatchHistoryEntry? = null,
         val savedSlots: List<SavedGrowingBoardSummary> = emptyList(),
-        val stats: GrowingBoardStatsSummary? = null
+        val stats: GrowingBoardStatsSummary? = null,
+        /** True when the local save of this step failed; the previous save is still on disk. */
+        val saveFailed: Boolean = false
     )
 
     fun listSavedSlots(): List<SavedGrowingBoardSummary> = slotStorage.listSavedSummaries()
@@ -63,9 +65,9 @@ internal class GrowingBoardCoordinator(
     fun missingLexiconPacks(ruleset: Ruleset): List<com.competitivewords.core.model.LexiconRef> =
         ruleset.lexiconRefs.filter { localLexiconId(it) == null }
 
-    /** The local ID for [ref]: its own ID if present, else an installed pack with the same content. */
+    /** The local ID for [ref]: its own ID if present, else an installed pack with the same content and language. */
     private fun localLexiconId(ref: com.competitivewords.core.model.LexiconRef): String? =
-        if (lexiconRepo.isLexiconAvailable(ref.id)) ref.id else lexiconRepo.installedIdForChecksum(ref.sha256)
+        if (lexiconRepo.isLexiconAvailable(ref.id)) ref.id else lexiconRepo.installedIdForChecksum(ref.sha256, ref.languageCode)
 
     private fun hasAllLexicons(ruleset: Ruleset): Boolean = missingLexiconPacks(ruleset).isEmpty()
 
@@ -418,8 +420,8 @@ internal class GrowingBoardCoordinator(
 
     private fun finalizeIfNeeded(session: GrowingBoardSession, persistEveryTick: Boolean = true): StepOutcome {
         if (!session.isFinished) {
-            if (persistEveryTick) slotStorage.saveSession(session)
-            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+            val saved = !persistEveryTick || slotStorage.saveSession(session)
+            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries(), saveFailed = !saved)
         }
         val entry = buildHistoryEntryForSlot(session)
         // Save the replay first: if that write fails, the resume slot is still there.

@@ -196,16 +196,19 @@ fun MatchHistoryScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var importCodeInput by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
-    val filteredHistory = remember(uiState.matchHistory, searchQuery, filterTab, uiState.profile.publicKeyHex) {
+    val filteredHistory = remember(
+        uiState.matchHistory, searchQuery, filterTab, uiState.profile.publicKeyHex, uiState.authenticatedUid
+    ) {
         val q = searchQuery.trim().lowercase()
-        val myKey = uiState.profile.publicKeyHex
+        // Seats carry the profile key, or the Firebase UID in cloud games such as Growing Board Hard.
+        val myIds = setOf(uiState.profile.publicKeyHex, uiState.authenticatedUid).filter { it.isNotBlank() }.toSet()
         uiState.matchHistory.filter { h ->
             val passesFilter = when (filterTab) {
                 1 -> h.isFavorite
                 2 -> {
-                    // Same seat lookup as the stats: match the profile key. Only records that
-                    // carry no player IDs (older single-device saves) fall back to seat 0.
-                    val mySeat = h.playerIdsBySeat.entries.firstOrNull { it.value == myKey }?.key
+                    // Match the profile key or the signed-in UID. Only records that carry no
+                    // player IDs (older single-device saves) fall back to seat 0.
+                    val mySeat = h.playerIdsBySeat.entries.firstOrNull { it.value in myIds }?.key
                         ?: if (h.playerIdsBySeat.isEmpty()) 0 else null
                     val top = h.finalScores.values.maxOrNull() ?: 0
                     val myScore = mySeat?.let { h.finalScores[it] } ?: Int.MIN_VALUE

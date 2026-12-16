@@ -196,7 +196,7 @@ class CompositeLexicon(
      */
     private fun normalizeOverride(raw: String): Set<String> {
         if (lexicons.isEmpty()) return setOf(LanguageRegistry.ENGLISH.normalizeWord(raw))
-        val exact = raw.trim().uppercase()
+        val exact = java.text.Normalizer.normalize(raw.trim().uppercase(), java.text.Normalizer.Form.NFC)
         val formsByLexicon = lexicons.map { it to it.language.normalizeWord(raw) }
         val known = formsByLexicon.filter { (lex, form) -> form.isNotEmpty() && lex.contains(form) }.map { it.second }.toSet()
         if (exact in known) return setOf(exact)

@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -61,8 +62,12 @@ internal fun DragTilePinOverlay(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        // Absolute: the ghost tracks the finger's physical X in RTL layouts too.
-        modifier = Modifier.absoluteOffset { IntOffset(ghostLeft, ghostTop) }
+        // Absolute: the ghost tracks the finger's physical X in RTL layouts too. The parent places
+        // children at its start edge (the right edge in RTL), so pin the root to the physical left first.
+        modifier = Modifier
+            .fillMaxSize()
+            .wrapContentSize(AbsoluteAlignment.TopLeft)
+            .absoluteOffset { IntOffset(ghostLeft, ghostTop) }
     ) {
         Surface(
             color = BoardPalette.TileFaceDraft,

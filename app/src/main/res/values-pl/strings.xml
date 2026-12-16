@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Brak zainstalowanego słownika dla: %1$s. Włącz Grę swobodną poniżej lub zaimportuj listę w Słownikach.</string>
     <string name="ruleset_turn_seconds_label">Czas na ruch: %1$d s</string>
     <string name="ruleset_chess_minutes_label">Łączny czas na gracza: %1$d min</string>
+    <string name="ruleset_chess_seconds_label">Łączny czas na gracza: %1$d s</string>
     <string name="ruleset_overtime_forfeit">Koniec czasu: walkower</string>
     <string name="ruleset_overtime_penalty">Koniec czasu: −10 pkt / min</string>
     <string name="status_clock_turn_expired">Koniec czasu dla %1$s — ruch spasowany</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Nasłuchuj przez UHF lub audio rozmowy</string>
     <string name="resume_transfer_qr_btn">Zeskanuj kod QR</string>
     <string name="resume_transfer_msg_btn">Wklej kod SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Handicap pustej płytki (50+ pkt straty, Bez Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Przyznaje dodatkową pustą płytkę, gdy tracisz co najmniej 50 punktów do każdego gracza. Wyłącza Elo.</string>
+    <string name="ruleset_handicap_blank_title">Handicap pustej płytki (%1$d+ pkt straty, Bez Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Przyznaje dodatkową pustą płytkę, gdy tracisz co najmniej %1$d punktów do każdego gracza. Wyłącza Elo.</string>
     <string name="seat_scope_this_device">To urządzenie</string>
     <string name="seat_scope_same_room">Ten sam pokój</string>
     <string name="seat_scope_remote">Zdalnie</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Remis: %1$s (%2$d pkt)</string>
     <string name="backup_export_choice_lost">Kopia zapasowa nie została zapisana, bo aplikacja uruchomiła się ponownie, gdy wybór pliku był otwarty. Wyeksportuj ponownie.</string>
     <string name="growing_board_missing_lexicon">Ta gra używa listy słów, której tu nie zainstalowano: %1$s. Zainstaluj ją, aby grać dalej.</string>
+    <string name="growing_board_save_failed">Nie udało się zapisać ostatniego ruchu na tym urządzeniu. Poprzedni zapis nadal istnieje.</string>
     <string name="sms_turn_send_failed">Nie udało się otworzyć aplikacji do wiadomości. Wybierz inną opcję.</string>
     <string name="cloud_backup_save_ok">Kopia zapisana w chmurze.</string>
     <string name="lan_discovery_failed">Inne urządzenia nie znajdą tej gry automatycznie. Poproś graczy o dołączenie przez adres: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Pokaż mniej wskazówek</string>
     <string name="daily_puzzle_off_line">Układaj płytki w jednym rzędzie lub kolumnie, w linii z pozostałymi.</string>
     <string name="lexicon_downloaded_label">Pobrany słownik</string>
-    <string name="sync_lan_address_invalid">Wpisz adres, np. 192.168.1.12 lub 192.168.1.12:41927. Adres IPv6 z portem umieść w nawiasach, np. [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Wpisz adres i port wyświetlane przez hosta, np. 192.168.1.12:41927. Adres IPv6 umieść w nawiasach kwadratowych, np. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Ten kod nie jest zaproszeniem do gry. Zeskanuj kod QR z drugiego urządzenia.</string>
     <string name="a11y_state_expanded">Rozwinięte</string>
     <string name="a11y_state_collapsed">Zwinięte</string>

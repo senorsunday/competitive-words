@@ -2447,6 +2447,11 @@ class LocalStorageRepository(
             }
             put("exportedAtEpochMs", System.currentTimeMillis())
             if (profileFile.exists() || includeDeviceSecrets) {
+                // With no profile file and unreadable secrets, loadOrCreateProfile would hand back a
+                // new, unsaved identity: exporting that key would report success with the wrong key.
+                if (includeDeviceSecrets && !profileFile.exists() && loadSecretsResult() is SecretsLoadResult.Failed) {
+                    throw IllegalStateException("Couldn't read the profile's identity key")
+                }
                 val p = try { loadOrCreateProfile() } catch (_: Throwable) { null }
                 // A backup that promises the identity key must contain it; fail rather than report success.
                 if (p == null && includeDeviceSecrets) {

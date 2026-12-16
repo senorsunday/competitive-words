@@ -252,9 +252,17 @@ class LexiconPackRepository(private val context: Context) {
      * [loadLexicon] would return that list rather than its bundled-English fallback.
      */
     /** ID of an installed pack with this content checksum, if any (imports get device-local IDs). */
-    fun installedIdForChecksum(sha256: String): String? {
+    /**
+     * An installed pack with the same content and language. The checksum covers only the word text,
+     * so the same words imported as another language (with different tiles and digraphs) don't match.
+     */
+    fun installedIdForChecksum(sha256: String, languageCode: String): String? {
         if (sha256.isBlank()) return null
-        return readInstalledIndex().firstOrNull { it.sha256.equals(sha256, ignoreCase = true) && isLexiconAvailable(it.id) }?.id
+        return readInstalledIndex().firstOrNull {
+            it.sha256.equals(sha256, ignoreCase = true) &&
+                it.languageCode.equals(languageCode, ignoreCase = true) &&
+                isLexiconAvailable(it.id)
+        }?.id
     }
 
     fun isLexiconAvailable(id: String): Boolean {

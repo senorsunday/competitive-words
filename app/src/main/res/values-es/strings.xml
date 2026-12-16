@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Aún no hay diccionario instalado para: %1$s. Activa Juego libre abajo o importa una lista en Diccionarios.</string>
     <string name="ruleset_turn_seconds_label">Tiempo por turno: %1$d segundos</string>
     <string name="ruleset_chess_minutes_label">Tiempo total por jugador: %1$d minutos</string>
+    <string name="ruleset_chess_seconds_label">Tiempo total por jugador: %1$d segundos</string>
     <string name="ruleset_overtime_forfeit">Al agotarse: perder partida</string>
     <string name="ruleset_overtime_penalty">Al agotarse: −10 pts / min</string>
     <string name="status_clock_turn_expired">Se acabó el tiempo de %1$s — turno pasado</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Escuchar por UHF o audio de llamada</string>
     <string name="resume_transfer_qr_btn">Escanear código QR</string>
     <string name="resume_transfer_msg_btn">Pegar código SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Hándicap de comodín (50+ pts atrás, Sin Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Otorga un comodín extra en tu turno cuando vas 50+ puntos por debajo de todos los demás. Desactiva Elo.</string>
+    <string name="ruleset_handicap_blank_title">Hándicap de comodín (%1$d+ pts atrás, Sin Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Otorga un comodín extra en tu turno cuando vas %1$d+ puntos por debajo de todos los demás. Desactiva Elo.</string>
     <string name="seat_scope_this_device">Este dispositivo</string>
     <string name="seat_scope_same_room">Misma sala</string>
     <string name="seat_scope_remote">Remoto</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">La copia de seguridad no se guardó porque la app se reinició mientras el selector de archivos estaba abierto. Vuelve a exportarla.</string>
     <string name="growing_board_missing_lexicon">Esta partida usa una lista de palabras que no está instalada aquí: %1$s. Instálala para seguir jugando.</string>
+    <string name="growing_board_save_failed">No se pudo guardar tu última jugada en este dispositivo. Tu partida guardada anterior sigue ahí.</string>
     <string name="sms_turn_send_failed">No se pudo abrir una app de mensajes. Prueba otra opción.</string>
     <string name="cloud_backup_save_ok">Copia guardada en la nube.</string>
     <string name="lan_discovery_failed">Otros dispositivos no pueden encontrar esta partida automáticamente. Pide a los jugadores que se unan con la dirección: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Mostrar menos pistas</string>
     <string name="daily_puzzle_off_line">Coloca las fichas en una sola fila o columna, alineadas con tus otras fichas.</string>
     <string name="lexicon_downloaded_label">Diccionario descargado</string>
-    <string name="sync_lan_address_invalid">Introduce una dirección como 192.168.1.12 o 192.168.1.12:41927. Pon una dirección IPv6 entre corchetes si añades un puerto, como [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Introduce la dirección y el puerto que muestra el anfitrión, como 192.168.1.12:41927. Pon una dirección IPv6 entre corchetes, como [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Ese código no es una invitación de partida. Escanea el código QR que muestra el otro dispositivo.</string>
     <string name="a11y_state_expanded">Desplegado</string>
     <string name="a11y_state_collapsed">Contraído</string>

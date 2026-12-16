@@ -406,7 +406,7 @@ class SecurityHardeningTest {
             assertEquals(0, NfcHcePayloadStore.activePayload.size)
         } finally {
             NfcHcePayloadStore.clear()
-            NfcHcePayloadStore.clockMs = { System.nanoTime() / 1_000_000L }
+            NfcHcePayloadStore.clockMs = { android.os.SystemClock.elapsedRealtime() }
         }
     }
 
@@ -760,7 +760,10 @@ class SecurityHardeningTest {
 
         // Malformed / preset-dictionary-like deflate headers must fail cleanly, within a bounded time.
         val malformed = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x78, 0xBB.toByte(), 0x00, 0x01))
-        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        // Daemon worker: a decoder that ignores interruption must not keep the test JVM alive.
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "malformed-decode").apply { isDaemon = true }
+        }
         try {
             fun <T> boundedFailure(label: String, block: () -> T): Throwable? {
                 val result = executor.submit(java.util.concurrent.Callable { runCatching(block) })

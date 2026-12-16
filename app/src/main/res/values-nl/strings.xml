@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Nog geen woordenboek geïnstalleerd voor: %1$s. Zet Vrij spel hieronder aan of importeer een woordenlijst bij Woordenboeken.</string>
     <string name="ruleset_turn_seconds_label">Tijd per beurt: %1$d seconden</string>
     <string name="ruleset_chess_minutes_label">Totale tijd per speler: %1$d minuten</string>
+    <string name="ruleset_chess_seconds_label">Totale tijd per speler: %1$d seconden</string>
     <string name="ruleset_overtime_forfeit">Tijd op: partij verliezen</string>
     <string name="ruleset_overtime_penalty">Tijd op: −10 ptn / min</string>
     <string name="status_clock_turn_expired">Tijd is op voor %1$s — beurt gepast</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Luisteren via UHF of telefoonaudio</string>
     <string name="resume_transfer_qr_btn">QR-code scannen</string>
     <string name="resume_transfer_msg_btn">SMS-/MMS-/RCS-code plakken</string>
-    <string name="ruleset_handicap_blank_title">Inhaal-blanco handicap (50+ ptn achter, Geen Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Geeft een extra blanco steen in je beurt als je minstens 50 punten achter iedereen staat. Schakelt Elo uit.</string>
+    <string name="ruleset_handicap_blank_title">Inhaal-blanco handicap (%1$d+ ptn achter, Geen Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Geeft een extra blanco steen in je beurt als je minstens %1$d punten achter iedereen staat. Schakelt Elo uit.</string>
     <string name="seat_scope_this_device">Dit apparaat</string>
     <string name="seat_scope_same_room">Zelfde kamer</string>
     <string name="seat_scope_remote">Op afstand</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Gelijkspel: %1$s (%2$d ptn)</string>
     <string name="backup_export_choice_lost">De back-up is niet opgeslagen omdat de app opnieuw is gestart terwijl de bestandskiezer open was. Exporteer opnieuw.</string>
     <string name="growing_board_missing_lexicon">Dit spel gebruikt een woordenlijst die hier niet is geïnstalleerd: %1$s. Installeer die om verder te spelen.</string>
+    <string name="growing_board_save_failed">Je laatste zet kon niet op dit apparaat worden opgeslagen. Je eerdere opslag is er nog.</string>
     <string name="sms_turn_send_failed">Kon geen berichtenapp openen. Probeer een andere optie.</string>
     <string name="cloud_backup_save_ok">Back-up opgeslagen in de cloud.</string>
     <string name="lan_discovery_failed">Andere apparaten kunnen dit spel niet automatisch vinden. Laat spelers meedoen via het adres: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Minder aanwijzingen tonen</string>
     <string name="daily_puzzle_off_line">Leg de stenen in één rij of kolom, op één lijn met je andere stenen.</string>
     <string name="lexicon_downloaded_label">Gedownload woordenboek</string>
-    <string name="sync_lan_address_invalid">Voer een adres in zoals 192.168.1.12 of 192.168.1.12:41927. Zet een IPv6-adres met poort tussen haken, zoals [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Voer het adres en de poort in die de host toont, bijv. 192.168.1.12:41927. Zet een IPv6-adres tussen haken, bijv. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Die code is geen speluitnodiging. Scan de QR-code op het andere apparaat.</string>
     <string name="a11y_state_expanded">Uitgevouwen</string>
     <string name="a11y_state_collapsed">Ingevouwen</string>

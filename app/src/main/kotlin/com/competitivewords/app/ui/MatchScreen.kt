@@ -305,7 +305,7 @@ fun MatchScreen(
     val visibleSeatIndex = viewModel.visibleLocalSeatIndex(match)
     val isLocalTurn = viewModel.isLocalHumansTurn(match)
     val isPrivacyHandoffPending = uiState.handoffSeatName != null
-    val lastTurnRecap = remember(match.turnHistory, match.seats) {
+    val lastTurnRecap = remember(match.turnHistory, match.seats, recapLanguageKey(res)) {
         match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats, res) }
     }
     val speakTurn = rememberLocalizedTtsSpeaker(

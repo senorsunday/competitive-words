@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -77,5 +79,42 @@ func TestShutdownClosesUpgradedConnections(t *testing.T) {
 	}
 	if _, err := dialWebSocket(addr, "/ws"); err == nil {
 		t.Fatalf("expected new upgrades to be refused while draining")
+	}
+}
+
+func TestShutdownDeadlineInterruptsBlockedWriter(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	serverSide, peerSide := net.Pipe() // writes block until the peer reads, and this peer never reads
+	defer peerSide.Close()
+	conn := &wsConn{conn: serverSide, br: bufio.NewReader(serverSide), bw: bufio.NewWriter(serverSide)}
+	if !srv.trackConn(conn) {
+		t.Fatal("trackConn refused")
+	}
+	// The handler: its read ends once the socket is closed.
+	go func() {
+		buf := make([]byte, 1)
+		for {
+			if _, err := serverSide.Read(buf); err != nil {
+				break
+			}
+		}
+		srv.untrackConn(conn)
+	}()
+	// A writer stuck on a non-reading peer holds writeMu with its own longer timeout.
+	writerStarted := make(chan struct{})
+	go func() {
+		conn.writeMu.Lock()
+		close(writerStarted)
+		_ = conn.writeFrameLocked(opTextFrame, make([]byte, 64*1024))
+		conn.writeMu.Unlock()
+	}()
+	<-writerStarted
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_ = srv.Shutdown(ctx)
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("shutdown took %v; the deadline must interrupt the blocked writer", elapsed)
 	}
 }

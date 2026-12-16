@@ -683,7 +683,15 @@ object MatchEngine {
         } else {
             state.handicapLastTriggeredTurnBySeat + (seat to prev)
         }
-        return state.copy(racks = racks, rackCounts = counts, handicapLastTriggeredTurnBySeat = triggered)
+        // Hand the id back when this was the latest grant, so the tile tracker (which counts grants from
+        // the allocation counter) no longer reports the revoked blank as part of the inventory.
+        val nextId = if (state.nextHandicapTileId == tileId + 1) tileId else state.nextHandicapTileId
+        return state.copy(
+            racks = racks,
+            rackCounts = counts,
+            handicapLastTriggeredTurnBySeat = triggered,
+            nextHandicapTileId = nextId
+        )
     }
 
     /**

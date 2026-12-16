@@ -183,6 +183,8 @@ class HandicapChallengeRevertTest {
         assertEquals(listOf(4), upheld.newState.racks[1]!!.map { it.id })
         assertEquals(1, upheld.newState.rackCounts[1])
         assertFalse(upheld.newState.handicapLastTriggeredTurnBySeat.containsKey(1))
+        // The revoked grant leaves the inventory: the tile tracker counts extra blanks from this counter.
+        assertEquals(initial.nextHandicapTileId, upheld.newState.nextHandicapTileId)
     }
 }
 
@@ -256,5 +258,16 @@ class MixedLanguageOverrideTest {
         assertTrue(lex.isBannedWord("AÑO"))
         assertFalse(lex.isValidWord("AÑO"))
         assertTrue("The distinct English ANO stays playable", lex.isValidWord("ANO"))
+
+        // A decomposed spelling (N + combining tilde) is the same word and must not ban ANO too.
+        val decomposed = com.competitivewords.core.lexicon.CompositeLexicon(
+            listOf(en, es),
+            splitDigraphs = true,
+            initialOverrides = com.competitivewords.core.model.WordOverrideList(
+                "ov2", "ov2", bannedWords = setOf("AN\u0303O")
+            )
+        )
+        assertFalse(decomposed.isValidWord("AÑO"))
+        assertTrue("Decomposed AÑO must not ban the English ANO", decomposed.isValidWord("ANO"))
     }
 }

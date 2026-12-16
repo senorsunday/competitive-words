@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Ingen ordlista installerad för: %1$s. Slå på Fritt spel nedan eller importera en ordlista under Ordlistor.</string>
     <string name="ruleset_turn_seconds_label">Tid per drag: %1$d sekunder</string>
     <string name="ruleset_chess_minutes_label">Total tid per spelare: %1$d minuter</string>
+    <string name="ruleset_chess_seconds_label">Total tid per spelare: %1$d sekunder</string>
     <string name="ruleset_overtime_forfeit">Tiden slut: förlust</string>
     <string name="ruleset_overtime_penalty">Tiden slut: −10 p / min</string>
     <string name="status_clock_turn_expired">Tiden gick ut för %1$s — drag passat</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Lyssna via UHF eller samtalsljud</string>
     <string name="resume_transfer_qr_btn">Skanna QR-kod</string>
     <string name="resume_transfer_msg_btn">Klistra in SMS-/MMS-/RCS-kod</string>
-    <string name="ruleset_handicap_blank_title">Ikapp-blankt handikapp (50+ p bakom, Ingen Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Ger en extra blank bricka på din tur när du ligger minst 50 poäng bakom alla andra. Stänger av Elo.</string>
+    <string name="ruleset_handicap_blank_title">Ikapp-blankt handikapp (%1$d+ p bakom, Ingen Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Ger en extra blank bricka på din tur när du ligger minst %1$d poäng bakom alla andra. Stänger av Elo.</string>
     <string name="seat_scope_this_device">Denna enhet</string>
     <string name="seat_scope_same_room">Samma rum</string>
     <string name="seat_scope_remote">Fjärr</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Oavgjort: %1$s (%2$d p)</string>
     <string name="backup_export_choice_lost">Säkerhetskopian sparades inte eftersom appen startade om medan filväljaren var öppen. Exportera igen.</string>
     <string name="growing_board_missing_lexicon">Det här spelet använder en ordlista som inte är installerad här: %1$s. Installera den för att fortsätta.</string>
+    <string name="growing_board_save_failed">Ditt senaste drag kunde inte sparas på den här enheten. Din tidigare sparning finns kvar.</string>
     <string name="sms_turn_send_failed">Det gick inte att öppna en meddelandeapp. Prova ett annat alternativ.</string>
     <string name="cloud_backup_save_ok">Säkerhetskopian sparades i molnet.</string>
     <string name="lan_discovery_failed">Andra enheter hittar inte det här spelet automatiskt. Be spelarna ansluta med adressen: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Visa färre ledtrådar</string>
     <string name="daily_puzzle_off_line">Lägg brickorna i en rad eller kolumn, i linje med dina andra brickor.</string>
     <string name="lexicon_downloaded_label">Nedladdad ordlista</string>
-    <string name="sync_lan_address_invalid">Ange en adress som 192.168.1.12 eller 192.168.1.12:41927. Sätt en IPv6-adress inom hakparentes när du anger port, t.ex. [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Ange adressen och porten som värden visar, t.ex. 192.168.1.12:41927. Sätt en IPv6-adress inom hakparenteser, t.ex. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Koden är ingen spelinbjudan. Skanna QR-koden som visas på den andra enheten.</string>
     <string name="a11y_state_expanded">Expanderad</string>
     <string name="a11y_state_collapsed">Hopfälld</string>

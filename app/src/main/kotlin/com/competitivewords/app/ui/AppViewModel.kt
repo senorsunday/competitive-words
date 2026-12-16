@@ -188,6 +188,8 @@ data class AppUiState(
     val growingBoardBlankExchanges: List<BlankExchange> = emptyList(),
     val growingBoardPreview: MatchEngine.MovePreviewResult? = null,
     val growingBoardBusy: Boolean = false,
+    /** The last Growing Board move could not be saved on this device. */
+    val growingBoardSaveFailed: Boolean = false,
     val growingBoardConnectionMode: ConnectionMode = ConnectionMode.PASS_AND_PLAY,
     val growingBoardLocalSeatIndex: Int? = null,
     val growingBoardActiveFirebaseRoom: MultiplayerRoomDoc? = null,
@@ -5360,7 +5362,12 @@ class AppViewModel(
             val result = duplicateCoordinator.resolveRound(session, draftsSnapshot, isPass)
             // New (or leaving) replaced the session while this round resolved: drop the stale result
             // instead of overwriting the new match and its drafts.
-            if (_uiState.value.duplicateSession !== session) return@launch
+            if (_uiState.value.duplicateSession !== session) {
+                // A final round may still have saved the finished match: show the stored totals,
+                // leaving the new session, its drafts and loading state alone.
+                result?.updatedStats?.let { _uiState.value = _uiState.value.copy(duplicateStats = it) }
+                return@launch
+            }
             if (result == null) {
                 _uiState.value = _uiState.value.copy(duplicateLoading = false)
                 return@launch
@@ -5499,6 +5506,7 @@ class AppViewModel(
                     growingBoardBlankExchanges = emptyList(),
                     growingBoardPreview = null,
                     growingBoardBusy = false,
+                    growingBoardSaveFailed = outcome.saveFailed,
                     savedGrowingBoardSlots = outcome.savedSlots
                 )
             }
@@ -5582,6 +5590,11 @@ class AppViewModel(
     }
 
     private var lastMissingPackWarningSessionId: String? = null
+
+    /** Display names of the word lists [session] needs that this device doesn't have. */
+    fun growingBoardMissingPackNames(
+        session: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardSession
+    ): List<String> = growingBoardCoordinator.missingLexiconPacks(session.ruleset).map { it.displayName.ifBlank { it.id } }
 
     /**
      * Tells the user when a Growing Board game names a word list this device doesn't have. Play
@@ -5791,6 +5804,7 @@ class AppViewModel(
                     growingBoardBlankExchanges = draftUpdate.blankExchanges,
                     growingBoardPreview = draftUpdate.preview,
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    growingBoardSaveFailed = outcome.saveFailed,
                     savedGrowingBoardSlots = outcome.savedSlots,
                     growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
                 )
@@ -5864,6 +5878,7 @@ class AppViewModel(
                     growingBoardPreview = null,
                     growingBoardBusy = false,
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    growingBoardSaveFailed = outcome.saveFailed,
                     savedGrowingBoardSlots = outcome.savedSlots,
                     growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
                 )
@@ -5923,6 +5938,7 @@ class AppViewModel(
                     growingBoardPreview = null,
                     growingBoardBusy = false,
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    growingBoardSaveFailed = outcome.saveFailed,
                     savedGrowingBoardSlots = outcome.savedSlots,
                     growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
                 )
@@ -5948,6 +5964,7 @@ class AppViewModel(
                     growingBoardPreview = null,
                     growingBoardBusy = false,
                     matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                    growingBoardSaveFailed = outcome.saveFailed,
                     savedGrowingBoardSlots = outcome.savedSlots,
                     growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
                 )

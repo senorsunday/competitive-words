@@ -51,6 +51,12 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Only the invite still waiting is saved; a consumed one is null and so is cleared here.
+        pendingJoinDeepLink.value?.let { outState.putString(STATE_PENDING_JOIN, it) } ?: outState.remove(STATE_PENDING_JOIN)
+    }
+
     private val pendingRulesetDeepLink = mutableStateOf<String?>(null)
     private val pendingReplayDeepLink = mutableStateOf<String?>(null)
     private val pendingTurnDeepLink = mutableStateOf<String?>(null)
@@ -66,6 +72,9 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) {
             extractIncomingDeepLinks(intent)
+        } else {
+            // A Cloud invite waits here until sign-in; keep it if Android recreated the Activity.
+            savedInstanceState.getString(STATE_PENDING_JOIN)?.let { pendingJoinDeepLink.value = it }
         }
 
         setContent {
@@ -288,6 +297,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
+        private const val STATE_PENDING_JOIN = "pending_join_deep_link"
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
         internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536
@@ -337,6 +347,8 @@ private fun AppContent(
     // At launch, a per-app language set in system settings is adopted; otherwise the in-app choice
     // is pushed to the system so both agree.
     var lastSyncedOverride by remember { mutableStateOf<String?>(null) }
+    // Android's per-app language as of the last sync, so clearing it to "System default" is noticed.
+    var lastSystemPick by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(overrideLang, localeTags) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
         val localeManager = context.getSystemService(android.app.LocaleManager::class.java) ?: return@LaunchedEffect
@@ -351,13 +363,24 @@ private fun AppContent(
                         else android.os.LocaleList.forLanguageTags(overrideLang)
                 }
                 lastSyncedOverride = overrideLang
+                lastSystemPick = overrideLang
+            }
+            systemPick.isEmpty() && !lastSystemPick.isNullOrEmpty() && overrideLang.isNotBlank() -> {
+                // Cleared to "System default" in Android's settings after a sync: follow the system.
+                lastSyncedOverride = ""
+                lastSystemPick = ""
+                vm.updateAccessibilitySettings(uiState.accessibilitySettings.copy(appLanguageCode = ""))
             }
             !systemPick.equals(overrideLang, ignoreCase = true) && systemPick.isNotEmpty() -> {
                 // Changed in Android's per-app language settings: adopt it in the app.
                 lastSyncedOverride = systemPick
+                lastSystemPick = systemPick
                 vm.updateAccessibilitySettings(uiState.accessibilitySettings.copy(appLanguageCode = systemPick))
             }
-            else -> lastSyncedOverride = overrideLang
+            else -> {
+                lastSyncedOverride = overrideLang
+                lastSystemPick = systemPick
+            }
         }
     }
 

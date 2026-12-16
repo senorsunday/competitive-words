@@ -188,27 +188,56 @@ func (s *SignalingServer) Shutdown(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	goingAway := []byte{0x03, 0xE9} // status code 1001
-	for _, c := range conns {
-		_ = c.writeFrame(opCloseFrame, goingAway)
-		// Closing the socket ends the handler's blocking read so it can clean up and return.
-		_ = c.Close()
-	}
-
-	done := make(chan struct{})
-	go func() {
-		s.handlers.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
+	// The deadline must be able to interrupt a close-frame write that is stuck behind another
+	// writer (which holds writeMu with its own, longer timeout), so watch it before writing.
+	// Closing the socket needs no writeMu and fails any blocked write.
+	forceCloseAll := func() {
 		s.mu.Lock()
 		for c := range s.activeConns {
 			_ = c.Close()
 		}
 		s.mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	}
+	stopWatch := make(chan struct{})
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		select {
+		case <-ctx.Done():
+			forceCloseAll()
+		case <-stopWatch:
+		}
+	}()
+
+	goingAway := []byte{0x03, 0xE9} // status code 1001
+	var writers sync.WaitGroup
+	for _, c := range conns {
+		writers.Add(1)
+		go func(c *wsConn) {
+			defer writers.Done()
+			// One slow peer must not delay the close frame to the others.
+			_ = c.writeFrame(opCloseFrame, goingAway)
+			// Closing the socket ends the handler's blocking read so it can clean up and return.
+			_ = c.Close()
+		}(c)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		writers.Wait()
+		s.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		close(stopWatch)
+		<-watchDone
+		return nil
+	case <-ctx.Done():
+		<-watchDone
 		return ctx.Err()
 	}
 }

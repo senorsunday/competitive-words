@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Nenhum dicionário instalado para: %1$s. Ative Jogo livre abaixo ou importe uma lista em Dicionários.</string>
     <string name="ruleset_turn_seconds_label">Tempo por turno: %1$d segundos</string>
     <string name="ruleset_chess_minutes_label">Tempo total por jogador: %1$d minutos</string>
+    <string name="ruleset_chess_seconds_label">Tempo total por jogador: %1$d segundos</string>
     <string name="ruleset_overtime_forfeit">Tempo esgotado: perder partida</string>
     <string name="ruleset_overtime_penalty">Tempo esgotado: −10 pts / min</string>
     <string name="status_clock_turn_expired">Tempo esgotado para %1$s — vez passada</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Ouvir por UHF ou áudio de chamada</string>
     <string name="resume_transfer_qr_btn">Ler código QR</string>
     <string name="resume_transfer_msg_btn">Colar código SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Handicap de curinga (50+ pts atrás, Sem Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Concede um curinga extra no seu turno quando você está 50+ pontos atrás de todos. Desativa o Elo.</string>
+    <string name="ruleset_handicap_blank_title">Handicap de curinga (%1$d+ pts atrás, Sem Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Concede um curinga extra no seu turno quando você está %1$d+ pontos atrás de todos. Desativa o Elo.</string>
     <string name="seat_scope_this_device">Este dispositivo</string>
     <string name="seat_scope_same_room">Mesma sala</string>
     <string name="seat_scope_remote">Remoto</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">O backup não foi salvo porque o app reiniciou enquanto o seletor de arquivos estava aberto. Exporte novamente.</string>
     <string name="growing_board_missing_lexicon">Este jogo usa uma lista de palavras que não está instalada aqui: %1$s. Instale-a para continuar.</string>
+    <string name="growing_board_save_failed">Não foi possível salvar sua última jogada neste dispositivo. Seu salvamento anterior continua lá.</string>
     <string name="sms_turn_send_failed">Não foi possível abrir um app de mensagens. Tente outra opção.</string>
     <string name="cloud_backup_save_ok">Backup salvo na nuvem.</string>
     <string name="lan_discovery_failed">Outros dispositivos não encontram este jogo automaticamente. Peça aos jogadores para entrar pelo endereço: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Mostrar menos pistas</string>
     <string name="daily_puzzle_off_line">Coloque as peças numa só linha ou coluna, alinhadas com as outras.</string>
     <string name="lexicon_downloaded_label">Dicionário transferido</string>
-    <string name="sync_lan_address_invalid">Introduza um endereço como 192.168.1.12 ou 192.168.1.12:41927. Coloque um endereço IPv6 entre parênteses retos ao indicar uma porta, como [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Digite o endereço e a porta que o anfitrião mostra, como 192.168.1.12:41927. Coloque um endereço IPv6 entre colchetes, como [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Esse código não é um convite de jogo. Leia o código QR mostrado no outro dispositivo.</string>
     <string name="a11y_state_expanded">Expandido</string>
     <string name="a11y_state_collapsed">Recolhido</string>

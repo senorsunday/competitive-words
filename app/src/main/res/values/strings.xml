@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">No dictionary installed yet for: %1$s. Turn on Honor Rules below or import a word list in Dictionaries.</string>
     <string name="ruleset_turn_seconds_label">Time per Turn: %1$d seconds</string>
     <string name="ruleset_chess_minutes_label">Total Time per Player: %1$d minutes</string>
+    <string name="ruleset_chess_seconds_label">Total Time per Player: %1$d seconds</string>
     <string name="ruleset_overtime_forfeit">Time Up: Forfeit Match</string>
     <string name="ruleset_overtime_penalty">Time Up: −10 pts / min</string>
     <string name="status_clock_turn_expired">Time\'s up for %1$s — turn passed</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Listen via UHF or Phone Call Audio</string>
     <string name="resume_transfer_qr_btn">Scan QR Code</string>
     <string name="resume_transfer_msg_btn">Paste SMS / MMS / RCS Code</string>
-    <string name="ruleset_handicap_blank_title">Catch-Up Blank Handicap (50+ pts behind, No Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Grants an extra blank tile on your turn whenever your score is at least 50 points below every other player. Disables Elo rating.</string>
+    <string name="ruleset_handicap_blank_title">Catch-Up Blank Handicap (%1$d+ pts behind, No Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Grants an extra blank tile on your turn whenever your score is at least %1$d points below every other player. Disables Elo rating.</string>
     <string name="seat_scope_this_device">This Device</string>
     <string name="seat_scope_same_room">Same Room</string>
     <string name="seat_scope_remote">Remote</string>
@@ -2383,6 +2384,7 @@
     <string name="ffa_finished_tie">Tie: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">The backup wasn’t saved because the app restarted while the file picker was open. Please export again.</string>
     <string name="growing_board_missing_lexicon">This game uses a word list that isn’t installed here: %1$s. Install it to keep playing.</string>
+    <string name="growing_board_save_failed">Couldn’t save your last move on this device. Your earlier save is still there.</string>
     <string name="sms_turn_send_failed">Couldn’t open a messaging app. Try another option.</string>
     <string name="cloud_backup_save_ok">Backup saved to the cloud.</string>
     <string name="lan_discovery_failed">Other devices can’t find this game automatically. Ask players to join by address: %1$s</string>
@@ -2397,7 +2399,7 @@
     <string name="crossword_show_fewer_clues">Show fewer clues</string>
     <string name="daily_puzzle_off_line">Place tiles in one row or column, in line with your other tiles.</string>
     <string name="lexicon_downloaded_label">Downloaded dictionary</string>
-    <string name="sync_lan_address_invalid">Enter an address like 192.168.1.12 or 192.168.1.12:41927. Put an IPv6 address in brackets when adding a port, like [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Enter the address and port the host shows, like 192.168.1.12:41927. Put an IPv6 address in brackets, like [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">That code isn\'t a game invite. Scan the QR code shown on the other device.</string>
     <string name="a11y_state_expanded">Expanded</string>
     <string name="a11y_state_collapsed">Collapsed</string>

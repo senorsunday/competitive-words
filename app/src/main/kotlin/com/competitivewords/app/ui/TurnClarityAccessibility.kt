@@ -39,6 +39,12 @@ internal data class TurnRecapInfo(
     val scoreDelta: Int = 0
 )
 
+/**
+ * Cache key for a recap built with [res]: its language tags. [res] can be the same object after a
+ * language change, so its identity alone can't tell a stale recap apart.
+ */
+internal fun recapLanguageKey(res: Resources): String = res.configuration.locales.toLanguageTags()
+
 internal fun buildTurnRecapInfo(
     record: TurnRecord,
     seats: List<PlayerSeat>,

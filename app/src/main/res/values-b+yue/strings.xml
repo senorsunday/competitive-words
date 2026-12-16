@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">呢啲語言仲未裝詞典：%1$s。可以喺下面開自由模式，或者去詞典管理匯入詞表。</string>
     <string name="ruleset_turn_seconds_label">每輪限時：%1$d 秒</string>
     <string name="ruleset_chess_minutes_label">每位玩家總時間：%1$d 分鐘</string>
+    <string name="ruleset_chess_seconds_label">每位玩家總時間：%1$d 秒</string>
     <string name="ruleset_overtime_forfeit">超時判輸</string>
     <string name="ruleset_overtime_penalty">超時扣分：每分鐘 −10 分</string>
     <string name="status_clock_turn_expired">%1$s 超咗時 — 自動過一輪</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">透過 UHF 或通話音訊接收</string>
     <string name="resume_transfer_qr_btn">掃描 QR 碼</string>
     <string name="resume_transfer_msg_btn">貼上短訊／MMS／RCS 代碼</string>
-    <string name="ruleset_handicap_blank_title">落後 50 分補發百搭牌讓子（唔計 Elo）</string>
-    <string name="ruleset_handicap_blank_desc">當你分數低過所有其他玩家至少 50 分時，喺你回合額外送 1 粒百搭牌。開啟後唔計 Elo。</string>
+    <string name="ruleset_handicap_blank_title">落後 %1$d 分補發百搭牌讓子（唔計 Elo）</string>
+    <string name="ruleset_handicap_blank_desc">當你分數低過所有其他玩家至少 %1$d 分時，喺你回合額外送 1 粒百搭牌。開啟後唔計 Elo。</string>
     <string name="seat_scope_this_device">呢部裝置</string>
     <string name="seat_scope_same_room">同房裝置</string>
     <string name="seat_scope_remote">遙距</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">打和：%1$s（%2$d 分）</string>
     <string name="backup_export_choice_lost">揀檔案嗰陣個 app 重新啟動咗，所以備份冇儲存。請再匯出一次。</string>
     <string name="growing_board_missing_lexicon">呢局用咗一個呢部機冇裝嘅詞表：%1$s。裝咗先可以繼續玩。</string>
+    <string name="growing_board_save_failed">上一步未能儲存喺呢部機。之前嘅存檔仲喺度。</string>
     <string name="sms_turn_send_failed">開唔到訊息 app，試吓第二個選項。</string>
     <string name="cloud_backup_save_ok">已經將備份儲存到雲端。</string>
     <string name="lan_discovery_failed">其他裝置搵唔到呢局遊戲。請玩家用呢個地址加入：%1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">顯示較少提示</string>
     <string name="daily_puzzle_off_line">請將字塊放喺同一行或同一列，同你其他字塊對齊。</string>
     <string name="lexicon_downloaded_label">已下載嘅字典</string>
-    <string name="sync_lan_address_invalid">請輸入例如 192.168.1.12 或 192.168.1.12:41927 嘅地址。加埠號時，IPv6 地址要用方括號，例如 [fe80::1]:41927。</string>
+    <string name="sync_lan_address_invalid">請輸入主機顯示嘅地址同埠號，例如 192.168.1.12:41927。IPv6 地址要用方括號，例如 [fe80::1]:41927。</string>
     <string name="sync_handoff_scan_rejected">呢個代碼唔係遊戲邀請。請掃描另一部裝置顯示嘅 QR 碼。</string>
     <string name="a11y_state_expanded">已展開</string>
     <string name="a11y_state_collapsed">已收埋</string>

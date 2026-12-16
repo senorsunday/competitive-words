@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Noch kein Wörterbuch installiert für: %1$s. Aktiviere unten Freies Spiel oder importiere eine Wortliste unter Wörterbücher.</string>
     <string name="ruleset_turn_seconds_label">Zeit pro Zug: %1$d Sekunden</string>
     <string name="ruleset_chess_minutes_label">Gesamtzeit pro Spieler: %1$d Minuten</string>
+    <string name="ruleset_chess_seconds_label">Gesamtzeit pro Spieler: %1$d Sekunden</string>
     <string name="ruleset_overtime_forfeit">Zeit abgelaufen: Aufgabe</string>
     <string name="ruleset_overtime_penalty">Zeit abgelaufen: −10 Pkt. / Min.</string>
     <string name="status_clock_turn_expired">Zeit abgelaufen für %1$s — Zug gepasst</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Empfangen per UHF oder Telefon-Audio</string>
     <string name="resume_transfer_qr_btn">QR-Code scannen</string>
     <string name="resume_transfer_msg_btn">SMS-/MMS-/RCS-Code einfügen</string>
-    <string name="ruleset_handicap_blank_title">Aufhol-Joker-Handicap (50+ Pkt. Rückstand, Kein Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Gewährt dir einen zusätzlichen Joker, wenn du mindestens 50 Punkte hinter allen anderen liegst. Deaktiviert Elo.</string>
+    <string name="ruleset_handicap_blank_title">Aufhol-Joker-Handicap (%1$d+ Pkt. Rückstand, Kein Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Gewährt dir einen zusätzlichen Joker, wenn du mindestens %1$d Punkte hinter allen anderen liegst. Deaktiviert Elo.</string>
     <string name="seat_scope_this_device">Dieses Gerät</string>
     <string name="seat_scope_same_room">Gleicher Raum</string>
     <string name="seat_scope_remote">Entfernt</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Unentschieden: %1$s (%2$d Pkt.)</string>
     <string name="backup_export_choice_lost">Die Sicherung wurde nicht gespeichert, weil die App neu gestartet wurde, während die Dateiauswahl offen war. Bitte erneut exportieren.</string>
     <string name="growing_board_missing_lexicon">Dieses Spiel nutzt eine Wortliste, die hier nicht installiert ist: %1$s. Installiere sie, um weiterzuspielen.</string>
+    <string name="growing_board_save_failed">Dein letzter Zug konnte auf diesem Gerät nicht gespeichert werden. Dein früherer Spielstand ist noch vorhanden.</string>
     <string name="sms_turn_send_failed">Keine Messaging-App konnte geöffnet werden. Versuche eine andere Option.</string>
     <string name="cloud_backup_save_ok">Sicherung in der Cloud gespeichert.</string>
     <string name="lan_discovery_failed">Andere Geräte finden dieses Spiel nicht automatisch. Bitte die Mitspieler, über diese Adresse beizutreten: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Weniger Hinweise zeigen</string>
     <string name="daily_puzzle_off_line">Lege die Steine in eine Zeile oder Spalte, in einer Linie mit deinen anderen Steinen.</string>
     <string name="lexicon_downloaded_label">Heruntergeladenes Wörterbuch</string>
-    <string name="sync_lan_address_invalid">Gib eine Adresse wie 192.168.1.12 oder 192.168.1.12:41927 ein. Setze eine IPv6-Adresse mit Port in eckige Klammern, z. B. [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Gib Adresse und Port ein, die der Host anzeigt, z. B. 192.168.1.12:41927. Setze eine IPv6-Adresse in eckige Klammern, z. B. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Dieser Code ist keine Spieleinladung. Scanne den QR-Code auf dem anderen Gerät.</string>
     <string name="a11y_state_expanded">Ausgeklappt</string>
     <string name="a11y_state_collapsed">Eingeklappt</string>

@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Δεν έχει εγκατασταθεί λεξικό για: %1$s. Ενεργοποιήστε το Ελεύθερο παιχνίδι παρακάτω ή εισάγετε λίστα στα Λεξικά.</string>
     <string name="ruleset_turn_seconds_label">Χρόνος ανά γύρο: %1$d δευτ.</string>
     <string name="ruleset_chess_minutes_label">Συνολικός χρόνος ανά παίκτη: %1$d λεπτά</string>
+    <string name="ruleset_chess_seconds_label">Συνολικός χρόνος ανά παίκτη: %1$d δευτ.</string>
     <string name="ruleset_overtime_forfeit">Λήξη χρόνου: ήττα</string>
     <string name="ruleset_overtime_penalty">Λήξη χρόνου: −10 π. / λεπτό</string>
     <string name="status_clock_turn_expired">Τέλος χρόνου για %1$s — πάσο</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Λήψη μέσω UHF ή ήχου κλήσης</string>
     <string name="resume_transfer_qr_btn">Σάρωση QR</string>
     <string name="resume_transfer_msg_btn">Επικόλληση κωδικού SMS/MMS/RCS</string>
-    <string name="ruleset_handicap_blank_title">Χάντικαπ μπαλαντέρ (50+ π. πίσω, Χωρίς Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Δίνει ένα επιπλέον μπαλαντέρ στη σειρά σου όταν είσαι 50+ πόντους πίσω από όλους. Απενεργοποιεί το Elo.</string>
+    <string name="ruleset_handicap_blank_title">Χάντικαπ μπαλαντέρ (%1$d+ π. πίσω, Χωρίς Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Δίνει ένα επιπλέον μπαλαντέρ στη σειρά σου όταν είσαι %1$d+ πόντους πίσω από όλους. Απενεργοποιεί το Elo.</string>
     <string name="seat_scope_this_device">Αυτή η συσκευή</string>
     <string name="seat_scope_same_room">Ίδιος χώρος</string>
     <string name="seat_scope_remote">Απομακρυσμένα</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Ισοπαλία: %1$s (%2$d πόντοι)</string>
     <string name="backup_export_choice_lost">Το αντίγραφο ασφαλείας δεν αποθηκεύτηκε επειδή η εφαρμογή επανεκκινήθηκε ενώ ήταν ανοιχτή η επιλογή αρχείου. Κάντε ξανά εξαγωγή.</string>
     <string name="growing_board_missing_lexicon">Αυτό το παιχνίδι χρησιμοποιεί λίστα λέξεων που δεν είναι εγκατεστημένη εδώ: %1$s. Εγκαταστήστε την για να συνεχίσετε.</string>
+    <string name="growing_board_save_failed">Η τελευταία σας κίνηση δεν αποθηκεύτηκε σε αυτή τη συσκευή. Η προηγούμενη αποθήκευση παραμένει.</string>
     <string name="sms_turn_send_failed">Δεν ήταν δυνατό να ανοίξει εφαρμογή μηνυμάτων. Δοκιμάστε άλλη επιλογή.</string>
     <string name="cloud_backup_save_ok">Το αντίγραφο αποθηκεύτηκε στο cloud.</string>
     <string name="lan_discovery_failed">Άλλες συσκευές δεν μπορούν να βρουν αυτό το παιχνίδι αυτόματα. Ζητήστε από τους παίκτες να συνδεθούν με τη διεύθυνση: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Εμφάνιση λιγότερων στοιχείων</string>
     <string name="daily_puzzle_off_line">Τοποθετήστε τα πλακίδια σε μία γραμμή ή στήλη, στη σειρά με τα άλλα σας πλακίδια.</string>
     <string name="lexicon_downloaded_label">Λεξικό που έχει ληφθεί</string>
-    <string name="sync_lan_address_invalid">Εισαγάγετε διεύθυνση όπως 192.168.1.12 ή 192.168.1.12:41927. Βάλτε διεύθυνση IPv6 σε αγκύλες όταν προσθέτετε θύρα, π.χ. [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Εισαγάγετε τη διεύθυνση και τη θύρα που εμφανίζει ο οικοδεσπότης, π.χ. 192.168.1.12:41927. Βάλτε μια διεύθυνση IPv6 σε αγκύλες, π.χ. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Αυτός ο κωδικός δεν είναι πρόσκληση παιχνιδιού. Σαρώστε τον κωδικό QR της άλλης συσκευής.</string>
     <string name="a11y_state_expanded">Αναπτυγμένο</string>
     <string name="a11y_state_collapsed">Συμπτυγμένο</string>

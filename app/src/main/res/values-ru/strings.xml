@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Словарь ещё не установлен для: %1$s. Включите Свободную игру ниже или импортируйте список в Словарях.</string>
     <string name="ruleset_turn_seconds_label">Время на ход: %1$d сек.</string>
     <string name="ruleset_chess_minutes_label">Общее время на игрока: %1$d мин.</string>
+    <string name="ruleset_chess_seconds_label">Общее время на игрока: %1$d сек.</string>
     <string name="ruleset_overtime_forfeit">Время вышло: поражение</string>
     <string name="ruleset_overtime_penalty">Время вышло: −10 очк. / мин.</string>
     <string name="status_clock_turn_expired">Время вышло у %1$s — ход пропущен</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Слушать по UHF или аудио звонка</string>
     <string name="resume_transfer_qr_btn">Сканировать QR-код</string>
     <string name="resume_transfer_msg_btn">Вставить код SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Фора пустой плиткой (отставание 50+, Без Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Даёт дополнительную пустую плитку в ваш ход при отставании от всех на 50+ очков. Отключает Elo.</string>
+    <string name="ruleset_handicap_blank_title">Фора пустой плиткой (отставание %1$d+, Без Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Даёт дополнительную пустую плитку в ваш ход при отставании от всех на %1$d+ очков. Отключает Elo.</string>
     <string name="seat_scope_this_device">Это устройство</string>
     <string name="seat_scope_same_room">Одна комната</string>
     <string name="seat_scope_remote">Удалённо</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Ничья: %1$s (%2$d очк.)</string>
     <string name="backup_export_choice_lost">Резервная копия не сохранена, потому что приложение перезапустилось, пока был открыт выбор файла. Экспортируйте ещё раз.</string>
     <string name="growing_board_missing_lexicon">В этой игре используется список слов, не установленный здесь: %1$s. Установите его, чтобы продолжить.</string>
+    <string name="growing_board_save_failed">Не удалось сохранить последний ход на этом устройстве. Предыдущее сохранение не изменилось.</string>
     <string name="sms_turn_send_failed">Не удалось открыть приложение для сообщений. Попробуйте другой вариант.</string>
     <string name="cloud_backup_save_ok">Копия сохранена в облаке.</string>
     <string name="lan_discovery_failed">Другие устройства не находят эту игру автоматически. Попросите игроков подключиться по адресу: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Показать меньше подсказок</string>
     <string name="daily_puzzle_off_line">Ставьте фишки в один ряд или столбец, на одной линии с остальными.</string>
     <string name="lexicon_downloaded_label">Загруженный словарь</string>
-    <string name="sync_lan_address_invalid">Введите адрес, например 192.168.1.12 или 192.168.1.12:41927. Адрес IPv6 с портом заключите в квадратные скобки, например [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Введите адрес и порт, которые показывает хост, например 192.168.1.12:41927. Адрес IPv6 заключите в квадратные скобки, например [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Этот код не является приглашением в игру. Отсканируйте QR-код на другом устройстве.</string>
     <string name="a11y_state_expanded">Развернуто</string>
     <string name="a11y_state_collapsed">Свернуто</string>

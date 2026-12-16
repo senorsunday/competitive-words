@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Nessun dizionario installato per: %1$s. Attiva Gioco libero qui sotto o importa una lista in Dizionari.</string>
     <string name="ruleset_turn_seconds_label">Tempo per turno: %1$d secondi</string>
     <string name="ruleset_chess_minutes_label">Tempo totale per giocatore: %1$d minuti</string>
+    <string name="ruleset_chess_seconds_label">Tempo totale per giocatore: %1$d secondi</string>
     <string name="ruleset_overtime_forfeit">Tempo scaduto: partita persa</string>
     <string name="ruleset_overtime_penalty">Tempo scaduto: −10 pt / min</string>
     <string name="status_clock_turn_expired">Tempo scaduto per %1$s — turno passato</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Ascolta via UHF o audio telefonico</string>
     <string name="resume_transfer_qr_btn">Scansiona codice QR</string>
     <string name="resume_transfer_msg_btn">Incolla codice SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Handicap jolly (50+ pt indietro, Nessun Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Concede un jolly extra nel tuo turno se sei almeno 50 punti dietro tutti gli altri. Disattiva Elo.</string>
+    <string name="ruleset_handicap_blank_title">Handicap jolly (%1$d+ pt indietro, Nessun Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Concede un jolly extra nel tuo turno se sei almeno %1$d punti dietro tutti gli altri. Disattiva Elo.</string>
     <string name="seat_scope_this_device">Questo dispositivo</string>
     <string name="seat_scope_same_room">Stessa stanza</string>
     <string name="seat_scope_remote">Remoto</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Pareggio: %1$s (%2$d punti)</string>
     <string name="backup_export_choice_lost">Il backup non è stato salvato perché l’app si è riavviata mentre il selettore file era aperto. Esporta di nuovo.</string>
     <string name="growing_board_missing_lexicon">Questa partita usa un elenco di parole non installato qui: %1$s. Installalo per continuare.</string>
+    <string name="growing_board_save_failed">Impossibile salvare l’ultima mossa su questo dispositivo. Il salvataggio precedente è ancora presente.</string>
     <string name="sms_turn_send_failed">Impossibile aprire un’app di messaggi. Prova un’altra opzione.</string>
     <string name="cloud_backup_save_ok">Backup salvato nel cloud.</string>
     <string name="lan_discovery_failed">Gli altri dispositivi non trovano questa partita automaticamente. Chiedi ai giocatori di entrare con l’indirizzo: %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Mostra meno indizi</string>
     <string name="daily_puzzle_off_line">Posiziona le tessere in una sola riga o colonna, allineate alle altre.</string>
     <string name="lexicon_downloaded_label">Dizionario scaricato</string>
-    <string name="sync_lan_address_invalid">Inserisci un indirizzo come 192.168.1.12 o 192.168.1.12:41927. Metti un indirizzo IPv6 tra parentesi quadre se aggiungi una porta, come [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Inserisci l’indirizzo e la porta mostrati dall’host, ad es. 192.168.1.12:41927. Metti un indirizzo IPv6 tra parentesi quadre, ad es. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Questo codice non è un invito alla partita. Scansiona il codice QR mostrato sull\'altro dispositivo.</string>
     <string name="a11y_state_expanded">Espanso</string>
     <string name="a11y_state_collapsed">Compresso</string>

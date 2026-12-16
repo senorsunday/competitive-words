@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">以下语言尚未安装词典：%1$s。请在下方开启自由模式，或在词典管理中导入词表。</string>
     <string name="ruleset_turn_seconds_label">单步时长：%1$d 秒</string>
     <string name="ruleset_chess_minutes_label">每位玩家总时长：%1$d 分钟</string>
+    <string name="ruleset_chess_seconds_label">每位玩家总时长：%1$d 秒</string>
     <string name="ruleset_overtime_forfeit">超时判负</string>
     <string name="ruleset_overtime_penalty">超时扣分：每分钟 −10 分</string>
     <string name="status_clock_turn_expired">%1$s 本步超时 — 已自动跳过</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">通过 UHF 或通话音频接收</string>
     <string name="resume_transfer_qr_btn">扫描二维码</string>
     <string name="resume_transfer_msg_btn">粘贴短信 / MMS / RCS 代码</string>
-    <string name="ruleset_handicap_blank_title">落后 50 分补发百搭牌让子（不计 Elo）</string>
-    <string name="ruleset_handicap_blank_desc">当你的分数比其他所有玩家低至少 50 分时，在你的回合额外获赠 1 枚百搭牌。开启后不计 Elo。</string>
+    <string name="ruleset_handicap_blank_title">落后 %1$d 分补发百搭牌让子（不计 Elo）</string>
+    <string name="ruleset_handicap_blank_desc">当你的分数比其他所有玩家低至少 %1$d 分时，在你的回合额外获赠 1 枚百搭牌。开启后不计 Elo。</string>
     <string name="seat_scope_this_device">本设备</string>
     <string name="seat_scope_same_room">同屋设备</string>
     <string name="seat_scope_remote">远程</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">平局：%1$s（%2$d 分）</string>
     <string name="backup_export_choice_lost">由于文件选择器打开时应用重新启动，备份未保存。请重新导出。</string>
     <string name="growing_board_missing_lexicon">此游戏使用的词表未在本设备安装：%1$s。安装后即可继续。</string>
+    <string name="growing_board_save_failed">无法在本设备上保存你的上一步。之前的存档仍然保留。</string>
     <string name="sms_turn_send_failed">无法打开消息应用。请尝试其他选项。</string>
     <string name="cloud_backup_save_ok">备份已保存到云端。</string>
     <string name="lan_discovery_failed">其他设备无法自动找到此游戏。请让玩家通过地址加入：%1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">显示较少提示</string>
     <string name="daily_puzzle_off_line">请将字块放在同一行或同一列，与其他字块对齐。</string>
     <string name="lexicon_downloaded_label">已下载的词典</string>
-    <string name="sync_lan_address_invalid">请输入地址，例如 192.168.1.12 或 192.168.1.12:41927。添加端口时，请将 IPv6 地址放在方括号中，例如 [fe80::1]:41927。</string>
+    <string name="sync_lan_address_invalid">请输入主机显示的地址和端口，例如 192.168.1.12:41927。IPv6 地址需加方括号，例如 [fe80::1]:41927。</string>
     <string name="sync_handoff_scan_rejected">该代码不是游戏邀请。请扫描另一台设备上显示的二维码。</string>
     <string name="a11y_state_expanded">已展开</string>
     <string name="a11y_state_collapsed">已收起</string>

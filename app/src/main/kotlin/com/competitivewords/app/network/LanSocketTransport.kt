@@ -107,9 +107,12 @@ class LanSocketTransport(
                 }
                 serverSocket = ss
                 val port = ss.localPort
+                // Report hosting first: a synchronous discovery failure must land after it, or the
+                // hosting status would overwrite the discovery warning.
+                onStarted(port)
+                if (generation.get() != gen) return@execute
                 registerNsdService(port) { if (generation.get() == gen) onDiscoveryFailed(port) }
                 if (generation.get() != gen) return@execute
-                onStarted(port)
                 while (running && generation.get() == gen && !ss.isClosed) {
                     val client = ss.accept()
                     val remoteIp = client.inetAddress?.hostAddress.orEmpty()

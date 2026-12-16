@@ -667,12 +667,12 @@ fun RulesetEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = tr(R.string.ruleset_handicap_blank_title),
+                                text = tr(R.string.ruleset_handicap_blank_title, handicapBlankDeficit.takeIf { it > 0 } ?: 50),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = tr(R.string.ruleset_handicap_blank_desc),
+                                text = tr(R.string.ruleset_handicap_blank_desc, handicapBlankDeficit.takeIf { it > 0 } ?: 50),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -821,7 +821,11 @@ fun RulesetEditorScreen(
                 )
             } else if (clockMode == MatchClockMode.CHESS_CLOCK) {
                 Text(
-                    tr(R.string.ruleset_chess_minutes_label, chessTotalMinutes),
+                    // An imported clock keeps its exact duration until the slider moves, so show that.
+                    exactChessSeconds?.let { secs ->
+                        if (secs % 60 == 0) tr(R.string.ruleset_chess_minutes_label, secs / 60)
+                        else tr(R.string.ruleset_chess_seconds_label, secs)
+                    } ?: tr(R.string.ruleset_chess_minutes_label, chessTotalMinutes),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Slider(

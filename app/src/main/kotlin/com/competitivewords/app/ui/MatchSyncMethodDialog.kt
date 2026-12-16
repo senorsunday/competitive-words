@@ -240,8 +240,9 @@ fun MatchSyncMethodDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val lanParsed = com.competitivewords.app.network.UsbDirectTransport.parseHostAndPort(lanHostInput, LAN_DEFAULT_PORT)
-                            ?.takeIf { it.first.isNotBlank() }
+                        // The host listens on a port chosen at startup and shows it, so the port is required.
+                        val lanParsed = com.competitivewords.app.network.UsbDirectTransport.parseHostAndPort(lanHostInput, NO_PORT)
+                            ?.takeIf { it.first.isNotBlank() && it.second != NO_PORT }
                         val lanInputInvalid = lanHostInput.isNotBlank() && lanParsed == null
                         OutlinedTextField(
                             value = lanHostInput,
@@ -258,8 +259,7 @@ fun MatchSyncMethodDialog(
                         )
                         Button(
                             onClick = {
-                                // "::1" and other bare IPv6 literals keep the default port;
-                                // "[::1]:41927" or "192.168.1.5:41927" carry their own.
+                                // "[::1]:41927" or "192.168.1.5:41927": the port the host shows.
                                 val parsed = lanParsed ?: return@Button
                                 viewModel.switchActiveMatchSyncMode(ConnectionMode.LAN_WIFI)
                                 viewModel.connectToLanHost(parsed.first, parsed.second)
@@ -776,4 +776,4 @@ fun MatchSyncStatusPill(
     }
 }
 
-private const val LAN_DEFAULT_PORT = 41927
+private const val NO_PORT = -1

@@ -333,7 +333,7 @@ fun ItemModeScreen(
 
         @Composable
         fun ItemHudSection(modifier: Modifier = Modifier) {
-            val lastTurnRecap = remember(session.turnHistory, session.seats) {
+            val lastTurnRecap = remember(session.turnHistory, session.seats, recapLanguageKey(res)) {
                 session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats, res) }
             }
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {

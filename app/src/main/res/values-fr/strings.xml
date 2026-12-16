@@ -424,6 +424,7 @@
     <string name="ruleset_missing_dict_warning">Aucun dictionnaire installé pour : %1$s. Activez les Règles libres ci-dessous ou importez une liste dans Dictionnaires.</string>
     <string name="ruleset_turn_seconds_label">Temps par tour : %1$d secondes</string>
     <string name="ruleset_chess_minutes_label">Temps total par joueur : %1$d minutes</string>
+    <string name="ruleset_chess_seconds_label">Temps total par joueur : %1$d secondes</string>
     <string name="ruleset_overtime_forfeit">Temps écoulé : forfait</string>
     <string name="ruleset_overtime_penalty">Temps écoulé : −10 pts / min</string>
     <string name="status_clock_turn_expired">Temps écoulé pour %1$s — tour passé</string>
@@ -1228,8 +1229,8 @@
     <string name="resume_transfer_audio_btn">Écouter en UHF ou audio téléphonique</string>
     <string name="resume_transfer_qr_btn">Scanner un QR Code</string>
     <string name="resume_transfer_msg_btn">Coller un code SMS / MMS / RCS</string>
-    <string name="ruleset_handicap_blank_title">Handicap joker (50+ pts de retard, Sans Elo)</string>
-    <string name="ruleset_handicap_blank_desc">Accorde un joker supplémentaire à votre tour si vous avez 50+ points de retard sur tous les autres. Désactive l\'Elo.</string>
+    <string name="ruleset_handicap_blank_title">Handicap joker (%1$d+ pts de retard, Sans Elo)</string>
+    <string name="ruleset_handicap_blank_desc">Accorde un joker supplémentaire à votre tour si vous avez %1$d+ points de retard sur tous les autres. Désactive l\'Elo.</string>
     <string name="seat_scope_this_device">Cet appareil</string>
     <string name="seat_scope_same_room">Même pièce</string>
     <string name="seat_scope_remote">À distance</string>
@@ -2373,6 +2374,7 @@
     <string name="ffa_finished_tie">Égalité : %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">La sauvegarde n’a pas été enregistrée car l’app a redémarré pendant que le sélecteur de fichiers était ouvert. Exportez à nouveau.</string>
     <string name="growing_board_missing_lexicon">Cette partie utilise une liste de mots non installée ici : %1$s. Installez-la pour continuer.</string>
+    <string name="growing_board_save_failed">Impossible d’enregistrer votre dernier coup sur cet appareil. Votre sauvegarde précédente est conservée.</string>
     <string name="sms_turn_send_failed">Impossible d’ouvrir une app de messagerie. Essayez une autre option.</string>
     <string name="cloud_backup_save_ok">Sauvegarde enregistrée dans le cloud.</string>
     <string name="lan_discovery_failed">Les autres appareils ne trouvent pas cette partie automatiquement. Demandez aux joueurs de rejoindre avec l’adresse : %1$s</string>
@@ -2387,7 +2389,7 @@
     <string name="crossword_show_fewer_clues">Afficher moins d\'indices</string>
     <string name="daily_puzzle_off_line">Placez les tuiles sur une seule ligne ou colonne, alignées avec vos autres tuiles.</string>
     <string name="lexicon_downloaded_label">Dictionnaire téléchargé</string>
-    <string name="sync_lan_address_invalid">Saisissez une adresse comme 192.168.1.12 ou 192.168.1.12:41927. Mettez une adresse IPv6 entre crochets si vous ajoutez un port, comme [fe80::1]:41927.</string>
+    <string name="sync_lan_address_invalid">Saisissez l’adresse et le port affichés par l’hôte, par ex. 192.168.1.12:41927. Mettez une adresse IPv6 entre crochets, par ex. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Ce code n\'est pas une invitation de partie. Scannez le code QR affiché sur l\'autre appareil.</string>
     <string name="a11y_state_expanded">Développé</string>
     <string name="a11y_state_collapsed">Réduit</string>

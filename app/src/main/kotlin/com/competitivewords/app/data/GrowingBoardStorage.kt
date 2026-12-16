@@ -498,15 +498,21 @@ class GrowingBoardStorage(rootDir: File) {
         } catch (_: Throwable) {}
     }
 
-    fun saveSession(session: GrowingBoardSession) {
+    /** Saves [session] to its slot; false when the write failed and the previous save was kept. */
+    fun saveSession(session: GrowingBoardSession): Boolean {
         if (session.isFinished) {
-            deleteSlot(session.slotKey)
-            return
+            return deleteSlot(session.slotKey)
         }
-        val file = safeSlotFile(session.slotKey) ?: return
-        val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return
+        val file = safeSlotFile(session.slotKey) ?: return false
+        val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
         val json = encodeSessionJson(session, System.currentTimeMillis())
-        tmp.writeText(json.toString())
+        try {
+            tmp.writeText(json.toString())
+        } catch (e: java.io.IOException) {
+            tmp.delete()
+            android.util.Log.w("GrowingBoardStorage", "Could not write save slot ${session.slotKey}", e)
+            return false
+        }
         restrictToOwner(tmp)
         // Replace the slot in one step. If the move fails, keep the previous save intact rather than
         // rewriting the live file in place, where a crash mid-write would corrupt it.
@@ -518,9 +524,11 @@ class GrowingBoardStorage(rootDir: File) {
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE
             )
             restrictToOwner(file)
+            return true
         } catch (e: Exception) {
             tmp.delete()
             android.util.Log.w("GrowingBoardStorage", "Could not replace save slot ${session.slotKey}", e)
+            return false
         }
     }
 

@@ -253,8 +253,13 @@ class RobolectricEdgeCasesTest {
                 RoomMemberEntry(uid = "uid-me", peerId = "p1", displayName = "Me")
             )
         )
-        val finishedRoom = activeRoom.copy(id = "room-edge-fin", status = RoomStatus.FINISHED, turnNumber = 9)
-        val opponentTurnRoom = activeRoom.copy(id = "room-edge-opp", activeTurnUid = "uid-host", turnNumber = 5)
+        // Distinct match IDs, so the viewed-match guard can't be what keeps these two quiet.
+        val finishedRoom = activeRoom.copy(
+            id = "room-edge-fin", matchId = "match-edge-fin", status = RoomStatus.FINISHED, turnNumber = 9
+        )
+        val opponentTurnRoom = activeRoom.copy(
+            id = "room-edge-opp", matchId = "match-edge-opp", activeTurnUid = "uid-host", turnNumber = 5
+        )
 
         // Viewing active match advances watermark silently without crashing
         mgr.onMyRoomsUpdated(
@@ -287,16 +292,27 @@ class RobolectricEdgeCasesTest {
             context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         )
         mgr.onMyRoomsUpdated(
-            rooms = listOf(
-                activeRoom.copy(turnNumber = 4),
-                finishedRoom.copy(turnNumber = 10),
-                opponentTurnRoom.copy(turnNumber = 6)
-            ),
+            rooms = listOf(activeRoom.copy(turnNumber = 4)),
             myUid = "uid-me",
             activeViewingMatchId = "match-edge-1",
             notificationsEnabled = true
         )
-        assertEquals(0, shadowNm.allNotifications.size)
+        assertEquals("Viewed match must not notify", 0, shadowNm.allNotifications.size)
+        // Nothing is open on screen here, so only the status and whose-turn guards can suppress these.
+        mgr.onMyRoomsUpdated(
+            rooms = listOf(finishedRoom.copy(turnNumber = 10)),
+            myUid = "uid-me",
+            activeViewingMatchId = null,
+            notificationsEnabled = true
+        )
+        assertEquals("Finished room must not notify", 0, shadowNm.allNotifications.size)
+        mgr.onMyRoomsUpdated(
+            rooms = listOf(opponentTurnRoom.copy(turnNumber = 6)),
+            myUid = "uid-me",
+            activeViewingMatchId = null,
+            notificationsEnabled = true
+        )
+        assertEquals("Opponent's turn must not notify", 0, shadowNm.allNotifications.size)
 
         // Control: the same active room, no longer open on screen, does notify on its next turn.
         mgr.onMyRoomsUpdated(

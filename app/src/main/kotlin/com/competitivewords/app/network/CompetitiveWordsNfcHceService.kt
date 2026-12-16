@@ -22,8 +22,9 @@ object NfcHcePayloadStore {
     const val MAX_HCE_PAYLOAD_BYTES: Int = 32 * 1024
 
     @Volatile
-    // Monotonic: wall-clock changes must not extend or cut short the payload lifetime.
-    internal var clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
+    // Monotonic and counts deep sleep: neither wall-clock changes nor the device sleeping may extend
+    // the payload lifetime.
+    internal var clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
     @Volatile
     private var storedPayload: ByteArray = ByteArray(0)

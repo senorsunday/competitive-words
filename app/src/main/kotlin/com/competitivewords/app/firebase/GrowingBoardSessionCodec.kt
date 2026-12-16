@@ -141,9 +141,11 @@ object GrowingBoardSessionCodec {
         val installedById = installedLexicons.associateBy { it.id }
         val resolvedRefs = decoded.ruleset.lexiconRefs.map { ref ->
             installedById[ref.id]
-                // An imported list installed here under its own ID matches by content checksum.
+                // An imported list installed here under its own ID matches by content checksum and language.
                 ?: ref.sha256.takeIf { it.isNotBlank() }?.let { sha ->
-                    installedLexicons.firstOrNull { it.sha256.equals(sha, ignoreCase = true) }
+                    installedLexicons.firstOrNull {
+                        it.sha256.equals(sha, ignoreCase = true) && it.languageCode.equals(ref.languageCode, ignoreCase = true)
+                    }
                 }
                 ?: ref
         }
