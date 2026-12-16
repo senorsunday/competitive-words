@@ -111,7 +111,9 @@ def build_packs(source_dir: Path, out_dir: Path, base_url: str) -> None:
             if 2 <= utf16_len(token) <= MAX_WORD_LENGTH and token.isalpha():
                 words.add(token)
 
-        sorted_words = sorted(words)
+        # Kotlin sorts strings by UTF-16 code units; sort the same way so the checksum matches
+        # when the app re-sorts (supplementary characters order differently from code points).
+        sorted_words = sorted(words, key=lambda w: w.encode("utf-16-be"))
         canonical_bytes = "\n".join(sorted_words).encode("utf-8")
         sha256 = hashlib.sha256(canonical_bytes).hexdigest()
 

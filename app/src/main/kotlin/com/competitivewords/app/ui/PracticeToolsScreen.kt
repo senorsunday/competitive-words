@@ -276,10 +276,12 @@ fun PracticeToolsScreen(
                                 FilterChip(
                                     selected = !blitzMode && practiceMode == modeVal,
                                     onClick = {
+                                        // Leaving Blitz always deals a trainer rack: Blitz used its own fixed settings.
+                                        val wasBlitz = blitzMode
                                         blitzMode = false
                                         blitzRunning = false
                                         blitzFinished = false
-                                        if (practiceMode != modeVal || challenge == null) {
+                                        if (wasBlitz || practiceMode != modeVal || challenge == null) {
                                             practiceMode = modeVal
                                             loadNewRack(selectedLexId, modeVal, practiceRackSize, practiceIncludeBlank)
                                         }
