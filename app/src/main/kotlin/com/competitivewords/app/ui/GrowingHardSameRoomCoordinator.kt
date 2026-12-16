@@ -1,6 +1,7 @@
 package com.competitivewords.app.ui
 
 import android.app.Application
+import com.competitivewords.app.R
 import com.competitivewords.app.firebase.GrowingBoardSessionCodec
 import com.competitivewords.app.network.LanSocketTransport
 import com.competitivewords.app.network.LocalWebHostServer
@@ -150,7 +151,13 @@ internal class GrowingHardSameRoomCoordinator(
                     it.copy(hostAddressDisplay = "$ip:$port", statusMessage = "$ip:$port", errorMessage = null)
                 }
             },
-            onError = { err -> updateState { it.copy(errorMessage = err) } }
+            onError = { err -> updateState { it.copy(errorMessage = err) } },
+            onDiscoveryFailed = { port ->
+                val ip = resolveLocalIpv4Address() ?: "127.0.0.1"
+                updateState {
+                    it.copy(errorMessage = application.getString(R.string.lan_discovery_failed, "$ip:$port"))
+                }
+            }
         )
     }
 

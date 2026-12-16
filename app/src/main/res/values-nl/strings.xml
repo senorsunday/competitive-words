@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Dit spel gebruikt een woordenlijst die hier niet is geïnstalleerd: %1$s. Installeer die om verder te spelen.</string>
     <string name="sms_turn_send_failed">Kon geen berichtenapp openen. Probeer een andere optie.</string>
     <string name="cloud_backup_save_ok">Back-up opgeslagen in de cloud.</string>
+    <string name="lan_discovery_failed">Andere apparaten kunnen dit spel niet automatisch vinden. Laat spelers meedoen via het adres: %1$s</string>
 </resources>
 

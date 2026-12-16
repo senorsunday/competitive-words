@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Det här spelet använder en ordlista som inte är installerad här: %1$s. Installera den för att fortsätta.</string>
     <string name="sms_turn_send_failed">Det gick inte att öppna en meddelandeapp. Prova ett annat alternativ.</string>
     <string name="cloud_backup_save_ok">Säkerhetskopian sparades i molnet.</string>
+    <string name="lan_discovery_failed">Andra enheter hittar inte det här spelet automatiskt. Be spelarna ansluta med adressen: %1$s</string>
 </resources>
 

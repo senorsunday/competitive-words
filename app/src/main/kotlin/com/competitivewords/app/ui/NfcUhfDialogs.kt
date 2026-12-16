@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -298,9 +299,13 @@ fun UhfJoinDialog(
                     val decoded = runCatching { JoinInviteCodec.decodeBytes(packet.payload) }.getOrNull()
                     if (decoded != null) {
                         transceiver.stopListening()
-                        transceiver.transmitAck(packet.packetId, selectedBand)
-                        onInviteReceived(decoded)
-                        onDismiss()
+                        val ack = transceiver.transmitAck(packet.packetId, selectedBand)
+                        // Let the ACK finish playing before navigating away tears down this dialog's scope.
+                        scope.launch {
+                            ack.join()
+                            onInviteReceived(decoded)
+                            onDismiss()
+                        }
                     } else {
                         feedbackIsError = true
                         feedbackMessage = res.getString(R.string.uhf_decode_error)
@@ -309,8 +314,11 @@ fun UhfJoinDialog(
                 UhfAcousticModem.PacketType.TURN_STATE -> {
                     if (onTurnBytesReceived(packet.payload)) {
                         transceiver.stopListening()
-                        transceiver.transmitAck(packet.packetId, selectedBand)
-                        onDismiss()
+                        val ack = transceiver.transmitAck(packet.packetId, selectedBand)
+                        scope.launch {
+                            ack.join()
+                            onDismiss()
+                        }
                     } else {
                         // Not imported (stale or unreadable): keep listening and don't ACK.
                         feedbackIsError = true

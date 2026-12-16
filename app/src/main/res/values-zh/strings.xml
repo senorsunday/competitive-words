@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">此游戏使用的词表未在本设备安装：%1$s。安装后即可继续。</string>
     <string name="sms_turn_send_failed">无法打开消息应用。请尝试其他选项。</string>
     <string name="cloud_backup_save_ok">备份已保存到云端。</string>
+    <string name="lan_discovery_failed">其他设备无法自动找到此游戏。请让玩家通过地址加入：%1$s</string>
 </resources>
 

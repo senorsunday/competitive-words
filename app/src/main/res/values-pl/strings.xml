@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Ta gra używa listy słów, której tu nie zainstalowano: %1$s. Zainstaluj ją, aby grać dalej.</string>
     <string name="sms_turn_send_failed">Nie udało się otworzyć aplikacji do wiadomości. Wybierz inną opcję.</string>
     <string name="cloud_backup_save_ok">Kopia zapisana w chmurze.</string>
+    <string name="lan_discovery_failed">Inne urządzenia nie znajdą tej gry automatycznie. Poproś graczy o dołączenie przez adres: %1$s</string>
 </resources>
 

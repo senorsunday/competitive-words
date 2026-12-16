@@ -541,7 +541,7 @@ private fun WordBreakdownCard(
 
             if (showDefinition && breakdown.rawWord.length >= 2) {
                 var definition by remember(breakdown.rawWord, languageCode) {
-                    mutableStateOf(WordDefinitionRepository.lookupOffline(breakdown.rawWord))
+                    mutableStateOf(WordDefinitionRepository.lookupOffline(breakdown.rawWord, languageCode))
                 }
                 var loadingDef by remember(breakdown.rawWord, languageCode) { mutableStateOf(true) }
                 LaunchedEffect(breakdown.rawWord, languageCode) {

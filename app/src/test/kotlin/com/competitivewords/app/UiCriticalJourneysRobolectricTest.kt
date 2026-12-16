@@ -226,7 +226,7 @@ class UiCriticalJourneysRobolectricTest {
         )
 
         val prefs = context.getSharedPreferences("cloud_turn_notif_watermarks", Context.MODE_PRIVATE)
-        assertEquals(3, prefs.getInt("turn_room-wm-1", -1))
+        assertEquals(3, prefs.getInt("turn_room-wm-1:match-wm-1", -1))
 
         // Background WorkManager instance reads same watermark, updates cleanly on turn 4
         val mgr2 = CloudTurnNotificationManager(context)
@@ -235,10 +235,10 @@ class UiCriticalJourneysRobolectricTest {
             myUid = "uid-me",
             notificationsEnabled = true
         )
-        assertEquals(4, prefs.getInt("turn_room-wm-1", -1))
+        assertEquals(4, prefs.getInt("turn_room-wm-1:match-wm-1", -1))
 
         // Reset clears persisted watermarks cleanly on sign-out
         mgr2.reset()
-        assertFalse(prefs.contains("turn_room-wm-1"))
+        assertFalse(prefs.contains("turn_room-wm-1:match-wm-1"))
     }
 }

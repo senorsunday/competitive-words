@@ -68,6 +68,12 @@ class LanSocketTransport(
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
+    /** Bumped by [stopAll]; work started under an older generation never publishes anything. */
+    private val generation = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Sockets from acquisition until their session registers (or fails), so stop can close them. */
+    private val pendingSockets = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
+    /** Orders session admission and "connected" notifications with [stopAll]'s teardown. */
+    private val admissionLock = Any()
     @Volatile private var msgListener: ((String, PeerMessage) -> Unit)? = null
     @Volatile private var connListener: ((String, Boolean) -> Unit)? = null
 
@@ -80,25 +86,43 @@ class LanSocketTransport(
 
     fun isPeerAuthenticated(peerId: String): Boolean = peerSessions[peerId]?.authenticated == true
 
-    fun startHosting(onStarted: (port: Int) -> Unit = {}, onError: (String) -> Unit = {}) {
+    /**
+     * Starts hosting. [onDiscoveryFailed] reports that guests can't find the lobby by discovery
+     * (NSD registration failed) while the server stays open for a manual IP connection on that port.
+     */
+    fun startHosting(
+        onStarted: (port: Int) -> Unit = {},
+        onError: (String) -> Unit = {},
+        onDiscoveryFailed: (port: Int) -> Unit = {}
+    ) {
         running = true
+        val gen = generation.get()
         ioExecutor.execute {
+            var ss: ServerSocket? = null
             try {
-                val ss = ServerSocket(0)
+                ss = ServerSocket(0)
+                if (generation.get() != gen) {
+                    ss.close()
+                    return@execute
+                }
                 serverSocket = ss
-                registerNsdService(ss.localPort)
-                onStarted(ss.localPort)
-                while (running && !ss.isClosed) {
+                val port = ss.localPort
+                registerNsdService(port) { if (generation.get() == gen) onDiscoveryFailed(port) }
+                if (generation.get() != gen) return@execute
+                onStarted(port)
+                while (running && generation.get() == gen && !ss.isClosed) {
                     val client = ss.accept()
                     val remoteIp = client.inetAddress?.hostAddress.orEmpty()
                     if (!LocalWebHostServer.isStrictLocalIpOrLoopback(remoteIp) || peerSessions.size >= MAX_PEERS) {
                         try { client.close() } catch (_: Throwable) {}
                         continue
                     }
-                    handleAcceptedSocket(client)
+                    handleAcceptedSocket(client, gen)
                 }
             } catch (e: Exception) {
-                if (running) onError(e.message ?: "LAN host failed")
+                if (running && generation.get() == gen) onError(e.message ?: "LAN host failed")
+            } finally {
+                if (generation.get() != gen) try { ss?.close() } catch (_: Throwable) {}
             }
         }
     }
@@ -141,19 +165,26 @@ class LanSocketTransport(
             return
         }
         running = true
+        val gen = generation.get()
         ioExecutor.execute {
+            val socket = Socket()
+            pendingSockets.add(socket)
             try {
-                val socket = Socket()
                 socket.connect(InetSocketAddress(trimmedHost, port), CONNECT_TIMEOUT_MS)
-                handleAcceptedSocket(socket)
+                handleAcceptedSocket(socket, gen)
             } catch (e: Exception) {
-                onError(e.message ?: "LAN connect failed")
+                pendingSockets.remove(socket)
+                try { socket.close() } catch (_: Throwable) {}
+                if (generation.get() == gen) onError(e.message ?: "LAN connect failed")
             }
         }
     }
 
-    private fun registerNsdService(port: Int) {
-        val manager = nsdManager ?: return
+    private fun registerNsdService(port: Int, onFailed: () -> Unit) {
+        val manager = nsdManager ?: run {
+            onFailed()
+            return
+        }
         val info = NsdServiceInfo().apply {
             serviceName = "CW-$displayName"
             serviceType = SERVICE_TYPE
@@ -161,15 +192,25 @@ class LanSocketTransport(
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = onFailed()
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
         }
         registrationListener = listener
-        try { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) } catch (_: Throwable) {}
+        try {
+            manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (_: Throwable) {
+            onFailed()
+        }
     }
 
-    private fun handleAcceptedSocket(socket: Socket) {
+    private fun handleAcceptedSocket(socket: Socket, gen: Int) {
+        pendingSockets.add(socket)
+        if (generation.get() != gen) {
+            pendingSockets.remove(socket)
+            try { socket.close() } catch (_: Throwable) {}
+            return
+        }
         ioExecutor.execute {
             var registeredSession: LanPeerSession? = null
             try {
@@ -253,12 +294,20 @@ class LanSocketTransport(
                     safetyCode = safetyCode,
                     authenticated = authenticated
                 )
-                // Atomic check prevents a rogue socket from hijacking an active peerId
-                if (peerSessions.size >= MAX_PEERS) return@execute
-                if (peerSessions.putIfAbsent(remotePeerId, session) != null) return@execute
-                registeredSession = session
+                // Atomic check prevents a rogue socket from hijacking an active peerId. Admission and the
+                // "connected" callback happen under the same lock as stopAll(), and only for the current
+                // generation, so a handshake finishing after a stop can't announce a connection.
+                val admitted = synchronized(admissionLock) {
+                    if (!running || generation.get() != gen || socket.isClosed) return@synchronized false
+                    if (peerSessions.size >= MAX_PEERS) return@synchronized false
+                    if (peerSessions.putIfAbsent(remotePeerId, session) != null) return@synchronized false
+                    registeredSession = session
+                    pendingSockets.remove(socket)
+                    connListener?.invoke(remotePeerId, true)
+                    true
+                }
+                if (!admitted) return@execute
                 socket.soTimeout = 0
-                connListener?.invoke(remotePeerId, true)
 
                 // 2. AES-256-GCM encrypted frame loop with directional monotonic sequence binding
                 var lastRxSeq = 0L
@@ -281,6 +330,7 @@ class LanSocketTransport(
             } catch (_: Exception) {
                 // Socket closed, timeout, or AEAD verification failure
             } finally {
+                pendingSockets.remove(socket)
                 val session = registeredSession
                 if (session != null && peerSessions.remove(session.peerId, session)) {
                     connListener?.invoke(session.peerId, false)
@@ -348,7 +398,12 @@ class LanSocketTransport(
     override fun connectedPeerIds(): Set<String> = peerSessions.keys.toSet()
 
     fun stopAll() {
-        running = false
+        synchronized(admissionLock) {
+            generation.incrementAndGet()
+            running = false
+        }
+        pendingSockets.toList().forEach { try { it.close() } catch (_: Throwable) {} }
+        pendingSockets.clear()
         registrationListener?.let { try { nsdManager?.unregisterService(it) } catch (_: Throwable) {} }
         discoveryListener?.let { try { nsdManager?.stopServiceDiscovery(it) } catch (_: Throwable) {} }
         try { serverSocket?.close() } catch (_: Throwable) {}

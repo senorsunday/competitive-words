@@ -212,7 +212,7 @@ fun WordLookupScreen(
                             if (lr.isExactMatch) {
                                 val lookupLang = lexicons.firstOrNull { it.id == selectedLexId }?.languageCode ?: "en"
                                 var definition by remember(lr.normalizedQuery, lookupLang) {
-                                    mutableStateOf(WordDefinitionRepository.lookupOffline(lr.normalizedQuery))
+                                    mutableStateOf(WordDefinitionRepository.lookupOffline(lr.normalizedQuery, lookupLang))
                                 }
                                 var loadingDef by remember(lr.normalizedQuery, lookupLang) { mutableStateOf(true) }
                                 LaunchedEffect(lr.normalizedQuery, lookupLang) {

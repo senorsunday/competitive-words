@@ -1897,7 +1897,11 @@ class AppViewModel(
                     statusMessage = res().getString(R.string.status_lan_hosting, port)
                 )
             },
-            onError = { postStatus(it) }
+            onError = { postStatus(it) },
+            onDiscoveryFailed = { port ->
+                val ip = resolveLocalIpv4Address() ?: "127.0.0.1"
+                postStatus(res().getString(R.string.lan_discovery_failed, "$ip:$port"))
+            }
         )
     }
 

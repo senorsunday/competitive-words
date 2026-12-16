@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Questa partita usa un elenco di parole non installato qui: %1$s. Installalo per continuare.</string>
     <string name="sms_turn_send_failed">Impossibile aprire un’app di messaggi. Prova un’altra opzione.</string>
     <string name="cloud_backup_save_ok">Backup salvato nel cloud.</string>
+    <string name="lan_discovery_failed">Gli altri dispositivi non trovano questa partita automaticamente. Chiedi ai giocatori di entrare con l’indirizzo: %1$s</string>
 </resources>
 

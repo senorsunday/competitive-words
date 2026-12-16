@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Esta partida usa una lista de palabras que no está instalada aquí: %1$s. Instálala para seguir jugando.</string>
     <string name="sms_turn_send_failed">No se pudo abrir una app de mensajes. Prueba otra opción.</string>
     <string name="cloud_backup_save_ok">Copia guardada en la nube.</string>
+    <string name="lan_discovery_failed">Otros dispositivos no pueden encontrar esta partida automáticamente. Pide a los jugadores que se unan con la dirección: %1$s</string>
 </resources>
 

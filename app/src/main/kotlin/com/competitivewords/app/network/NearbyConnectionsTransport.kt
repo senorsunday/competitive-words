@@ -87,17 +87,20 @@ class NearbyConnectionsTransport(
         client.sendPayload(endpointId, Payload.fromBytes(frame))
     }
 
-    private fun bindVerifiedEndpointPeerId(endpointId: String, claimedPeerId: String, signatureHex: String): Boolean {
+    /**
+     * Binds a verified peer ID to [endpointId]. Returns the normalized ID only when this creates a new
+     * binding; a repeated valid proof is a no-op (null), so "connected" is reported once.
+     */
+    private fun bindVerifiedEndpointPeerId(endpointId: String, claimedPeerId: String, signatureHex: String): String? {
         val clean = claimedPeerId.trim()
-        if (clean.isEmpty() || clean == localPeerId) return false
-        val authDigits = endpointAuthDigits[endpointId] ?: return false
-        if (!verifyAuthDigits(clean, authDigits, signatureHex)) return false
-        val alreadyBound = endpointToPeerId[endpointId]
-        if (alreadyBound != null) return alreadyBound == clean
+        if (clean.isEmpty() || clean == localPeerId) return null
+        val authDigits = endpointAuthDigits[endpointId] ?: return null
+        if (!verifyAuthDigits(clean, authDigits, signatureHex)) return null
+        if (endpointToPeerId[endpointId] != null) return null
         val existingOwner = peerIdToEndpoint.putIfAbsent(clean, endpointId)
-        if (existingOwner != null && existingOwner != endpointId) return false
+        if (existingOwner != null && existingOwner != endpointId) return null
         endpointToPeerId[endpointId] = clean
-        return true
+        return clean
     }
 
     private val proofDeadlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -215,9 +218,10 @@ class NearbyConnectionsTransport(
                     if (sep > 0) {
                         val claimedPeerId = body.substring(0, sep)
                         val sigHex = body.substring(sep + 1)
-                        if (bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)) {
+                        val boundPeerId = bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)
+                        if (boundPeerId != null) {
                             cancelProofDeadline(endpointId)
-                            connListener?.invoke(claimedPeerId, true)
+                            connListener?.invoke(boundPeerId, true)
                         }
                     }
                     return

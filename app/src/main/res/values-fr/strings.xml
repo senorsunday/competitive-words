@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Cette partie utilise une liste de mots non installée ici : %1$s. Installez-la pour continuer.</string>
     <string name="sms_turn_send_failed">Impossible d’ouvrir une app de messagerie. Essayez une autre option.</string>
     <string name="cloud_backup_save_ok">Sauvegarde enregistrée dans le cloud.</string>
+    <string name="lan_discovery_failed">Les autres appareils ne trouvent pas cette partie automatiquement. Demandez aux joueurs de rejoindre avec l’adresse : %1$s</string>
 </resources>
 

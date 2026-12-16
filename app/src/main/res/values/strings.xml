@@ -2385,6 +2385,7 @@
     <string name="growing_board_missing_lexicon">This game uses a word list that isn’t installed here: %1$s. Install it to keep playing.</string>
     <string name="sms_turn_send_failed">Couldn’t open a messaging app. Try another option.</string>
     <string name="cloud_backup_save_ok">Backup saved to the cloud.</string>
+    <string name="lan_discovery_failed">Other devices can’t find this game automatically. Ask players to join by address: %1$s</string>
 </resources>
 
 

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
@@ -377,11 +378,21 @@ class FirestoreMultiplayerRepository(context: Context) {
                 if (!snapshot.exists()) null
                 else snapshot.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             }
+            // A missing document (or revoked access, e.g. removed from the room) means the room is gone
+            // for us. Any other listener failure is reattached with backoff; if it keeps failing the
+            // flow ends without a null that callers would read as "room closed".
+            .retryWhen { cause, attempt ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(cause)) return@retryWhen false
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(cause)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: cause, OperationType.GET, path)
+                val permanent = ffe?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (permanent || attempt >= ROOM_OBSERVER_MAX_RETRIES) return@retryWhen false
+                kotlinx.coroutines.delay(1_000L shl attempt.toInt().coerceAtMost(5))
+                true
+            }
             .catch { e ->
                 if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
-                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
-                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.GET, path)
-                emit(null)
+                if (FirestoreErrorHandler.isPermissionDenied(e)) emit(null)
             }
     }
 
@@ -1043,6 +1054,7 @@ class FirestoreMultiplayerRepository(context: Context) {
     companion object {
         private const val MAX_CHILD_CLEANUP_PASSES = 5
         private const val ROOM_POLL_PAGE_SIZE = 50
+        private const val ROOM_OBSERVER_MAX_RETRIES = 5L
         private const val MAX_ROOM_POLL_PAGES = 20
         const val PROFILE_BACKUP_DOC_ID = "profile_sync"
         const val LATEST_SNAPSHOT_DOC_ID = "latest"

@@ -93,6 +93,12 @@ object NfcHcePayloadStore {
  *     - Once the final byte is delivered, invokes [NfcHcePayloadStore.onTapServed].
  */
 class CompetitiveWordsNfcHceService : HostApduService() {
+    /** Payload captured by this tap's SELECT; every READ BINARY serves this exact array. */
+    private var selectedPayload: ByteArray? = null
+    /** Bytes served contiguously from offset 0 for [selectedPayload]. */
+    private var servedUpTo = 0
+    private var tapReported = false
+
     override fun processCommandApdu(commandApdu: ByteArray?, extras: Bundle?): ByteArray {
         val apdu = commandApdu ?: return SW_WRONG_LENGTH
         if (apdu.size < 4) return SW_WRONG_LENGTH
@@ -105,6 +111,9 @@ class CompetitiveWordsNfcHceService : HostApduService() {
             if (!NfcHcePayloadStore.matchesSelectAidApdu(apdu)) return SW_FILE_NOT_FOUND
             val payload = NfcHcePayloadStore.activePayload
             if (payload.isEmpty()) return SW_FILE_NOT_FOUND
+            selectedPayload = payload
+            servedUpTo = 0
+            tapReported = false
             val len = payload.size.coerceAtMost(0xFFFF)
             return byteArrayOf(
                 ((len ushr 8) and 0xFF).toByte(),
@@ -116,8 +125,13 @@ class CompetitiveWordsNfcHceService : HostApduService() {
 
         // READ BINARY CHUNK (00 B0 offsetHi offsetLo Le)
         if (cla == 0x00 && ins == 0xB0 && apdu.size >= 5) {
-            val payload = NfcHcePayloadStore.activePayload
-            if (payload.isEmpty()) return SW_FILE_NOT_FOUND
+            // Bound to the SELECTed payload: if the active one was cleared or replaced since, the reader
+            // must SELECT again rather than stitch chunks from two payloads together.
+            val payload = selectedPayload ?: return SW_FILE_NOT_FOUND
+            if (NfcHcePayloadStore.activePayload !== payload) {
+                selectedPayload = null
+                return SW_FILE_NOT_FOUND
+            }
             val offset = ((apdu[2].toInt() and 0xFF) shl 8) or (apdu[3].toInt() and 0xFF)
             val reqLen = (apdu[4].toInt() and 0xFF).let { if (it == 0) 220 else it.coerceAtMost(240) }
             if (offset >= payload.size) return SW_WRONG_LENGTH
@@ -127,7 +141,10 @@ class CompetitiveWordsNfcHceService : HostApduService() {
             payload.copyInto(out, 0, offset, end)
             out[sliceLen] = 0x90.toByte()
             out[sliceLen + 1] = 0x00.toByte()
-            if (end >= payload.size) {
+            // Count only contiguous progress, and report the tap once the whole payload was served.
+            if (offset <= servedUpTo) servedUpTo = maxOf(servedUpTo, end)
+            if (servedUpTo >= payload.size && !tapReported) {
+                tapReported = true
                 NfcHcePayloadStore.onTapServed?.invoke()
             }
             return out
@@ -136,7 +153,11 @@ class CompetitiveWordsNfcHceService : HostApduService() {
         return SW_INS_NOT_SUPPORTED
     }
 
-    override fun onDeactivated(reason: Int) = Unit
+    override fun onDeactivated(reason: Int) {
+        selectedPayload = null
+        servedUpTo = 0
+        tapReported = false
+    }
 
     companion object {
         private val SW_FILE_NOT_FOUND = byteArrayOf(0x6A.toByte(), 0x82.toByte())

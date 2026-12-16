@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">В этой игре используется список слов, не установленный здесь: %1$s. Установите его, чтобы продолжить.</string>
     <string name="sms_turn_send_failed">Не удалось открыть приложение для сообщений. Попробуйте другой вариант.</string>
     <string name="cloud_backup_save_ok">Копия сохранена в облаке.</string>
+    <string name="lan_discovery_failed">Другие устройства не находят эту игру автоматически. Попросите игроков подключиться по адресу: %1$s</string>
 </resources>
 

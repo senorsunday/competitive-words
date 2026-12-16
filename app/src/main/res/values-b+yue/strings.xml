@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">呢局用咗一個呢部機冇裝嘅詞表：%1$s。裝咗先可以繼續玩。</string>
     <string name="sms_turn_send_failed">開唔到訊息 app，試吓第二個選項。</string>
     <string name="cloud_backup_save_ok">已經將備份儲存到雲端。</string>
+    <string name="lan_discovery_failed">其他裝置搵唔到呢局遊戲。請玩家用呢個地址加入：%1$s</string>
 </resources>
 

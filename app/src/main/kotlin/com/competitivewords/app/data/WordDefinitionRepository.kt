@@ -42,7 +42,9 @@ object WordDefinitionRepository {
     /**
      * Immediate synchronous lookup from the bundled public-domain (CC0 1.0) glossary.
      */
-    fun lookupOffline(word: String): WordDefinition? {
+    fun lookupOffline(word: String, languageCode: String = "en"): WordDefinition? {
+        // The bundled glossary is English; it would mislabel a same-spelled word in another language.
+        if (mapToWiktionarySubdomain(languageCode) != "en") return null
         val entry = WordGlossary.lookup(word) ?: return null
         return WordDefinition(
             word = entry.word,
@@ -66,7 +68,7 @@ object WordDefinitionRepository {
         val wikiLang = mapToWiktionarySubdomain(languageCode)
         val cacheKey = "$wikiLang:${clean.lowercase()}"
         if (cache.containsKey(cacheKey)) {
-            return cache[cacheKey] ?: lookupOffline(clean)
+            return cache[cacheKey] ?: lookupOffline(clean, languageCode)
         }
 
         val remote = withContext(Dispatchers.IO) {
@@ -76,12 +78,8 @@ object WordDefinitionRepository {
             putCacheEntry(cacheKey, remote)
             return remote
         }
-        val offline = lookupOffline(clean)
-        if (offline != null) {
-            putCacheEntry(cacheKey, offline)
-            return offline
-        }
-        return null
+        // Not cached: an offline fallback shouldn't stop a later Wiktionary retry once back online.
+        return lookupOffline(clean, languageCode)
     }
 
     private fun putCacheEntry(key: String, value: WordDefinition) {

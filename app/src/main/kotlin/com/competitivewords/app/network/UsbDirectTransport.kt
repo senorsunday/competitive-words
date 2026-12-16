@@ -133,7 +133,13 @@ class UsbDirectTransport(
             ?: detectUsbInterfaceAddress()
             ?: LocalWebHostServer.resolvePreferredLanBindAddress()
             ?: InetAddress.getLoopbackAddress()
-        val srv = ServerSocket(port, 16, resolvedBind)
+        val srv = try {
+            ServerSocket(port, 16, resolvedBind)
+        } catch (e: Exception) {
+            // Don't leave the accessory stream (or running flag) behind from a half-started host.
+            stop()
+            throw e
+        }
         serverSocket = srv
         val boundPort = srv.localPort
         val usbIp = resolvedBind.hostAddress ?: "127.0.0.1"

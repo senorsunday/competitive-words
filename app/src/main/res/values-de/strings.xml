@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Dieses Spiel nutzt eine Wortliste, die hier nicht installiert ist: %1$s. Installiere sie, um weiterzuspielen.</string>
     <string name="sms_turn_send_failed">Keine Messaging-App konnte geöffnet werden. Versuche eine andere Option.</string>
     <string name="cloud_backup_save_ok">Sicherung in der Cloud gespeichert.</string>
+    <string name="lan_discovery_failed">Andere Geräte finden dieses Spiel nicht automatisch. Bitte die Mitspieler, über diese Adresse beizutreten: %1$s</string>
 </resources>
 

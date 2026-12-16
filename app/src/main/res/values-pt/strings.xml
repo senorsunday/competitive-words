@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Este jogo usa uma lista de palavras que não está instalada aqui: %1$s. Instale-a para continuar.</string>
     <string name="sms_turn_send_failed">Não foi possível abrir um app de mensagens. Tente outra opção.</string>
     <string name="cloud_backup_save_ok">Backup salvo na nuvem.</string>
+    <string name="lan_discovery_failed">Outros dispositivos não encontram este jogo automaticamente. Peça aos jogadores para entrar pelo endereço: %1$s</string>
 </resources>
 

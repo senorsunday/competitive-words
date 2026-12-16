@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Αυτό το παιχνίδι χρησιμοποιεί λίστα λέξεων που δεν είναι εγκατεστημένη εδώ: %1$s. Εγκαταστήστε την για να συνεχίσετε.</string>
     <string name="sms_turn_send_failed">Δεν ήταν δυνατό να ανοίξει εφαρμογή μηνυμάτων. Δοκιμάστε άλλη επιλογή.</string>
     <string name="cloud_backup_save_ok">Το αντίγραφο αποθηκεύτηκε στο cloud.</string>
+    <string name="lan_discovery_failed">Άλλες συσκευές δεν μπορούν να βρουν αυτό το παιχνίδι αυτόματα. Ζητήστε από τους παίκτες να συνδεθούν με τη διεύθυνση: %1$s</string>
 </resources>
 

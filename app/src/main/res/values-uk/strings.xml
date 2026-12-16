@@ -2375,5 +2375,6 @@
     <string name="growing_board_missing_lexicon">Ця гра використовує список слів, не встановлений тут: %1$s. Установіть його, щоб грати далі.</string>
     <string name="sms_turn_send_failed">Не вдалося відкрити застосунок для повідомлень. Спробуйте інший варіант.</string>
     <string name="cloud_backup_save_ok">Копію збережено в хмарі.</string>
+    <string name="lan_discovery_failed">Інші пристрої не знаходять цю гру автоматично. Попросіть гравців приєднатися за адресою: %1$s</string>
 </resources>
 
