@@ -1929,7 +1929,7 @@ class AppViewModel(
     }
 
     fun connectToLanHost(host: String, port: Int) {
-        if (host.isBlank() || port <= 0) return
+        if (host.isBlank() || port !in 1..65535) return
         val profile = _uiState.value.profile
         lanTransport?.stopAll()
         val transport = LanSocketTransport(
@@ -2852,14 +2852,44 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(firebaseError = err)
             }
         ) ?: return
-        attachP2pSession(transport)
+        // The cloud room is the match itself, not a switch of link, so it attaches right away.
+        attachP2pSession(transport, stageUntilConnected = false)
         firebaseCoordinator.attachReactionObserver(room.id) { event ->
             onCloudReactionReceived(event)
         }
         p2pSession?.sendLobbyHello()
     }
 
-    private fun attachP2pSession(transport: com.competitivewords.core.protocol.PeerTransport) {
+    // A transport picked mid-match that hasn't reached a peer yet. The current link stays attached
+    // until it connects, so a bad address or a failed host setup never drops a working connection.
+    private var stagedLiveTransport: com.competitivewords.core.protocol.PeerTransport? = null
+
+    private fun attachP2pSession(
+        transport: com.competitivewords.core.protocol.PeerTransport,
+        stageUntilConnected: Boolean = true
+    ) {
+        val state = _uiState.value
+        val hasLiveMatch = p2pSession?.state != null ||
+            (state.activeMatch != null && state.activeMatch.status != MatchStatus.FINISHED) ||
+            (state.itemModeSession != null && !state.itemModeSession.isFinished) ||
+            (state.growingBoardSession != null && !state.growingBoardSession.isFinished)
+        if (stageUntilConnected && hasLiveMatch && transport.connectedPeerIds().isEmpty()) {
+            stagedLiveTransport = transport
+            transport.setConnectionListener { _, connected ->
+                if (!connected) return@setConnectionListener
+                viewModelScope.launch(Dispatchers.Main) {
+                    if (stagedLiveTransport !== transport) return@launch
+                    stagedLiveTransport = null
+                    attachP2pSessionNow(transport)
+                }
+            }
+            return
+        }
+        stagedLiveTransport = null
+        attachP2pSessionNow(transport)
+    }
+
+    private fun attachP2pSessionNow(transport: com.competitivewords.core.protocol.PeerTransport) {
         val rawRuleset = _uiState.value.activeRuleset
         val resolvedRefs = rawRuleset.lexiconRefs.map { lexiconRepo.resolveRefWithChecksum(it) }
         val ruleset = rawRuleset.copy(lexiconRefs = resolvedRefs)
