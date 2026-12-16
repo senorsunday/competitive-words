@@ -1,0 +1,67 @@
+package com.competitivewords.core
+
+import com.competitivewords.core.ai.AiPlayerEngine
+import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.model.*
+import com.competitivewords.core.tiles.LanguageRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+/**
+ * On a wrapped row that a play fills completely, the row is a ring and any rotation of it can be
+ * the word. The AI must find those plays, along the play and across it.
+ */
+class AiWrappedRingTest {
+
+    private val seats = listOf(
+        PlayerSeat(0, "ai0", "Bot", PlayerKind.AI, aiTier = 12, aiRunnerPeerId = "local"),
+        PlayerSeat(1, "p1", "Human", PlayerKind.HUMAN)
+    )
+
+    /** A 4x4 board, wrapping left to right, with C A T in the first three squares of [row]. */
+    private fun ringState(rack: List<Tile>, row: Int): MatchState {
+        val ruleset = Ruleset.classic().copy(
+            boardWidth = 4,
+            boardHeight = 4,
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = false)
+        )
+        val base = MatchEngine.createInitialState("ring", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to rack.size, 1 to 7), 20)
+        val cat = CoreTestFixtures.tilesOf("CAT", startId = 100)
+        val board = base.board.copy(
+            placedTiles = cat.mapIndexed { x, t -> Coord(x, row) to PlacedTile(Coord(x, row), t, 0) }.toMap()
+        )
+        return base.copy(board = board, turnNumber = 1)
+    }
+
+    private fun choose(state: MatchState, vararg words: String): TurnAction =
+        CoreTestFixtures.withUnboundedAiSearch {
+            AiPlayerEngine.chooseTurn(
+                state, 0, CoreTestFixtures.lexicon(*words), 12,
+                LanguageRegistry.ENGLISH.distribution.nonBlankSymbols, budgetMs = 2_000L, rng = Random(1)
+            )
+        }
+
+    @Test
+    fun aTileThatClosesTheRowIntoARotatedWordIsFound() {
+        // CATS is not a word, but the ring S-C-A-T read from the S is.
+        val state = ringState(CoreTestFixtures.tilesOf("S"), row = 1)
+        val move = choose(state, "CAT", "SCAT")
+        assertTrue("Expected the ring play, got $move", move is TurnAction.PlayWords)
+        move as TurnAction.PlayWords
+        assertEquals(listOf(Coord(3, 1)), move.placements.map { it.coord })
+        assertTrue(MatchEngine.previewPlay(state, 0, move, CoreTestFixtures.lexicon("CAT", "SCAT")) is MatchEngine.MovePreviewResult.Valid)
+    }
+
+    @Test
+    fun aCrossWordThatClosesTheRowIntoARotatedWordIsAllowed() {
+        // A down the last column, then S closing the row: AS down, SCAT across the ring.
+        val state = ringState(CoreTestFixtures.tilesOf("AS"), row = 1)
+        val move = choose(state, "CAT", "SCAT", "AS")
+        assertTrue("Expected a play, got $move", move is TurnAction.PlayWords)
+        move as TurnAction.PlayWords
+        assertEquals(setOf(Coord(3, 0), Coord(3, 1)), move.placements.map { it.coord }.toSet())
+        assertTrue(MatchEngine.previewPlay(state, 0, move, CoreTestFixtures.lexicon("CAT", "SCAT", "AS")) is MatchEngine.MovePreviewResult.Valid)
+    }
+}

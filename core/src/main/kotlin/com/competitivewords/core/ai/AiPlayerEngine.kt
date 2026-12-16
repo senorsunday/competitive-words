@@ -1258,7 +1258,19 @@ object AiPlayerEngine {
 
             if (curr != null && steps < axisLength && !(wraps && steps > 0 && curr == startCoord) && steps + 1 <= limits.maxWordLength) {
                 val existing = board.tileAt(curr)
-                if (existing != null) {
+                if (existing != null && wraps && steps + 1 == axisLength) {
+                    // An existing tile closes the wrapped line into a ring: any rotation can be the word.
+                    val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, curr.y) else Coord(curr.x, 0)
+                    val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+                    val ring = ringSymbols(axis, lineStart, axisLength, curr, existing.tile.effectiveSymbol)
+                    val rank = ring?.let { ringWordRank(it, allowReverse) }
+                    if (rank != null && placed.isNotEmpty() && (usedAnchor || curr == anchor)) {
+                        recordRaw(
+                            axis, mainLetterSum + existing.tile.points, mainWordMult, crossWordTotal,
+                            remainingLeaveHint, axisLength, rank, true
+                        )
+                    }
+                } else if (existing != null) {
                     val sym = existing.tile.effectiveSymbol
                     val next = node.children[sym]
                     if (next != null && subtreeHasKnownWord(next, steps + 1)) {
@@ -1272,6 +1284,13 @@ object AiPlayerEngine {
                         )
                         if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                     }
+                } else if (placed.size < maxTiles && !board.isBlocked(curr) && wraps && steps + 1 == axisLength) {
+                    // This tile fills the whole wrapped line: it becomes a ring, and any rotation can
+                    // be the word, so the forward trie path alone would miss it. Check the ring.
+                    closeWrappedLine(
+                        axis, startCoord, curr, axisLength, anchor, usedAnchor || curr == anchor,
+                        mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint
+                    )
                 } else if (placed.size < maxTiles && !board.isBlocked(curr)) {
                     val crossInfo = crossInfo(curr, axis)
                     if (crossInfo == null || crossInfo.allowed.isNotEmpty()) {
@@ -1359,6 +1378,94 @@ object AiPlayerEngine {
 
             if (preferLongerFirst && canTerminate && !timeUp() && !offsetCapReached()) {
                 recordRaw(axis, mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
+            }
+        }
+
+        /**
+         * The best (lowest) familiarity rank of a word read around [ring] from any starting square,
+         * forwards or (when allowed) backwards, or null when no rotation is a known word.
+         */
+        private fun ringWordRank(ring: List<String>, allowReverse: Boolean): Int? {
+            val n = ring.size
+            var best: Int? = null
+            val directions = if (allowReverse) listOf(1, -1) else listOf(1)
+            for (dir in directions) {
+                for (start in 0 until n) {
+                    var node: TrieNode? = lexicon.root
+                    for (k in 0 until n) {
+                        node = node?.children?.get(ring[Math.floorMod(start + dir * k, n)]) ?: break
+                    }
+                    if (node != null && node.isTerminal && known(node.frequencyRank, n)) {
+                        best = minOf(best ?: Int.MAX_VALUE, node.frequencyRank)
+                    }
+                }
+            }
+            return best
+        }
+
+        /** Symbols of the wrapped line from [startCoord], with [last] holding [lastSymbol]. */
+        private fun ringSymbols(axis: Axis, startCoord: Coord, axisLength: Int, last: Coord, lastSymbol: String): List<String>? {
+            val placedSymbols = placed.associate { p ->
+                p.coord to (p.assignedBlankSymbol ?: rack.firstOrNull { it.id == p.tileId }?.symbol ?: return null)
+            }
+            val out = ArrayList<String>(axisLength)
+            var c: Coord? = startCoord
+            repeat(axisLength) {
+                val cell = c ?: return null
+                out += when {
+                    cell == last -> lastSymbol
+                    board.tileAt(cell) != null -> board.tileAt(cell)!!.tile.effectiveSymbol
+                    else -> placedSymbols[cell] ?: return null
+                }
+                c = board.topology.step(cell, axis, 1, board.width, board.height)
+            }
+            return out
+        }
+
+        /** Tries every rack tile on the square that closes a wrapped line into a ring. */
+        private fun closeWrappedLine(
+            axis: Axis,
+            startCoord: Coord,
+            curr: Coord,
+            axisLength: Int,
+            anchor: Coord,
+            nowUsesAnchor: Boolean,
+            mainLetterSum: Int,
+            mainWordMult: Int,
+            crossWordTotal: Int,
+            remainingLeaveHint: Double
+        ) {
+            if (!nowUsesAnchor && curr != anchor) return
+            val crossInfo = crossInfo(curr, axis)
+            if (crossInfo != null && crossInfo.allowed.isEmpty()) return
+            // The ring is read the same from any square, so build it from the line's first square.
+            val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, curr.y) else Coord(curr.x, 0)
+            val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            val bonus = board.bonusAt(curr)
+            val tried = HashSet<String>()
+            for (i in rack.indices) {
+                if (used[i] || timeUp() || offsetCapReached()) continue
+                val tile = rack[i]
+                val symbols = if (tile.isBlank) blankChoices else listOf(tile.symbol)
+                for (sym in symbols) {
+                    if (!tried.add(if (tile.isBlank) "?$sym" else sym)) continue
+                    if (crossInfo != null && sym !in crossInfo.allowed) continue
+                    val ring = ringSymbols(axis, lineStart, axisLength, curr, sym) ?: continue
+                    val rank = ringWordRank(ring, allowReverse) ?: continue
+                    val pts = if (tile.isBlank) 0 else tile.points * bonus.letterMultiplier
+                    val crossDelta = if (crossInfo != null) (crossInfo.neighborPointSum + pts) * bonus.wordMultiplier else 0
+                    used[i] = true
+                    placed.add(TilePlacementInput(curr, tile.id, assignedBlankSymbol = if (tile.isBlank) sym else null))
+                    if (trackWordSymbols) wordSymbols.add(sym)
+                    // Closed loops are always checked by MatchEngine before they are kept.
+                    recordRaw(
+                        axis, mainLetterSum + pts, mainWordMult * bonus.wordMultiplier, crossWordTotal + crossDelta,
+                        remainingLeaveHint - singleTileLeave[i], axisLength, rank, true
+                    )
+                    if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
+                    placed.removeAt(placed.lastIndex)
+                    used[i] = false
+                }
             }
         }
 
@@ -1562,9 +1669,20 @@ object AiPlayerEngine {
                 steps++
             }
 
+            val allowReverseCross = if (crossAxis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            if (crossWraps && prefix.size == axisLen - 1) {
+                // Every other square of the wrapped cross line is filled, so the prefix walk went all
+                // the way round (and the suffix walk saw the same tiles again). The cross word is a
+                // ring: count each tile once, and accept a symbol if any rotation is a word.
+                val ringNeighborSum = neighborSum / 2
+                val ringAllowed = HashSet<String>()
+                for (sym in lexicon.root.children.keys) {
+                    if (ringWordRank(prefix + sym, allowReverseCross) != null) ringAllowed.add(sym)
+                }
+                return CrossInfo(ringAllowed, ringNeighborSum, true)
+            }
             val crossLength = prefix.size + 1 + suffix.size
             val isClosedLoopRisk = crossWraps && crossLength >= axisLen
-            val allowReverseCross = if (crossAxis == Axis.HORIZONTAL) allowReverseH else allowReverseV
             val allowed = HashSet<String>()
 
             // Forward cross-word: prefix + sym + suffix
