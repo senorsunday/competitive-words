@@ -6798,19 +6798,32 @@ class AppViewModel(
         val rev = GrowingBoardSessionCodec.syncRevision(session)
         val statusStr = if (session.isFinished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS
         viewModelScope.launch {
-            val saved = repo.saveRoomSnapshot(
-                roomId = room.id,
-                memberUids = room.memberUids,
-                matchId = session.sessionId,
-                turnNumber = rev,
-                activeTurnUid = if (session.isFinished) "" else activeSeat.playerId,
-                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
-                status = statusStr,
-                scoresSummary = scoresSummary,
-                snapshotJson = snapshotJson
-            )
-            if (saved.isSuccess && session.isFinished) {
-                repo.markRoomFinished(room.id, session.sessionId, rev, scoresSummary)
+            if (session.isFinished) {
+                // The final snapshot and the room's FINISHED status commit together.
+                repo.publishTurnState(
+                    roomId = room.id,
+                    memberUids = room.memberUids,
+                    matchId = session.sessionId,
+                    turnNumber = rev,
+                    activeTurnUid = "",
+                    activeTurnName = "",
+                    snapshotStatus = statusStr,
+                    scoresSummary = scoresSummary,
+                    snapshotJson = snapshotJson,
+                    finished = true
+                )
+            } else {
+                repo.saveRoomSnapshot(
+                    roomId = room.id,
+                    memberUids = room.memberUids,
+                    matchId = session.sessionId,
+                    turnNumber = rev,
+                    activeTurnUid = activeSeat.playerId,
+                    activeTurnName = activeSeat.displayName,
+                    status = statusStr,
+                    scoresSummary = scoresSummary,
+                    snapshotJson = snapshotJson
+                )
             }
         }
     }

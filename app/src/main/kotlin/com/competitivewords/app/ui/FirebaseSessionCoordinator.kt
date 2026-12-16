@@ -368,37 +368,18 @@ class FirebaseSessionCoordinator(
         val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
 
         scope.launch {
-            // A rejected snapshot (stale match or revision) means the room metadata is stale too.
-            val saved = activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = session.sessionId,
                 turnNumber = rev,
-                activeTurnUid = if (session.isFinished) "" else activeUid,
-                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
-                status = statusStr,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = statusStr,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = session.isFinished
             )
-            if (saved.isFailure) return@launch
-            if (session.isFinished) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    expectedMatchId = session.sessionId,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    expectedMatchId = session.sessionId,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 
@@ -420,37 +401,18 @@ class FirebaseSessionCoordinator(
         val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
 
         scope.launch {
-            // A rejected snapshot (stale match or revision) means the room metadata is stale too.
-            val saved = activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = session.sessionId,
                 turnNumber = rev,
-                activeTurnUid = if (session.isFinished) "" else activeUid,
-                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
-                status = statusStr,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = statusStr,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = session.isFinished
             )
-            if (saved.isFailure) return@launch
-            if (session.isFinished) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    expectedMatchId = session.sessionId,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    expectedMatchId = session.sessionId,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 
@@ -485,37 +447,18 @@ class FirebaseSessionCoordinator(
         val json = LocalStorageRepository.encodeActiveMatchSnapshot(snapshot).toString()
 
         scope.launch {
-            // A rejected snapshot (stale match or revision) means the room metadata is stale too.
-            val saved = activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = state.matchId,
                 turnNumber = state.turnNumber,
-                activeTurnUid = if (state.status == MatchStatus.FINISHED) "" else activeUid,
-                activeTurnName = if (state.status == MatchStatus.FINISHED) "" else activeSeat.displayName,
-                status = state.status.name,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = state.status.name,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = state.status == MatchStatus.FINISHED
             )
-            if (saved.isFailure) return@launch
-            if (state.status == MatchStatus.FINISHED) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    expectedMatchId = state.matchId,
-                    turnNumber = state.turnNumber,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    expectedMatchId = state.matchId,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = state.turnNumber,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 

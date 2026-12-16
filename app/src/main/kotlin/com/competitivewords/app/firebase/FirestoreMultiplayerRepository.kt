@@ -623,74 +623,6 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     /**
-     * [expectedMatchId] fences the update: it is written back unchanged, so if the room has moved on
-     * to a rematch the write would change `matchId`, which the rules reject for turn progress. A
-     * delayed publisher of an old match therefore cannot overwrite its successor's metadata.
-     */
-    suspend fun updateRoomTurnProgress(
-        roomId: String,
-        expectedMatchId: String,
-        activeTurnUid: String,
-        activeTurnName: String,
-        turnNumber: Int,
-        scoresSummary: String,
-        finished: Boolean = false
-    ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
-        val roomRef = db.collection("rooms").document(roomId)
-        val path = "rooms/$roomId"
-        return try {
-            roomRef.update(
-                mapOf(
-                    "matchId" to expectedMatchId,
-                    "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
-                    "activeTurnUid" to if (finished) "" else activeTurnUid.take(128),
-                    "activeTurnName" to if (finished) "" else activeTurnName.trim().take(40),
-                    "turnNumber" to turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION),
-                    "scoresSummary" to scoresSummary.trim().take(200),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    /** [expectedMatchId] fences the update the same way as in [updateRoomTurnProgress]. */
-    suspend fun markRoomFinished(
-        roomId: String,
-        expectedMatchId: String,
-        turnNumber: Int? = null,
-        scoresSummary: String? = null
-    ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
-        val roomRef = db.collection("rooms").document(roomId)
-        val path = "rooms/$roomId"
-        val updates = LinkedHashMap<String, Any>().apply {
-            put("matchId", expectedMatchId)
-            put("status", RoomStatus.FINISHED)
-            put("activeTurnUid", "")
-            put("activeTurnName", "")
-            if (turnNumber != null) put("turnNumber", turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION))
-            if (scoresSummary != null) put("scoresSummary", scoresSummary.trim().take(200))
-            put("updatedAt", FieldValue.serverTimestamp())
-        }
-        return try {
-            roomRef.update(updates).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    /**
      * One-tap Cloud Rematch: transitions a FINISHED room directly back to IN_PROGRESS
      * with a fresh matchId so all room members play again without a new room code.
      *
@@ -757,6 +689,75 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     // ---- Async Cloud Match Snapshots (/rooms/{roomId}/snapshots/latest) ----
+
+    /**
+     * Publishes one turn: the `latest` snapshot and the room's turn metadata commit in one batch, so
+     * the lobby never shows progress that the snapshot cannot resume from. The room update carries
+     * [matchId] unchanged, which fences it against a rematch that started meanwhile: a
+     * different value would change `matchId`, which the rules reject for turn progress, so a delayed
+     * publisher of an old match cannot overwrite its successor. On failure nothing is written, and the next publish sends the
+     * whole state again.
+     */
+    suspend fun publishTurnState(
+        roomId: String,
+        memberUids: List<String>,
+        matchId: String,
+        turnNumber: Int,
+        activeTurnUid: String,
+        activeTurnName: String,
+        snapshotStatus: String,
+        scoresSummary: String,
+        snapshotJson: String,
+        finished: Boolean
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Match snapshot exceeds safe size limit."))
+        }
+        val roomRef = db.collection("rooms").document(roomId)
+        val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+        val path = "rooms/$roomId"
+        val revision = turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION)
+        val turnUid = if (finished) "" else activeTurnUid.take(128)
+        val turnName = if (finished) "" else activeTurnName.trim().take(40)
+        val summary = scoresSummary.trim().take(200)
+        return try {
+            db.runBatch { batch ->
+                batch.set(
+                    snapRef,
+                    FirestorePayloadBuilders.buildRoomSnapshotMap(
+                        matchId = matchId,
+                        turnNumber = revision,
+                        activeTurnUid = turnUid,
+                        activeTurnName = turnName,
+                        status = snapshotStatus,
+                        scoresSummary = summary,
+                        snapshotJson = snapshotJson,
+                        memberUids = memberUids,
+                        updatedByUid = uid
+                    )
+                )
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "matchId" to matchId.take(80),
+                        "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
+                        "activeTurnUid" to turnUid,
+                        "activeTurnName" to turnName,
+                        "turnNumber" to revision,
+                        "scoresSummary" to summary,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun saveRoomSnapshot(
         roomId: String,
