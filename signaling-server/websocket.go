@@ -47,6 +47,16 @@ type wsConn struct {
 	bw       *bufio.Writer
 	writeMu  sync.Mutex
 	isClient bool
+	out      outbox
+}
+
+// outbox holds room notifications (peer_joined, peer_left, relayed messages) for one connection in
+// the order the room changed. They are queued while the server lock is held and written after it
+// is released, so a slow client never holds the lock and never sees events out of order.
+type outbox struct {
+	mu       sync.Mutex
+	queue    [][]byte
+	draining bool
 }
 
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {

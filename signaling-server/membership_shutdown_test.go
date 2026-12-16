@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -116,5 +117,64 @@ func TestShutdownDeadlineInterruptsBlockedWriter(t *testing.T) {
 	_ = srv.Shutdown(ctx)
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("shutdown took %v; the deadline must interrupt the blocked writer", elapsed)
+	}
+}
+
+func pipeConns() (server *wsConn, client *wsConn) {
+	a, b := net.Pipe()
+	server = &wsConn{conn: a, br: bufio.NewReader(a), bw: bufio.NewWriter(a)}
+	client = &wsConn{conn: b, br: bufio.NewReader(b), bw: bufio.NewWriter(b), isClient: true}
+	return server, client
+}
+
+// A guest must see the old host leave before its replacement joins, even when the departure is
+// still being written (slow guest) as the replacement connection reclaims the host's peer ID.
+func TestMembershipNotificationsKeepRoomOrder(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	hostSrv, _ := pipeConns()
+	guestSrv, guestClient := pipeConns()
+	code, hostToken, errMsg := srv.createRoom("host", hostSrv)
+	if errMsg != "" {
+		t.Fatalf("create: %s", errMsg)
+	}
+	if _, _, errMsg := srv.joinRoom(code, "guest", "", guestSrv); errMsg != "" {
+		t.Fatalf("join: %s", errMsg)
+	}
+	// The guest's peer_joined for itself was queued for the host only; nothing is queued for the guest.
+
+	// The old host leaves; nobody reads the guest's pipe yet, so this flush blocks mid-write.
+	leftDone := make(chan struct{})
+	go func() {
+		srv.removePeer(code, "host", hostSrv)
+		close(leftDone)
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	// The replacement reclaims the host slot while peer_left is still being written.
+	replacement, _ := pipeConns()
+	_, others, errMsg := srv.joinRoom(code, "host", hostToken, replacement)
+	if errMsg != "" {
+		t.Fatalf("reclaim: %s", errMsg)
+	}
+	for _, c := range others {
+		srv.flush(c) // returns at once: the departure's writer still owns the queue
+	}
+
+	got := make([]SignalEnvelope, 0, 2)
+	for len(got) < 2 {
+		_ = guestClient.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		raw, err := guestClient.ReadText(MaxMessageBytes)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		var env SignalEnvelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		got = append(got, env)
+	}
+	<-leftDone
+	if got[0].Type != "peer_left" || got[1].Type != "peer_joined" || got[1].PeerID != "host" {
+		t.Fatalf("expected peer_left then peer_joined, got %+v", got)
 	}
 }

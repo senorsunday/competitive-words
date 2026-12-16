@@ -529,14 +529,9 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			if sameMembership {
 				continue
 			}
+			// peer_joined was queued during the join; deliver it in room order.
 			for _, otherConn := range others {
-				if err := s.sendEnvelope(otherConn, SignalEnvelope{
-					Type:   "peer_joined",
-					Room:   code,
-					PeerID: peerID,
-				}); err != nil {
-					_ = otherConn.Close()
-				}
+				s.flush(otherConn)
 			}
 
 		case "relay", "offer", "answer", "ice":
@@ -649,6 +644,7 @@ func (s *SignalingServer) joinRoom(code, peerID, hostToken string, conn *wsConn)
 		return nil, nil, "room expired"
 	}
 	// Prevent hijacking an already-active peerId in the room
+	_, rejoin := rm.peers[peerID]
 	if existing, already := rm.peers[peerID]; already {
 		if existing != conn {
 			return nil, nil, "peerId already active in room"
@@ -670,6 +666,10 @@ func (s *SignalingServer) joinRoom(code, peerID, hostToken string, conn *wsConn)
 	for id, c := range rm.peers {
 		if id != peerID {
 			others = append(others, c)
+			if !rejoin {
+				// Queued now, under s.mu, so it lands after any earlier peer_left for this peer ID.
+				s.enqueueLocked(c, SignalEnvelope{Type: "peer_joined", Room: code, PeerID: peerID})
+			}
 		}
 	}
 	rm.peers[peerID] = conn
@@ -702,12 +702,14 @@ func (s *SignalingServer) relaySignal(code string, env SignalEnvelope) {
 			}
 		}
 	}
+	// Relayed messages share the membership queue, so a peer's messages never overtake its peer_joined.
+	for _, dest := range targets {
+		s.enqueueLocked(dest, env)
+	}
 	s.mu.Unlock()
 
 	for _, dest := range targets {
-		if err := s.sendEnvelope(dest, env); err != nil {
-			_ = dest.Close()
-		}
+		s.flush(dest)
 	}
 }
 
@@ -724,6 +726,8 @@ func (s *SignalingServer) removePeer(code, peerID string, conn *wsConn) {
 	remaining := make([]*wsConn, 0, len(rm.peers))
 	for _, c := range rm.peers {
 		remaining = append(remaining, c)
+		// Queued under s.mu: a replacement's peer_joined (queued by a later join) always follows it.
+		s.enqueueLocked(c, SignalEnvelope{Type: "peer_left", Room: code, PeerID: peerID})
 	}
 	if len(rm.peers) == 0 {
 		delete(s.rooms, code)
@@ -731,14 +735,58 @@ func (s *SignalingServer) removePeer(code, peerID string, conn *wsConn) {
 	s.mu.Unlock()
 
 	for _, c := range remaining {
-		if err := s.sendEnvelope(c, SignalEnvelope{
-			Type:   "peer_left",
-			Room:   code,
-			PeerID: peerID,
-		}); err != nil {
-			_ = c.Close()
+		s.flush(c)
+	}
+}
+
+// maxOutboxFrames bounds a connection's queued notifications; a client that falls this far behind
+// is disconnected rather than buffered without limit.
+const maxOutboxFrames = 256
+
+// enqueueLocked queues env for conn. Call it with s.mu held, so each connection's queue follows the
+// order in which rooms changed; write the queue with flush after releasing s.mu.
+func (s *SignalingServer) enqueueLocked(conn *wsConn, env SignalEnvelope) {
+	data, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+	conn.out.mu.Lock()
+	overflow := len(conn.out.queue) >= maxOutboxFrames
+	if !overflow {
+		conn.out.queue = append(conn.out.queue, data)
+	}
+	conn.out.mu.Unlock()
+	if overflow {
+		_ = conn.Close()
+	}
+}
+
+// flush writes conn's queued notifications in order. Only one goroutine drains a queue at a time;
+// a caller that finds it already draining leaves the new frames to that goroutine.
+func (s *SignalingServer) flush(conn *wsConn) {
+	conn.out.mu.Lock()
+	if conn.out.draining {
+		conn.out.mu.Unlock()
+		return
+	}
+	conn.out.draining = true
+	for len(conn.out.queue) > 0 {
+		data := conn.out.queue[0]
+		conn.out.queue[0] = nil
+		conn.out.queue = conn.out.queue[1:]
+		conn.out.mu.Unlock()
+		err := conn.WriteText(data)
+		conn.out.mu.Lock()
+		if err != nil {
+			conn.out.queue = nil
+			conn.out.draining = false
+			conn.out.mu.Unlock()
+			_ = conn.Close()
+			return
 		}
 	}
+	conn.out.draining = false
+	conn.out.mu.Unlock()
 }
 
 func (s *SignalingServer) sendEnvelope(conn *wsConn, env SignalEnvelope) error {
