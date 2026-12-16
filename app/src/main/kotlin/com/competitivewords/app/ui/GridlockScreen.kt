@@ -87,41 +87,20 @@ fun GridlockScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = tr(R.string.gridlock_title),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (session != null) {
-                            Text(
-                                text = tr(R.string.gridlock_subtitle_sized, session.isoDate, session.gridSize),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            AppScreenTopBar(
+                title = tr(R.string.gridlock_title),
+                subtitle = session?.let { tr(R.string.gridlock_subtitle_sized, it.isoDate, it.gridSize) },
+                onBack = {
+                    if (returnToMenuOnBack) {
+                        highlightedWord = null
+                        viewModel.openDailyGridlockMenu()
+                    } else {
+                        onBack()
                     }
                 },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (returnToMenuOnBack) {
-                                highlightedWord = null
-                                viewModel.openDailyGridlockMenu()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp).testTag("gridlock_back_btn")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
-                    }
-                },
+                backTestTag = "gridlock_back_btn",
                 actions = {
                     if (session != null && session.moveHistory.isNotEmpty()) {
                         IconButton(
@@ -1148,173 +1127,113 @@ private fun GridlockSizePickerMenu(
         Triple(GridlockEngine.GridSizePreset.LARGE, R.string.gridlock_size_large, R.string.gridlock_size_large_desc)
     )
 
-    AdaptiveScreenContainer(modifier = modifier) { metrics ->
-        CenteredReadableColumn {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp)
-                    .testTag("gridlock_size_picker_menu"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = AppIcons.SwapHoriz,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr(R.string.gridlock_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = todayIso,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        Text(
-                            text = tr(R.string.gridlock_menu_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+    ModeSetupScrollContainer(modifier = modifier.testTag("gridlock_size_picker_menu")) {
+        ModeSetupHeroCard(
+            icon = AppIcons.SwapHoriz,
+            title = tr(R.string.gridlock_title),
+            subtitle = tr(R.string.gridlock_menu_desc),
+            metaText = todayIso
+        )
+
+        ModeSetupSectionCard(title = tr(R.string.gridlock_pick_size_heading)) {
+            sizeItems.forEachIndexed { idx, (preset, titleRes, descRes) ->
+                val storageKey = GridlockEngine.storageKeyFor(todayIso, preset)
+                val stars = uiState.dailyProgress.gridlockStarsFor(storageKey)
+                val bestScore = uiState.dailyProgress.gridlockBestScoreFor(storageKey)
+                val bestWords = uiState.dailyProgress.gridlockBestWordsFor(storageKey)
+
+                val accentColor = when (idx) {
+                    0 -> MaterialTheme.colorScheme.primary
+                    1 -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.tertiary
+                }
+                val onAccentColor = when (idx) {
+                    0 -> MaterialTheme.colorScheme.onPrimary
+                    1 -> MaterialTheme.colorScheme.onSecondary
+                    else -> MaterialTheme.colorScheme.onTertiary
+                }
+                val containerColor = when (idx) {
+                    0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                    else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
                 }
 
-                Text(
-                    text = tr(R.string.gridlock_pick_size_heading),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                sizeItems.forEachIndexed { idx, (preset, titleRes, descRes) ->
-                    val storageKey = GridlockEngine.storageKeyFor(todayIso, preset)
-                    val stars = uiState.dailyProgress.gridlockStarsFor(storageKey)
-                    val bestScore = uiState.dailyProgress.gridlockBestScoreFor(storageKey)
-                    val bestWords = uiState.dailyProgress.gridlockBestWordsFor(storageKey)
-
-                    val accentColor = when (idx) {
-                        0 -> MaterialTheme.colorScheme.primary
-                        1 -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.tertiary
-                    }
-                    val onAccentColor = when (idx) {
-                        0 -> MaterialTheme.colorScheme.onPrimary
-                        1 -> MaterialTheme.colorScheme.onSecondary
-                        else -> MaterialTheme.colorScheme.onTertiary
-                    }
-                    val containerColor = when (idx) {
-                        0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
-                        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
-                    }
-
-                    OutlinedCard(
-                        border = BorderStroke(
-                            width = if (highContrast) 2.dp else 1.dp,
-                            color = accentColor.copy(alpha = 0.6f)
-                        ),
-                        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+                OutlinedCard(
+                    border = BorderStroke(
+                        width = if (highContrast) 2.dp else 1.dp,
+                        color = accentColor.copy(alpha = 0.6f)
+                    ),
+                    colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 84.dp)
+                        .testTag("gridlock_menu_size_${preset.size}")
+                        .clickable { onSelectSize(preset) }
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 84.dp)
-                            .testTag("gridlock_menu_size_${preset.size}")
-                            .clickable { onSelectSize(preset) }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Surface(
+                            color = accentColor,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(54.dp)
                         ) {
-                            Surface(
-                                color = accentColor,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.size(54.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "${preset.size}×${preset.size}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = onAccentColor
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = tr(titleRes),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = "${preset.size}×${preset.size}",
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = onAccentColor
                                 )
-                                Text(
-                                    text = tr(descRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = tr(
-                                        R.string.gridlock_star_targets,
-                                        preset.oneStarGain,
-                                        preset.twoStarGain,
-                                        preset.threeStarGain
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (bestScore > 0) {
-                                    val starStr = "★".repeat(stars.coerceIn(0, 3)) + "☆".repeat((3 - stars).coerceIn(0, 3))
-                                    Text(
-                                        text = tr(R.string.gridlock_menu_best_today, starStr, bestScore, bestWords),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentColor
-                                    )
-                                }
                             }
-                            Icon(
-                                imageVector = AppIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = tr(titleRes),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = tr(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = tr(
+                                    R.string.gridlock_star_targets,
+                                    preset.oneStarGain,
+                                    preset.twoStarGain,
+                                    preset.threeStarGain
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (bestScore > 0) {
+                                val starStr = formatStarRating(stars)
+                                Text(
+                                    text = tr(R.string.gridlock_menu_best_today, starStr, bestScore, bestWords),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

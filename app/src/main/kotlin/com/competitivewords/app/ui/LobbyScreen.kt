@@ -819,6 +819,11 @@ fun LobbyScreen(
                                     )
                                 }
                                 LobbyGameVariant.THEME_MODE -> {
+                                    Text(
+                                        text = tr(R.string.special_mode_theme_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                     ThemeModeSetupPanel(
                                         selectedCategory = uiState.lobbyThemeCategory,
                                         customThemes = uiState.customThemeDictionaries,
@@ -839,110 +844,48 @@ fun LobbyScreen(
 
                     if (isSpecialMode) {
                         val isCoop = uiState.lobbyGameVariant == LobbyGameVariant.COOP_CROSSWORD
-                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = tr(R.string.lobby_how_to_play),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = !specialPassAndPlay,
-                                        onClick = { specialPassAndPlay = false },
-                                        label = { Text(tr(R.string.special_mode_vs_bot), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_special_vs_bot")
+                        ModeSetupSectionCard(title = tr(R.string.lobby_how_to_play)) {
+                            ModeSetupPlayModeTabs(
+                                options = listOf(
+                                    ModeSetupTabOption(
+                                        value = false,
+                                        label = tr(R.string.special_mode_vs_bot),
+                                        testTag = "lobby_special_vs_bot"
+                                    ),
+                                    ModeSetupTabOption(
+                                        value = true,
+                                        label = tr(R.string.special_mode_pass_and_play),
+                                        testTag = "lobby_special_pass_and_play"
                                     )
-                                    FilterChip(
-                                        selected = specialPassAndPlay,
-                                        onClick = { specialPassAndPlay = true },
-                                        label = { Text(tr(R.string.special_mode_pass_and_play), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("lobby_special_pass_and_play")
+                                ),
+                                selected = specialPassAndPlay,
+                                onSelect = { specialPassAndPlay = it },
+                                rowTestTag = "lobby_special_play_tabs"
+                            )
+                            SpecialModeRosterControls(
+                                isCoop = isCoop,
+                                passAndPlay = specialPassAndPlay,
+                                botOrExtraPlayers = specialBotCount,
+                                onSelectCount = { specialBotCount = it },
+                                aiTier = specialAiTier,
+                                onSelectAiTier = { specialAiTier = it },
+                                minAiLevel = AiDifficulty.MIN_LEVEL,
+                                maxAiLevel = AiDifficulty.MAX_LEVEL,
+                                countTagPrefix = "lobby_special_count"
+                            )
+                            ModeSetupPrimaryActionButton(
+                                text = tr(R.string.lobby_start_game),
+                                testTag = "lobby_start_game_btn",
+                                busy = uiState.specialModeBusy,
+                                onClick = {
+                                    viewModel.startSpecialModeFromLobby(
+                                        passAndPlay = specialPassAndPlay,
+                                        botCount = specialBotCount,
+                                        aiTier = specialAiTier
                                     )
+                                    onSpecialModeMatchStarted()
                                 }
-                                if (!isCoop) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = if (specialPassAndPlay) tr(R.string.special_mode_players_count, specialBotCount + 1)
-                                            else tr(R.string.special_mode_bots_count, specialBotCount),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(1, 2, 3).forEach { count ->
-                                                FilterChip(
-                                                    selected = specialBotCount == count,
-                                                    onClick = { specialBotCount = count },
-                                                    label = { Text(if (specialPassAndPlay) "${count + 1}P" else "$count") },
-                                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!specialPassAndPlay) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = AppLocalization.aiLevelLabel(res, specialAiTier),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            OutlinedButton(
-                                                onClick = { specialAiTier = (specialAiTier - 1).coerceAtLeast(AiDifficulty.MIN_LEVEL) },
-                                                enabled = specialAiTier > AiDifficulty.MIN_LEVEL,
-                                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            ) { Text("−") }
-                                            OutlinedButton(
-                                                onClick = { specialAiTier = (specialAiTier + 1).coerceAtMost(AiDifficulty.MAX_LEVEL) },
-                                                enabled = specialAiTier < AiDifficulty.MAX_LEVEL,
-                                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            ) { Text("+") }
-                                        }
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        viewModel.startSpecialModeFromLobby(
-                                            passAndPlay = specialPassAndPlay,
-                                            botCount = specialBotCount,
-                                            aiTier = specialAiTier
-                                        )
-                                        onSpecialModeMatchStarted()
-                                    },
-                                    enabled = !uiState.specialModeBusy,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 56.dp)
-                                        .testTag("lobby_start_game_btn")
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(tr(R.string.lobby_start_game))
-                                }
-                            }
+                            )
                         }
                     } else {
                     if (!isFreeForAll) {

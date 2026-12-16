@@ -2357,5 +2357,9 @@
     <string name="settings_auto_zoom_cursor_desc">Κεντράρει και μεγεθύνει αυτόματα το ταμπλό στον ενεργό δρομέα κατά την πλοήγηση.</string>
     <string name="settings_confirm_pass_swap_title">Επιβεβαίωση πάσο &amp; ανταλλαγής</string>
     <string name="settings_confirm_pass_swap_desc">Ζητά επιβεβαίωση πριν από πάσο ή ανταλλαγή πλακιδίων για αποφυγή τυχαίων πατημάτων.</string>
+    <string name="mode_setup_tab_multiplayer">Πολλοί παίκτες</string>
+    <string name="mode_setup_mp_card_title">Παίξτε με φίλους</string>
+    <string name="mode_setup_mp_card_desc">Δημιουργήστε ή μπείτε σε ζωντανό δωμάτιο μέσω Cloud Online, τοπικού Wi-Fi, προγράμματος περιήγησης, Nearby, USB, QR/NFC ή SMS με προεπιλεγμένες τις ρυθμίσεις σας.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Άνοιγμα λόμπι πολλών παικτών</string>
 </resources>
 

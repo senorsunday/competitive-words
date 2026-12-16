@@ -2367,6 +2367,10 @@
     <string name="settings_auto_zoom_cursor_desc">Automatically center and zoom the board onto the active cursor as you navigate or place tiles.</string>
     <string name="settings_confirm_pass_swap_title">Confirm Pass &amp; Tile Swap</string>
     <string name="settings_confirm_pass_swap_desc">Ask for confirmation before passing your turn or swapping tiles to prevent accidental taps.</string>
+    <string name="mode_setup_tab_multiplayer">Multiplayer</string>
+    <string name="mode_setup_mp_card_title">Play with Friends</string>
+    <string name="mode_setup_mp_card_desc">Create or join a live room via Cloud Online, Same-Room Wi-Fi, Browser, Nearby, USB, QR/NFC, or SMS with your settings pre-selected.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Open Multiplayer Lobby</string>
 </resources>
 
 

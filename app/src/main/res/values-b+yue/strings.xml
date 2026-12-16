@@ -2357,5 +2357,9 @@
     <string name="settings_auto_zoom_cursor_desc">導覽或者落子時自動將棋盤置中並放大到游標位置。</string>
     <string name="settings_confirm_pass_swap_title">跳過同換牌前確認</string>
     <string name="settings_confirm_pass_swap_desc">跳過回合或者換牌前彈出確認提示，避免唔小心撳錯。</string>
+    <string name="mode_setup_tab_multiplayer">多人連線</string>
+    <string name="mode_setup_mp_card_title">同朋友一齊玩</string>
+    <string name="mode_setup_mp_card_desc">經雲端網上、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
+    <string name="mode_setup_mp_open_lobby_btn">打開多人大堂</string>
 </resources>
 

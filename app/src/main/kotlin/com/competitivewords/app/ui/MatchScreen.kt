@@ -2473,61 +2473,14 @@ fun MatchScreen(
 
     // Pass-and-Play Privacy Handoff Cover (opaque full-screen cover hides board & rack while clock stays paused)
     uiState.handoffSeatName?.let { nextName ->
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("match_handoff_cover")
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.match_handoff_title, nextName),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = tr(R.string.match_handoff_body, nextName),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        )
-                        Button(
-                            onClick = { viewModel.dismissHandoffScreen() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minWidth = 120.dp, minHeight = 56.dp)
-                                .testTag("match_handoff_ready_btn")
-                        ) {
-                            Text(
-                                text = tr(R.string.match_handoff_ready),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        PassAndPlayHandoffOverlay(
+            title = tr(R.string.match_handoff_title, nextName),
+            subtitle = tr(R.string.match_handoff_body, nextName),
+            readyButtonText = tr(R.string.match_handoff_ready),
+            coverTestTag = "match_handoff_cover",
+            readyButtonTestTag = "match_handoff_ready_btn",
+            onReady = { viewModel.dismissHandoffScreen() }
+        )
     }
 
     // Manually dismissed Between-Turn Recap Dialog (Accessibility)

@@ -41,16 +41,16 @@ fun ShiftyShiftOptionsPanel(
     val effectiveLine = lineShiftsEnabled || !ringRotationEnabled
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = tr(R.string.shifty_shift_types_label),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
                 selected = effectiveLine,
@@ -76,6 +76,7 @@ fun ShiftyShiftOptionsPanel(
                     )
                 },
                 modifier = Modifier
+                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_lines_chip")
             )
@@ -103,6 +104,7 @@ fun ShiftyShiftOptionsPanel(
                     )
                 },
                 modifier = Modifier
+                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("${tagPrefix}_rings_chip")
             )

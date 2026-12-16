@@ -2357,5 +2357,9 @@
     <string name="settings_auto_zoom_cursor_desc">Автоматически центрирует и приближает доску к активному курсору при навигации.</string>
     <string name="settings_confirm_pass_swap_title">Подтверждать пас и обмен</string>
     <string name="settings_confirm_pass_swap_desc">Запрашивает подтверждение перед пасом или обменом фишек от случайных нажатий.</string>
+    <string name="mode_setup_tab_multiplayer">Мультиплеер</string>
+    <string name="mode_setup_mp_card_title">Играть с друзьями</string>
+    <string name="mode_setup_mp_card_desc">Создайте комнату или подключитесь через облако, локальный Wi-Fi, браузер, Nearby, USB, QR/NFC или SMS с уже выбранными правилами.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Открыть лобби мультиплеера</string>
 </resources>
 

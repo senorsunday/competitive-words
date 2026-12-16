@@ -2357,5 +2357,9 @@
     <string name="settings_auto_zoom_cursor_desc">Centrerar och zoomar automatiskt brädet mot markören när du navigerar eller lägger brickor.</string>
     <string name="settings_confirm_pass_swap_title">Bekräfta pass och brickbyte</string>
     <string name="settings_confirm_pass_swap_desc">Frågar om bekräftelse innan du passar eller byter brickor för att undvika misstag.</string>
+    <string name="mode_setup_tab_multiplayer">Flerspelare</string>
+    <string name="mode_setup_mp_card_title">Spela med vänner</string>
+    <string name="mode_setup_mp_card_desc">Skapa eller gå med i ett liverum via Moln online, lokalt Wi-Fi, webbläsare, Nearby, USB, QR/NFC eller SMS med dina inställningar förvalda.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Öppna flerspelarlobby</string>
 </resources>
 

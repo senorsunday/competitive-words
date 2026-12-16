@@ -2357,5 +2357,9 @@
     <string name="settings_auto_zoom_cursor_desc">Centra e ingrandisce automaticamente il tabellone sul cursore durante la navigazione.</string>
     <string name="settings_confirm_pass_swap_title">Conferma passo e cambio tessere</string>
     <string name="settings_confirm_pass_swap_desc">Chiede conferma prima di passare il turno o cambiare tessere per evitare tocchi accidentali.</string>
+    <string name="mode_setup_tab_multiplayer">Multigiocatore</string>
+    <string name="mode_setup_mp_card_title">Gioca con gli amici</string>
+    <string name="mode_setup_mp_card_desc">Crea o unisciti a una stanza dal vivo tramite Cloud online, Wi-Fi locale, browser, prossimità, USB, QR/NFC o SMS con le tue impostazioni già pronte.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Apri lobby multigiocatore</string>
 </resources>
 
