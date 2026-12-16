@@ -242,6 +242,66 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun aTileSwapAfterAResignationStillDrawsAndVerifiesTiles() {
+        val bus = InMemoryBus()
+        val profiles = listOf("Alice", "Bob", "Carol").map { Ed25519.createProfile(it) }
+        val lexicons = profiles.map { makeTestLexicon() }
+        val checksums = lexicons.first().second
+        val (alice, bob, carol) = profiles.mapIndexed { i, prof ->
+            P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, checksums, SecureRandom())
+        }
+        val ruleset = Ruleset(
+            id = "p2p-swap-after-resign",
+            name = "Swap after resign",
+            boardWidth = 11,
+            boardHeight = 11,
+            lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
+            targetTileBagSize = 60,
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+        listOf(alice, bob, carol).forEach { it.sendLobbyHello() }
+        alice.startMatchAsLobbyCreator("match-swap-after-resign", ruleset, seats)
+
+        // Carol leaves, releasing her keys for the undrawn bag only.
+        carol.submitLocalResign(2)
+        assertEquals(0, alice.state!!.activeSeatIndex)
+
+        // Alice swaps two tiles: the returned slots were locked by Carol too, and the new bag
+        // is locked only by Alice and Bob.
+        val returned = alice.state!!.racks[0]!!.map { it.id }.take(2)
+        alice.submitLocalTileSwap(0, returned)
+        assertEquals("Alice draws her replacements", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(1, bob.state!!.activeSeatIndex)
+
+        // Bob draws from the swapped bag, and Alice verifies the tiles he then plays from it.
+        val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        // The AI may swap instead of playing; that also runs on the swapped bag.
+        var plays = 0
+        repeat(4) {
+            for ((seat, session) in listOf(1 to bob, 0 to alice)) {
+                if (session.state!!.status != MatchStatus.IN_PROGRESS) continue
+                val move = AiPlayerEngine.chooseTurn(
+                    session.state!!, seat, lexicons[seat].first, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L
+                )
+                when (move) {
+                    is TurnAction.PlayWords -> { session.submitLocalPlayWords(seat, move); plays++ }
+                    is TurnAction.TileSwap -> session.submitLocalTileSwap(seat, move.tileIds)
+                    else -> session.submitLocalPass(seat)
+                }
+                assertEquals("Seat $seat refills from the swapped bag", 7, session.state!!.racks[seat]!!.size)
+                assertEquals(alice.state!!.turnHistory.size, bob.state!!.turnHistory.size)
+                if (alice.state!!.status == MatchStatus.IN_PROGRESS) assertEquals(alice.state!!.scores, bob.state!!.scores)
+            }
+        }
+        assertTrue("Plays from the swapped bag must be verified, got $plays", plays >= 1)
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
+
+    @Test
     fun rebindTransportMidMatchPreservesBoardRacksAndMentalPokerKeys() {
         val bus1 = InMemoryBus()
         val aliceProf = Ed25519.createProfile("Alice")

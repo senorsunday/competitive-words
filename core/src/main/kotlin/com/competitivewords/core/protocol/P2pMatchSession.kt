@@ -59,6 +59,9 @@ class P2pMatchSession(
     private val pendingDrawSlotsBySeat: MutableMap<Int, MutableList<Int>> = HashMap()
     private val consumedSlotIds: MutableSet<Int> = HashSet()
     private val resignedPeerIds: MutableSet<String> = HashSet()
+    // Peers whose key locks each slot. Slots made by a Tile Swap after a resignation are locked only
+    // by the peers still playing; every other slot is locked by all of physicalPeerIds.
+    private val slotKeyHolders: MutableMap<Int, List<String>> = HashMap()
     private var nextSyntheticSlotId: Int = 0
 
     // Pending Tile Swap state
@@ -283,7 +286,12 @@ class P2pMatchSession(
             val seatSlots = requireNotNull(ownSlotIdsBySeat[seatIndex])
             val returnedSlotIds = tileIds.map { requireNotNull(seatSlots[it]) { "Tile $it not in seat $seatIndex's rack" } }
             val poolSlotIds = returnedSlotIds + undrawnSlotQueue.toList()
-            val initialPool = poolSlotIds.map { it to slotCiphertexts.getValue(it) }
+            val swapRing = swapPeerOrderFor(seatIndex)
+            val initialPool = poolSlotIds.map { slotId ->
+                slotId to requireNotNull(swapPoolCiphertext(slotId, swapRing)) {
+                    "Tile Swap unavailable: a departed player's key for slot $slotId is missing"
+                }
+            }
 
             pendingSwapActionSeat = seatIndex
             pendingSwapReturnedTileIds = tileIds
@@ -583,6 +591,7 @@ class P2pMatchSession(
         tileCatalog = expanded.associateBy { it.id }
         nextSyntheticSlotId = expanded.size
         releasedKeysBySlot.clear()
+        slotKeyHolders.clear()
         consumedSlotIds.clear()
         resignedPeerIds.clear()
         revealedEndGameRacks.clear()
@@ -771,11 +780,11 @@ class P2pMatchSession(
         val pending = pendingDrawSlotsBySeat[seatIndex] ?: return
         if (pending.isEmpty()) return
 
-        val requiredOtherPeers = physicalPeerIds.filter { it != profile.publicKeyHex }
         val decryptedTiles = mutableListOf<Tile>()
         val resolvedSlots = mutableListOf<Int>()
 
         for (slotId in pending) {
+            val requiredOtherPeers = keyHoldersFor(slotId).filter { it != profile.publicKeyHex }
             val released = releasedKeysBySlot[slotId].orEmpty()
             if (requiredOtherPeers.all { it in released }) {
                 val otherKeys = requiredOtherPeers.map { released.getValue(it) }
@@ -857,22 +866,27 @@ class P2pMatchSession(
                     val ownerKey = HexCodec.hexToBigInt(revealHex)
                     com.competitivewords.core.crypto.MentalPokerGroup.requireValidExponent(ownerKey)
                     val allKeys = releasedKeysBySlot.getOrPut(slotId) { HashMap() }
+                    val holders = keyHoldersFor(slotId)
                     val candidateKeys = HashMap(allKeys)
                     candidateKeys[ownerPeer] = ownerKey
-                    if (!isLocal && physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+                    if (!isLocal && holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                         candidateKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
                     }
 
                     val verified = pp.verifyPlayedTileOwnership(
                         lockedCiphertext = lockedCiphertext,
-                        allPeersRevealedKeys = physicalPeerIds.map { candidateKeys.getValue(it) },
+                        allPeersRevealedKeys = holders.map {
+                            requireNotNull(candidateKeys[it]) {
+                                "Rejected Turn #${record.turnNumber}: missing key share for slot $slotId"
+                            }
+                        },
                         claimedTileId = placement.tileId
                     )
                     require(verified) {
                         "Rejected Turn #${record.turnNumber}: cryptographic Tile ownership proof failed for tile ${placement.tileId} (slot $slotId)"
                     }
                     allKeys[ownerPeer] = ownerKey
-                    if (!isLocal && physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+                    if (!isLocal && holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                         allKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
                     }
                     explicitPlayedTiles[placement.tileId] = tileCatalog.getValue(placement.tileId)
@@ -967,6 +981,12 @@ class P2pMatchSession(
         if (msg.returnedSlotIds.any { it in consumedSlotIds || it in undrawnSlotQueue || it !in slotCiphertexts }) return
 
         val incoming = msg.remaskedHex.map(HexCodec::hexToBigInt)
+        if (msg.stepIndex == 0) {
+            // The ring starts from the public bag with departed players' layers removed; anything else
+            // would let the swapper inject tiles.
+            val expected = msg.poolSlotIds.map { swapPoolCiphertext(it, swapOrder) ?: return }
+            if (incoming != expected) return
+        }
         val paired = msg.poolSlotIds.zip(incoming)
         val remasked = pp.remaskSlotsToFreshDeckKey(paired)
         val nextStep = msg.stepIndex + 1
@@ -1076,6 +1096,10 @@ class P2pMatchSession(
     ) {
         val current = state ?: return
         pokerPeer?.commitSwapKeys()
+        val ring = swapPeerOrderFor(swapperSeatIndex)
+        if (ring.toSet() != physicalPeerIds.toSet()) {
+            for (id in newSlotIds) slotKeyHolders[id] = ring
+        }
         nextSyntheticSlotId = maxOf(nextSyntheticSlotId, (newSlotIds.maxOrNull() ?: 0) + 1)
         undrawnSlotQueue.clear()
         for (i in newSlotIds.indices) {
@@ -1235,10 +1259,11 @@ class P2pMatchSession(
             com.competitivewords.core.crypto.MentalPokerGroup.requireValidExponent(ownerKey)
             val candidateKeys = HashMap(releasedKeysBySlot[slotId].orEmpty())
             candidateKeys[ownerPeer] = ownerKey
-            if (physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+            val holders = keyHoldersFor(slotId)
+            if (holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                 candidateKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
             }
-            val allKeys = physicalPeerIds.map { candidateKeys[it] ?: return }
+            val allKeys = holders.map { candidateKeys[it] ?: return }
             if (!pp.verifyPlayedTileOwnership(ciphertext, allKeys, tileId)) return
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
@@ -1254,6 +1279,23 @@ class P2pMatchSession(
 
     private fun activePhysicalPeers(): List<String> =
         physicalPeerIds.filter { it !in resignedPeerIds }
+
+    private fun keyHoldersFor(slotId: Int): List<String> = slotKeyHolders[slotId] ?: physicalPeerIds
+
+    /**
+     * The ciphertext a Tile Swap ring starts from: the public locked slot with the layers of every
+     * key holder outside the ring removed, using the keys they released. Null when a needed key
+     * was never released, in which case the swap cannot run.
+     */
+    private fun swapPoolCiphertext(slotId: Int, ring: List<String>): BigInteger? {
+        var ciphertext = slotCiphertexts[slotId] ?: return null
+        for (holder in keyHoldersFor(slotId)) {
+            if (holder in ring) continue
+            val released = releasedKeysBySlot[slotId]?.get(holder) ?: return null
+            ciphertext = com.competitivewords.core.crypto.MentalPokerGroup.encrypt(ciphertext, released)
+        }
+        return ciphertext
+    }
 
     private fun swapPeerOrderFor(swapperSeatIndex: Int): List<String> {
         val current = requireNotNull(state)
