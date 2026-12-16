@@ -442,7 +442,17 @@ object ItemUnlockFeatDetector {
      * filled [gridSize]×[gridSize] square block on [board]. Because [board] only contains
      * lexicon-validated plays, every row and column through the block forms valid dictionary words.
      */
-    fun hasValidGridContaining(board: Board, placedCoords: Set<Coord>, gridSize: Int): Boolean {
+    /**
+     * True when a fully filled [gridSize]×[gridSize] block that contains a placed tile reads as a
+     * word square: every in-block row and every in-block column is accepted by [isWord].
+     * Each size is judged on its own, since valid 3-letter lines say nothing about the 2×2 blocks inside.
+     */
+    fun hasValidGridContaining(
+        board: Board,
+        placedCoords: Set<Coord>,
+        gridSize: Int,
+        isWord: (String) -> Boolean
+    ): Boolean {
         if (gridSize <= 1 || placedCoords.isEmpty()) return false
         if (board.width < gridSize || board.height < gridSize) return false
         val checkedOrigins = HashSet<Coord>()
@@ -454,27 +464,37 @@ object ItemUnlockFeatDetector {
                     if (ox < 0 || oy < 0 || ox + gridSize > board.width || oy + gridSize > board.height) continue
                     val origin = Coord(ox, oy)
                     if (!checkedOrigins.add(origin)) continue
-                    var allFilled = true
-                    outer@ for (ix in 0 until gridSize) {
-                        for (iy in 0 until gridSize) {
-                            if (board.tileAt(Coord(ox + ix, oy + iy)) == null) {
-                                allFilled = false
-                                break@outer
-                            }
-                        }
-                    }
-                    if (allFilled) return true
+                    if (isWordSquareAt(board, ox, oy, gridSize, isWord)) return true
                 }
             }
         }
         return false
     }
 
+    private fun isWordSquareAt(board: Board, ox: Int, oy: Int, n: Int, isWord: (String) -> Boolean): Boolean {
+        val letters = Array(n) { arrayOfNulls<String>(n) }
+        for (iy in 0 until n) {
+            for (ix in 0 until n) {
+                val sym = board.tileAt(Coord(ox + ix, oy + iy))?.tile?.effectiveSymbol
+                if (sym.isNullOrEmpty()) return false
+                letters[iy][ix] = sym
+            }
+        }
+        for (iy in 0 until n) {
+            if (!isWord((0 until n).joinToString("") { letters[iy][it]!! }.uppercase())) return false
+        }
+        for (ix in 0 until n) {
+            if (!isWord((0 until n).joinToString("") { letters[it][ix]!! }.uppercase())) return false
+        }
+        return true
+    }
+
     fun inspectPlay(
         boardAfterPlay: Board,
         turnRecord: TurnRecord?,
         placedCoords: Set<Coord>,
-        fallbackScoreDelta: Int = 0
+        fallbackScoreDelta: Int = 0,
+        isWord: (String) -> Boolean
     ): PlayUnlockObservation {
         val words = turnRecord?.formedWords.orEmpty()
         val upperWords = words.map { it.word.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
@@ -491,8 +511,8 @@ object ItemUnlockFeatDetector {
         val maxY = boardAfterPlay.height - 1
         val edgePlayed = placedCoords.any { c -> c.x == 0 || c.y == 0 || c.x == maxX || c.y == maxY }
         val cornerPlayed = placedCoords.any { c -> (c.x == 0 || c.x == maxX) && (c.y == 0 || c.y == maxY) }
-        val grid3x3 = hasValidGridContaining(boardAfterPlay, placedCoords, 3)
-        val grid2x2 = grid3x3 || hasValidGridContaining(boardAfterPlay, placedCoords, 2)
+        val grid3x3 = hasValidGridContaining(boardAfterPlay, placedCoords, 3, isWord)
+        val grid2x2 = hasValidGridContaining(boardAfterPlay, placedCoords, 2, isWord)
 
         return PlayUnlockObservation(
             bestWordScore = score,

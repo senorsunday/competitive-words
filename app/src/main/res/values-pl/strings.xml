@@ -2419,5 +2419,6 @@
     <string name="turn_recap_resigned">%1$s poddaje się</string>
     <string name="turn_recap_match_ended">Gra zakończona</string>
     <string name="practice_rack_unavailable">Z tego stojaka nie da się ułożyć żadnego słowa w tym słowniku. Wypróbuj inny słownik lub tryb ćwiczeń.</string>
+    <string name="ruleset_tile_ratios_symbols_summary">Znaki %1$d%% · Blanki %2$d%%</string>
 </resources>
 

@@ -120,12 +120,14 @@ class CompositeLexicon(
         val added = LinkedHashSet<String>()
         val banned = LinkedHashSet<String>()
         for (w in overrides.addedWords) {
-            val norm = normalizeForAnyLanguage(w)
-            if (norm.length in 2..MAX_OVERRIDE_WORD_LENGTH) added.add(norm)
+            for (norm in normalizeOverride(w)) {
+                if (norm.length in 2..MAX_OVERRIDE_WORD_LENGTH) added.add(norm)
+            }
         }
         for (w in overrides.bannedWords) {
-            val norm = normalizeForAnyLanguage(w)
-            if (norm.isNotEmpty() && norm.length <= MAX_OVERRIDE_WORD_LENGTH) banned.add(norm)
+            for (norm in normalizeOverride(w)) {
+                if (norm.isNotEmpty() && norm.length <= MAX_OVERRIDE_WORD_LENGTH) banned.add(norm)
+            }
         }
         // Same lock as the trie getter: a warm-up in progress finishes and publishes first, then is invalidated.
         synchronized(this) {
@@ -186,9 +188,21 @@ class CompositeLexicon(
         }
     }
 
-    private fun normalizeForAnyLanguage(raw: String): String {
-        val primary = lexicons.firstOrNull()?.language ?: LanguageRegistry.ENGLISH
-        return primary.normalizeWord(raw)
+    /**
+     * Resolves an override word to the spelling(s) it should affect. Each lexicon normalizes with its
+     * own language, so banning the Spanish AÑO in an English-first match bans AÑO, not the English ANO.
+     * Preference: the exact typed spelling when a lexicon has it, then any lexicon's form of the word,
+     * then the exact spelling if a language keeps it, then the first lexicon's normalization.
+     */
+    private fun normalizeOverride(raw: String): Set<String> {
+        if (lexicons.isEmpty()) return setOf(LanguageRegistry.ENGLISH.normalizeWord(raw))
+        val exact = raw.trim().uppercase()
+        val formsByLexicon = lexicons.map { it to it.language.normalizeWord(raw) }
+        val known = formsByLexicon.filter { (lex, form) -> form.isNotEmpty() && lex.contains(form) }.map { it.second }.toSet()
+        if (exact in known) return setOf(exact)
+        if (known.isNotEmpty()) return known
+        val forms = formsByLexicon.map { it.second }.filter { it.isNotEmpty() }
+        return setOf(forms.firstOrNull { it == exact } ?: forms.firstOrNull() ?: exact)
     }
 
     private fun buildTrie(): TrieNode {

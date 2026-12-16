@@ -166,20 +166,22 @@ fun TileRatioControlsSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                AssistChip(
-                    onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, +1)) },
-                    label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_plus)) },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("tile_ratio_quick_vowels_plus")
-                )
-                AssistChip(
-                    onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, -1)) },
-                    label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_minus)) },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("tile_ratio_quick_vowels_minus")
-                )
+                if (breakdown.hasVowelConsonantSplit) {
+                    AssistChip(
+                        onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, +1)) },
+                        label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_plus)) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("tile_ratio_quick_vowels_plus")
+                    )
+                    AssistChip(
+                        onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, -1)) },
+                        label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_minus)) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("tile_ratio_quick_vowels_minus")
+                    )
+                }
                 AssistChip(
                     onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.HIGH_VALUE, +1)) },
                     label = { Text(tr(R.string.ruleset_tile_ratios_quick_high_plus)) },
@@ -255,6 +257,7 @@ private fun TileRatioSummaryCard(
             val vWeight = (breakdown.vowelCount / totalF).coerceAtLeast(0f)
             val cWeight = (breakdown.consonantCount / totalF).coerceAtLeast(0f)
             val bWeight = (breakdown.blankCount / totalF).coerceAtLeast(0f)
+            val oWeight = (breakdown.otherCount / totalF).coerceAtLeast(0f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -279,6 +282,14 @@ private fun TileRatioSummaryCard(
                             .background(MaterialTheme.colorScheme.secondary)
                     )
                 }
+                if (oWeight > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(oWeight)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.secondary)
+                    )
+                }
                 if (bWeight > 0f) {
                     Box(
                         modifier = Modifier
@@ -290,12 +301,20 @@ private fun TileRatioSummaryCard(
             }
 
             Text(
-                text = tr(
-                    R.string.ruleset_tile_ratios_vcb_summary,
-                    breakdown.vowelPercent,
-                    breakdown.consonantPercent,
-                    breakdown.blankPercent
-                ),
+                text = if (breakdown.hasVowelConsonantSplit) {
+                    tr(
+                        R.string.ruleset_tile_ratios_vcb_summary,
+                        breakdown.vowelPercent,
+                        breakdown.consonantPercent,
+                        breakdown.blankPercent
+                    )
+                } else {
+                    tr(
+                        R.string.ruleset_tile_ratios_symbols_summary,
+                        breakdown.otherPercent,
+                        breakdown.blankPercent
+                    )
+                },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -386,12 +405,21 @@ private fun TileRatioStudioDialog(
     }
 
     val activeNonBlankTypes = remember(specs) { specs.count { !it.isBlank && it.count > 0 } }
+    // Vowel and consonant filters only apply to alphabetic tile sets (not Hanzi).
+    val hasAlphabeticTiles = remember(specs) {
+        specs.any { !it.isBlank && TileRatioPresets.isAlphabeticSymbol(it.symbol) }
+    }
+    val visibleFilters = remember(hasAlphabeticTiles) {
+        TileStudioFilter.entries.filter {
+            hasAlphabeticTiles || (it != TileStudioFilter.VOWELS && it != TileStudioFilter.CONSONANTS)
+        }
+    }
     val filteredSpecs = remember(specs, activeFilter) {
         specs.withIndex().filter { (_, spec) ->
             when (activeFilter) {
                 TileStudioFilter.ALL -> true
                 TileStudioFilter.VOWELS -> !spec.isBlank && TileRatioPresets.isVowelSymbol(spec.symbol)
-                TileStudioFilter.CONSONANTS -> !spec.isBlank && !TileRatioPresets.isVowelSymbol(spec.symbol)
+                TileStudioFilter.CONSONANTS -> !spec.isBlank && TileRatioPresets.isConsonantSymbol(spec.symbol)
                 TileStudioFilter.HIGH_VALUE -> !spec.isBlank && spec.points >= 4
                 TileStudioFilter.EXCLUDED -> spec.count == 0
             }
@@ -505,7 +533,7 @@ private fun TileRatioStudioDialog(
                                 .testTag("tile_ratio_edit_points_chip")
                         )
                     }
-                    items(TileStudioFilter.entries, key = { it.name }) { filter ->
+                    items(visibleFilters, key = { it.name }) { filter ->
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },

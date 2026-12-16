@@ -171,7 +171,8 @@ internal class ItemModeCoordinator(
             boardAfterPlay = next.board,
             turnRecord = lastRecord,
             placedCoords = placedCoords,
-            fallbackScoreDelta = scoreDelta
+            fallbackScoreDelta = scoreDelta,
+            isWord = { lex.isValidWord(it) }
         )
         val isFullRackBingo = next.ruleset.fullRackBonus > 0 && placements.size >= next.ruleset.rackSize
         val itemDropsClaimedDelta = (session.itemDropCoords.size - next.itemDropCoords.size).coerceAtLeast(0)

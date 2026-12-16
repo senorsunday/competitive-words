@@ -1355,7 +1355,8 @@ class LocalStorageRepository(
                     PlayerAnalyticsEngine.OpponentSummary(
                         peerId = pid,
                         displayName = entry.playerNamesBySeat[seat] ?: "Opponent",
-                        aiTier = tier
+                        aiTier = tier,
+                        score = entry.finalScores[seat]
                     )
                 }
             val topOppScore = entry.finalScores

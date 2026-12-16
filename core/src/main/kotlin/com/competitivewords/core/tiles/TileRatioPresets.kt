@@ -30,8 +30,15 @@ data class TileRatioBreakdown(
     val consonantPercent: Int,
     val blankPercent: Int,
     val averagePoints: Double,
-    val excludedCount: Int
-)
+    val excludedCount: Int,
+    /** Tiles that are neither vowels nor consonants, such as Hanzi. */
+    val otherCount: Int = 0,
+    val otherPercent: Int = 0
+) {
+    /** False for tile sets with no alphabetic letters, where vowel and consonant controls do not apply. */
+    val hasVowelConsonantSplit: Boolean
+        get() = vowelCount + consonantCount > 0
+}
 
 /**
  * Pure-Kotlin utilities for customizing tile bag ratios and point distributions
@@ -61,6 +68,23 @@ object TileRatioPresets {
         if (symbol.isEmpty()) return false
         return symbol.uppercase().all { it in VOWEL_CHARS }
     }
+
+    private val ALPHABETIC_SCRIPTS = setOf(
+        Character.UnicodeScript.LATIN,
+        Character.UnicodeScript.GREEK,
+        Character.UnicodeScript.CYRILLIC
+    )
+
+    /** True for letters of an alphabet with vowels and consonants (Latin, Greek, Cyrillic). */
+    fun isAlphabeticSymbol(symbol: String): Boolean {
+        if (symbol.isEmpty()) return false
+        return symbol.codePoints().allMatch { cp ->
+            Character.isLetter(cp) && Character.UnicodeScript.of(cp) in ALPHABETIC_SCRIPTS
+        }
+    }
+
+    /** A consonant is an alphabetic letter that is not a vowel; Hanzi and other symbols are neither. */
+    fun isConsonantSymbol(symbol: String): Boolean = isAlphabeticSymbol(symbol) && !isVowelSymbol(symbol)
 
     /**
      * Merges a saved [custom] distribution against [languageBase] so the editor always displays
@@ -160,7 +184,7 @@ object TileRatioPresets {
             val matches = when (category) {
                 TileRatioCategory.BLANKS -> spec.isBlank
                 TileRatioCategory.VOWELS -> !spec.isBlank && isVowelSymbol(spec.symbol)
-                TileRatioCategory.CONSONANTS -> !spec.isBlank && !isVowelSymbol(spec.symbol)
+                TileRatioCategory.CONSONANTS -> !spec.isBlank && isConsonantSymbol(spec.symbol)
                 TileRatioCategory.HIGH_VALUE -> !spec.isBlank && spec.points >= 4
             }
             if (!matches) {
@@ -182,6 +206,7 @@ object TileRatioPresets {
     fun computeBreakdown(specs: List<TileSpec>): TileRatioBreakdown {
         var vowels = 0
         var consonants = 0
+        var others = 0
         var blanks = 0
         var totalPoints = 0
         var excluded = 0
@@ -194,34 +219,34 @@ object TileRatioPresets {
             when {
                 spec.isBlank -> blanks += spec.count
                 isVowelSymbol(spec.symbol) -> vowels += spec.count
-                else -> consonants += spec.count
+                isConsonantSymbol(spec.symbol) -> consonants += spec.count
+                else -> others += spec.count
             }
         }
-        val total = vowels + consonants + blanks
+        val total = vowels + consonants + others + blanks
         if (total <= 0) {
             return TileRatioBreakdown(0, 0, 0, 0, 0, 0, 0, 0.0, excluded)
         }
-        // Largest-remainder rounding so the three percentages always total exactly 100.
-        val counts = intArrayOf(vowels, consonants, blanks)
-        val pcts = IntArray(3) { (counts[it] * 100) / total }
+        // Largest-remainder rounding so the percentages always total exactly 100.
+        val counts = intArrayOf(vowels, consonants, blanks, others)
+        val pcts = IntArray(counts.size) { (counts[it] * 100) / total }
         var leftover = 100 - pcts.sum()
-        for (i in (0..2).sortedByDescending { (counts[it] * 100) % total }) {
+        for (i in counts.indices.sortedByDescending { (counts[it] * 100) % total }) {
             if (leftover <= 0) break
             if (counts[i] > 0) { pcts[i]++; leftover-- }
         }
-        val vPct = pcts[0]
-        val cPct = pcts[1]
-        val bPct = pcts[2]
         return TileRatioBreakdown(
             totalTiles = total,
             vowelCount = vowels,
             consonantCount = consonants,
             blankCount = blanks,
-            vowelPercent = vPct,
-            consonantPercent = cPct,
-            blankPercent = bPct,
+            vowelPercent = pcts[0],
+            consonantPercent = pcts[1],
+            blankPercent = pcts[2],
             averagePoints = totalPoints.toDouble() / total.toDouble(),
-            excludedCount = excluded
+            excludedCount = excluded,
+            otherCount = others,
+            otherPercent = pcts[3]
         )
     }
 

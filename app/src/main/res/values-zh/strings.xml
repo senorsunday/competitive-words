@@ -2413,5 +2413,6 @@
     <string name="turn_recap_resigned">%1$s 认输了</string>
     <string name="turn_recap_match_ended">对局结束</string>
     <string name="practice_rack_unavailable">在此词典中无法用这组字牌组成任何单词。请尝试其他词典或练习模式。</string>
+    <string name="ruleset_tile_ratios_symbols_summary">字 %1$d%% · 空白 %2$d%%</string>
 </resources>
 

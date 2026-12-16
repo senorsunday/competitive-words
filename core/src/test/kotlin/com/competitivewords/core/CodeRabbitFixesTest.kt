@@ -185,3 +185,76 @@ class HandicapChallengeRevertTest {
         assertFalse(upheld.newState.handicapLastTriggeredTurnBySeat.containsKey(1))
     }
 }
+
+class HeadToHeadPerOpponentTest {
+    @Test
+    fun eachOpponentIsJudgedAgainstTheirOwnScore() {
+        val rec = com.competitivewords.core.engine.PlayerAnalyticsEngine.CompletedMatchRecord(
+            matchId = "ffa", completedEpochMs = 1L, topologyLabel = "Flat", boardSizeLabel = "15×15",
+            myScore = 100, topOpponentScore = 120,
+            opponents = listOf(
+                com.competitivewords.core.engine.PlayerAnalyticsEngine.OpponentSummary("alice", "Alice", score = 120),
+                com.competitivewords.core.engine.PlayerAnalyticsEngine.OpponentSummary("bob", "Bob", score = 80),
+                com.competitivewords.core.engine.PlayerAnalyticsEngine.OpponentSummary("carol", "Carol")
+            ),
+            highestWord = "CAT", highestWordScore = 5
+        )
+        val h2h = com.competitivewords.core.engine.PlayerAnalyticsEngine.compute(listOf(rec)).headToHead.associateBy { it.peerId }
+        assertEquals(1, h2h.getValue("alice").losses)
+        assertEquals(1, h2h.getValue("bob").wins)
+        assertFalse("No score for Carol means no head-to-head result", h2h.containsKey("carol"))
+    }
+}
+
+class WordSquareLexiconTest {
+    @Test
+    fun filledBlockWithANonWordRowIsNotAWordSquare() {
+        val ruleset = Ruleset.classic(emptyList()).copy(boardWidth = 7, boardHeight = 7)
+        var id = 1
+        fun t(x: Int, y: Int, s: String) = com.competitivewords.core.model.PlacedTile(
+            com.competitivewords.core.model.Coord(x, y), com.competitivewords.core.model.Tile(id++, s, 1), 1
+        )
+        // DOG on row 1, NO under the O and G: the 2×2 block reads OG / NO across and ON / GO down.
+        val board = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(t(1, 1, "D"), t(2, 1, "O"), t(3, 1, "G"), t(2, 2, "N"), t(3, 2, "O"))
+        )
+        val words = setOf("DOG", "NO", "ON", "GO")
+        val placed = setOf(com.competitivewords.core.model.Coord(2, 2), com.competitivewords.core.model.Coord(3, 2))
+        assertFalse(
+            com.competitivewords.core.engine.ItemUnlockFeatDetector.hasValidGridContaining(board, placed, 2) { it in words }
+        )
+        assertTrue(
+            com.competitivewords.core.engine.ItemUnlockFeatDetector.hasValidGridContaining(board, placed, 2) { it in words + "OG" }
+        )
+    }
+}
+
+class HanziTileRatioTest {
+    @Test
+    fun hanziTilesAreNeitherVowelsNorConsonants() {
+        val p = com.competitivewords.core.tiles.TileRatioPresets
+        assertFalse(p.isConsonantSymbol("人"))
+        assertFalse(p.isVowelSymbol("人"))
+        assertTrue(p.isConsonantSymbol("Б"))
+        assertTrue(p.isConsonantSymbol("Ñ"))
+        assertFalse(p.isConsonantSymbol("É"))
+    }
+}
+
+class MixedLanguageOverrideTest {
+    @Test
+    fun banningASpanishSpellingInAnEnglishFirstMatchBansThatSpelling() {
+        val en = com.competitivewords.core.lexicon.LexiconLoader.loadFromText("t-en", "en", "EN", "CAT\nANO")
+        val es = com.competitivewords.core.lexicon.LexiconLoader.loadFromText("t-es", "es", "ES", "AÑO\nGATO")
+        val lex = com.competitivewords.core.lexicon.CompositeLexicon(
+            listOf(en, es),
+            splitDigraphs = true,
+            initialOverrides = com.competitivewords.core.model.WordOverrideList(
+                "ov", "ov", bannedWords = setOf("AÑO")
+            )
+        )
+        assertTrue(lex.isBannedWord("AÑO"))
+        assertFalse(lex.isValidWord("AÑO"))
+        assertTrue("The distinct English ANO stays playable", lex.isValidWord("ANO"))
+    }
+}

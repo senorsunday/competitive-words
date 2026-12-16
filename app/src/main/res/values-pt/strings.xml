@@ -2417,5 +2417,6 @@
     <string name="turn_recap_resigned">%1$s desistiu</string>
     <string name="turn_recap_match_ended">Jogo terminado</string>
     <string name="practice_rack_unavailable">Nenhuma palavra pode ser formada com este suporte neste dicionário. Tente outro dicionário ou modo de prática.</string>
+    <string name="ruleset_tile_ratios_symbols_summary">Símbolos %1$d%% · Curingas %2$d%%</string>
 </resources>
 

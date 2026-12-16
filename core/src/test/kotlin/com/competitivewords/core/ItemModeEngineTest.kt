@@ -1506,8 +1506,14 @@ class ItemModeEngineTest {
             }
         }
         board = board.withPlacements(twoByTwo)
-        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2))
-        assertFalse(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 3))
+        val gridWords = setOf("AA", "AAE", "EEE")
+        val isGridWord: (String) -> Boolean = { it in gridWords }
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2, isGridWord))
+        assertFalse(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 3, isGridWord))
+        assertFalse(
+            "A filled block whose lines are not words is not a word square",
+            ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2) { false }
+        )
 
         // Expand into a filled 3x3 block at (2..4, 2..4)
         val threeByThreeExtras = mutableListOf<PlacedTile>()
@@ -1519,7 +1525,7 @@ class ItemModeEngineTest {
             }
         }
         board = board.withPlacements(threeByThreeExtras)
-        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(4, 4)), 3))
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(4, 4)), 3, isGridWord))
 
         // 3. Target words, 8+ letter words, palindromes, 2x2/3x3 grids all unlock their bound items
         val (p1, u1) = ItemUnlockProgress().withRecordedActivity(

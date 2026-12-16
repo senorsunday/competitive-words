@@ -532,8 +532,14 @@ object AchievementEngine {
             }
         }
 
-        val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3)) 1 else 0
-        val grid2x2 = if (grid3x3 > 0 || ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2)) 1 else 0
+        // Words the match accepted stand in for the lexicon here; an in-block line that was never
+        // formed as a word (such as OG inside DOG) does not count toward a word square.
+        val acceptedWords = state.turnHistory
+            .flatMap { rec -> rec.formedWords.map { it.word.trim().uppercase() } }
+            .toHashSet()
+        val isAcceptedWord: (String) -> Boolean = { it in acceptedWords }
+        val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3, isAcceptedWord)) 1 else 0
+        val grid2x2 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2, isAcceptedWord)) 1 else 0
 
         val highestAiTierBeaten = if (wonCompetitive) {
             state.seats

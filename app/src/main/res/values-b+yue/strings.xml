@@ -2413,5 +2413,6 @@
     <string name="turn_recap_resigned">%1$s 認輸咗</string>
     <string name="turn_recap_match_ended">對局完結</string>
     <string name="practice_rack_unavailable">呢副牌喺呢本字典度砌唔到任何字。試吓第二本字典或者練習模式。</string>
+    <string name="ruleset_tile_ratios_symbols_summary">字 %1$d%% · 空白 %2$d%%</string>
 </resources>
 
