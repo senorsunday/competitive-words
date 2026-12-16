@@ -33,6 +33,11 @@ class ReliablePeerTransport(
     override val localPeerId: String get() = delegate.localPeerId
 
     private val seqGen = AtomicLong(1L)
+    /** This wrapper's sequence space; see [PeerMessage.ReliableEnvelope.session]. */
+    private val session: String = java.util.UUID.randomUUID().toString()
+    /** Each peer's current sequence space, and the ones it has left (whose late frames are dropped). */
+    private val sessionByPeer = HashMap<String, String>()
+    private val retiredSessionsByPeer = HashMap<String, ArrayDeque<String>>()
     private val pendingByKey = ConcurrentHashMap<String, PendingSend>()
     private val seenSeqByPeer = ConcurrentHashMap<String, MutableSet<Long>>()
     private val minAcceptedSeqByPeer = ConcurrentHashMap<String, Long>()
@@ -123,7 +128,8 @@ class ReliablePeerTransport(
         return PeerMessage.ReliableEnvelope(
             seqId = seqGen.getAndIncrement(),
             crc32Hex = crc,
-            payloadBase64 = b64
+            payloadBase64 = b64,
+            session = session
         )
     }
 
@@ -157,6 +163,8 @@ class ReliablePeerTransport(
     private fun handleIncoming(fromPeerId: String, msg: PeerMessage) {
         when (msg) {
             is PeerMessage.AckFrame -> {
+                // An ACK for another sequence space (an earlier wrapper's seq numbers) is not ours.
+                if (msg.session.isNotEmpty() && msg.session != session) return
                 val key = "$fromPeerId#${msg.seqId}"
                 val pending = pendingByKey.remove(key)
                 pending?.retryTask?.cancel(false)
@@ -185,43 +193,32 @@ class ReliablePeerTransport(
                     !computeCrc32Hex(raw).equals(msg.crc32Hex, ignoreCase = true)
                 ) {
                     onIntegrityError?.invoke(fromPeerId, "Checksum mismatch on seq=${msg.seqId}; requesting retry")
-                    try { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false)) } catch (_: Throwable) {}
+                    try { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = false, session = msg.session)) } catch (_: Throwable) {}
                     return
                 }
-                // Send positive ACK immediately
-                try { delegate.sendToPeer(fromPeerId, PeerMessage.AckFrame(seqId = msg.seqId, ok = true)) } catch (_: Throwable) {}
-
-                val accepted = synchronized(seenLock) {
-                    if (!seenSeqByPeer.containsKey(fromPeerId) && seenSeqByPeer.size >= MAX_TRACKED_PEERS) {
-                        return@synchronized false
-                    }
-                    val floor = minAcceptedSeqByPeer[fromPeerId] ?: 1L
-                    if (msg.seqId < floor) {
-                        return@synchronized false
-                    }
-                    val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { HashSet() }
-                    if (!seen.add(msg.seqId)) {
-                        return@synchronized false
-                    }
-                    if (seen.size > MAX_SEEN_PER_PEER) {
-                        val newFloor = (seen.maxOrNull() ?: msg.seqId) - (MAX_SEEN_PER_PEER / 2)
-                        if (newFloor > floor) {
-                            minAcceptedSeqByPeer[fromPeerId] = newFloor
-                            seen.removeIf { it < newFloor }
-                        }
-                    }
-                    true
-                }
-                if (!accepted) {
-                    // Duplicate retransmission or stale replay below monotonic window floor
-                    return
-                }
+                // A positive ACK means "delivered": it is sent only once the frame has reached the
+                // consumer (or its pre-listener buffer), or for a duplicate of one that did. A frame that
+                // can't be decoded or tracked gets no ACK, so the sender retries and then reports failure.
                 val inner = runCatching { decodePayload(raw) }.getOrNull()
                 if (inner == null) {
                     onIntegrityError?.invoke(fromPeerId, "Corrupt payload on seq=${msg.seqId}")
                     return
                 }
-                deliverUpstream(fromPeerId, inner)
+                val verdict = synchronized(seenLock) { admit(fromPeerId, msg) }
+                when (verdict) {
+                    Admission.REJECTED -> return
+                    Admission.DUPLICATE -> {
+                        ack(fromPeerId, msg)
+                        return
+                    }
+                    Admission.NEW -> Unit
+                }
+                if (!deliverUpstream(fromPeerId, inner)) {
+                    // Not taken (buffer full): forget it so the sender's retry is delivered later.
+                    synchronized(seenLock) { seenSeqByPeer[fromPeerId]?.remove(msg.seqId) }
+                    return
+                }
+                ack(fromPeerId, msg)
             }
             else -> {
                 // Backward-compatible passthrough for legacy unwrapped frames
@@ -230,27 +227,69 @@ class ReliablePeerTransport(
         }
     }
 
+    private enum class Admission { NEW, DUPLICATE, REJECTED }
+
+    private fun ack(toPeerId: String, envelope: PeerMessage.ReliableEnvelope) {
+        try {
+            delegate.sendToPeer(toPeerId, PeerMessage.AckFrame(seqId = envelope.seqId, ok = true, session = envelope.session))
+        } catch (_: Throwable) {}
+    }
+
     /**
-     * Hands a message to the upstream listener. A message that arrives before the listener is set
-     * has already been ACKed, so the sender will not retry it: keep it (bounded) until one exists.
+     * Decides whether [msg] is new in its sender's current sequence space. A frame from a new space
+     * (the peer rebound its transport) starts a fresh window; one from a space the peer has left is
+     * rejected. Call with [seenLock] held.
      */
-    private fun deliverUpstream(fromPeerId: String, message: PeerMessage) {
+    private fun admit(fromPeerId: String, msg: PeerMessage.ReliableEnvelope): Admission {
+        val known = sessionByPeer[fromPeerId]
+        if (known != msg.session) {
+            if (retiredSessionsByPeer[fromPeerId]?.contains(msg.session) == true) return Admission.REJECTED
+            if (known == null && !seenSeqByPeer.containsKey(fromPeerId) && sessionByPeer.size >= MAX_TRACKED_PEERS) {
+                return Admission.REJECTED
+            }
+            if (known != null) {
+                val retired = retiredSessionsByPeer.getOrPut(fromPeerId) { ArrayDeque() }
+                retired.addLast(known)
+                while (retired.size > MAX_RETIRED_SESSIONS) retired.removeFirst()
+            }
+            sessionByPeer[fromPeerId] = msg.session
+            seenSeqByPeer.remove(fromPeerId)
+            minAcceptedSeqByPeer.remove(fromPeerId)
+        }
+        val floor = minAcceptedSeqByPeer[fromPeerId] ?: 1L
+        // Below the window floor: delivered long ago in this space.
+        if (msg.seqId < floor) return Admission.DUPLICATE
+        val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { HashSet() }
+        if (!seen.add(msg.seqId)) return Admission.DUPLICATE
+        if (seen.size > MAX_SEEN_PER_PEER) {
+            val newFloor = (seen.maxOrNull() ?: msg.seqId) - (MAX_SEEN_PER_PEER / 2)
+            if (newFloor > floor) {
+                minAcceptedSeqByPeer[fromPeerId] = newFloor
+                seen.removeIf { it < newFloor }
+            }
+        }
+        return Admission.NEW
+    }
+
+    /**
+     * Hands a message to the upstream listener, or buffers it (bounded) until one is set. Returns
+     * false when it could not be taken, so the caller withholds the ACK and the sender retries.
+     */
+    private fun deliverUpstream(fromPeerId: String, message: PeerMessage): Boolean {
         val listener = synchronized(upstreamLock) {
             val current = upstreamListener
             when {
-                current == null -> {
-                    if (earlyMessages.size < MAX_EARLY_MESSAGES) earlyMessages.addLast(fromPeerId to message)
-                    null
-                }
-                drainingBacklog -> {
-                    // Already ACKed: queue behind the backlog rather than overtake it.
+                current == null || drainingBacklog -> {
+                    // No consumer yet, or the backlog is replaying: queue behind it, in arrival order.
+                    if (earlyMessages.size >= MAX_EARLY_MESSAGES) return false
                     earlyMessages.addLast(fromPeerId to message)
                     null
                 }
                 else -> current
             }
-        } ?: return
+        } ?: return true
         listener(fromPeerId, message)
+        return true
     }
 
     companion object {
@@ -260,6 +299,7 @@ class ReliablePeerTransport(
         private const val MAX_SEEN_PER_PEER = 512
         private const val MAX_TRACKED_PEERS = 64
         private const val MAX_EARLY_MESSAGES = 512
+        private const val MAX_RETIRED_SESSIONS = 8
 
         fun computeCrc32Hex(data: ByteArray): String {
             val crc = CRC32()

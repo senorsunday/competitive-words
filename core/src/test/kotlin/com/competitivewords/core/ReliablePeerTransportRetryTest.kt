@@ -74,11 +74,15 @@ class ReliablePeerTransportRetryTest {
             assertEquals("Original send plus one NACK-triggered resend", 2, envelopes.size)
             assertTrue(envelopes.all { it.from == "peer-a" && it.to == "peer-b" })
             val seq = (envelopes.first().message as PeerMessage.ReliableEnvelope).seqId
+            val session = (envelopes.first().message as PeerMessage.ReliableEnvelope).session
             assertEquals(seq, (envelopes.last().message as PeerMessage.ReliableEnvelope).seqId)
             val acks = wire.log.filter { it.message is PeerMessage.AckFrame }
             assertEquals(
-                "NACK for the corrupt attempt, then ACK for the clean one, both to the sender",
-                listOf(WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = false)), WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = true))),
+                "NACK for the corrupt attempt, then ACK for the clean one, both to the sender, in the sender's sequence space",
+                listOf(
+                    WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = false, session = session)),
+                    WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = true, session = session))
+                ),
                 acks
             )
         } finally {
@@ -106,10 +110,50 @@ class ReliablePeerTransportRetryTest {
             val envelopes = wire.log.filter { it.message is PeerMessage.ReliableEnvelope }
             assertEquals("Lost send plus one timed resend", 2, envelopes.size)
             val seq = (envelopes.last().message as PeerMessage.ReliableEnvelope).seqId
+            val session = (envelopes.last().message as PeerMessage.ReliableEnvelope).session
             assertEquals(
-                listOf(WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = true))),
+                listOf(WireSend("peer-b", "peer-a", PeerMessage.AckFrame(seq, ok = true, session = session))),
                 wire.log.filter { it.message is PeerMessage.AckFrame }
             )
+        } finally {
+            reliableA.shutdown()
+            reliableB.shutdown()
+        }
+    }
+
+    @Test
+    fun aRebindOnOneSideStartsAFreshWindowInsteadOfDroppingTheNewFrames() {
+        val wire = Wire { _, env -> env }
+        val delivered = CopyOnWriteArrayList<PeerMessage>()
+        val firstA = ReliablePeerTransport(wire.a, enc, dec, maxRetries = 4, initialRetryDelayMs = 600_000L)
+        val reliableB = ReliablePeerTransport(wire.b, enc, dec, maxRetries = 4, initialRetryDelayMs = 600_000L)
+        var secondA: ReliablePeerTransport? = null
+        try {
+            reliableB.setMessageListener { _, msg -> delivered += msg }
+            val before = PeerMessage.TurnStateSync("m-rebind", 1, "CWT2:BEFORE")
+            firstA.sendToPeer("peer-b", before)
+            firstA.shutdown()
+            // A rebinds (new wrapper, seq restarts at 1); B keeps its wrapper and window.
+            secondA = ReliablePeerTransport(wire.a, enc, dec, maxRetries = 4, initialRetryDelayMs = 600_000L)
+            val after = PeerMessage.TurnStateSync("m-rebind", 2, "CWT2:AFTER")
+            secondA.sendToPeer("peer-b", after)
+            assertEquals("The new seq 1 is delivered, not taken for a duplicate", listOf(before, after), delivered)
+        } finally {
+            secondA?.shutdown()
+            reliableB.shutdown()
+        }
+    }
+
+    @Test
+    fun aFrameTheReceiverCannotTakeIsNotAcknowledged() {
+        val wire = Wire { _, env -> env }
+        val reliableA = ReliablePeerTransport(wire.a, enc, dec, maxRetries = 4, initialRetryDelayMs = 600_000L)
+        // B's decoder rejects everything: nothing reaches B's consumer, so nothing may be ACKed.
+        val reliableB = ReliablePeerTransport(wire.b, enc, { error("undecodable") }, maxRetries = 4, initialRetryDelayMs = 600_000L)
+        try {
+            reliableB.setMessageListener { _, _ -> }
+            reliableA.sendToPeer("peer-b", PeerMessage.TurnStateSync("m-nack", 1, "CWT2:X"))
+            assertTrue(wire.log.none { it.message is PeerMessage.AckFrame && (it.message as PeerMessage.AckFrame).ok })
         } finally {
             reliableA.shutdown()
             reliableB.shutdown()

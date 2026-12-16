@@ -140,11 +140,13 @@ object WireCodec {
                 root.put("seq", msg.seqId)
                 root.put("crc", msg.crc32Hex)
                 root.put("p", msg.payloadBase64)
+                if (msg.session.isNotEmpty()) root.put("ss", msg.session)
             }
             is PeerMessage.AckFrame -> {
                 root.put("t", "ack")
                 root.put("seq", msg.seqId)
                 root.put("ok", msg.ok)
+                if (msg.session.isNotEmpty()) root.put("ss", msg.session)
             }
             is PeerMessage.TurnStateSync -> {
                 root.put("t", "turn_sync")
@@ -318,11 +320,13 @@ object WireCodec {
             "rel" -> PeerMessage.ReliableEnvelope(
                 seqId = root.getLong("seq"),
                 crc32Hex = root.getString("crc"),
-                payloadBase64 = root.getString("p")
+                payloadBase64 = root.getString("p"),
+                session = root.optString("ss", "").take(64)
             )
             "ack" -> PeerMessage.AckFrame(
                 seqId = root.getLong("seq"),
-                ok = root.optBoolean("ok", true)
+                ok = root.optBoolean("ok", true),
+                session = root.optString("ss", "").take(64)
             )
             "turn_sync" -> PeerMessage.TurnStateSync(
                 matchId = root.getString("matchId"),

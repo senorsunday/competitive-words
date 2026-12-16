@@ -140,12 +140,20 @@ sealed class PeerMessage {
     data class ReliableEnvelope(
         val seqId: Long,
         val crc32Hex: String,
-        val payloadBase64: String
+        val payloadBase64: String,
+        /**
+         * The sending wrapper's sequence space. A new wrapper (e.g. after a transport rebind) starts
+         * a new one at seq 1, and the receiver starts a fresh window for it instead of treating the
+         * new frames as duplicates of the old ones.
+         */
+        val session: String = ""
     ) : PeerMessage()
 
     data class AckFrame(
         val seqId: Long,
-        val ok: Boolean = true
+        val ok: Boolean = true,
+        /** Echoes [ReliableEnvelope.session], so a late ACK for an old sequence space is ignored. */
+        val session: String = ""
     ) : PeerMessage()
 
     /**
