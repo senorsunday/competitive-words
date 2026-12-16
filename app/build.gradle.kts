@@ -77,6 +77,10 @@ android {
         test.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
         // Generous heap prevents GC pauses under Robolectric + Compose + 172K-word lexicon.
         // Keep a single fork so the ~14s Robolectric API 36 sandbox cold-start is paid only once.
+        // Robolectric installs Conscrypt (Android's TLS provider) for the whole test JVM. On a desktop
+        // JDK, Conscrypt's server sockets read InetAddress internals by reflection, so the HTTPS web host
+        // test needs java.net opened to it.
+        test.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
         test.maxHeapSize = "1280m"
         test.maxParallelForks = 1
         test.testLogging {
