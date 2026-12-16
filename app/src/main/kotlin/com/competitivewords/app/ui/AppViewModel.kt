@@ -10879,9 +10879,17 @@ class AppViewModel(
         autoImported: Boolean = false
     ): Boolean {
         synchronized(hostStateLock) {
+            // Compare against this match's latest local progress: the active match if it is the same
+            // one, otherwise its saved copy (moves made after an import are not in the import floor).
+            val active = _uiState.value.activeMatch
+            val localProgress = if (active?.matchId == decoded.state.matchId) {
+                active
+            } else {
+                storage.loadInProgressMatch(decoded.state.matchId)?.state
+            }
             val validation = turnTransferCoordinator.validateIncomingTurnPacket(
                 incoming = decoded.state,
-                activeMatch = _uiState.value.activeMatch,
+                activeMatch = localProgress,
                 highestImportedTurnNumber = highestImportedTurnNumberByMatch[decoded.state.matchId]
             )
             if (validation is TurnTransferCoordinator.TurnImportValidationResult.Rejected) {

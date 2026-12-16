@@ -169,7 +169,8 @@ class TurnTransferCoordinator {
 
     /**
      * Validates an incoming asynchronous/offline turn packet (SMS/QR/NFC/UHF/TurnStateSync)
-     * against the currently active match and previously imported turn sequence:
+     * against the latest local progress for the same match ([activeMatch]: the active match, or the
+     * saved copy when another match is active) and previously imported turn sequence:
      *  - Rejects stale or replayed packets that would roll back newer local progress for the same match.
      *  - Enforces seated cryptographic identity continuity when the active match has Ed25519-keyed
      *    human seats so forged packets cannot hijack seats mid-match.
