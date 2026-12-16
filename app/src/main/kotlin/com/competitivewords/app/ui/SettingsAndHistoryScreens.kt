@@ -1551,7 +1551,7 @@ fun ProfileAndSettingsScreen(
                                     color = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (pgs.cloudSyncInProgress) {
+                                if (pgs.cloudSyncInProgress || uiState.playGamesBackupBusy) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 }
                             }
@@ -1589,7 +1589,7 @@ fun ProfileAndSettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = { viewModel.saveBackupToPlayGamesCloud() },
-                                enabled = !pgs.cloudSyncInProgress,
+                                enabled = !pgs.cloudSyncInProgress && !uiState.playGamesBackupBusy,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1598,7 +1598,7 @@ fun ProfileAndSettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = { viewModel.restoreBackupFromPlayGamesCloud() },
-                                enabled = !pgs.cloudSyncInProgress,
+                                enabled = !pgs.cloudSyncInProgress && !uiState.playGamesBackupBusy,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))

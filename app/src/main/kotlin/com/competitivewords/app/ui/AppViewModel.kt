@@ -273,6 +273,8 @@ data class AppUiState(
     val savedMatches: List<ActiveMatchSnapshot> = emptyList(),
     val quickPlaySettings: QuickPlaySettings = QuickPlaySettings(),
     val playGamesStatus: PlayGamesStatus = PlayGamesStatus(),
+    /** A Play Games cloud Save or Restore is running, from the accepted tap through export or import. */
+    val playGamesBackupBusy: Boolean = false,
     val accessibilitySettings: com.competitivewords.app.ui.theme.AccessibilitySettings = com.competitivewords.app.ui.theme.AccessibilitySettings(),
     val authenticatedUid: String = "",
     val authenticatedEmail: String? = null,
@@ -9155,6 +9157,21 @@ class AppViewModel(
         )
     }
 
+    // Save and Restore exclude each other from the accepted tap until the final result, including
+    // the local export before a save and the local import after a restore.
+    private val playGamesBackupGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun beginPlayGamesBackup(): Boolean {
+        if (!playGamesBackupGuard.compareAndSet(false, true)) return false
+        _uiState.value = _uiState.value.copy(playGamesBackupBusy = true)
+        return true
+    }
+
+    private fun endPlayGamesBackup() {
+        playGamesBackupGuard.set(false)
+        _uiState.value = _uiState.value.copy(playGamesBackupBusy = false)
+    }
+
     fun saveBackupToPlayGamesCloud() {
         val status = _uiState.value.playGamesStatus
         if (!status.isConfigured) {
@@ -9165,11 +9182,22 @@ class AppViewModel(
             signInToPlayGames()
             return
         }
+        if (!beginPlayGamesBackup()) return
         viewModelScope.launch {
-            val json = withContext(Dispatchers.IO) { storage.exportBackupJson(includeDeviceSecrets = false) }
+            val json = try {
+                withContext(Dispatchers.IO) { storage.exportBackupJson(includeDeviceSecrets = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                endPlayGamesBackup()
+                throw e
+            } catch (e: Exception) {
+                endPlayGamesBackup()
+                postStatus(res().getString(R.string.pgs_error, e.message ?: "Export failed"))
+                return@launch
+            }
             val state = _uiState.value
             val desc = "${state.profile.displayName} • ${state.stats.wins}W • ${state.achievements.count { it.isUnlocked }} badges"
             playGamesCoordinator.saveCloudBackup(json, desc) { ok, err ->
+                endPlayGamesBackup()
                 if (ok) {
                     postStatus(res().getString(R.string.pgs_cloud_save_ok))
                 } else {
@@ -9189,14 +9217,20 @@ class AppViewModel(
             signInToPlayGames()
             return
         }
+        if (!beginPlayGamesBackup()) return
         playGamesCoordinator.loadCloudBackup(
             onLoaded = { rawJson ->
                 if (rawJson.isNullOrBlank()) {
+                    endPlayGamesBackup()
                     postStatus(res().getString(R.string.pgs_cloud_empty))
                     return@loadCloudBackup
                 }
                 viewModelScope.launch {
-                    val result = withContext(Dispatchers.IO) { storage.importBackupJson(rawJson) }
+                    val result = try {
+                        withContext(Dispatchers.IO) { storage.importBackupJson(rawJson) }
+                    } finally {
+                        endPlayGamesBackup()
+                    }
                     result.onSuccess { sections ->
                         val acc = storage.loadAccessibilitySettings()
                         val newRes = AppLocalization.localizedResourcesFor(getApplication(), acc.appLanguageCode)
@@ -9237,6 +9271,7 @@ class AppViewModel(
                 }
             },
             onError = { err ->
+                endPlayGamesBackup()
                 postStatus(res().getString(R.string.pgs_error, err ?: "Restore failed"))
             }
         )
