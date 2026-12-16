@@ -481,6 +481,15 @@ class NewModesAndCrosswordTest {
         val afterGift = SpecialModesEngine.giftTileToPartner(session, tileToGift.id)
         assertEquals(SpecialModesEngine.COOP_INITIAL_GIFTS - 1, afterGift.giftsRemainingBySeat[0])
         assertTrue(afterGift.matchState.racks[1].orEmpty().any { it.id == tileToGift.id })
+        assertFalse(
+            "Gifted tile must leave the giver's rack",
+            afterGift.matchState.racks[0].orEmpty().any { it.id == tileToGift.id }
+        )
+        // The giver draws a replacement from the bag, so rack size holds and the bag shrinks by one.
+        assertEquals(session.matchState.racks[0]!!.size, afterGift.matchState.racks[0]!!.size)
+        assertEquals(session.remainingBag.first().id, afterGift.matchState.racks[0]!!.last().id)
+        assertEquals(session.remainingBag.size - 1, afterGift.remainingBag.size)
+        assertEquals(session.matchState.racks[1]!!.size + 1, afterGift.matchState.racks[1]!!.size)
 
         val aliceRack = listOf(Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1))
         val ready = afterGift.copy(

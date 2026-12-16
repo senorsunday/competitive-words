@@ -458,6 +458,14 @@ class TileInspectionAndCommentaryTest {
                 PlacedTile(Coord(10, 7), Tile(4, "R", 1), placedOnTurn = 1)
             )
         )
+        val starBoard = baseBoard.withPlacements(
+            listOf(
+                PlacedTile(Coord(6, 7), Tile(0, "S", 1), placedOnTurn = 1),
+                PlacedTile(Coord(7, 7), Tile(1, "T", 1), placedOnTurn = 1),
+                PlacedTile(Coord(8, 7), Tile(2, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(9, 7), Tile(3, "R", 1), placedOnTurn = 1)
+            )
+        )
         val palTurn = TurnRecord(
             turnNumber = 1,
             seatIndex = 0,
@@ -529,7 +537,7 @@ class TileInspectionAndCommentaryTest {
 
             val bidirMsg = AiCommentaryEngine.reactToHumanTurn(
                 prevBoard = baseBoard,
-                afterBoard = palBoard,
+                afterBoard = starBoard,
                 scoresBefore = mapOf(0 to 0, 1 to 0),
                 scoresAfter = mapOf(0 to 16, 1 to 0),
                 ruleset = ruleset,

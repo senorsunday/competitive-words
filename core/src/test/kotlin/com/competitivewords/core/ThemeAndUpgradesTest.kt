@@ -103,6 +103,9 @@ class ThemeAndUpgradesTest {
         val swapped = SpecialModesEngine.applySwap(session, listOf(firstTileId))
         assertNotSame("Swap should advance session state", session, swapped)
         assertEquals(1, swapped.activeSeatIndex)
+        val swappedRack = swapped.matchState.racks[0].orEmpty()
+        assertFalse("Swapped tile must leave seat 0's rack", swappedRack.any { it.id == firstTileId })
+        assertEquals("Swap must draw a replacement", session.matchState.racks[0]!!.size, swappedRack.size)
 
         // Simulate 10 AI turns to verify real crossword formation and zero stalling
         var wordsPlayed = 0
@@ -229,10 +232,26 @@ class ThemeAndUpgradesTest {
             assertEquals("Starting grid must contain zero valid words for ${preset.name}", 0, s1.currentEvaluation.wordCount)
             assertTrue("Storage key must be unique per size", keys.add(s1.storageKey()))
 
-            // Shifting a row and column keeps grid dimensions intact
+            // Shifting a row then a column wraps exactly that line and keeps grid dimensions intact.
+            val n = preset.size
+            val g0 = s1.currentGrid
             val shifted = GridlockEngine.applyShift(s1, GridlockEngine.ShiftAxis.ROW, index = 0, delta = 1, lexicon = lex)
             assertEquals(1, shifted.shiftsUsed)
-            assertEquals(preset.size, shifted.currentGrid.size)
+            val expectedRow = g0.mapIndexed { y, row -> if (y == 0) List(n) { x -> row[(x - 1 + n) % n] } else row }
+            assertEquals(expectedRow, shifted.currentGrid)
+            assertEquals(g0[0].last(), shifted.currentGrid[0][0])
+            assertEquals(n, shifted.currentGrid.size)
+            assertTrue(shifted.currentGrid.all { it.size == n })
+
+            val col = n - 1
+            val colShifted = GridlockEngine.applyShift(shifted, GridlockEngine.ShiftAxis.COLUMN, index = col, delta = -1, lexicon = lex)
+            assertEquals(2, colShifted.shiftsUsed)
+            val g1 = shifted.currentGrid
+            val expectedCol = List(n) { y -> List(n) { x -> if (x == col) g1[(y + 1) % n][col] else g1[y][x] } }
+            assertEquals(expectedCol, colShifted.currentGrid)
+            assertEquals(g1[0][col], colShifted.currentGrid[n - 1][col])
+            assertEquals(n, colShifted.currentGrid.size)
+            assertTrue(colShifted.currentGrid.all { it.size == n })
         }
         assertEquals(3, keys.size)
     }

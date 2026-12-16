@@ -181,7 +181,15 @@ class NewFeaturesEngineTest {
     @Test
     fun tileBagTrackerProvidesVcbSplitAndEndgameOpponentDeductionAndDraftBreakdown() {
         val lex = richLexicon()
-        val ruleset = Ruleset.classic()
+        // The distribution holds exactly the five fixture tiles, so an empty bag is consistent.
+        val ruleset = Ruleset.classic().copy(
+            customTileDistribution = TileDistribution(
+                listOf(
+                    TileSpec("C", 1, 3), TileSpec("A", 1, 1), TileSpec("T", 1, 1),
+                    TileSpec("E", 1, 1), TileSpec("Z", 1, 10)
+                )
+            )
+        )
         val seats = listOf(
             PlayerSeat(0, "p0", "You", PlayerKind.HUMAN),
             PlayerSeat(1, "p1", "Opponent", PlayerKind.AI, aiTier = 6)
@@ -199,10 +207,38 @@ class NewFeaturesEngineTest {
 
         val summary = TileBagTracker.computeUnseenTiles(state, viewerSeatIndex = 0)
         assertTrue("When bag is 0 and opponent has tiles, isOpponentRackExact must be true", summary.isOpponentRackExact)
-        assertEquals(summary.totalUnseen, summary.vowelCount + summary.consonantCount + summary.blankCount)
-        assertTrue(summary.vowelCount > 0)
-        assertTrue(summary.consonantCount > 0)
-        assertTrue(summary.blankCount > 0)
+        assertEquals(2, summary.totalUnseen)
+        assertEquals(
+            mapOf("E" to 1, "Z" to 1),
+            summary.entries.filter { it.remainingCount > 0 }.associate { it.symbol to it.remainingCount }
+        )
+        assertEquals(1, summary.vowelCount)
+        assertEquals(1, summary.consonantCount)
+        assertEquals(0, summary.blankCount)
+
+        // Separate fixture with a blank in the opponent's rack checks the vowel/consonant/blank partition.
+        val blankRuleset = Ruleset.classic().copy(
+            customTileDistribution = TileDistribution(
+                listOf(
+                    TileSpec("C", 1, 3), TileSpec("A", 1, 1), TileSpec("T", 1, 1),
+                    TileSpec("E", 1, 1), TileSpec("Z", 1, 10), TileSpec("", 1, 0, isBlank = true)
+                )
+            )
+        )
+        val blankState = MatchEngine.createInitialState(
+            matchId = "endgame-blank",
+            ruleset = blankRuleset,
+            seats = seats,
+            initialRacks = mapOf(0 to myRack, 1 to oppRack + Tile(6, "", 0, isBlank = true)),
+            initialRackCounts = mapOf(0 to 3, 1 to 3),
+            remainingBagCount = 0
+        )
+        val blankSummary = TileBagTracker.computeUnseenTiles(blankState, viewerSeatIndex = 0)
+        assertEquals(3, blankSummary.totalUnseen)
+        assertEquals(1, blankSummary.vowelCount)
+        assertEquals(1, blankSummary.consonantCount)
+        assertEquals(1, blankSummary.blankCount)
+        assertEquals(blankSummary.totalUnseen, blankSummary.vowelCount + blankSummary.consonantCount + blankSummary.blankCount)
 
         // Draft breakdown produces itemized formula before playing
         val draftPlacements = mapOf(
