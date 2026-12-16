@@ -98,9 +98,6 @@ class P2pMatchSession(
 
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
-        transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
-        val initialTransport = transport
-        transport.setConnectionListener { peerId, connected -> onConnectionChanged(initialTransport, peerId, connected) }
     }
 
     fun addStateListener(listener: (MatchState) -> Unit) {
@@ -290,6 +287,14 @@ class P2pMatchSession(
     }
 
     /**
+     * Whether [tileId] in [seatIndex]'s rack can go back in the bag with a Tile Swap. A blank taken back
+     * from the board has no Mental Poker slot, so it can't be shuffled back in.
+     */
+    fun canSwapTile(seatIndex: Int, tileId: Int): Boolean = synchronized(connectionLock) {
+        ownSlotIdsBySeat[seatIndex]?.containsKey(tileId) == true
+    }
+
+    /**
      * Initiates a Trustless Mental Poker Tile Swap:
      * Non-swapping peers re-mask first (immediately revoking swapper's knowledge of returned slots),
      * then all peers jointly shuffle and apply fresh per-slot keys before drawing replacements.
@@ -304,6 +309,8 @@ class P2pMatchSession(
             }
 
             val seatSlots = requireNotNull(ownSlotIdsBySeat[seatIndex])
+            val reclaimed = reclaimedBlanksBySeat[seatIndex].orEmpty()
+            require(tileIds.none { it in reclaimed }) { "A blank taken back from the board can't be swapped" }
             val returnedSlotIds = tileIds.map { requireNotNull(seatSlots[it]) { "Tile $it not in seat $seatIndex's rack" } }
             val poolSlotIds = returnedSlotIds + undrawnSlotQueue.toList()
             val swapRing = swapPeerOrderFor(seatIndex)
@@ -1540,7 +1547,11 @@ class P2pMatchSession(
                     try {
                         l(next)
                     } catch (e: Exception) {
-                        listenerFailureHandler(e)
+                        // A failing failure handler must not stop the other listeners either.
+                        try {
+                            listenerFailureHandler(e)
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             }
@@ -1553,6 +1564,14 @@ class P2pMatchSession(
     @Volatile
     var listenerFailureHandler: (Exception) -> Unit = { e ->
         System.err.println("P2pMatchSession: state listener failed: ${e.message}")
+    }
+
+    // Registered last: a transport may deliver buffered messages synchronously from these calls,
+    // and the handlers need every field above (locks, queues) to be initialized.
+    init {
+        transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
+        val initialTransport = transport
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(initialTransport, peerId, connected) }
     }
 
     private companion object {

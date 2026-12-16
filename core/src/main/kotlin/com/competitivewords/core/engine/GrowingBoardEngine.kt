@@ -1733,7 +1733,16 @@ object GrowingBoardEngine {
             ) == AiPlayerEngine.LegalPlaySearch.NONE
         }
         if (!noPlay) return null
-        return advanceTurnAndCheckLegalMoves(session, seatIndex, lexicon)
+        // The long search proved this seat has no play; don't let a shorter, inconclusive search
+        // pick it again while the board is unchanged.
+        // Moving the turn on is a new state that peers must accept, so it counts as a turn: the sync
+        // revision is built from turnNumber, and an unchanged one would be rejected as stale.
+        return advanceTurnAndCheckLegalMoves(
+            session.copy(turnNumber = session.turnNumber + 1),
+            seatIndex,
+            lexicon,
+            knownNoPlaySeat = seatIndex
+        )
     }
 
     fun canSeatSwap(session: GrowingBoardSession, seatIndex: Int): Boolean {
@@ -2042,7 +2051,8 @@ object GrowingBoardEngine {
     private fun advanceTurnAndCheckLegalMoves(
         session: GrowingBoardSession,
         previousSeatIndex: Int,
-        lexicon: CompositeLexicon
+        lexicon: CompositeLexicon,
+        knownNoPlaySeat: Int? = null
     ): GrowingBoardSession {
         val n = session.seats.size
 
@@ -2068,7 +2078,7 @@ object GrowingBoardEngine {
         // Step clockwise to find the next player with a legal word play inside their boundary
         for (offset in 1..n) {
             val candidate = (previousSeatIndex + offset) % n
-            if (hasAnyLegalWordPlay(session, candidate, lexicon)) {
+            if (candidate != knownNoPlaySeat && hasAnyLegalWordPlay(session, candidate, lexicon)) {
                 return selectSeat(candidate, hasWordPlay = true)
             }
         }

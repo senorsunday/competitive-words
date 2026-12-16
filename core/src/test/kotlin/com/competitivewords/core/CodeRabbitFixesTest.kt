@@ -94,6 +94,21 @@ class CodeRabbitFixesMoreTest {
     }
 
     @Test
+    fun longOverrideWordKeepsItsDigraphPath() {
+        val root = com.competitivewords.core.lexicon.TrieNode()
+        // 51 CH tiles and an A: 103 characters, but only 52 squares.
+        val word = "CH".repeat(51) + "A"
+        com.competitivewords.core.lexicon.insertAllSegmentations(root, word, rank = 1, digraphs = listOf("CH"))
+        fun reaches(path: List<String>): Boolean {
+            var node = root
+            for (sym in path) node = node.children[sym] ?: return false
+            return node.isTerminal
+        }
+        assertTrue("digraph tile path", reaches(List(51) { "CH" } + "A"))
+        assertTrue("single-letter path", reaches(word.map { it.toString() }))
+    }
+
+    @Test
     fun cappedFullRackPlayReportsOnlyTheAwardedBonus() {
         val decoded = RulesetCodec.decode(RulesetCodec.encode(Ruleset.classic().copy(fullRackBonus = 5_000)))
         assertTrue(decoded.fullRackBonus <= 1_000)

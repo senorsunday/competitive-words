@@ -148,7 +148,8 @@ object ReplayGifExporter {
             shiftHistory = entry.shiftHistory,
 
             scoreAdjustments = entry.scoreAdjustments,
-            removedTiles = entry.removedTiles
+            removedTiles = entry.removedTiles,
+            nonPlayRecords = entry.nonPlayTurnRecords.orEmpty()
         )
         if (allFrames.isEmpty()) return null
 

@@ -622,6 +622,20 @@ class NewModesAndCrosswordTest {
             seatIndices = listOf(0, 1)
         )
         assertTrue(withoutRemovals[1].board.placedTiles.isEmpty())
+        // A score change on the pass (the blast) counts in the frame the pass ends on.
+        val nonPlays = afterPass.matchState.turnHistory.filter { it.action !is TurnAction.PlayWords }
+        val withNonPlays = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1),
+            removedTiles = removed,
+            nonPlayRecords = nonPlays
+        )
+        val expected = listOf(0, 1).associateWith { seat ->
+            afterPass.matchState.turnHistory.filter { it.seatIndex == seat }.sumOf { it.scoreDelta }
+        }
+        assertEquals(expected, withNonPlays.last().scoresBySeat)
+        assertEquals("Play frames are unchanged", frames.size, withNonPlays.size)
     }
 
     @Test

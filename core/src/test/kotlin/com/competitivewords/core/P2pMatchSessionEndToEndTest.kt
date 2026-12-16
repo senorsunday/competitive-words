@@ -116,6 +116,30 @@ class P2pMatchSessionEndToEndTest {
     }
 
     @Test
+    fun aHelloReplayedWhileTheSessionIsBuiltIsHandled() {
+        val aliceProf = Ed25519.createProfile("Alice")
+        val bobId = "b".repeat(64)
+        val (lex, checksums) = makeTestLexicon()
+        // A transport that delivers a buffered hello as soon as a listener is set, like ReliablePeerTransport.
+        val transport = object : PeerTransport {
+            override val localPeerId: String = aliceProf.publicKeyHex
+            override fun sendToPeer(targetPeerId: String, message: PeerMessage) {}
+            override fun broadcast(message: PeerMessage) {}
+            override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
+                listener(bobId, PeerMessage.LobbyHello(peerId = bobId, displayName = "Bob", lexiconChecksums = checksums))
+            }
+            override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
+                listener(bobId, true)
+            }
+            override fun connectedPeerIds(): Set<String> = setOf(bobId)
+        }
+        val session = P2pMatchSession(aliceProf, transport, lex, checksums, SecureRandom())
+        val ref = lex.lexicons.first().ref
+        val ruleset = Ruleset(id = "hello", name = "Hello", lexiconRefs = listOf(ref))
+        assertTrue("The replayed hello's checksums were recorded", session.verifyLexiconChecksums(ruleset, listOf(bobId)).isEmpty())
+    }
+
+    @Test
     fun fullThreePeerTrustlessLifecyclePlaySwapVotePauseResumeAndResign() {
         val bus = InMemoryBus()
         val aliceProf = Ed25519.createProfile("Alice")

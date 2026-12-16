@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Gelijkspel: %1$s (%2$d ptn)</string>
     <string name="backup_export_choice_lost">De back-up is niet opgeslagen omdat de app opnieuw is gestart terwijl de bestandskiezer open was. Exporteer opnieuw.</string>
     <string name="growing_board_missing_lexicon">Dit spel gebruikt een woordenlijst die hier niet is geïnstalleerd: %1$s. Installeer die om verder te spelen.</string>
-    <string name="growing_board_save_failed">Je laatste zet kon niet op dit apparaat worden opgeslagen. Een eerdere opslag blijft ongewijzigd.</string>
+    <string name="growing_board_save_failed">Deze partij kon niet op dit apparaat worden opgeslagen. Een eerdere opslag blijft ongewijzigd.</string>
     <string name="sms_turn_send_failed">Kon geen berichtenapp openen. Probeer een andere optie.</string>
     <string name="cloud_backup_save_ok">Back-up opgeslagen in de cloud.</string>
     <string name="lan_discovery_failed">Andere apparaten kunnen dit spel niet automatisch vinden. Laat spelers meedoen via het adres: %1$s</string>
@@ -2437,5 +2437,6 @@
     <string name="growing_board_switch_save_failed">Het huidige spel kon niet op dit apparaat worden opgeslagen, dus het blijft open. Probeer het zo opnieuw.</string>
     <string name="growing_hard_finish_publish_failed">Het eindresultaat kon niet in de cloud worden opgeslagen, dus andere spelers zien misschien niet dat het spel voorbij is.</string>
     <string name="cloud_room_connection_lost">De verbinding met dit onlinespel is verbroken. Open het opnieuw om weer te verbinden.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Een blanco jokersteen die je van het bord hebt teruggenomen, kun je in deze partij niet ruilen.</string>
 </resources>
 

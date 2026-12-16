@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">打和：%1$s（%2$d 分）</string>
     <string name="backup_export_choice_lost">揀檔案嗰陣個 app 重新啟動咗，所以備份冇儲存。請再匯出一次。</string>
     <string name="growing_board_missing_lexicon">呢局用咗一個呢部機冇裝嘅詞表：%1$s。裝咗先可以繼續玩。</string>
-    <string name="growing_board_save_failed">上一步未能儲存喺呢部機。如果之前有存檔，佢冇改變。</string>
+    <string name="growing_board_save_failed">喺呢部裝置儲存唔到呢局遊戲。之前嘅存檔冇改到。</string>
     <string name="sms_turn_send_failed">開唔到訊息 app，試吓第二個選項。</string>
     <string name="cloud_backup_save_ok">已經將備份儲存到雲端。</string>
     <string name="lan_discovery_failed">其他裝置搵唔到呢局遊戲。請玩家用呢個地址加入：%1$s</string>
@@ -2435,5 +2435,6 @@
     <string name="growing_board_switch_save_failed">未能喺呢部機儲存目前嘅遊戲，所以佢仲開住。請稍後再試。</string>
     <string name="growing_hard_finish_publish_failed">未能將最後結果儲存到雲端，其他玩家可能睇唔到遊戲已經結束。</string>
     <string name="cloud_room_connection_lost">同呢個網上遊戲嘅連線斷咗。再開一次就可以重新連線。</string>
+    <string name="status_p2p_swap_reclaimed_blank">你喺棋盤攞返嘅萬能空白牌，喺呢場比賽唔可以換。</string>
 </resources>
 

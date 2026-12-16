@@ -76,10 +76,16 @@ object MatchReplay {
         scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
         /** Tiles removed mid-match (bomb blasts); shown on frames before the turn that removed them. */
         removedTiles: List<RemovedTileRecord> = emptyList(),
-        forceForwardReconstruction: Boolean = false
+        forceForwardReconstruction: Boolean = false,
+        /** Passes, swaps and resignations: they get no frame, but their score changes (a bomb
+         *  penalty on a pass) count from their turn, like [scoreAdjustments]. */
+        nonPlayRecords: List<TurnRecord> = emptyList()
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
-        val sortedAdjustments = scoreAdjustments.sortedBy { it.turnNumber }
+        val nonPlayAdjustments = nonPlayRecords
+            .filter { it.action !is TurnAction.PlayWords && it.scoreDelta != 0 }
+            .map { ScoreAdjustmentRecord(turnNumber = it.turnNumber, seatIndex = it.seatIndex, delta = it.scoreDelta) }
+        val sortedAdjustments = (scoreAdjustments + nonPlayAdjustments).sortedBy { it.turnNumber }
         var adjustmentCursor = 0
         val baseScores = LinkedHashMap<Int, Int>().apply {
             for (s in seatIndices.sorted()) put(s, 0)

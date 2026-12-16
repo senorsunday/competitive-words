@@ -1064,6 +1064,18 @@ object AiPlayerEngine {
         private val flipAxes: Boolean,
         private val trackOnlyBest: Boolean = false
     ) {
+        /**
+         * Symbols this seat could put on a square: its rack tiles and, with a blank, every blank choice.
+         * A ring cross-word can be a word only in a rotation that doesn't start with the placed symbol,
+         * so candidates can't be limited to symbols that begin a word.
+         */
+        private val ringCandidateSymbols: Set<String> by lazy {
+            val out = LinkedHashSet<String>()
+            for (t in rack) if (!t.isBlank) out.add(t.symbol)
+            if (rack.any { it.isBlank }) out.addAll(blankChoices)
+            out
+        }
+
         data class Limits(val vocabRank: Int, val shortWordLength: Int, val maxTiles: Int, val maxWordLength: Int) {
             companion object {
                 val UNLIMITED = Limits(Int.MAX_VALUE, 0, 100, 100)
@@ -1760,7 +1772,7 @@ object AiPlayerEngine {
                 // ring: count each tile once, and accept a symbol if any rotation is a word.
                 val ringNeighborSum = neighborSum / 2
                 val ringAllowed = HashSet<String>()
-                for (sym in lexicon.root.children.keys) {
+                for (sym in ringCandidateSymbols) {
                     if (ringWordRank(prefix + sym, allowReverseCross) != null) ringAllowed.add(sym)
                 }
                 return CrossInfo(ringAllowed, ringNeighborSum, true)

@@ -28,6 +28,7 @@ import androidx.core.content.FileProvider
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.util.ReplayCodec
 import com.competitivewords.core.util.ReplayHtmlExporter
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +61,8 @@ object ReplayShareHelper {
             highestWordScore = entry.highestWordScore,
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
-            playTurnRecords = entry.playTurnRecords,
+            // Plays and the passes, swaps and resignations between them, each once and in order.
+            playTurnRecords = entry.exportTurnRecords(),
             completedEpochMs = entry.completedEpochMs,
             shiftHistory = entry.shiftHistory
         )
@@ -91,7 +93,8 @@ object ReplayShareHelper {
             endReason = replay.endReason.ifBlank { "Shared Replay" },
             finalBoard = finalBoard,
             turnSummaries = summaries,
-            playTurnRecords = replay.playTurnRecords,
+            playTurnRecords = replay.playTurnRecords.filter { it.action is TurnAction.PlayWords },
+            nonPlayTurnRecords = replay.playTurnRecords.filter { it.action !is TurnAction.PlayWords },
             isReplay = true,
             shiftHistory = replay.shiftHistory
         )

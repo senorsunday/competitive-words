@@ -552,11 +552,19 @@ class UsbDirectTransport(
         serverSocket = null
         try { accessoryFd?.close() } catch (_: Throwable) {}
         accessoryFd = null
-        dropped.forEach { session ->
-            try { session.socket.close() } catch (_: Throwable) {}
-            // The reader's own cleanup can no longer remove it, so report the disconnect here.
-            connectionListener?.invoke(session.peerId, false)
-        }
+        // Close every socket and output before any callback runs, so a throwing listener can't leave
+        // a removed session's socket open with its reader blocked.
+        dropped.forEach { session -> try { session.socket.close() } catch (_: Throwable) {} }
         accessoryOutputs.clear()
+        // The readers' own cleanup can no longer remove these sessions, so report the disconnects here.
+        // Each callback is isolated so one failure doesn't stop the others.
+        val listener = connectionListener
+        dropped.forEach { session ->
+            try {
+                listener?.invoke(session.peerId, false)
+            } catch (e: Exception) {
+                System.err.println("UsbDirectTransport: disconnect listener failed for ${session.peerId}: ${e.message}")
+            }
+        }
     }
 }

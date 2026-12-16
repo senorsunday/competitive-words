@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Remis: %1$s (%2$d pkt)</string>
     <string name="backup_export_choice_lost">Kopia zapasowa nie została zapisana, bo aplikacja uruchomiła się ponownie, gdy wybór pliku był otwarty. Wyeksportuj ponownie.</string>
     <string name="growing_board_missing_lexicon">Ta gra używa listy słów, której tu nie zainstalowano: %1$s. Zainstaluj ją, aby grać dalej.</string>
-    <string name="growing_board_save_failed">Nie udało się zapisać ostatniego ruchu na tym urządzeniu. Ewentualny wcześniejszy zapis pozostaje bez zmian.</string>
+    <string name="growing_board_save_failed">Nie udało się zapisać tej gry na tym urządzeniu. Ewentualny wcześniejszy zapis pozostaje bez zmian.</string>
     <string name="sms_turn_send_failed">Nie udało się otworzyć aplikacji do wiadomości. Wybierz inną opcję.</string>
     <string name="cloud_backup_save_ok">Kopia zapisana w chmurze.</string>
     <string name="lan_discovery_failed">Inne urządzenia nie znajdą tej gry automatycznie. Poproś graczy o dołączenie przez adres: %1$s</string>
@@ -2441,5 +2441,6 @@
     <string name="growing_board_switch_save_failed">Nie udało się zapisać bieżącej gry na tym urządzeniu, więc pozostaje otwarta. Spróbuj ponownie za chwilę.</string>
     <string name="growing_hard_finish_publish_failed">Nie udało się zapisać wyniku końcowego w chmurze, więc inni gracze mogą nie zobaczyć, że gra się zakończyła.</string>
     <string name="cloud_room_connection_lost">Utracono połączenie z tą grą online. Otwórz ją ponownie, aby połączyć się znowu.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Płytki blank odzyskanej z planszy nie można wymienić w tej grze.</string>
 </resources>
 

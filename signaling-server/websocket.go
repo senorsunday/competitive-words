@@ -48,6 +48,9 @@ type wsConn struct {
 	writeMu  sync.Mutex
 	isClient bool
 	out      outbox
+	// upgraded is set, under writeMu, once the server has sent HTTP 101. Before that the
+	// peer has not switched protocols, so a WebSocket close frame must not be written.
+	upgraded bool
 }
 
 // outbox holds room notifications (peer_joined, peer_left, relayed messages) for one connection in
@@ -116,19 +119,27 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request, track func(*wsConn
 		return nil, err
 	}
 
-	_ = netConn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout))
 	accept := computeAcceptKey(key)
 	resp := fmt.Sprintf(
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
 		accept,
 	)
-	if _, err := rw.WriteString(resp); err != nil {
-		return fail(err)
-	}
-	if err := rw.Flush(); err != nil {
-		return fail(err)
+	// Hold writeMu so a concurrent shutdown either sees the finished upgrade and sends a close
+	// frame, or sees it unfinished and closes the socket without one.
+	ws.writeMu.Lock()
+	_ = netConn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout))
+	_, err = rw.WriteString(resp)
+	if err == nil {
+		err = rw.Flush()
 	}
 	_ = netConn.SetWriteDeadline(time.Time{})
+	if err == nil {
+		ws.upgraded = true
+	}
+	ws.writeMu.Unlock()
+	if err != nil {
+		return fail(err)
+	}
 	return ws, nil
 }
 

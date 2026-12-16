@@ -88,4 +88,30 @@ class AiWrappedRingTest {
         move as TurnAction.PlayWords
         assertEquals(listOf(Coord(4, 2)), move.placements.map { it.coord })
     }
+
+    @Test
+    fun aRingCrossWordIsAllowedForASymbolThatStartsNoWord() {
+        // C A _ S on a wrapped row. T in the gap closes the ring as S-C-A-T, but no word starts with T,
+        // so the cross-check must not limit itself to symbols that begin a word.
+        val ruleset = Ruleset.classic().copy(
+            boardWidth = 4,
+            boardHeight = 4,
+            topology = BoardTopology(wrapHorizontal = true, wrapVertical = false)
+        )
+        val rack = CoreTestFixtures.tilesOf("AT")
+        val base = MatchEngine.createInitialState("ring-t", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to 2, 1 to 7), 20)
+        val row = CoreTestFixtures.tilesOf("CAS", startId = 100)
+        val coords = listOf(Coord(0, 1), Coord(1, 1), Coord(3, 1))
+        val state = base.copy(
+            board = base.board.copy(
+                placedTiles = row.mapIndexed { i, t -> coords[i] to PlacedTile(coords[i], t, 0) }.toMap()
+            ),
+            turnNumber = 1
+        )
+        val move = choose(state, "SCAT", "AT")
+        assertTrue("Expected a play, got $move", move is TurnAction.PlayWords)
+        move as TurnAction.PlayWords
+        assertEquals(setOf(Coord(2, 0), Coord(2, 1)), move.placements.map { it.coord }.toSet())
+        assertTrue(MatchEngine.previewPlay(state, 0, move, CoreTestFixtures.lexicon("SCAT", "AT")) is MatchEngine.MovePreviewResult.Valid)
+    }
 }

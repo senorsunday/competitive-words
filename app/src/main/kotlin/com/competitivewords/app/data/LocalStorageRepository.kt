@@ -336,7 +336,13 @@ class LocalStorageRepository(
         return created
     }
 
-    fun saveProfile(profile: PlayerProfile) {
+    /**
+     * Serializes the writers of the encrypted secrets and the files that go with them (profile, network
+     * settings) with a backup restore, so a restore's rollback can't undo a save made while it ran.
+     */
+    private val settingsWriteLock = Any()
+
+    fun saveProfile(profile: PlayerProfile): Unit = synchronized(settingsWriteLock) {
         val authoritativePub = deriveAuthoritativePublicKeyHex(profile.privateKeyHex, profile.publicKeyHex)
         val normalized = if (authoritativePub == profile.publicKeyHex) profile else profile.copy(publicKeyHex = authoritativePub)
         val secretsRes = loadSecretsResult()
@@ -1389,7 +1395,7 @@ class LocalStorageRepository(
         }.getOrDefault(NetworkSettings())
     }
 
-    fun saveNetworkSettings(settings: NetworkSettings) {
+    fun saveNetworkSettings(settings: NetworkSettings): Unit = synchronized(settingsWriteLock) {
         val secretsRes = loadSecretsResult()
         if (secretsRes is SecretsLoadResult.Failed) {
             throw IllegalStateException("Refusing to overwrite unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
@@ -2626,6 +2632,8 @@ class LocalStorageRepository(
         // profile and network settings are saved only after all of them are in place.
         val stagedFiles = LinkedHashMap<File, String>()
         val afterFiles = mutableListOf<() -> Unit>()
+        // Files the profile and network writes in [afterFiles] change; only these are rolled back.
+        val afterFileTargets = LinkedHashSet<File>()
         fun stage(target: File, content: String) { stagedFiles[target] = content }
         o.optJSONObject("profile")?.let { prof ->
             require(prof.has("displayName")) { "Invalid profile section" }
@@ -2659,10 +2667,12 @@ class LocalStorageRepository(
                     privateKeyHex = importedPriv.lowercase()
                 )
                 afterFiles += { saveProfile(restoredProfile) }
+                afterFileTargets += listOf(secretsFile, profileFile)
             } else {
                 require(secretsOmitted) { "Invalid profile section" }
                 // Secret-free cloud snapshot: preserve this device's Ed25519 keypair
                 val avatarColor = if (prof.has("avatarColorHex")) prof.optLong("avatarColorHex") else null
+                afterFileTargets += listOf(secretsFile, profileFile)
                 afterFiles += {
                     val existing = loadOrCreateProfile()
                     saveProfile(
@@ -2719,6 +2729,7 @@ class LocalStorageRepository(
                 useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
             )
             afterFiles += { saveNetworkSettings(restoredNetwork) }
+            afterFileTargets += listOf(secretsFile, networkFile)
             sections++
         }
         o.optJSONObject("accessibility")?.let { acc ->
@@ -2763,31 +2774,40 @@ class LocalStorageRepository(
                 throw IllegalStateException("Refusing to restore over unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
             }
         }
-        // Everything the restore can touch is snapshotted first. If a later step fails (a profile or
-        // network write after the files were moved in), all of it is put back, so a restore reported
-        // as failed leaves nothing half-applied.
-        val touched = (stagedFiles.keys + listOf(profileFile, networkFile, secretsFile)).distinct()
-        val originals = touched.associateWith { f -> if (f.isFile) f.readBytes() else null }
-        try {
-            commitStagedRestore(stagedFiles)
-            afterFiles.forEach { it() }
-        } catch (e: Throwable) {
-            for ((file, bytes) in originals) {
-                runCatching {
-                    if (bytes == null) {
-                        file.delete()
-                    } else {
-                        file.parentFile?.mkdirs()
-                        val tmp = File(file.parentFile, "${file.name}.rollback")
-                        tmp.writeBytes(bytes)
-                        if (!tmp.renameTo(file)) {
-                            file.writeBytes(bytes)
-                            tmp.delete()
+        // Everything the restore writes is snapshotted first. If a later step fails (a profile or
+        // network write after the files were moved in), it is all put back, so a restore reported as
+        // failed leaves nothing half-applied. Files the restore doesn't write are left alone.
+        synchronized(settingsWriteLock) {
+            val touched = (stagedFiles.keys + afterFileTargets).distinct()
+            val originals = touched.associateWith { f -> if (f.isFile) f.readBytes() else null }
+            try {
+                commitStagedRestore(stagedFiles)
+                afterFiles.forEach { it() }
+            } catch (e: Throwable) {
+                for ((file, bytes) in originals) {
+                    // A staged file someone else rewrote since the restore moved it in keeps their write.
+                    val stagedText = stagedFiles[file]
+                    if (stagedText != null && file.isFile &&
+                        runCatching { file.readText() }.getOrNull() != stagedText
+                    ) {
+                        continue
+                    }
+                    runCatching {
+                        if (bytes == null) {
+                            file.delete()
+                        } else {
+                            file.parentFile?.mkdirs()
+                            val tmp = File(file.parentFile, "${file.name}.rollback")
+                            tmp.writeBytes(bytes)
+                            if (!tmp.renameTo(file)) {
+                                file.writeBytes(bytes)
+                                tmp.delete()
+                            }
                         }
                     }
                 }
+                throw e
             }
-            throw e
         }
         sections
     }

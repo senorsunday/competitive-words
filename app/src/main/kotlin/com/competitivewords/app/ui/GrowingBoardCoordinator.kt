@@ -238,17 +238,22 @@ internal class GrowingBoardCoordinator(
     }
 
     /** Ticks Hard Mode decay by 1 second; drops any draft placements sitting on a newly decayed blocking square. */
+    /** A computed decay tick, not saved yet: [save] says whether [persistComputedSession] should write it. */
+    data class DecayTick(val session: GrowingBoardSession, val save: Boolean, val drafts: DraftUpdate)
+
+    /**
+     * Applies [elapsedSeconds] of Hard Mode decay. Nothing is saved here: the caller confirms [session]
+     * is still the game on screen, then saves with [persistComputedSession], so a stale result can't
+     * replace a newer game's save.
+     */
     fun tickDecaySecond(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange> = emptyList(),
         persistLocally: Boolean = true,
         elapsedSeconds: Int = 1
-    ): Pair<StepOutcome, DraftUpdate> {
-        if (!session.hardModeDecay || session.isFinished || !hasAllLexicons(session.ruleset)) {
-            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
-                DraftUpdate(currentDrafts, currentBlankExchanges, null)
-        }
+    ): DecayTick? {
+        if (!session.hardModeDecay || session.isFinished || !hasAllLexicons(session.ruleset)) return null
         val prevRingsLost = session.decayRingsLost
         val lex = ensureLexicon(session.ruleset)
         val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = elapsedSeconds.coerceAtLeast(1))
@@ -290,11 +295,11 @@ internal class GrowingBoardCoordinator(
             null
         }
         val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
-        val outcome = finalizeIfNeeded(
-            next,
-            persistEveryTick = persistLocally && (didDecay || elapsedSeconds > 1 || activeSec % 5 == 0)
+        return DecayTick(
+            session = next,
+            save = persistLocally && (didDecay || elapsedSeconds > 1 || activeSec % 5 == 0),
+            drafts = DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
         )
-        return outcome to DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
     }
 
     fun submitHumanPlay(
@@ -339,12 +344,19 @@ internal class GrowingBoardCoordinator(
      * Searches again with a long budget and moves the turn on only once that proves there is no play.
      * Returns null when the seat keeps the turn.
      */
-    fun recheckStuckSeat(session: GrowingBoardSession, persistLocally: Boolean = true): StepOutcome? {
+    /**
+     * Searches again for a play by a stuck active seat. Returns the session with the turn moved on, or
+     * null if the seat keeps it. Nothing is saved: the caller saves with [persistComputedSession]
+     * once it has confirmed [session] is still the game on screen.
+     */
+    fun recheckStuckSeat(session: GrowingBoardSession): GrowingBoardSession? {
         if (session.isFinished || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
-        val next = GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lex) ?: return null
-        return finalizeIfNeeded(next, persistEveryTick = persistLocally)
+        return GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lex)
     }
+
+    fun persistComputedSession(next: GrowingBoardSession, persistLocally: Boolean = true): StepOutcome =
+        finalizeIfNeeded(next, persistEveryTick = persistLocally)
 
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
         if (session.isFinished) return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())

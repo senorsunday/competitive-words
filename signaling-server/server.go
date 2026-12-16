@@ -218,8 +218,13 @@ func (s *SignalingServer) Shutdown(ctx context.Context) error {
 		writers.Add(1)
 		go func(c *wsConn) {
 			defer writers.Done()
-			// One slow peer must not delay the close frame to the others.
-			_ = c.writeFrame(opCloseFrame, goingAway)
+			// One slow peer must not delay the close frame to the others. A socket whose
+			// upgrade has not finished gets no WebSocket frame, only the close below.
+			c.writeMu.Lock()
+			if c.upgraded {
+				_ = c.writeFrameLocked(opCloseFrame, goingAway)
+			}
+			c.writeMu.Unlock()
 			// Closing the socket ends the handler's blocking read so it can clean up and return.
 			_ = c.Close()
 		}(c)
@@ -235,7 +240,8 @@ func (s *SignalingServer) Shutdown(ctx context.Context) error {
 	case <-done:
 		close(stopWatch)
 		<-watchDone
-		return nil
+		// The deadline may have passed while the handlers finished; report it if so.
+		return ctx.Err()
 	case <-ctx.Done():
 		<-watchDone
 		return ctx.Err()

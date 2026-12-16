@@ -28,12 +28,27 @@ internal class ItemModeCoordinator(
     /** Achievement updates whose write failed, by update key, retried in order before the next one. */
     private val pendingAchievementUpdates = LinkedHashMap<String, () -> Unit>()
 
-    private fun retryPendingAchievementUpdates() {
+    /**
+     * Held while queued achievement updates are retried and while local data is cleared, so a retry
+     * already running finishes before the clear, and none starts after it with pre-clear progress.
+     */
+    private val achievementRetryLock = Any()
+
+    private fun retryPendingAchievementUpdates() = synchronized(achievementRetryLock) {
         val pending = synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.entries.map { it.key to it.value } }
         for ((key, retry) in pending) {
-            if (runCatching { retry() }.isFailure) return
+            if (runCatching { retry() }.isFailure) return@synchronized
             synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.remove(key) }
         }
+    }
+
+    /**
+     * Drops queued achievement updates and runs [clear] (the local-data wipe) with no retry running, so
+     * cleared progress can't come back. Updates queued afterwards come from new plays and stay valid.
+     */
+    fun <T> clearingPendingAchievementUpdates(clear: () -> T): T = synchronized(achievementRetryLock) {
+        synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.clear() }
+        clear()
     }
 
     private var cachedLexicon: CompositeLexicon? = null

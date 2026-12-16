@@ -115,8 +115,11 @@ class MainActivity : ComponentActivity() {
         val dir = java.io.File(cacheDir, PENDING_EXPORT_DIR)
         return runCatching {
             dir.mkdirs()
-            // One export waits at a time; drop anything an earlier, abandoned picker left behind.
-            dir.listFiles()?.forEach { it.delete() }
+            // Replace only this activity's own earlier export. Another MainActivity may have its picker
+            // open with a file here, so other files are removed only once they are a day old (abandoned).
+            pendingDocumentFile?.delete()
+            val staleBefore = System.currentTimeMillis() - STALE_PENDING_EXPORT_MS
+            dir.listFiles()?.forEach { if (it.lastModified() < staleBefore) it.delete() }
             val staged = java.io.File(dir, "export-${System.nanoTime()}.bin")
             staged.writeBytes(bytes)
             pendingDocumentFile = staged
@@ -373,6 +376,7 @@ class MainActivity : ComponentActivity() {
         private const val STATE_PENDING_JOIN = "pending_join_deep_link"
         private const val STATE_PENDING_EXPORT = "pending_export_file"
         private const val PENDING_EXPORT_DIR = "pending-export"
+        private const val STALE_PENDING_EXPORT_MS = 24L * 60 * 60 * 1000
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
         internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536

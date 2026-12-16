@@ -2386,7 +2386,7 @@
     <string name="ffa_finished_tie">Tie: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">The backup wasn’t saved because the app restarted while the file picker was open. Please export again.</string>
     <string name="growing_board_missing_lexicon">This game uses a word list that isn’t installed here: %1$s. Install it to keep playing.</string>
-    <string name="growing_board_save_failed">Couldn’t save your last move on this device. Any earlier save is unchanged.</string>
+    <string name="growing_board_save_failed">Couldn’t save this game on this device. Any earlier save is unchanged.</string>
     <string name="sms_turn_send_failed">Couldn’t open a messaging app. Try another option.</string>
     <string name="cloud_backup_save_ok">Backup saved to the cloud.</string>
     <string name="lan_discovery_failed">Other devices can’t find this game automatically. Ask players to join by address: %1$s</string>
@@ -2447,6 +2447,7 @@
     <string name="growing_board_switch_save_failed">Couldn’t save the current game on this device, so it’s still open. Try again in a moment.</string>
     <string name="growing_hard_finish_publish_failed">Couldn’t save the final result to the cloud, so other players may not see that the game ended.</string>
     <string name="cloud_room_connection_lost">Lost the connection to this online game. Open it again to reconnect.</string>
+    <string name="status_p2p_swap_reclaimed_blank">A blank you took back from the board can\'t be swapped in this match.</string>
 </resources>
 
 

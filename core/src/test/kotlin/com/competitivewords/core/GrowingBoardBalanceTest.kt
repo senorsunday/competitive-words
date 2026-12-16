@@ -1151,5 +1151,55 @@ class GrowingBoardBalanceTest {
         }
         assertNotNull("A finished search with no play must move the game on", advanced)
         assertTrue("The only seat has no play or swap, so the game ends", advanced!!.isFinished || advanced.sharedSlot().isFinished)
+        assertTrue("Moving the turn on advances the turn number, so peers accept it", advanced.turnNumber > session.turnNumber)
+    }
+
+    @Test
+    fun aSeatProvenStuckIsNotPickedAgainByALaterInconclusiveSearch() {
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val started = GrowingBoardEngine.startSession(
+            sessionId = "gb-stuck-proven",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        val session = started.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to started.sharedSlot().copy(tileBag = emptyList()))
+        )
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        // Count how many clock reads the conclusive recheck search itself makes.
+        val reads = java.util.concurrent.atomic.AtomicLong()
+        val recheckReads = try {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { reads.incrementAndGet(); 0L }
+            com.competitivewords.core.ai.AiPlayerEngine.searchLegalPlay(
+                GrowingBoardEngine.asSyntheticMatchState(session, 0), 0, lexicon,
+                com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(
+                    languageCodes = session.ruleset.languageCodes, splitDigraphs = false
+                ).nonBlankSymbols,
+                60_000L
+            )
+            reads.get()
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        // The recheck finishes normally; every later search runs out of time at once.
+        val calls = java.util.concurrent.atomic.AtomicLong()
+        val result = try {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = {
+                val n = calls.incrementAndGet()
+                if (n <= recheckReads) 0L else n * 1_000_000_000_000L
+            }
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertNotNull("A proven no-play recheck must move the game on", result)
+        assertTrue(
+            "The proven-stuck seat must not be chosen again by an inconclusive search",
+            result!!.isFinished || result.sharedSlot().isFinished
+        )
     }
 }

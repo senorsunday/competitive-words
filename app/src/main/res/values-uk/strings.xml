@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Нічия: %1$s (%2$d оч.)</string>
     <string name="backup_export_choice_lost">Резервну копію не збережено, бо застосунок перезапустився, поки було відкрито вибір файлу. Експортуйте ще раз.</string>
     <string name="growing_board_missing_lexicon">Ця гра використовує список слів, не встановлений тут: %1$s. Установіть його, щоб грати далі.</string>
-    <string name="growing_board_save_failed">Не вдалося зберегти останній хід на цьому пристрої. Попереднє збереження, якщо воно є, не змінилося.</string>
+    <string name="growing_board_save_failed">Не вдалося зберегти цю гру на цьому пристрої. Попереднє збереження не змінено.</string>
     <string name="sms_turn_send_failed">Не вдалося відкрити застосунок для повідомлень. Спробуйте інший варіант.</string>
     <string name="cloud_backup_save_ok">Копію збережено в хмарі.</string>
     <string name="lan_discovery_failed">Інші пристрої не знаходять цю гру автоматично. Попросіть гравців приєднатися за адресою: %1$s</string>
@@ -2441,5 +2441,6 @@
     <string name="growing_board_switch_save_failed">Не вдалося зберегти поточну гру на цьому пристрої, тому вона залишається відкритою. Спробуйте ще раз трохи згодом.</string>
     <string name="growing_hard_finish_publish_failed">Не вдалося зберегти підсумковий результат у хмарі, тому інші гравці можуть не побачити, що гру завершено.</string>
     <string name="cloud_room_connection_lost">Зʼєднання з цією онлайн-грою втрачено. Відкрийте її знову, щоб перепідключитися.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Порожню фішку-джокер, яку ти забрав із дошки, не можна обміняти в цій грі.</string>
 </resources>
 

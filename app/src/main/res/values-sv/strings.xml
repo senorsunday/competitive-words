@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Oavgjort: %1$s (%2$d p)</string>
     <string name="backup_export_choice_lost">Säkerhetskopian sparades inte eftersom appen startade om medan filväljaren var öppen. Exportera igen.</string>
     <string name="growing_board_missing_lexicon">Det här spelet använder en ordlista som inte är installerad här: %1$s. Installera den för att fortsätta.</string>
-    <string name="growing_board_save_failed">Ditt senaste drag kunde inte sparas på den här enheten. En eventuell tidigare sparning är oförändrad.</string>
+    <string name="growing_board_save_failed">Det gick inte att spara den här matchen på enheten. En tidigare sparning är oförändrad.</string>
     <string name="sms_turn_send_failed">Det gick inte att öppna en meddelandeapp. Prova ett annat alternativ.</string>
     <string name="cloud_backup_save_ok">Säkerhetskopian sparades i molnet.</string>
     <string name="lan_discovery_failed">Andra enheter hittar inte det här spelet automatiskt. Be spelarna ansluta med adressen: %1$s</string>
@@ -2437,5 +2437,6 @@
     <string name="growing_board_switch_save_failed">Det pågående spelet kunde inte sparas på den här enheten, så det är fortfarande öppet. Försök igen om en stund.</string>
     <string name="growing_hard_finish_publish_failed">Slutresultatet kunde inte sparas i molnet, så andra spelare kanske inte ser att spelet är slut.</string>
     <string name="cloud_room_connection_lost">Anslutningen till det här onlinespelet bröts. Öppna det igen för att återansluta.</string>
+    <string name="status_p2p_swap_reclaimed_blank">En blank bricka som du tog tillbaka från brädet kan inte bytas i den här matchen.</string>
 </resources>
 

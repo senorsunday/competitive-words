@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">O backup não foi salvo porque o app reiniciou enquanto o seletor de arquivos estava aberto. Exporte novamente.</string>
     <string name="growing_board_missing_lexicon">Este jogo usa uma lista de palavras que não está instalada aqui: %1$s. Instale-a para continuar.</string>
-    <string name="growing_board_save_failed">Não foi possível salvar sua última jogada neste dispositivo. Qualquer salvamento anterior continua inalterado.</string>
+    <string name="growing_board_save_failed">Não foi possível salvar esta partida neste dispositivo. Qualquer salvamento anterior permanece inalterado.</string>
     <string name="sms_turn_send_failed">Não foi possível abrir um app de mensagens. Tente outra opção.</string>
     <string name="cloud_backup_save_ok">Backup salvo na nuvem.</string>
     <string name="lan_discovery_failed">Outros dispositivos não encontram este jogo automaticamente. Peça aos jogadores para entrar pelo endereço: %1$s</string>
@@ -2439,5 +2439,6 @@
     <string name="growing_board_switch_save_failed">Não foi possível salvar o jogo atual neste dispositivo, então ele continua aberto. Tente novamente em instantes.</string>
     <string name="growing_hard_finish_publish_failed">Não foi possível salvar o resultado final na nuvem, então os outros jogadores podem não ver que o jogo terminou.</string>
     <string name="cloud_room_connection_lost">A conexão com este jogo online foi perdida. Abra-o novamente para reconectar.</string>
+    <string name="status_p2p_swap_reclaimed_blank">Uma peça curinga que você recuperou do tabuleiro não pode ser trocada nesta partida.</string>
 </resources>
 

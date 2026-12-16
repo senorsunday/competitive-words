@@ -529,7 +529,11 @@ internal fun MatchRackAndActionsPanel(
                     val handleTileTap: () -> Unit = {
                         onHapticTick()
                         if (swapMode) {
-                            onSetSelectedSwapIds(if (chosenForSwap) selectedSwapIds - tile.id else selectedSwapIds + tile.id)
+                            if (chosenForSwap) {
+                                onSetSelectedSwapIds(selectedSwapIds - tile.id)
+                            } else if (viewModel.canPickTileForSwap(tile.id)) {
+                                onSetSelectedSwapIds(selectedSwapIds + tile.id)
+                            }
                         } else if (accessibility.tapTileFirstMode) {
                             viewModel.selectRackTileForTap(tile.id)
                         } else {

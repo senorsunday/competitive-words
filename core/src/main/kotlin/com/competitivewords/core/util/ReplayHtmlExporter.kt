@@ -19,9 +19,11 @@ object ReplayHtmlExporter {
         val seatKeys = (replay.playerNamesBySeat.keys + replay.finalScores.keys).distinct().sorted()
         val frames = MatchReplay.buildFrames(
             finalBoard = finalBoard,
-            playRecords = replay.playTurnRecords,
+            playRecords = replay.playTurnRecords.filter { it.action is TurnAction.PlayWords },
             seatIndices = seatKeys,
-            shiftHistory = replay.shiftHistory
+            shiftHistory = replay.shiftHistory,
+            // A replay can carry passes, swaps and resignations too; they change scores but get no frame.
+            nonPlayRecords = replay.playTurnRecords.filter { it.action !is TurnAction.PlayWords }
         )
         val payloadJson = buildPayloadJson(replay, frames, seatKeys, shareCode)
         val safeTitle = htmlEscape("Competitive Words Replay — ${replay.rulesetName}")

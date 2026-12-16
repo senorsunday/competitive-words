@@ -525,7 +525,7 @@ internal const val MAX_OVERRIDE_WORD_LENGTH = 100 * 4
 internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, digraphs: List<String>) {
     if (rank < root.minSubtreeRank) root.minSubtreeRank = rank
     val hasDigraph = digraphs.any { it.length > 1 && word.contains(it) }
-    if (!hasDigraph || word.length > MAX_SEGMENTED_WORD_LENGTH) {
+    if (!hasDigraph) {
         // Plain single-letter path, inserted iteratively so arbitrarily long words can't overflow the stack.
         var node = root
         for (ch in word) {
@@ -538,6 +538,7 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
     }
     // The greedy path (longest digraph at each position) goes in first, so the fan-out cap below can
     // never drop the segmentation the previous tokenizer used; the single-letter path stays too.
+    // Both are iterative, so long words get them; only the recursive enumeration is length-capped.
     run {
         val longestFirst = digraphs.filter { it.length > 1 }.sortedByDescending { it.length }
         var node = root
@@ -550,6 +551,16 @@ internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, dig
         }
         node.isTerminal = true
         if (rank < node.frequencyRank) node.frequencyRank = rank
+    }
+    if (word.length > MAX_SEGMENTED_WORD_LENGTH) {
+        var node = root
+        for (ch in word) {
+            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+        return
     }
     var produced = 0
     fun walk(node: TrieNode, pos: Int) {
