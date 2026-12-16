@@ -158,4 +158,28 @@ class ReplayExportTest {
         assertArrayEquals(frame2, gif.frames[1])
         assertFalse(gif.frames[0].contentEquals(gif.frames[1]))
     }
+
+    @Test
+    fun streamingGifWriterMatchesTheInMemoryEncoderWithOneReusedBuffer() {
+        val w = 6
+        val h = 4
+        val frames = (0 until 3).map { f ->
+            com.competitivewords.core.util.AnimatedGifEncoder.GifFrame(
+                IntArray(w * h) { p -> (0xFF shl 24) or ((p * 40 + f * 90) and 0xFFFFFF) },
+                delayCentiseconds = 50 + f
+            )
+        }
+        val expected = com.competitivewords.core.util.AnimatedGifEncoder.encode(w, h, frames, loopCount = 0)
+
+        val out = java.io.ByteArrayOutputStream()
+        val writer = com.competitivewords.core.util.AnimatedGifEncoder.StreamWriter(out, w, h, loopCount = 0, animated = true)
+        val buffer = IntArray(w * h)
+        for (frame in frames) {
+            frame.argbPixels.copyInto(buffer)
+            writer.addFrame(buffer, frame.delayCentiseconds)
+        }
+        writer.finish()
+
+        org.junit.Assert.assertArrayEquals(expected, out.toByteArray())
+    }
 }
