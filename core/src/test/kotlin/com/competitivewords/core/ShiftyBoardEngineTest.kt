@@ -523,6 +523,8 @@ class ShiftyBoardEngineTest {
         assertEquals(lastRing.ringMinY, decoded.state.lastBoardShift?.ringMinY)
         assertEquals(lastRing.ringSize, decoded.state.lastBoardShift?.ringSize)
         assertEquals(lastRing.direction, decoded.state.lastBoardShift?.direction)
+        // The whole executed event, including its turn and moved coordinates, must survive.
+        assertEquals(lastRing, decoded.state.lastBoardShift)
     }
 
     @Test

@@ -166,12 +166,19 @@ class NewModesAndCrosswordTest {
         assertTrue(s1.northAnchorCoords.isNotEmpty())
         assertTrue(s1.southAnchorCoords.isNotEmpty())
 
-        val swapped = DailyBridgeEngine.swapTiles(s1, listOf(s1.rack.first().id))
+        val selectedId = s1.rack.first().id
+        val firstPoolId = s1.remainingPool.first().id
+        val swapped = DailyBridgeEngine.swapTiles(s1, listOf(selectedId))
         assertEquals(s1.swapsRemaining - 1, swapped.swapsRemaining)
+        // The selected tile goes to the pool and the first pool tile comes to the rack (by ID).
+        assertFalse(swapped.rack.any { it.id == selectedId })
+        assertTrue(swapped.rack.any { it.id == firstPoolId })
+        assertTrue(swapped.remainingPool.any { it.id == selectedId })
 
         val reset = DailyBridgeEngine.resetSession(swapped)
         assertEquals(DailyBridgeEngine.INITIAL_SWAPS, reset.swapsRemaining)
-        assertEquals(s1.rack.map { it.symbol }, reset.rack.map { it.symbol })
+        assertEquals(s1.rack.map { it.id }, reset.rack.map { it.id })
+        assertEquals(s1.remainingPool.map { it.id }, reset.remainingPool.map { it.id })
     }
 
     @Test
@@ -222,10 +229,18 @@ class NewModesAndCrosswordTest {
         val afterPeel = DailyBoardClearEngine.applyRemoval(controlled, setOf(Coord(5, 6)), lex)
         assertEquals(3, afterPeel.remainingTiles)
         assertEquals(1, afterPeel.movesUsed)
+        // The peel removes the selected tile and awards the previewed score.
+        assertNull(afterPeel.board.tileAt(Coord(5, 6)))
+        assertEquals(
+            controlled.score + (okEval as DailyBoardClearEngine.PeelPreview.Valid).scoreDelta,
+            afterPeel.score
+        )
 
         val undone = DailyBoardClearEngine.undoLastRemoval(afterPeel)
         assertEquals(4, undone.remainingTiles)
         assertEquals(0, undone.movesUsed)
+        assertEquals(controlled.board.placedTiles, undone.board.placedTiles)
+        assertEquals(controlled.score, undone.score)
 
         // Removing (6,5) 'T' from CATS leaves "CA" which is NOT in testLexicon
         val badTiles = mapOf(
@@ -250,14 +265,19 @@ class NewModesAndCrosswordTest {
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, session.swapsRemaining)
         assertFalse(session.isFinished)
 
-        val swapped = ClearBagSolitaireEngine.swapTiles(session, listOf(session.rack.first().id))
+        val swappedId = session.rack.first().id
+        val swapped = ClearBagSolitaireEngine.swapTiles(session, listOf(swappedId))
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS - 1, swapped.swapsRemaining)
         assertEquals(50, swapped.tilesRemaining)
+        assertFalse("The swapped tile leaves the rack", swapped.rack.any { it.id == swappedId })
+        assertTrue("The swapped tile returns to the bag", swapped.remainingBag.any { it.id == swappedId })
 
         val retried = ClearBagSolitaireEngine.retrySameBag(swapped)
         assertEquals(session.seed, retried.seed)
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, retried.swapsRemaining)
-        assertEquals(session.rack.map { it.symbol }, retried.rack.map { it.symbol })
+        assertEquals(session.rack.map { it.id }, retried.rack.map { it.id })
+        // The next draws must be the same too, in order.
+        assertEquals(session.remainingBag.map { it.id }, retried.remainingBag.map { it.id })
 
         val ended = ClearBagSolitaireEngine.finishEarly(retried)
         assertTrue(ended.isFinished)
@@ -282,6 +302,12 @@ class NewModesAndCrosswordTest {
         val unpaused = SpeedBlitzEngine.togglePause(tickedWhilePaused)
         val dumped = SpeedBlitzEngine.dumpRack(unpaused)
         assertEquals(unpaused.remainingMillis - SpeedBlitzEngine.DUMP_RACK_PENALTY_MS, dumped.remainingMillis)
+        // The new rack is the next draw from the queue, and those tiles are consumed from it.
+        val dumpedRack = dumped.matchState.racks[0].orEmpty()
+        assertTrue(dumpedRack.isNotEmpty())
+        assertEquals(unpaused.tileQueue.take(dumpedRack.size).map { it.id }, dumpedRack.map { it.id })
+        val remainingOld = unpaused.tileQueue.drop(dumpedRack.size).map { it.id }
+        assertEquals(remainingOld, dumped.tileQueue.take(remainingOld.size).map { it.id })
 
         val expired = SpeedBlitzEngine.tick(dumped, 500_000L)
         assertEquals(0L, expired.remainingMillis)

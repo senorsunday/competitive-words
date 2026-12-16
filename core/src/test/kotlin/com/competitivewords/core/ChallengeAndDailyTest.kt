@@ -145,10 +145,8 @@ class ChallengeAndDailyTest {
         val specA = DailyChallengeGenerator.buildDailySpec("2026-11-27", "en")
         val specB = DailyChallengeGenerator.buildDailySpec("2026-11-27", "en")
         val specNext = DailyChallengeGenerator.buildDailySpec("2026-11-28", "en")
-        assertEquals(specA.seed, specB.seed)
-        assertEquals(specA.shuffledBag.map { it.id }, specB.shuffledBag.map { it.id })
-        assertEquals(specA.aiTier, specB.aiTier)
-        assertEquals(specA.aiStyle, specB.aiStyle)
+        // The whole spec must match: seed, full tiles in order, ruleset, theme, AI tier and style.
+        assertEquals(specA, specB)
         assertNotEquals(specA.seed, specNext.seed)
     }
 }

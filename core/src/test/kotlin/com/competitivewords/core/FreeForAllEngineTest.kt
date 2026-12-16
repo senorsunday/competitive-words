@@ -46,6 +46,10 @@ class FreeForAllEngineTest {
                 "6-letter word should include LONG_WORD_EXTRA_PER_LETTER_MS above 5-letter word",
                 (d6Same - d5Same) >= FreeForAllEngine.LONG_WORD_EXTRA_PER_LETTER_MS
             )
+            // Same six-letter word, more tiles placed: placing each tile must cost time on its own.
+            val d6Few = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 6, tilesPlaced = 2, botCount = 1, applyJitter = false)
+            val d6Many = FreeForAllEngine.computePlayDelayMs(tier, wordLength = 6, tilesPlaced = 6, botCount = 1, applyJitter = false)
+            assertTrue("Tier $tier: placing 6 tiles ($d6Many) must take longer than 2 ($d6Few)", d6Many > d6Few)
         }
 
         // Higher AI tier plays faster than lower AI tier for the same word

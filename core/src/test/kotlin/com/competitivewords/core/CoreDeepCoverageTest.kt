@@ -418,7 +418,15 @@ class CoreDeepCoverageTest {
         assertEquals(1, after1.shiftsUsed)
         assertEquals(0, after1.shiftsRemaining)
         val blockedByLimit = GridlockEngine.applyShift(after1, ShiftAxis.ROW, 0, 1, lex)
-        assertEquals(1, blockedByLimit.shiftsUsed)
+        assertEquals("A shift past the limit must change nothing", after1, blockedByLimit)
+
+        // A submitted session with shifts left still refuses a valid shift, unchanged.
+        val submittedWithShiftsLeft = GridlockEngine.submitSession(smallSession)
+        assertTrue(submittedWithShiftsLeft.shiftsRemaining > 0)
+        assertEquals(
+            submittedWithShiftsLeft,
+            GridlockEngine.applyShift(submittedWithShiftsLeft, ShiftAxis.ROW, 0, 1, lex)
+        )
 
         val submitted = GridlockEngine.submitSession(after1)
         assertTrue(submitted.isSubmitted)

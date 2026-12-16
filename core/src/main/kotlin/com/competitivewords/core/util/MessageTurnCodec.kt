@@ -172,7 +172,7 @@ object MessageTurnCodec {
         val raw = CompactCompression.decompress(compressed)
         require(raw.isNotEmpty()) { "Empty CWT3 payload" }
         return when (raw[0].toInt() and 0xFF) {
-            3, 6, 7 -> SeededTurnCodec.decodeCompressedBytes(compressed)
+            3, 6, 7 -> SeededTurnCodec.decodeDecompressedBytes(raw)
             4, 5 -> decodeProtoBytes(raw.copyOfRange(1, raw.size))
             else -> throw IllegalArgumentException("Unsupported CWT3 inner version: ${raw[0].toInt() and 0xFF}")
         }

@@ -191,6 +191,10 @@ class BoardAndBonusTest {
         )
         val preview = MatchEngine.previewPlay(state, 0, action, lex)
         assertTrue("Expected two-direction placement to be rejected, got $preview", preview is MatchEngine.MovePreviewResult.Invalid)
+        assertEquals(
+            MatchEngine.InvalidMoveCode.NOT_SINGLE_LINE,
+            (preview as MatchEngine.MovePreviewResult.Invalid).code
+        )
     }
 
     @Test

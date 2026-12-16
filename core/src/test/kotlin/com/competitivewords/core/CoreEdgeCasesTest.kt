@@ -48,6 +48,15 @@ class CoreEdgeCasesTest {
         assertEquals(2, swapped.remainingBag.size)
         assertEquals(smallBagSession.tilesRemaining, swapped.tilesRemaining)
         assertEquals(smallBagSession.swapsRemaining - 1, swapped.swapsRemaining)
+        // The tiles actually move: both bag tiles reach the rack, two selected tiles go back to the bag,
+        // and the three selected tiles that could not be exchanged stay on the rack.
+        val rackIdsAfter = swapped.rack.map { it.id }.toSet()
+        val bagIdsAfter = swapped.remainingBag.map { it.id }.toSet()
+        assertTrue(rackIdsAfter.containsAll(smallBagSession.remainingBag.map { it.id }))
+        assertEquals(2, bagIdsAfter.size)
+        assertTrue("Only selected tiles may return to the bag", requestedIds.containsAll(bagIdsAfter))
+        assertTrue(rackIdsAfter.containsAll(requestedIds - bagIdsAfter))
+        assertTrue(rackIdsAfter.containsAll(smallBagSession.rack.map { it.id } - requestedIds.toSet()))
     }
 
     @Test
@@ -139,6 +148,12 @@ class CoreEdgeCasesTest {
         assertEquals(2, afterSwap.remainingPool.size)
         assertEquals(lowPool.tilesLeft, afterSwap.tilesLeft)
         assertEquals(lowPool.swapsRemaining - 1, afterSwap.swapsRemaining)
+        val bridgeRackIds = afterSwap.rack.map { it.id }.toSet()
+        val bridgePoolIds = afterSwap.remainingPool.map { it.id }.toSet()
+        assertTrue(bridgeRackIds.containsAll(lowPool.remainingPool.map { it.id }))
+        assertEquals(2, bridgePoolIds.size)
+        assertTrue("Only selected tiles may return to the pool", swapIds.containsAll(bridgePoolIds))
+        assertTrue(bridgeRackIds.containsAll(swapIds - bridgePoolIds))
 
         // Star thresholds including score-based 3-star override at playsMade == 7
         val baseConnected = session.copy(isConnected = true)

@@ -124,6 +124,12 @@ object SeededTurnCodec {
         return decodeBitPackedRaw(raw)
     }
 
+    /** Decodes an already-decompressed body, for callers that inflated it to read the version byte. */
+    internal fun decodeDecompressedBytes(raw: ByteArray): MessageTurnCodec.DecodedTurn {
+        require(raw.size <= MAX_DECOMPRESSED_BYTES) { "CWT3 payload exceeds limit" }
+        return decodeBitPackedRaw(raw)
+    }
+
     private val presetsById: Map<RulesetPresets.PresetId, Ruleset> by lazy {
         RulesetPresets.allPresets().associate { it.id to it.ruleset }
     }

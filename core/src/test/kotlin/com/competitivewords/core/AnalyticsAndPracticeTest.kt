@@ -226,7 +226,10 @@ class AnalyticsAndPracticeTest {
         assertEquals(baseline.currentElo, afterHints.currentElo)
         assertEquals(baseline.peakElo, afterHints.peakElo)
         assertEquals(baseline.eloHistory, afterHints.eloHistory)
+        assertEquals(baseline.eloDeltaLastMatch, afterHints.eloDeltaLastMatch)
         assertEquals(3, afterHints.totalMatches)
+        assertEquals(1, afterHints.ratedMatches)
+        assertEquals(2, afterHints.unratedHintMatches)
     }
 
     @Test

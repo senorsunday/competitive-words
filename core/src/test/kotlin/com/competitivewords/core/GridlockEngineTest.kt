@@ -154,7 +154,8 @@ class GridlockEngineTest {
         val submitted = GridlockEngine.submitSession(session)
         assertTrue(submitted.isSubmitted)
         val afterLockedShift = GridlockEngine.applyShift(submitted, GridlockEngine.ShiftAxis.ROW, 0, +1, lex)
-        assertEquals(40, afterLockedShift.shiftsUsed)
+        // The whole session (grid, evaluation and history) is unchanged, not just the move count.
+        assertEquals(submitted, afterLockedShift)
 
         val card = GridlockEngine.formatShareCard(submitted)
         assertTrue(card.contains("2026-12-13"))

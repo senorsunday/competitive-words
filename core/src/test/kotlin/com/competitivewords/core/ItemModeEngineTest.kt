@@ -435,6 +435,14 @@ class ItemModeEngineTest {
             lex
         )
         assertTrue("Re-stacking a locked stacked square must fail", restackPreview is MatchEngine.MovePreviewResult.Invalid)
+        // The same replacement on an unstacked square succeeds, so the rejection is about stacking.
+        val unstackedPreview = ItemModeEngine.previewPlay(
+            stackedSession.copy(stackedCoords = emptySet()),
+            0,
+            listOf(TilePlacementInput(Coord(4, 5), 983)),
+            lex
+        )
+        assertTrue("Overwriting an unstacked square must be valid, got $unstackedPreview", unstackedPreview is MatchEngine.MovePreviewResult.Valid)
     }
 
     @Test
@@ -1070,9 +1078,16 @@ class ItemModeEngineTest {
         assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.CAGE_BREAKER))
         val noCageProbs = ItemModeEngine.computeNormalizedDropProbabilities(
             pool = listOf(ItemType.CAGE_BREAKER, ItemType.PEEK_RACK),
-            playerItemUsageCounts = emptyMap()
+            playerItemUsageCounts = emptyMap(),
+            hasCagedTiles = false
         )
-        assertTrue(noCageProbs.containsKey(ItemType.PEEK_RACK))
+        assertEquals("Only Peek Rack is eligible with no cages", setOf(ItemType.PEEK_RACK), noCageProbs.filterValues { it > 0.0 }.keys)
+        val withCageProbs = ItemModeEngine.computeNormalizedDropProbabilities(
+            pool = listOf(ItemType.CAGE_BREAKER, ItemType.PEEK_RACK),
+            playerItemUsageCounts = emptyMap(),
+            hasCagedTiles = true
+        )
+        assertTrue((withCageProbs[ItemType.CAGE_BREAKER] ?: 0.0) > 0.0)
 
         val center = Coord(5, 5)
         val adjacent = Coord(6, 6) // Chebyshev distance 1 -> shattered
