@@ -1902,7 +1902,11 @@ object GrowingBoardEngine {
             else -> a
         }
         val shiftedWords = record.formedWords.map { fw ->
-            fw.copy(coords = fw.coords.map { c -> Coord(c.x + dx, c.y + dy) })
+            fw.copy(
+                coords = fw.coords.map { c -> Coord(c.x + dx, c.y + dy) },
+                // Snapshots move with the word; their stored points and bonuses stay as played.
+                tileSnapshots = fw.tileSnapshots.map { t -> t.copy(coord = Coord(t.coord.x + dx, t.coord.y + dy)) }
+            )
         }
         return record.copy(action = shiftedAction, formedWords = shiftedWords)
     }

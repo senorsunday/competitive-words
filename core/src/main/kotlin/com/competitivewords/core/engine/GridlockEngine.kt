@@ -218,11 +218,11 @@ object GridlockEngine {
         fun countRowWords(arr: Array<Array<GridCell>>, y: Int): Int {
             var count = 0
             val row = arr[y]
-            for (start in 0..(n - MIN_WORD_LENGTH)) {
+            for (start in 0 until n) {
                 sb.setLength(0)
                 for (end in start until n) {
                     sb.append(row[end].symbol)
-                    if (end - start + 1 >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
+                    if (sb.length >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
                         count++
                     }
                 }
@@ -232,11 +232,11 @@ object GridlockEngine {
 
         fun countColWords(arr: Array<Array<GridCell>>, x: Int): Int {
             var count = 0
-            for (start in 0..(n - MIN_WORD_LENGTH)) {
+            for (start in 0 until n) {
                 sb.setLength(0)
                 for (end in start until n) {
                     sb.append(arr[end][x].symbol)
-                    if (end - start + 1 >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
+                    if (sb.length >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
                         count++
                     }
                 }
@@ -246,11 +246,11 @@ object GridlockEngine {
 
         fun firstWordCellsInRow(arr: Array<Array<GridCell>>, y: Int): IntRange? {
             val row = arr[y]
-            for (start in 0..(n - MIN_WORD_LENGTH)) {
+            for (start in 0 until n) {
                 sb.setLength(0)
                 for (end in start until n) {
                     sb.append(row[end].symbol)
-                    if (end - start + 1 >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
+                    if (sb.length >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
                         return start..end
                     }
                 }
@@ -259,11 +259,11 @@ object GridlockEngine {
         }
 
         fun firstWordCellsInCol(arr: Array<Array<GridCell>>, x: Int): IntRange? {
-            for (start in 0..(n - MIN_WORD_LENGTH)) {
+            for (start in 0 until n) {
                 sb.setLength(0)
                 for (end in start until n) {
                     sb.append(arr[end][x].symbol)
-                    if (end - start + 1 >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
+                    if (sb.length >= MIN_WORD_LENGTH && lexicon.isValidWord(sb.toString())) {
                         return start..end
                     }
                 }
@@ -638,7 +638,7 @@ object GridlockEngine {
         lexicon: CompositeLexicon
     ): List<FoundWord> {
         val n = line.size
-        if (n < MIN_WORD_LENGTH) return emptyList()
+        if (n == 0) return emptyList()
 
         val dpScore = IntArray(n + 1)
         val dpWords = IntArray(n + 1)
@@ -657,8 +657,8 @@ object GridlockEngine {
 
             // Option 2: match a valid word ending at (end - 1) starting at start
             var basePoints = 0
-            // Build backwards? Symbols can be digraphs (e.g. "CH"), so iterate start from 0..end-MIN_WORD_LENGTH
-            for (start in 0..(end - MIN_WORD_LENGTH)) {
+            // The minimum is in letters, not cells: a digraph tile such as "CH" counts as two.
+            for (start in 0 until end) {
                 sb.setLength(0)
                 basePoints = 0
                 for (k in start until end) {
@@ -667,7 +667,7 @@ object GridlockEngine {
                     basePoints += cell.points
                 }
                 val candidate = sb.toString()
-                if (lexicon.isValidWord(candidate)) {
+                if (candidate.length >= MIN_WORD_LENGTH && lexicon.isValidWord(candidate)) {
                     val cellLen = end - start
                     val mult = lengthMultiplier(cellLen)
                     val bonus = longWordBonus(cellLen)

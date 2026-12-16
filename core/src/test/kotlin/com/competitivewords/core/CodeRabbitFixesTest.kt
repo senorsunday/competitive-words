@@ -99,3 +99,35 @@ class CodeRabbitFixesMoreTest {
         assertTrue(decoded.fullRackBonus <= 1_000)
     }
 }
+
+class BoardPatternJsonValidationTest {
+    private val rows = listOf("T..T", ".D..", "..D.", "T..T")
+
+    private fun json(width: String, height: String, extraRows: List<String> = emptyList()): String {
+        val all = (rows + extraRows).joinToString(",") { "\"$it\"" }
+        return "{\"name\":\"P\",\"width\":$width,\"height\":$height,\"rows\":[$all]}"
+    }
+
+    @Test
+    fun acceptsAWellFormedPattern() {
+        val p = com.competitivewords.core.board.BoardPatternCodec.decodeJson(json("4", "4"))
+        assertEquals(4, p.width)
+        assertEquals(4, p.height)
+    }
+
+    @Test
+    fun rejectsNegativeOrNonIntegerDimensions() {
+        for ((w, h) in listOf("-4" to "4", "4.0" to "4", "\"4\"" to "4", "4" to "-4")) {
+            val failed = runCatching { com.competitivewords.core.board.BoardPatternCodec.decodeJson(json(w, h)) }.isFailure
+            assertTrue("width=$w height=$h must be rejected", failed)
+        }
+    }
+
+    @Test
+    fun rejectsARowTheGridDecoderWouldSkip() {
+        val failed = runCatching {
+            com.competitivewords.core.board.BoardPatternCodec.decodeJson(json("4", "4", listOf("#..")))
+        }.isFailure
+        assertTrue(failed)
+    }
+}

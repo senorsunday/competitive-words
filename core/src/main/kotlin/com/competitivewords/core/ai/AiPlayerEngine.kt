@@ -265,14 +265,18 @@ object AiPlayerEngine {
             allAnchors = allAnchors,
             stratifiedForTarget = profile.targetScoreFraction != null,
             preferWordsmith = style == AiStyle.WORDSMITH,
-            maxFinalists = if (tier >= 7) 240 else 200
+            maxFinalists = if (tier >= 7) 240 else 200,
+            verifyDeadlineNs = deadlineNs
         )
 
         val wasLimited = limits != MoveGenerator.Limits.UNLIMITED || visibleAnchors.size < allAnchors.size
         if (genResult.candidates.isEmpty() && wasLimited) {
             // An easy level couldn't "see" a word: retry with full vision & dictionary so it plays
             // a legal word instead of needlessly swapping/passing.
-            val fallbackDeadlineNs = maxOf(deadlineNs, System.nanoTime() + minOf(budgetMs, 800L) * 1_000_000L)
+            // The retry shares the turn's overall deadline (the first search stopped at the earlier
+            // search deadline), so a decision still arrives within budgetMs. Trie warm-up above
+            // is excluded from that budget on purpose.
+            val fallbackDeadlineNs = deadlineNs
             genResult = MoveGenerator(
                 state = publicState,
                 seatIndex = seatIndex,
@@ -292,7 +296,8 @@ object AiPlayerEngine {
                 allAnchors = allAnchors,
                 stratifiedForTarget = profile.targetScoreFraction != null,
                 preferWordsmith = false,
-                maxFinalists = 80
+                maxFinalists = 80,
+                verifyDeadlineNs = deadlineNs
             )
         }
 
@@ -681,7 +686,16 @@ object AiPlayerEngine {
             }
             var sum = 0.0
             var count = 0
-            val boardAfterMove = state.board.withPlacements(c.placedTiles)
+            // A move that reclaims a board blank leaves a real tile there; simulate replies on that board.
+            val exchangedBoard = if (c.action.blankExchanges.isEmpty()) {
+                state.board
+            } else {
+                state.racks.values
+                    .firstOrNull { r -> c.action.blankExchanges.all { ex -> r.any { it.id == ex.rackTileId } } }
+                    ?.let { ownRack -> MatchEngine.applyBlankExchanges(state.board, ownRack, c.action.blankExchanges)?.first }
+                    ?: state.board
+            }
+            val boardAfterMove = exchangedBoard.withPlacements(c.placedTiles)
             val replyBoard = if (imminentShift != null) {
                 ShiftyBoardEngine.applyShift(boardAfterMove, imminentShift, state.turnNumber).first
             } else {
@@ -1059,13 +1073,19 @@ object AiPlayerEngine {
             allAnchors: List<Coord>,
             stratifiedForTarget: Boolean,
             preferWordsmith: Boolean,
-            maxFinalists: Int
+            maxFinalists: Int,
+            verifyDeadlineNs: Long = Long.MAX_VALUE
         ): GenerationResult {
             run(anchors, allAnchors)
             if (rawResults.isEmpty()) return GenerationResult(emptyList(), 0, timedOut = hitDeadline)
             val finalists = selectRawFinalists(rawResults, stratifiedForTarget, preferWordsmith, maxFinalists)
             val verified = ArrayList<ScoredCandidate>(finalists.size)
             for (raw in finalists) {
+                // Past the turn deadline, stop once at least one legal move is verified.
+                if (verified.isNotEmpty() && System.nanoTime() >= verifyDeadlineNs) {
+                    hitDeadline = true
+                    break
+                }
                 materialize(raw)?.let { verified.add(it) }
             }
             return GenerationResult(verified, rawResults.size, timedOut = hitDeadline)
