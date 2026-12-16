@@ -197,7 +197,8 @@ object ReplayShareHelper {
             val code = runCatching { ReplayCodec.encode(portable) }.getOrNull()
             val html = ReplayHtmlExporter.exportHtml(portable, shareCode = code)
             val dir = File(context.cacheDir, "replays").apply { mkdirs() }
-            val outFile = File(dir, "replay_${safeId(entry)}.html")
+            ShareCacheFiles.pruneStale(dir)
+            val outFile = File(dir, "replay_${safeId(entry)}_${ShareCacheFiles.uniqueToken()}.html")
             outFile.writeText(html, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {

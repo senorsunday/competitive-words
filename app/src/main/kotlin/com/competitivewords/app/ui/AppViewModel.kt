@@ -8718,7 +8718,8 @@ class AppViewModel(
                         currentDrafts = state.itemModeDrafts,
                         currentBlankExchanges = state.itemModeBlankExchanges,
                         currentProgress = state.itemModeProgress,
-                        localPlayerId = state.profile.publicKeyHex
+                        localPlayerId = state.profile.publicKeyHex,
+                        viewingSeat = resolveItemModeViewingSeat(session, state)
                     )
                     val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
                         (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()

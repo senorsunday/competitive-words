@@ -8,7 +8,7 @@ Line-by-line reference for completing Google Play Console's **Data Safety**, **F
 
 ### Overview Questions
 - **Does your app collect or share any of the required user data types?**  
-  **`Yes`** — only when a user optionally signs into Google / Firebase for Cloud Rooms or Cloud Backup (offline and local P2P modes collect nothing).
+  **`Yes`** — app data is collected only when a user optionally signs into Google / Firebase for Cloud Rooms or Cloud Backup. Separately, the **Google Play services Nearby Connections SDK** (used by the local P2P lobby, with no sign-in) may collect performance metrics and device information when the user has Google's **Usage & diagnostics** setting turned on. See *SDK collection* below.
 - **Is all of the user data collected by your app encrypted in transit?**  
   **`Yes`** — TLS/HTTPS for Firebase Auth, Cloud Firestore, Wiktionary REST API, GitHub Pages lexicon downloads, and `wss://` Fly.io relay (plus ECDH P-256 + AES-256-GCM E2E payload encryption).
 - **Do you provide a way for users to request that their data is deleted?**  
@@ -33,6 +33,18 @@ All items below are:
 | **App activity** | **Other actions** | Optional Cloud Backup (`users/{uid}/backups/profile_sync`: stats, custom rulesets, match counts) and active Cloud Room state (`rooms/{roomId}`, `snapshots/latest`, protocol messages, preset quick reactions) |
 
 *(Note: If you enable **Google Play Games Services** in `games-ids.xml` before launch, Play Games also handles optional User IDs and Game Activity / Saved Games under Google Play Games Services.)*
+
+### SDK collection: Nearby Connections (local P2P lobby)
+The local P2P lobby starts Nearby advertising and discovery without any sign-in. Google documents that the Nearby Connections SDK, as part of Google Play services, collects data when usage analytics are enabled:
+
+| Play Console Category | Data Type | Purpose | User control |
+| :--- | :--- | :--- | :--- |
+| **App info and performance** | **Diagnostics** (connection performance metrics) | Analytics (SDK reliability, run by Google) | Google **Usage & diagnostics** setting on the device |
+| **Device or other IDs** | **Device or other IDs** (device information reported with the metrics) | Analytics | Google **Usage & diagnostics** setting on the device |
+
+- **Shared with third parties:** `No` (collected by Google Play services as the SDK provider)
+- **Required or optional:** `Optional` (only when Usage & diagnostics is on)
+- Before submitting, check Google's current Nearby Connections data disclosure for Play's Data safety form and confirm how Play Console wants SDK-provider collection declared.
 
 ### Data Types NOT Collected
 - Location (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` are `maxSdkVersion="32"` for OS Bluetooth/Wi-Fi Direct discovery only; GPS coordinates are never read or transmitted)

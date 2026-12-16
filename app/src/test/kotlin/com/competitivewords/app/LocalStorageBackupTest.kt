@@ -206,7 +206,7 @@ class LocalStorageBackupTest {
         assertFalse(repo.loadHistory().first { it.matchId == "rated-1" }.isReplay)
         assertEquals(before.currentElo, after.currentElo)
         assertEquals(before.peakElo, after.peakElo)
-        assertEquals(before.eloDeltaLastMatch, after.eloDeltaLastMatch)
+        assertEquals("The newest match is a replay, so its Elo delta is 0", 0, after.eloDeltaLastMatch)
         assertEquals(before.eloHistory, after.eloHistory)
     }
 

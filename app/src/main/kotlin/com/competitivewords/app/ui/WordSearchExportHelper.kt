@@ -240,7 +240,8 @@ object WordSearchExportHelper {
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
         val suffix = if (includeAnswerKey) "answers" else "puzzle"
-        val outFile = File(dir, "wordsearch_${safeName}_$suffix.png")
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "wordsearch_${safeName}_${suffix}_${ShareCacheFiles.uniqueToken()}.png")
         val encoded = try {
             FileOutputStream(outFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
@@ -272,7 +273,8 @@ object WordSearchExportHelper {
         val html = WordSearchExporter.exportInteractiveHtml(puzzle)
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
-        val outFile = File(dir, "wordsearch_$safeName.html")
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "wordsearch_${safeName}_${ShareCacheFiles.uniqueToken()}.html")
         outFile.writeText(html, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {

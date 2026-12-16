@@ -193,6 +193,19 @@ object DailyBridgeEngine {
                 }
             }
         }
+        if (candidates.size < 2) {
+            // Tiny dictionaries: any real word (even two letters) beats a hard-coded anchor the
+            // dictionary can't connect to, because every move must cross an anchor.
+            for (single in lexicon.lexicons) {
+                for (w in single.words) {
+                    if (w.length >= 2 && w.all { it.isLetter() } && w !in candidates) {
+                        candidates.add(w)
+                        if (candidates.size >= 1000) break
+                    }
+                }
+            }
+        }
+        if (candidates.size == 1) return candidates[0] to candidates[0]
         if (candidates.size >= 2) {
             candidates.sort()
             val first = candidates[rng.nextInt(candidates.size)]
@@ -203,6 +216,7 @@ object DailyBridgeEngine {
             }
             return first to second
         }
+        // Empty dictionary: nothing is playable whatever the anchors are.
         return "NORTH" to "SOUTH"
     }
 

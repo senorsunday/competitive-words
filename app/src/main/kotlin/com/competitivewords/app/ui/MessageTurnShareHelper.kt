@@ -77,7 +77,8 @@ object MessageTurnShareHelper {
             val bmp = renderCompactBoardBitmap(match, boardTheme, tileTheme)
             val dir = File(context.cacheDir, "replays").apply { mkdirs() }
             val safeId = match.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifEmpty { "turn" }
-            val outFile = File(dir, "turn_${safeId}_t${match.turnNumber}.png")
+            ShareCacheFiles.pruneStale(dir)
+            val outFile = File(dir, "turn_${safeId}_t${match.turnNumber}_${ShareCacheFiles.uniqueToken()}.png")
             try {
                 val encoded = FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)

@@ -451,7 +451,12 @@ class AppCoverageGapsRobolectricTest {
         // 4. MessageTurnShareHelper safely sanitizes matchId and writes board PNG to cacheDir/replays
         val unsafeMatch = AppTestFixtures.sampleMatchState(matchId = "../../evil/match!").copy(turnNumber = 3)
         MessageTurnShareHelper.sendViaMmsRcsWithBoard(context, unsafeMatch, "Your turn!")
-        val expectedPng = File(File(context.cacheDir, "replays"), "turn_______evil_match__t3.png")
-        assertTrue("Expected sanitized board snapshot PNG at ${expectedPng.path}", expectedPng.exists() && expectedPng.length() > 0L)
+        val replaysDir = File(context.cacheDir, "replays")
+        val snapshots = replaysDir.listFiles { f ->
+            f.name.startsWith("turn_______evil_match__t3_") && f.name.endsWith(".png")
+        }.orEmpty()
+        assertEquals("Expected one sanitized board snapshot PNG in ${replaysDir.path}", 1, snapshots.size)
+        assertTrue(snapshots.single().length() > 0L)
+        assertTrue(snapshots.single().canonicalPath.startsWith(replaysDir.canonicalPath))
     }
 }

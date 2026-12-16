@@ -136,6 +136,14 @@ class CoreEdgeCasesTest {
     }
 
     @Test
+    fun dailyBridge_tinyLexiconUsesItsOwnWordsAsAnchors() {
+        // A dictionary with only a two-letter word must still yield anchors a first move can cross.
+        val session = DailyBridgeEngine.generateDaily("2026-07-04", "en", CoreTestFixtures.lexicon("AA"))
+        assertEquals("AA", session.northAnchorWord)
+        assertEquals("AA", session.southAnchorWord)
+    }
+
+    @Test
     fun dailyBridge_partialPoolSwapStarThresholdsAndGiveUpReset() {
         val lex = CoreTestFixtures.lexicon("NORTH", "SOUTH", "STONE", "WATER")
         val session = DailyBridgeEngine.generateDaily("2026-07-05", "en", lex)

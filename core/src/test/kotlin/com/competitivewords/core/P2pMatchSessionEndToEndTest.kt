@@ -312,5 +312,13 @@ class P2pMatchSessionEndToEndTest {
         assertEquals(0, alice.state!!.activeSeatIndex)
         assertNull(alice.lastError)
         assertNull(bob.lastError)
+
+        // Switching to a transport that can't reach Bob pauses the match even without a disconnect event,
+        // and switching back to one that can reach him resumes it.
+        val bus3 = InMemoryBus()
+        alice.rebindTransport(bus3.register(aliceProf.publicKeyHex))
+        assertEquals(MatchStatus.PAUSED_DISCONNECTED, alice.state!!.status)
+        alice.rebindTransport(aliceT2)
+        assertEquals(MatchStatus.IN_PROGRESS, alice.state!!.status)
     }
 }

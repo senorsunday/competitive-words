@@ -192,7 +192,9 @@ object PlayerAnalyticsEngine {
                     }
                 }
 
-                // Replayed, hint-assisted, and Elo-frozen matches (handicap, seat switch, offline resume) are unrated for Elo
+                // Replayed, hint-assisted, and Elo-frozen matches (handicap, seat switch, offline resume) are unrated for Elo.
+                // The last-match delta describes only the newest match, so an unrated match resets it to 0.
+                lastDelta = 0
                 if (rec.isReplay) {
                     unratedReplayMatches++
                 } else if (rec.usedHints) {

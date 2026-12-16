@@ -130,7 +130,7 @@ class AnalyticsAndPracticeTest {
 
         assertEquals(beforeReplay.currentElo, afterReplay.currentElo)
         assertEquals(beforeReplay.peakElo, afterReplay.peakElo)
-        assertEquals(beforeReplay.eloDeltaLastMatch, afterReplay.eloDeltaLastMatch)
+        assertEquals("The newest match is a replay, so it changed nothing", 0, afterReplay.eloDeltaLastMatch)
         assertEquals(beforeReplay.eloHistory, afterReplay.eloHistory)
         assertEquals(3, afterReplay.totalMatches)
     }
@@ -226,7 +226,7 @@ class AnalyticsAndPracticeTest {
         assertEquals(baseline.currentElo, afterHints.currentElo)
         assertEquals(baseline.peakElo, afterHints.peakElo)
         assertEquals(baseline.eloHistory, afterHints.eloHistory)
-        assertEquals(baseline.eloDeltaLastMatch, afterHints.eloDeltaLastMatch)
+        assertEquals("The newest match used hints, so it changed nothing", 0, afterHints.eloDeltaLastMatch)
         assertEquals(3, afterHints.totalMatches)
         assertEquals(1, afterHints.ratedMatches)
         assertEquals(2, afterHints.unratedHintMatches)
@@ -262,5 +262,28 @@ class AnalyticsAndPracticeTest {
         )
         assertEquals(RackPracticeEngine.PracticeMode.MIRROR_PALINDROME, drill.mode)
         assertTrue("Mirror drill must contain at least one palindrome or reversible word", drill.mirrorOrPalindromeCount > 0)
+    }
+
+    @Test
+    fun eloDeltaLastMatchResetsWhenNewestMatchIsUnrated() {
+        fun rec(id: String, at: Long, frozen: Boolean) = PlayerAnalyticsEngine.CompletedMatchRecord(
+            matchId = id,
+            completedEpochMs = at,
+            topologyLabel = "Flat",
+            boardSizeLabel = "15×15",
+            myScore = 300,
+            topOpponentScore = 200,
+            opponents = listOf(PlayerAnalyticsEngine.OpponentSummary("peer-b", "Bob")),
+            highestWord = "CAT",
+            highestWordScore = 10,
+            eloFrozen = frozen
+        )
+        val ratedOnly = PlayerAnalyticsEngine.compute(listOf(rec("m1", 1_000L, frozen = false)))
+        assertEquals(16, ratedOnly.eloDeltaLastMatch)
+        val thenFrozen = PlayerAnalyticsEngine.compute(
+            listOf(rec("m1", 1_000L, frozen = false), rec("m2", 2_000L, frozen = true))
+        )
+        assertEquals("An Elo-frozen newest match has no Elo change", 0, thenFrozen.eloDeltaLastMatch)
+        assertEquals(ratedOnly.currentElo, thenFrozen.currentElo)
     }
 }

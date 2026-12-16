@@ -283,7 +283,9 @@ internal class ItemModeCoordinator(
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange>,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        /** The seat whose rack the local drafts come from. Both reconciliation and preview use it. */
+        viewingSeat: Int = session.humanSeatIndex()
     ): Pair<StepOutcome, FrenzyDraftUpdate> {
         if (!session.isFrenzyActive) {
             return StepOutcome(session) to FrenzyDraftUpdate(currentDrafts, currentBlankExchanges, null)
@@ -313,7 +315,7 @@ internal class ItemModeCoordinator(
                     next.board.tileAt(ex.boardCoord)?.tile?.isBlank == true
             }
             if (validEx.size != keptExchanges.size) keptExchanges = emptyList()
-            val humanSeat = next.humanSeatIndex()
+            val humanSeat = viewingSeat
             val humanRack = next.racks[humanSeat].orEmpty()
             val effectiveRackIds = if (keptExchanges.isEmpty()) {
                 humanRack.map { it.id }.toSet()
@@ -341,7 +343,7 @@ internal class ItemModeCoordinator(
         }
 
         val preview = if (keptDrafts.isNotEmpty()) {
-            evaluatePreview(next, keptDrafts, keptExchanges)
+            evaluatePreview(next, keptDrafts, keptExchanges, seatIndex = viewingSeat)
         } else {
             null
         }

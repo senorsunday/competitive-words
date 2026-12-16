@@ -114,15 +114,19 @@ class P2pMatchSession(
         transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
         transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
 
+        // Rebuild the missing set from the new transport: a peer that this transport can't reach is
+        // missing even if the old transport never reported it as disconnected.
         val connectedNow = newTransport.connectedPeerIds()
-        disconnectedPeers.removeAll(connectedNow)
+        val missingNow = activePhysicalPeers().filter { it != profile.publicKeyHex && it !in connectedNow }
+        disconnectedPeers.clear()
+        disconnectedPeers.addAll(missingNow)
         val current = state
-        if (current != null &&
-            current.status == MatchStatus.PAUSED_DISCONNECTED &&
-            activePhysicalPeers().all { it == profile.publicKeyHex || it in connectedNow }
-        ) {
-            disconnectedPeers.clear()
-            updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+        if (current != null) {
+            if (missingNow.isNotEmpty() && current.status == MatchStatus.IN_PROGRESS) {
+                updateState(current.copy(status = MatchStatus.PAUSED_DISCONNECTED))
+            } else if (missingNow.isEmpty() && current.status == MatchStatus.PAUSED_DISCONNECTED) {
+                updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+            }
         }
         sendLobbyHello()
     }

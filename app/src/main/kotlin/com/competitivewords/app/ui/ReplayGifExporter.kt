@@ -241,7 +241,8 @@ object ReplayGifExporter {
             GifHeatmapMode.SCORING_HEAT -> "_heat"
             GifHeatmapMode.ACTIVITY_RECENCY -> "_wave"
         }
-        val outFile = File(dir, "replay_${safeName}${heatTag}.gif")
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "replay_${safeName}_${ShareCacheFiles.uniqueToken()}${heatTag}.gif")
         outFile.writeBytes(gifBytes)
         return outFile
     }

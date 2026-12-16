@@ -362,8 +362,10 @@ object ShareCardRenderer {
             .trimStart('.')
             .take(80)
             .ifBlank { "share_card.png" }
-        val finalName = if (sanitized.endsWith(".png", ignoreCase = true)) sanitized else "$sanitized.png"
-        val outFile = File(dir, finalName)
+        val stem = if (sanitized.endsWith(".png", ignoreCase = true)) sanitized.dropLast(4) else sanitized
+        // Each share gets its own file, so an earlier recipient never reads a later card.
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "${stem}_${ShareCacheFiles.uniqueToken()}.png")
         require(outFile.canonicalFile.parentFile == dir.canonicalFile) { "Invalid share card filename" }
         return outFile
     }
