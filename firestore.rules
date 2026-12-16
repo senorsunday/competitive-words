@@ -59,7 +59,7 @@ service cloud.firestore {
           'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
           'rulesetName', 'boardWidth', 'boardHeight', 'languageCode',
           'matchId', 'memberUids', 'members', 'createdAt', 'updatedAt',
-          'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'rematchCount'
+          'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'rematchCount', 'closing'
         ])
         && data.keys().hasAll([
           'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
@@ -88,6 +88,7 @@ service cloud.firestore {
         && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000000))
         && (!('scoresSummary' in data) || (data.scoresSummary is string && data.scoresSummary.size() <= 200))
         && (!('rematchCount' in data) || (data.rematchCount is int && data.rematchCount >= 0 && data.rematchCount <= 1000))
+        && (!('closing' in data) || data.closing is bool)
         && data.createdAt is timestamp
         && isValidTimestamp(data.updatedAt);
     }
@@ -249,7 +250,20 @@ service cloud.firestore {
         let changed = next.diff(old).affectedKeys();
         let isHost = request.auth.uid == old.hostUid;
         let isMember = request.auth.uid in old.memberUids;
-        return old.status == 'WAITING'
+        let wasClosing = old.get('closing', false) == true;
+        // Action 7: the host closes the room for deletion (account erasure). It ends the match and, from
+        // then on, no member can write snapshots or messages or restart the room, so the host's cleanup
+        // can't be outrun by new children.
+        return (
+            isHost
+            && changed.hasOnly(['closing', 'status', 'activeTurnUid', 'activeTurnName', 'updatedAt'])
+            && next.closing == true
+            && next.status == 'FINISHED'
+          )
+          || (
+          // A closing room only allows members to remove themselves (Actions 2, 6a, 6b do not touch it).
+          !(wasClosing && next.status != 'FINISHED')
+          && old.status == 'WAITING'
           ? (
             // Action 1: Join a WAITING room
             (
@@ -358,7 +372,7 @@ service cloud.firestore {
                   && remainingMembersMatchUids(next.members, next.memberUids)
                 )
               )
-          );
+          ));
       }
 
       allow update: if isSignedIn()
@@ -388,6 +402,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           // Every snapshot write must be for the room's current match (getAfter covers a batched rematch),
           // so a delayed save from an earlier match can't overwrite the new one.
@@ -401,6 +416,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
           && (
@@ -438,6 +454,8 @@ service cloud.firestore {
             get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'FINISHED'
             || request.resource.data.messageType == 'reaction'
           )
+          // Nothing new lands in a room its host is deleting.
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow update: if false;

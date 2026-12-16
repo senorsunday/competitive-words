@@ -157,20 +157,20 @@ class FirestoreMultiplayerRepository(context: Context) {
                     val roomRef = doc.reference
 
                     if (room.hostUid == uid) {
-                        // Transition WAITING / IN_PROGRESS rooms to FINISHED so subcollections & room can be deleted cleanly
-                        if (room.status != RoomStatus.FINISHED) {
-                            roomRef.update(
-                                mapOf(
-                                    "status" to RoomStatus.FINISHED,
-                                    "activeTurnUid" to "",
-                                    "activeTurnName" to "",
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            ).await()
-                        }
+                        // Close the room: it becomes FINISHED and the rules stop every member write to its
+                        // snapshots and messages (and any restart), so the cleanup below can't be outrun.
+                        roomRef.update(
+                            mapOf(
+                                "closing" to true,
+                                "status" to RoomStatus.FINISHED,
+                                "activeTurnUid" to "",
+                                "activeTurnName" to "",
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
 
-                        // Delete the snapshots and messages subcollections. Members may still write briefly after the
-                        // room is marked FINISHED, so rescan until a pass finds nothing before deleting the parent.
+                        // Delete the snapshots and messages subcollections. A write already in flight when the
+                        // room closed can still land, so rescan until a pass finds nothing before deleting the parent.
                         var childPasses = 0
                         while (true) {
                             var deletedAny = false

@@ -970,15 +970,58 @@ test("Account deletion: host cleans up profile, backup, FINISHED room snapshots/
   await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").delete());
 
-  // Host transitions room to FINISHED, then cleans up snapshots, messages, and room
+  // A member cannot close the room; only the host can.
+  await assertFails(
+    roomBob.update({
+      closing: true,
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1300),
+    })
+  );
+
+  // Host closes the room (FINISHED + closing), then cleans up snapshots, messages, and room
   await assertSucceeds(
     roomAlice.update({
+      closing: true,
       status: "FINISHED",
       activeTurnUid: "",
       activeTurnName: "",
       updatedAt: pastTimestamp(1200),
     })
   );
+
+  // Once closing, members can't add children or restart the room, and nobody can reopen it.
+  await assertFails(
+    roomBob.collection("messages").doc("m_bob_late").set({
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      targetPeerId: "",
+      messageType: "reaction",
+      clientSeq: 2001,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { reactionId: "NICE_PLAY", senderName: "Bob" },
+      createdAt: pastTimestamp(1100),
+    })
+  );
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_del_1", 1, BOB_UID, "Bob", BOB_UID, "IN_PROGRESS", pastTimestamp(1100))
+    )
+  );
+  await assertFails(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      matchId: "match_del_2",
+      activeTurnUid: BOB_UID,
+      activeTurnName: "Bob",
+      turnNumber: 0,
+      scoresSummary: "Alice: 0 • Bob: 0",
+      updatedAt: pastTimestamp(1000),
+    })
+  );
+  await assertFails(roomAlice.update({ closing: false, updatedAt: pastTimestamp(1000) }));
 
   // Non-host Bob & outsider Charlie still cannot delete host's snapshot, Alice's message, or room
   await assertFails(roomBob.collection("snapshots").doc("latest").delete());

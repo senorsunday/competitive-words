@@ -511,8 +511,12 @@ private const val MAX_TRIE_SEGMENTATIONS = 64
 /** Recursion depth bound for digraph segmentation; longer words only get the single-letter path. */
 private const val MAX_SEGMENTED_WORD_LENGTH = 100
 
-/** Boards are at most 100 squares wide, so longer override tokens can never be played and are ignored. */
-internal const val MAX_OVERRIDE_WORD_LENGTH = 100
+/**
+ * Boards are at most 100 squares wide, and one square can hold a multi-letter tile (Spanish CH, Catalan
+ * L·L), so a playable word can have several characters per square. Longer override tokens can never be
+ * played and are ignored.
+ */
+internal const val MAX_OVERRIDE_WORD_LENGTH = 100 * 4
 
 /**
  * Inserts [word] into the trie once per legal tile segmentation: every single-letter path plus every path
