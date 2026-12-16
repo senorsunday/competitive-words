@@ -157,8 +157,17 @@ fun FinishedMatchBoardScreen(
         }
     }
 
+    var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     val activeFrame = replayFrames.getOrNull(replayStep)
-    val board = activeFrame?.board ?: finalBoard
+    // A coach suggestion is drawn on the board as it was when that turn began, which can differ
+    // from the nearest frame when a later pass or swap triggered a Shifty shift.
+    val coachBoard = remember(activeCoachGhost, finalBoard, entry.playTurnRecords, entry.shiftHistory, entry.removedTiles) {
+        val mp = activeCoachGhost
+        if (mp != null && finalBoard != null) {
+            MatchReplay.boardBeforeTurn(finalBoard, entry.playTurnRecords, mp.turnNumber, entry.shiftHistory, entry.removedTiles)
+        } else null
+    }
+    val board = coachBoard ?: activeFrame?.board ?: finalBoard
     val isViewingFinalStep = replayFrames.isEmpty() || replayStep >= replayFrames.lastIndex
     val displayedScores = if (isViewingFinalStep || activeFrame == null) entry.finalScores else activeFrame.scoresBySeat
     val defaultScale = if (board != null && board.width > 20) 1.5f else 1f
@@ -174,7 +183,6 @@ fun FinishedMatchBoardScreen(
     var showMissedPlaysSheet by remember { mutableStateOf(false) }
     var showExportDialog by remember(entry.matchId) { mutableStateOf(false) }
     var showBranchModeDialog by remember(entry.matchId) { mutableStateOf(false) }
-    var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
     BackHandler(enabled = activeCoachGhost != null || showMissedPlaysSheet || showMomentumSheet || showTurnLog) {
         when {

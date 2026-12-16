@@ -450,7 +450,15 @@ object AchievementEngine {
     /**
      * Extracts the local player's achievement-relevant contribution from a finished [MatchState].
      */
-    fun extractMatchContribution(state: MatchState, localPlayerId: String): MatchContribution {
+    /**
+     * [isWord] is the match's lexicon check for word-grid achievements; without it, only words the
+     * match recorded as formed count (a valid substring of a longer word then can't complete a grid).
+     */
+    fun extractMatchContribution(
+        state: MatchState,
+        localPlayerId: String,
+        isWord: ((String) -> Boolean)? = null
+    ): MatchContribution {
         if (state.status != MatchStatus.FINISHED) return MatchContribution(participated = false)
         val mySeat = state.seats.firstOrNull { it.playerId == localPlayerId }
             ?: return MatchContribution(participated = false)
@@ -537,12 +545,12 @@ object AchievementEngine {
             }
         }
 
-        // Words the match accepted stand in for the lexicon here; an in-block line that was never
-        // formed as a word (such as OG inside DOG) does not count toward a word square.
+        // A grid's lines must be words: checked with the match lexicon when given, plus every word the
+        // match recorded as formed. A line that is neither (such as OG inside DOG) doesn't count.
         val acceptedWords = state.turnHistory
             .flatMap { rec -> rec.formedWords.map { it.word.trim().uppercase() } }
             .toHashSet()
-        val isAcceptedWord: (String) -> Boolean = { it in acceptedWords }
+        val isAcceptedWord: (String) -> Boolean = { it in acceptedWords || isWord?.invoke(it) == true }
         val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3, isAcceptedWord)) 1 else 0
         val grid2x2 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2, isAcceptedWord)) 1 else 0
 

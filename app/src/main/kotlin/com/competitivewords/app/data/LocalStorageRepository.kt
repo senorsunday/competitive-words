@@ -2242,7 +2242,8 @@ class LocalStorageRepository(
         state: MatchState,
         localPlayerId: String,
         dailyProgress: DailyChallengeProgress,
-        customRulesetCount: Int
+        customRulesetCount: Int,
+        isWord: ((String) -> Boolean)? = null
     ): AchievementEngine.EvaluationResult {
         val record = loadOrBackfillAchievementRecord(localPlayerId)
         val alreadyProcessed = state.matchId in record.processedMatchIds
@@ -2254,7 +2255,7 @@ class LocalStorageRepository(
                 customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
             )
         } else {
-            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId)
+            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId, isWord)
             AchievementEngine.applyMatchContribution(
                 current = record.stats,
                 contribution = contribution,

@@ -36,6 +36,34 @@ object MatchReplay {
      * by placing each turn's tiles at their original coordinates and replaying each historical shift
      * after its trigger turn so earlier turns show tiles in their true pre-shift positions.
      */
+    /**
+     * The board as it stood when turn [turnNumber] began: plays, blasts and shifts from earlier
+     * turns only. Unlike the last replay frame, a shift triggered by a later pass or swap is not applied.
+     */
+    fun boardBeforeTurn(
+        finalBoard: Board,
+        playRecords: List<TurnRecord>,
+        turnNumber: Int,
+        shiftHistory: List<ExecutedBoardShift> = emptyList(),
+        removedTiles: List<RemovedTileRecord> = emptyList()
+    ): Board {
+        val earlierPlays = playRecords.filter { it.turnNumber < turnNumber }
+        val earlierShifts = shiftHistory.filter { it.executedAfterTurnNumber < turnNumber }
+        val earlierRemovals = removedTiles.filter { it.removedOnTurn < turnNumber }
+        // Tiles placed from this turn on aren't on the board yet; blasts from this turn on haven't happened.
+        val laterRemovals = removedTiles.filter { it.removedOnTurn >= turnNumber && it.placed.placedOnTurn < turnNumber }
+        val frames = buildFrames(
+            finalBoard = finalBoard.copy(placedTiles = finalBoard.placedTiles + laterRemovals.associate { it.placed.coord to it.placed }),
+            playRecords = earlierPlays,
+            seatIndices = earlierPlays.map { it.seatIndex }.distinct(),
+            shiftHistory = earlierShifts,
+            removedTiles = earlierRemovals,
+            // Final positions include every shift, so rebuild from placements whenever there were any.
+            forceForwardReconstruction = shiftHistory.isNotEmpty()
+        )
+        return frames.last().board
+    }
+
     fun buildFrames(
         finalBoard: Board,
         playRecords: List<TurnRecord>,
@@ -44,7 +72,8 @@ object MatchReplay {
         /** Score changes outside turn records (clock penalties), applied from the turn they happened. */
         scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
         /** Tiles removed mid-match (bomb blasts); shown on frames before the turn that removed them. */
-        removedTiles: List<RemovedTileRecord> = emptyList()
+        removedTiles: List<RemovedTileRecord> = emptyList(),
+        forceForwardReconstruction: Boolean = false
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
         val sortedAdjustments = scoreAdjustments.sortedBy { it.turnNumber }
@@ -78,7 +107,7 @@ object MatchReplay {
         val hasBlankExchanges = sortedRecords.any {
             (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
         }
-        if (shiftHistory.isEmpty() && !hasBlankExchanges) {
+        if (shiftHistory.isEmpty() && !hasBlankExchanges && !forceForwardReconstruction) {
             for ((idx, rec) in sortedRecords.withIndex()) {
                 applyAdjustmentsUpTo(rec.turnNumber)
                 runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta

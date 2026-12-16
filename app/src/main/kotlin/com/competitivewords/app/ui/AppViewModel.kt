@@ -9211,7 +9211,8 @@ class AppViewModel(
             state = finished,
             localPlayerId = state.profile.publicKeyHex,
             dailyProgress = state.dailyProgress,
-            customRulesetCount = state.savedRulesets.count { !it.isBuiltIn }
+            customRulesetCount = state.savedRulesets.count { !it.isBuiltIn },
+            isWord = activeLexicon?.let { lex -> { word: String -> lex.isValidWord(word) } }
         )
         val (syncedItemProg, _) = storage.syncItemProgressWithAchievements(eval.updatedUnlockMap.keys)
         if (eval.newlyUnlocked.isNotEmpty() && sfxEnabled()) {
