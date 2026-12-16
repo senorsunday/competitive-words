@@ -198,6 +198,11 @@ class CoreSecurityHardeningTest {
             // Reject non-positive seqId
             rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(0L, crc, b64))
             assertEquals(0, delivered.size)
+            assertTrue("seq=0 must be reported as invalid: $integrityErrors", integrityErrors.any { it == "Invalid seq=0" })
+            assertTrue(
+                "seq=0 must not receive any ACK: ${rawTransport.sent}",
+                rawTransport.sent.none { (_, m) -> m is PeerMessage.AckFrame && m.seqId == 0L }
+            )
 
             // Deliver 514 distinct envelopes to advance the monotonic replay floor past seq=1
             for (seq in 1L..514L) {
@@ -400,6 +405,8 @@ class CoreSecurityHardeningTest {
         val validElemHex = com.competitivewords.core.protocol.HexCodec.bigIntToHex(
             com.competitivewords.core.crypto.MentalPokerGroup.mapTileIdToGroupElement("match-p3-1", 0)
         )
+        val bobSentBeforeLock = tBob.sent.size
+        val aliceSentBeforeLock = tAlice.sent.size
         tBob.inject(
             fromPeer = bob.publicKeyHex,
             msg = PeerMessage.LockSlotsStep(
@@ -411,8 +418,12 @@ class CoreSecurityHardeningTest {
         )
         assertEquals("Mid-match LockSlotsStep must not reset turnNumber", 3, sBob.state!!.turnNumber)
         assertEquals("Mid-match LockSlotsStep must not reset bag count", bagBefore, sBob.state!!.remainingBagCount)
+        assertEquals("Rejected LockSlotsStep must not trigger a follow-up step", bobSentBeforeLock, tBob.sent.size)
+        assertEquals(aliceSentBeforeLock, tAlice.sent.size)
 
         // 3. Out-of-turn SwapLockStep hijack attempt by Bob (seat 1) while it is Alice's turn (seat 0) MUST be ignored
+        val aliceSentBeforeSwap = tAlice.sent.size
+        val aliceTurnBeforeSwap = sAlice.state!!.turnNumber
         tAlice.inject(
             fromPeer = bob.publicKeyHex,
             msg = PeerMessage.SwapLockStep(
@@ -424,6 +435,8 @@ class CoreSecurityHardeningTest {
             )
         )
         assertEquals("Out-of-turn SwapLockStep must not alter bag count", bagBefore, sAlice.state!!.remainingBagCount)
+        assertEquals("Out-of-turn SwapLockStep must not be re-locked or forwarded", aliceSentBeforeSwap, tAlice.sent.size)
+        assertEquals(aliceTurnBeforeSwap, sAlice.state!!.turnNumber)
 
         // 4. Inflated drawnCount bag-drain attempt on PlayWords MUST be rejected
         val aliceRackTile = sAlice.state!!.racks[0]!!.first()
@@ -460,6 +473,10 @@ class CoreSecurityHardeningTest {
         )
         assertEquals("Bag-drain PlayWords with inflated drawnCount must be rejected", 3, sBob.state!!.turnNumber)
         assertEquals("Bag count must remain untouched", bagBefore, sBob.state!!.remainingBagCount)
+        assertTrue(
+            "Rejection must come from the draw-count check, got: ${sBob.lastError}",
+            sBob.lastError?.contains("drawnCount 25 does not match expected 1") == true
+        )
     }
 
     @Test
@@ -688,7 +705,11 @@ class CoreSecurityHardeningTest {
         private var messageListener: ((String, PeerMessage) -> Unit)? = null
         private var connectionListener: ((String, Boolean) -> Unit)? = null
 
+        /** Every outbound message, in order, for asserting ACK behavior. */
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Pair<String, PeerMessage>>()
+
         override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
+            sent.add(targetPeerId to message)
             registry[targetPeerId]?.messageListener?.invoke(localPeerId, message)
         }
 

@@ -631,5 +631,32 @@ class CoreDeepCoverageTest {
         assertEquals(0x03.toByte(), multiGif[netscapeIdx + 13])
         assertEquals(0x00.toByte(), multiGif[netscapeIdx + 14])
         assertEquals(0x3B.toByte(), multiGif.last())
+        val decodedMulti = GifTestDecoder.decode(multiGif, 16, 16)
+        assertEquals(3, decodedMulti.loopCount)
+        assertEquals(listOf(80, 120), decodedMulti.delaysCs)
+        assertTrue("Frame 2 is a single board color", decodedMulti.frames[1].all { it == 0xFF143C34.toInt() })
+
+        // Known palette colors (cube entries and UI accents) must decode to exactly themselves,
+        // and off-palette colors must snap to the nearest expected entry.
+        val knownInputs = intArrayOf(
+            0x000000, 0xFFFFFF, 0x336699, 0xCC0033, 0x0E2924, 0xF59E0B, 0x1D4ED8, 0xF5EBD6,
+            0x020202, 0xFDFDFD, 0x3A6A9C
+        )
+        val expectedColors = intArrayOf(
+            0x000000, 0xFFFFFF, 0x336699, 0xCC0033, 0x0E2924, 0xF59E0B, 0x1D4ED8, 0xF5EBD6,
+            0x000000, 0xFFFFFF, 0x336699
+        )
+        val known = IntArray(4 * 4) { i -> (0xFF shl 24) or knownInputs[i % knownInputs.size] }
+        val knownGif = AnimatedGifEncoder.encode(4, 4, listOf(AnimatedGifEncoder.GifFrame(known, 50)))
+        val decodedKnown = GifTestDecoder.decode(knownGif, 4, 4).frames.single()
+        for (i in known.indices) {
+            val expected = (0xFF shl 24) or expectedColors[i % expectedColors.size]
+            assertEquals(
+                "Pixel $i (input #${Integer.toHexString(knownInputs[i % knownInputs.size])})",
+                Integer.toHexString(expected),
+                Integer.toHexString(decodedKnown[i])
+            )
+        }
+        assertTrue("Distinct inputs must not collapse to one palette entry", decodedKnown.toSet().size >= 8)
     }
 }

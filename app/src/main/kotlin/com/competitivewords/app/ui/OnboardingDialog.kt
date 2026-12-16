@@ -28,9 +28,21 @@ internal fun FirstTimeOnboardingDialog(
     var step by remember { mutableIntStateOf(0) }
     var nameInput by remember(uiState.profile.displayName) { mutableStateOf(uiState.profile.displayName) }
     val a11y = uiState.accessibilitySettings
+    // The name is a draft until the player leaves the name step, so typing doesn't write the
+    // profile and trigger a cloud sync on every keystroke.
+    val commitName = {
+        val clean = nameInput.trim()
+        if (clean.isNotBlank() && clean != uiState.profile.displayName) {
+            viewModel.updateProfile(clean, uiState.profile.avatarColorHex)
+        }
+    }
+    val finish = {
+        if (step == 0) commitName()
+        onDismiss()
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = finish,
         icon = {
             Icon(
                 AppIcons.AutoAwesome,
@@ -74,11 +86,7 @@ internal fun FirstTimeOnboardingDialog(
                         OutlinedTextField(
                             value = nameInput,
                             onValueChange = { raw ->
-                                val clean = raw.replace("\r", "").replace("\n", "")
-                                nameInput = clean
-                                if (clean.isNotBlank()) {
-                                    viewModel.updateProfile(clean, uiState.profile.avatarColorHex)
-                                }
+                                nameInput = raw.replace("\r", "").replace("\n", "")
                             },
                             label = { Text(tr(R.string.settings_your_name_label)) },
                             singleLine = true,
@@ -148,7 +156,10 @@ internal fun FirstTimeOnboardingDialog(
         confirmButton = {
             if (step < 2) {
                 Button(
-                    onClick = { step++ },
+                    onClick = {
+                        if (step == 0) commitName()
+                        step++
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Text(tr(R.string.onboarding_next_btn))
@@ -164,7 +175,7 @@ internal fun FirstTimeOnboardingDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = finish,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(tr(R.string.onboarding_skip_btn))

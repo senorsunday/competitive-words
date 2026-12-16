@@ -372,18 +372,19 @@ class AppCoverageGapsRobolectricTest {
             rawFileName = "../../my unsafe report!",
             mimeType = "text/html"
         )
-        if (htmlSave.success) {
-            assertFalse("Sanitized path must not contain traversal", htmlSave.locationLabel.contains(".."))
-            assertTrue("Fallback extension should be .html", htmlSave.locationLabel.endsWith(".html"))
-        }
+        // Robolectric's MediaStore accepts the insert and publish, so a valid save must succeed.
+        assertTrue("HTML save must succeed: $htmlSave", htmlSave.success)
+        assertFalse("Sanitized path must not contain traversal", htmlSave.locationLabel.contains(".."))
+        assertTrue("Fallback extension should be .html", htmlSave.locationLabel.endsWith(".html"))
+        assertTrue(htmlSave.locationLabel.startsWith("Downloads/"))
 
         // PNG bitmap save does not throw
         val tiny = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         try {
             val pngSave = DeviceSaveHelper.savePngToGallery(context, tiny, "  ///  ")
-            if (pngSave.success) {
-                assertTrue(pngSave.locationLabel.endsWith(".png"))
-            }
+            assertTrue("PNG save must succeed: $pngSave", pngSave.success)
+            assertTrue(pngSave.locationLabel.endsWith(".png"))
+            assertTrue(pngSave.locationLabel.startsWith("Pictures/"))
         } finally {
             tiny.recycle()
         }

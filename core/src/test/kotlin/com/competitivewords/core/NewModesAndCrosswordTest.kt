@@ -462,6 +462,36 @@ class NewModesAndCrosswordTest {
         assertFalse("Bomb at (8,7) should be defused", Coord(8, 7) in afterPlay.bombsByCoord)
         assertEquals(1, afterPlay.bombsDefusedBySeat[0])
         assertTrue("Bomb at (2,2) with fuse 1 should detonate", Coord(2, 2) in afterPlay.lastBlastCoords)
+
+        val catPlacements = listOf(
+            TilePlacementInput(Coord(7, 7), 1001),
+            TilePlacementInput(Coord(8, 7), 1002),
+            TilePlacementInput(Coord(9, 7), 1003)
+        )
+        val baseScore = (SpecialModesEngine.previewPlay(session, catPlacements, lex) as com.competitivewords.core.engine.MatchEngine.MovePreviewResult.Valid).totalScore
+        val startScore = session.matchState.scores[0] ?: 0
+        // A 50-point cushion keeps the blast-only case clear of the zero floor.
+        val cushioned = session.copy(matchState = session.matchState.copy(scores = session.matchState.scores + (0 to 50)))
+        assertEquals(
+            "Defuse + detonation in one play",
+            startScore + baseScore + SpecialModesEngine.BOMB_DEFUSE_BONUS - SpecialModesEngine.BOMB_BLAST_PENALTY,
+            afterPlay.matchState.scores[0]
+        )
+
+        // Defuse only: the far bomb has a long fuse, so nothing detonates this turn.
+        val defuseOnly = SpecialModesEngine.applyPlay(
+            cushioned.copy(bombsByCoord = mapOf(Coord(8, 7) to 2, Coord(2, 2) to 5)), catPlacements, lex
+        )
+        assertTrue(defuseOnly.lastBlastCoords.isEmpty())
+        assertEquals(50 + baseScore + SpecialModesEngine.BOMB_DEFUSE_BONUS, defuseOnly.matchState.scores[0])
+
+        // Detonation only: no bomb under the play, the far bomb's fuse runs out.
+        val blastOnly = SpecialModesEngine.applyPlay(
+            cushioned.copy(bombsByCoord = mapOf(Coord(2, 2) to 1)), catPlacements, lex
+        )
+        assertEquals(0, blastOnly.bombsDefusedBySeat[0])
+        assertTrue(Coord(2, 2) in blastOnly.lastBlastCoords)
+        assertEquals(50 + baseScore - SpecialModesEngine.BOMB_BLAST_PENALTY, blastOnly.matchState.scores[0])
     }
 
     @Test

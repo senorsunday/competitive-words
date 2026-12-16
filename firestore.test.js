@@ -117,14 +117,59 @@ beforeEach(async () => {
 // --- 1. UNAUTHENTICATED ACCESS DENIALS ---
 
 test("Unauthenticated users cannot read or write users, backups, rooms, snapshots, or messages", async () => {
+  // Seed real documents first so every denial below is about authentication, not missing data.
+  const seededMessage = {
+    senderUid: ALICE_UID,
+    senderPeerId: "peer_alice_hex",
+    targetPeerId: "",
+    messageType: "hello",
+    clientSeq: 1,
+    memberUids: [ALICE_UID, BOB_UID],
+    payload: { t: "hello", peerId: "peer_alice_hex", name: "Alice", checksums: { en_enable: "abc123" } },
+    createdAt: pastTimestamp(1000),
+  };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set(buildUserCreate(ALICE_UID));
+    await db.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").set(buildUserBackup(ALICE_UID));
+    const room = buildRoomCreate(ALICE_UID, "H3J5KM");
+    room.memberUids = [ALICE_UID, BOB_UID];
+    await db.collection("rooms").doc("room_1").set(room);
+    await db.collection("rooms").doc("room_1").collection("snapshots").doc("latest")
+      .set(buildSnapshot("match_1", 3, ALICE_UID, "Alice", ALICE_UID));
+    await db.collection("rooms").doc("room_1").collection("messages").doc("msg_1").set(seededMessage);
+  });
+
+  // Control: a signed-in member can read the same seeded documents.
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest").get());
+  await assertSucceeds(aliceDb.collection("rooms").doc("room_1").collection("messages").doc("msg_1").get());
+
   const unauthDb = testEnv.unauthenticatedContext().firestore();
+  // Users and backups
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).set(buildUserCreate(ALICE_UID)));
+  await assertFails(unauthDb.collection("users").doc(BOB_UID).set(buildUserCreate(BOB_UID, "Bob", "peer_bob_hex")));
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").set(buildUserBackup(ALICE_UID)));
+  // Rooms
+  await assertFails(unauthDb.collection("rooms").doc("room_1").get());
   await assertFails(unauthDb.collection("rooms").where("status", "==", "WAITING").limit(20).get());
-  await assertFails(unauthDb.collection("rooms").doc("room_1").set(buildRoomCreate(ALICE_UID)));
+  await assertFails(unauthDb.collection("rooms").doc("room_2").set(buildRoomCreate(ALICE_UID, "P2Q4RS")));
+  // Snapshots
   await assertFails(unauthDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest").get());
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("snapshots").get());
+  await assertFails(
+    unauthDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest")
+      .set(buildSnapshot("match_1", 4, BOB_UID, "Bob", ALICE_UID))
+  );
+  // Messages
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("messages").doc("msg_1").get());
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("messages").get());
+  await assertFails(
+    unauthDb.collection("rooms").doc("room_1").collection("messages").doc("msg_2")
+      .set({ ...seededMessage, clientSeq: 2, createdAt: pastTimestamp(500) })
+  );
 });
 
 // --- 2. USER PROFILE & CLOUD BACKUP RULES (/users/{userId}, /users/{userId}/backups/{backupId}) ---

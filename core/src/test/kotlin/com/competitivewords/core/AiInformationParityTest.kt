@@ -582,6 +582,13 @@ class AiInformationParityTest {
         )
         val t1 = FreeForAllEngine.tick(s1, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
         val t2 = FreeForAllEngine.tick(s2, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
+        val plan = t1.session.botStates[1]?.plannedPlacements.orEmpty()
+        assertTrue("Control bot must plan a real opening move", plan.isNotEmpty())
+        val botIds = botRack.map { it.id }.toSet()
+        assertTrue("Plan must use only the bot's own tiles: $plan", plan.all { it.tileId in botIds })
+        assertEquals("Plan must not reuse a tile", plan.size, plan.map { it.tileId }.toSet().size)
+        assertEquals("Plan must not stack on one square", plan.size, plan.map { it.coord }.toSet().size)
+        assertTrue("Plan must target empty squares", plan.all { t1.session.board.tileAt(it.coord) == null })
         assertEquals(
             "FFA bot planned move must be completely invariant to human's private rack & bag draw order!",
             t1.session.botStates[1]?.plannedPlacements,

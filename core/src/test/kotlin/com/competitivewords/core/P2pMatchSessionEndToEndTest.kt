@@ -108,7 +108,10 @@ class P2pMatchSessionEndToEndTest {
             "END", "AND", "OLD", "RED", "BED", "LED", "FED", "OUT", "OUR", "OAR", "CAR", "BAR", "FAR", "JAR",
             "ACE", "AGE", "AID", "AIM", "AIR", "ALE", "ALL", "ANT", "ANY", "APE", "ARC", "ARM", "ASH", "ASK"
         )
-        val single = LexiconLoader.loadFromText("en-open", "en", "Open English", words.joinToString("\n"))
+        // Every two-letter pair is a word, so any rack of two or more letters always has a legal play
+        // (an opening pair, or one tile hooked beside an existing tile). The lifecycle tests rely on that.
+        val allPairs = ('A'..'Z').flatMap { a -> ('A'..'Z').map { b -> "$a$b" } }
+        val single = LexiconLoader.loadFromText("en-open", "en", "Open English", (words + allPairs).distinct().joinToString("\n"))
         return CompositeLexicon(listOf(single), splitDigraphs = true) to mapOf(single.ref.id to single.ref.sha256)
     }
 
@@ -186,16 +189,14 @@ class P2pMatchSessionEndToEndTest {
         // 3. Alice plays a valid opening word (found via AiPlayerEngine helper on her private rack)
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
         val aliceMove = AiPlayerEngine.chooseTurn(aState, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceMove is TurnAction.PlayWords) {
-            alice.submitLocalPlayWords(0, aliceMove)
-            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
-            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
-            assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
-            assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
-        } else {
-            alice.submitLocalPass(0)
-            assertEquals(1, bob.state!!.activeSeatIndex)
-        }
+        assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
+        alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
+        assertTrue("Opening play must score", alice.state!!.scores[0]!! > 0)
+        assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
+        assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
+        assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(19 - aliceMove.placements.size, bob.state!!.remainingBagCount)
+        assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
 
         // 4. Bob performs a Trustless Tile Swap of 2 tiles -> re-masked, re-shuffled, re-locked, and 2 fresh tiles drawn!
         val bobBeforeSwapIds = bob.state!!.racks[1]!!.map { it.id }
@@ -227,14 +228,14 @@ class P2pMatchSessionEndToEndTest {
 
         // Alice plays or passes after Carol resigned -> if she plays, she successfully draws replacements using Bob + Carol's released keys!
         val aliceNextMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceNextMove is TurnAction.PlayWords) {
-            val prevTurnCount = alice.state!!.turnHistory.size
-            alice.submitLocalPlayWords(0, aliceNextMove)
-            assertEquals(prevTurnCount + 1, bob.state!!.turnHistory.size)
-            assertEquals("Alice must successfully draw replacements after Carol resigned!", 7, alice.state!!.racks[0]!!.size)
-        } else {
-            alice.submitLocalPass(0)
-        }
+        assertTrue("Alice must have a play after Carol resigned, got $aliceNextMove", aliceNextMove is TurnAction.PlayWords)
+        val prevTurnCount = alice.state!!.turnHistory.size
+        val bagBeforeNext = alice.state!!.remainingBagCount
+        alice.submitLocalPlayWords(0, aliceNextMove as TurnAction.PlayWords)
+        assertEquals(prevTurnCount + 1, alice.state!!.turnHistory.size)
+        assertEquals(prevTurnCount + 1, bob.state!!.turnHistory.size)
+        assertEquals("Alice must successfully draw replacements after Carol resigned!", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(bagBeforeNext - aliceNextMove.placements.size, bob.state!!.remainingBagCount)
         assertNull("No protocol errors should occur during clean P2P session", alice.lastError)
         assertNull("No protocol errors should occur on Bob", bob.lastError)
         assertNull("No protocol errors should occur on Carol", carol.lastError)
@@ -275,11 +276,8 @@ class P2pMatchSessionEndToEndTest {
 
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
         val aliceMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceMove is TurnAction.PlayWords) {
-            alice.submitLocalPlayWords(0, aliceMove)
-        } else {
-            alice.submitLocalPass(0)
-        }
+        assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
+        alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
         val scoreBeforeHandoff = alice.state!!.scores
         val turnBeforeHandoff = alice.state!!.turnNumber
         val bobRackBeforeHandoff = bob.state!!.racks[1]!!.map { it.id }
@@ -301,12 +299,13 @@ class P2pMatchSessionEndToEndTest {
 
         // Now Bob plays a real move over bus2 -> verifies Mental Poker drawing and board sync continue cleanly across the new transport!
         val bobMove = AiPlayerEngine.chooseTurn(bob.state!!, 1, bobLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (bobMove is TurnAction.PlayWords) {
-            bob.submitLocalPlayWords(1, bobMove)
-            assertEquals("Bob's rack must replenish to 7 over new transport", 7, bob.state!!.racks[1]!!.size)
-        } else {
-            bob.submitLocalPass(1)
-        }
+        assertTrue("Bob must have a play after the handoff, got $bobMove", bobMove is TurnAction.PlayWords)
+        val bagBeforeBob = bob.state!!.remainingBagCount
+        bob.submitLocalPlayWords(1, bobMove as TurnAction.PlayWords)
+        assertEquals("Bob's rack must replenish to 7 over new transport", 7, bob.state!!.racks[1]!!.size)
+        assertEquals(bagBeforeBob - bobMove.placements.size, alice.state!!.remainingBagCount)
+        assertEquals(bagBeforeBob - bobMove.placements.size, bob.state!!.remainingBagCount)
+        assertEquals("Both peers must agree on the board", alice.state!!.board.placedTiles, bob.state!!.board.placedTiles)
 
         assertEquals(turnBeforeHandoff + 1, alice.state!!.turnNumber)
         assertEquals(alice.state!!.scores, bob.state!!.scores)

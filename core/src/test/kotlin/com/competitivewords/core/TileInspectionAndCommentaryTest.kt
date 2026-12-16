@@ -337,6 +337,10 @@ class TileInspectionAndCommentaryTest {
                 "Language $lang should have at least 56 templates across all 14 categories",
                 AiCommentaryEngine.templateCountForLanguage(lang) >= 56
             )
+            val localeIds = (
+                com.competitivewords.core.ai.AiCommentaryLocalizations.templatesFor(lang)
+                    ?: com.competitivewords.core.ai.AiCommentaryEngine.englishTemplatesByCategory().takeIf { lang == "en" }
+                )!!.values.flatten().map { it.id }.toSet()
             val seenIds = mutableListOf<String>()
             repeat(4) { i ->
                 val msg = AiCommentaryEngine.reactToHumanTurn(
@@ -355,6 +359,7 @@ class TileInspectionAndCommentaryTest {
                 assertNotNull("Expected commentary for $lang", msg)
                 assertTrue("Expected non-blank text for $lang", msg!!.text.isNotBlank())
                 assertFalse("Should not repeat template ${msg.templateId} in $lang", msg.templateId in seenIds)
+                assertTrue("Play comment ${msg.templateId} must come from the $lang templates", msg.templateId in localeIds)
                 seenIds.add(msg.templateId)
                 if (lang != "en") seenNonEnglishTexts.add(msg.text)
             }
@@ -372,6 +377,7 @@ class TileInspectionAndCommentaryTest {
             )
             assertEquals(CommentaryCategory.HUMAN_PASSED, passMsg?.category)
             assertTrue(passMsg!!.text.isNotBlank())
+            assertTrue("Pass comment ${passMsg.templateId} must come from the $lang templates", passMsg.templateId in localeIds)
 
             val swapMsg = AiCommentaryEngine.reactToHumanTurn(
                 prevBoard = afterBoard,
@@ -387,6 +393,7 @@ class TileInspectionAndCommentaryTest {
             )
             assertEquals(CommentaryCategory.HUMAN_SWAPPED, swapMsg?.category)
             assertTrue(swapMsg!!.text.isNotBlank())
+            assertTrue("Swap comment ${swapMsg.templateId} must come from the $lang templates", swapMsg.templateId in localeIds)
         }
         // Regional tags zh-HK / zh-MO resolve to Cantonese; zh-CN resolves to Mandarin
         val hkMsg = AiCommentaryEngine.reactToHumanTurn(

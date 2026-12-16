@@ -348,6 +348,9 @@ object AiCommentaryEngine {
         board.topology.step(coord, Axis.VERTICAL, 1, board.width, board.height)?.let { add(it) }
     }
 
+    /** English templates grouped by category (the default template path). */
+    internal fun englishTemplatesByCategory(): Map<CommentaryCategory, List<CommentaryTemplate>> = templatesByCategory
+
     /** Total number of distinct English message templates across all categories. */
     fun totalTemplateCount(): Int = allTemplates.size
 

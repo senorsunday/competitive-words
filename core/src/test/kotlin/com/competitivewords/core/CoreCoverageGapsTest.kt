@@ -58,6 +58,10 @@ class CoreCoverageGapsTest {
             reverseWord = "LIVE"
         )
 
+        assertEquals(
+            setOf("en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"),
+            AiCommentaryLocalizations.SUPPORTED_CODES
+        )
         for (lang in AiCommentaryLocalizations.SUPPORTED_CODES) {
             assertTrue(
                 "fallbackWordLabel must be non-blank for $lang",
@@ -69,10 +73,16 @@ class CoreCoverageGapsTest {
                 val label = AiCommentaryLocalizations.bonusFriendlyName(bonus, lang)
                 assertFalse("Bonus label for $bonus/$lang must not be blank", label.isNullOrBlank())
             }
-            if (lang == "en") continue
-            val map = AiCommentaryLocalizations.templatesFor(lang)
+            val map = if (lang == "en") {
+                assertNull("English uses the default template path", AiCommentaryLocalizations.templatesFor("en"))
+                com.competitivewords.core.ai.AiCommentaryEngine.englishTemplatesByCategory()
+            } else {
+                AiCommentaryLocalizations.templatesFor(lang)
+            }
             assertNotNull("Expected localized commentary templates for $lang", map)
-            assertTrue("Expected templates across multiple categories for $lang", map!!.isNotEmpty())
+            // The engine falls back to English only for a missing locale, not per category, so every
+            // locale must cover every category.
+            assertEquals("Categories for $lang", CommentaryCategory.entries.toSet(), map!!.keys)
             val seenIds = mutableSetOf<String>()
             for ((cat, templates) in map) {
                 assertTrue("Category $cat for $lang must have >= 1 template", templates.isNotEmpty())

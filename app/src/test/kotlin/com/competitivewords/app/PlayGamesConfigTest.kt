@@ -54,22 +54,30 @@ class PlayGamesConfigTest {
         assertTrue("Missing game_services_project_id", "game_services_project_id" in entries)
         assertEquals("false", entries["game_services_project_id"]?.second)
 
-        assertEquals(AchievementId.values().size, PlayGamesConfig.ACHIEVEMENT_RESOURCE_NAMES.size)
-        for (achId in AchievementId.values()) {
-            val key = PlayGamesConfig.ACHIEVEMENT_RESOURCE_NAMES[achId]
-            assertNotNull("Missing mapping for $achId", key)
+        // Inspect the same @StringRes bindings the SDK calls use, so a swapped ID fails here.
+        val stringResNames = R.string::class.java.fields.associate { it.getInt(null) to it.name }
+        assertEquals(AchievementId.entries.size, PlayGamesConfig.ACHIEVEMENT_STRING_RES.size)
+        for (achId in AchievementId.entries) {
+            val resId = PlayGamesConfig.ACHIEVEMENT_STRING_RES[achId]
+            assertNotNull("Missing binding for $achId", resId)
+            assertEquals(resId, PlayGamesConfig.achievementStringRes(achId))
+            val key = stringResNames[resId]
+            assertEquals("Binding for $achId", "achievement_" + achId.name.lowercase(), key)
             assertTrue("games-ids.xml missing $key", key in entries)
             assertEquals("games-ids.xml entry $key must be translatable=\"false\"", "false", entries[key]?.second)
         }
+        assertEquals(
+            "Each achievement needs its own resource",
+            AchievementId.entries.size,
+            PlayGamesConfig.ACHIEVEMENT_STRING_RES.values.toSet().size
+        )
 
-        assertEquals(5, PlayGamesLeaderboard.values().size)
-        for (lb in PlayGamesLeaderboard.values()) {
-            assertTrue("games-ids.xml missing ${lb.resourceName}", lb.resourceName in entries)
-            assertEquals(
-                "games-ids.xml entry ${lb.resourceName} must be translatable=\"false\"",
-                "false",
-                entries[lb.resourceName]?.second
-            )
+        assertEquals(5, PlayGamesLeaderboard.entries.size)
+        for (lb in PlayGamesLeaderboard.entries) {
+            val key = stringResNames[lb.stringRes]
+            assertEquals("Binding for $lb", "leaderboard_" + lb.name.lowercase(), key)
+            assertTrue("games-ids.xml missing $key", key in entries)
+            assertEquals("games-ids.xml entry $key must be translatable=\"false\"", "false", entries[key]?.second)
         }
     }
 }

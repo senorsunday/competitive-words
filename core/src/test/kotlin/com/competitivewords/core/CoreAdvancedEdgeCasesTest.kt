@@ -57,6 +57,24 @@ class CoreAdvancedEdgeCasesTest {
         val encodedNoisy = AnimatedGifEncoder.encode(100, 100, listOf(AnimatedGifEncoder.GifFrame(noisy, 50)))
         assertEquals("GIF89a", String(encodedNoisy.copyOfRange(0, 6), Charsets.US_ASCII))
         assertEquals(0x3B.toByte(), encodedNoisy.last())
+        // Decode independently: the stream must cross at least one table reset (leading clear + one more)
+        // and every pixel must land on a nearby palette color.
+        val decodedNoisy = GifTestDecoder.decode(encodedNoisy, 100, 100)
+        assertEquals(1, decodedNoisy.frames.size)
+        assertTrue(
+            "Noisy frame must reach a second LZW clear code, saw ${decodedNoisy.clearCodesPerFrame}",
+            decodedNoisy.clearCodesPerFrame.single() >= 2
+        )
+        val noisyOut = decodedNoisy.frames.single()
+        assertEquals(100 * 100, noisyOut.size)
+        var maxChannelError = 0
+        for (i in noisy.indices) {
+            for (shift in intArrayOf(16, 8, 0)) {
+                val d = kotlin.math.abs(((noisy[i] ushr shift) and 0xFF) - ((noisyOut[i] ushr shift) and 0xFF))
+                if (d > maxChannelError) maxChannelError = d
+            }
+        }
+        assertTrue("Quantization error per channel too large: $maxChannelError", maxChannelError <= 64)
 
         // Dimension guards
         assertThrows(IllegalArgumentException::class.java) {
