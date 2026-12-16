@@ -206,8 +206,6 @@ object AchievementEngine {
     val ALL_TARGET_WORDS: Set<String> =
         TARGET_WORDS_CELESTIAL + TARGET_WORDS_TREASURE + TARGET_WORDS_ZAP + TARGET_WORDS_ECHO
 
-    private val HIGH_VALUE_FALLBACK_SYMBOLS: Set<String> = setOf("J", "Q", "X", "Z")
-
     data class EvaluationResult(
         val items: List<AchievementProgress>,
         val newlyUnlocked: List<AchievementProgress>,
@@ -481,6 +479,7 @@ object AchievementEngine {
         val maxX = state.board.width - 1
         val maxY = state.board.height - 1
 
+        val boardTilesById by lazy(LazyThreadSafetyMode.NONE) { state.board.placedTiles.values.associateBy { it.tile.id } }
         for (turn in state.turnHistory) {
             if (turn.seatIndex != mySeat.seatIndex) continue
             val play = turn.action as? TurnAction.PlayWords ?: continue
@@ -505,6 +504,8 @@ object AchievementEngine {
             if (turnDoubleLetter) doubleLetterWords++
             var turnEdge = false
             var turnCorner = false
+            // Tile facts as played: word snapshots first, then the tile by id (shifts may have moved it).
+            val playedTilesById = turn.formedWords.flatMap { it.tileSnapshots }.associateBy { it.tileId }
             for (p in play.placements) {
                 myPlacedCoords += p.coord
                 if (p.coord.x == 0 || p.coord.y == 0 || p.coord.x == maxX || p.coord.y == maxY) {
@@ -513,15 +514,19 @@ object AchievementEngine {
                 if ((p.coord.x == 0 || p.coord.x == maxX) && (p.coord.y == 0 || p.coord.y == maxY)) {
                     turnCorner = true
                 }
-                val placedTile = state.board.tileAt(p.coord)?.tile
-                if (placedTile != null && !placedTile.isBlank && placedTile.points >= ItemUnlockFeatDetector.HIGH_VALUE_TILE_MIN_POINTS) {
-                    turnHighValue = true
+                val snap = playedTilesById[p.tileId]
+                val isBlank: Boolean
+                val points: Int
+                if (snap != null) {
+                    isBlank = snap.isBlank
+                    points = snap.points
+                } else {
+                    val tile = boardTilesById[p.tileId]?.tile
+                    isBlank = tile?.isBlank ?: true
+                    points = tile?.points ?: 0
                 }
-            }
-            if (!turnHighValue && turn.formedWords.any { fw -> fw.word.uppercase(Locale.ROOT).any { it.toString() in HIGH_VALUE_FALLBACK_SYMBOLS } }) {
-                // Fallback when board snapshot doesn't retain tile points (e.g. lightweight synthetic tests)
-                if (state.board.placedTiles.isEmpty()) {
-                    // Only infer from board tiles when tiles exist on board
+                if (!isBlank && points >= ItemUnlockFeatDetector.HIGH_VALUE_TILE_MIN_POINTS) {
+                    turnHighValue = true
                 }
             }
             if (turnHighValue) highValueTileWords++
