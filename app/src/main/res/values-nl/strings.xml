@@ -2416,5 +2416,7 @@
     <string name="turn_recap_match_ended">Spel beëindigd</string>
     <string name="practice_rack_unavailable">Met dit rekje kan in dit woordenboek geen woord worden gemaakt. Probeer een ander woordenboek of een andere oefenmodus.</string>
     <string name="ruleset_tile_ratios_symbols_summary">Tekens %1$d%% · Blanco %2$d%%</string>
+    <string name="sync_status_connected">Verbonden</string>
+    <string name="sync_status_disconnected">Verbinding verbroken</string>
 </resources>
 

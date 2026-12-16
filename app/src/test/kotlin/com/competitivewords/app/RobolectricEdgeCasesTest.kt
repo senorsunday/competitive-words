@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -91,6 +93,13 @@ class RobolectricEdgeCasesTest {
             "loopForever=false must omit NETSCAPE2.0 so GIF plays once",
             containsSubarray(bytes, "NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
         )
+        // 300 ms steps are 30 cs per frame; the last frame holds for the 800 ms end hold.
+        val fast = parseGifStructure(bytes)
+        assertFalse(fast.loops)
+        assertTrue("Replay should have several frames, got ${fast.frameCount}", fast.frameCount >= 2)
+        assertEquals(fast.frameCount, fast.delaysCs.size)
+        assertTrue("Step frames must use the requested 300 ms delay: ${fast.delaysCs}", fast.delaysCs.dropLast(1).all { it == 30 })
+        assertEquals(80, fast.delaysCs.last())
 
         // Activity recency wave + inverted clip range + looping enabled
         val waveFile = ReplayGifExporter.generateReplayGifFile(
@@ -111,6 +120,63 @@ class RobolectricEdgeCasesTest {
         val waveBytes = waveFile.readBytes()
         assertEquals("GIF89a", String(waveBytes.copyOfRange(0, 6), Charsets.US_ASCII))
         assertEquals(0x3B.toByte(), waveBytes.last())
+        val wave = parseGifStructure(waveBytes)
+        assertTrue("loopForever=true must include the NETSCAPE2.0 loop extension", wave.loops)
+        assertEquals("An inverted clip range collapses to the final frame only", 1, wave.frameCount)
+    }
+
+    /** Walks GIF blocks: image frame count, per-frame delays (centiseconds), and whether NETSCAPE2.0 looping is present. */
+    private data class GifStructure(val frameCount: Int, val delaysCs: List<Int>, val loops: Boolean)
+
+    private fun parseGifStructure(b: ByteArray): GifStructure {
+        fun u8(at: Int) = b[at].toInt() and 0xFF
+        var i = 6 + 7 // header + logical screen descriptor
+        val screenPacked = u8(10)
+        if (screenPacked and 0x80 != 0) i += 3 * (1 shl ((screenPacked and 7) + 1))
+        var frames = 0
+        val delays = mutableListOf<Int>()
+        var loops = false
+        fun skipSubBlocks() {
+            while (true) {
+                val n = u8(i)
+                i++
+                if (n == 0) return
+                i += n
+            }
+        }
+        while (i < b.size) {
+            when (u8(i)) {
+                0x21 -> {
+                    val label = u8(i + 1)
+                    i += 2
+                    when (label) {
+                        0xF9 -> {
+                            delays += u8(i + 2) or (u8(i + 3) shl 8)
+                            i += 1 + u8(i)
+                            skipSubBlocks()
+                        }
+                        0xFF -> {
+                            val size = u8(i)
+                            if (String(b, i + 1, minOf(size, 11), Charsets.US_ASCII) == "NETSCAPE2.0") loops = true
+                            i += 1 + size
+                            skipSubBlocks()
+                        }
+                        else -> skipSubBlocks()
+                    }
+                }
+                0x2C -> {
+                    frames++
+                    val packed = u8(i + 9)
+                    i += 10
+                    if (packed and 0x80 != 0) i += 3 * (1 shl ((packed and 7) + 1))
+                    i++ // LZW minimum code size
+                    skipSubBlocks()
+                }
+                0x3B -> return GifStructure(frames, delays, loops)
+                else -> throw AssertionError("Unexpected GIF block 0x${u8(i).toString(16)} at $i")
+            }
+        }
+        throw AssertionError("GIF has no trailer")
     }
 
     @Test
@@ -134,11 +200,21 @@ class RobolectricEdgeCasesTest {
 
         // Studio controls render without crashing on 0 play records and respond to taps
         composeRule.onNodeWithTag("gif_heatmap_scoring_heat").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("gif_heatmap_scoring_heat").assertIsSelected()
+        composeRule.onNodeWithTag("gif_heatmap_off").assertIsNotSelected()
         composeRule.onNodeWithTag("gif_highlight_focus_player").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("gif_highlight_focus_player").assertIsSelected()
+        composeRule.onNodeWithTag("gif_highlight_all_players").assertIsNotSelected()
+        composeRule.onNodeWithTag("gif_size_hd").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("gif_size_hd").assertIsSelected()
         composeRule.onNodeWithTag("gif_size_compact").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("gif_size_compact").assertIsSelected()
+        composeRule.onNodeWithTag("gif_size_hd").assertIsNotSelected()
+        composeRule.waitForIdle()
+
+        // Save and Share are checked separately for the zero-play entry.
         composeRule.onNodeWithTag("gif_studio_save_btn").assertExists()
         composeRule.onNodeWithTag("gif_studio_share_btn").assertExists()
-        composeRule.waitForIdle()
     }
 
     @Test
@@ -186,5 +262,33 @@ class RobolectricEdgeCasesTest {
         // Background poll with empty room list is a safe no-op
         mgr.onBackgroundRoomsFetched(emptyList(), myUid = "uid-me", notificationsEnabled = true)
         assertEquals(3, prefs.getInt("turn_room-edge-1:match-edge-1", -1))
+
+        // With permission granted and the manager primed, newer turns in the viewed match, a finished
+        // room, and a room where it is the opponent's turn must not post a turn notification.
+        org.robolectric.Shadows.shadowOf(context.applicationContext as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val shadowNm = org.robolectric.Shadows.shadowOf(
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        )
+        mgr.onMyRoomsUpdated(
+            rooms = listOf(
+                activeRoom.copy(turnNumber = 4),
+                finishedRoom.copy(turnNumber = 10),
+                opponentTurnRoom.copy(turnNumber = 6)
+            ),
+            myUid = "uid-me",
+            activeViewingMatchId = "match-edge-1",
+            notificationsEnabled = true
+        )
+        assertEquals(0, shadowNm.allNotifications.size)
+
+        // Control: the same active room, no longer open on screen, does notify on its next turn.
+        mgr.onMyRoomsUpdated(
+            rooms = listOf(activeRoom.copy(turnNumber = 5)),
+            myUid = "uid-me",
+            activeViewingMatchId = null,
+            notificationsEnabled = true
+        )
+        assertEquals(1, shadowNm.allNotifications.size)
     }
 }

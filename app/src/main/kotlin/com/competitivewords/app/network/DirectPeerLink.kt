@@ -135,6 +135,12 @@ internal class DirectPeerLink(
         @Volatile var activeTcpOut: DataOutputStream? = null,
         @Volatile var activeUdpRemote: InetSocketAddress? = null
     ) {
+        /**
+         * Every TCP socket that passed the authenticated HELLO, with its output stream. Both peers dial
+         * each other at once, so each side can latch a different socket; losing sockets stay open as
+         * readers so nothing the peer wrote on them is lost, and one can take over if the active one drops.
+         */
+        val authenticatedTcp = ConcurrentHashMap<Socket, DataOutputStream>()
         val nextSeq = AtomicInteger(1)
         val nextMsgId = AtomicInteger(1)
         val minAcceptedMsgId = AtomicInteger(1)
@@ -458,6 +464,8 @@ internal class DirectPeerLink(
             }
 
             val claimed = synchronized(session) {
+                if (session.closed.get()) return
+                session.authenticatedTcp[socket] = dos
                 if (session.activeTcpSocket != null) {
                     false
                 } else {
@@ -466,17 +474,15 @@ internal class DirectPeerLink(
                     true
                 }
             }
-            if (!claimed) {
-                // Another TCP socket already won the race
-                try { socket.close() } catch (_: Throwable) {}
-                return
-            }
             socket.soTimeout = 0
-            try { session.tcpServer.close() } catch (_: Throwable) {}
-
-            if (session.connected.compareAndSet(false, true)) {
-                onPeerConnected(expectedPeerId)
+            if (claimed) {
+                try { session.tcpServer.close() } catch (_: Throwable) {}
+                if (session.connected.compareAndSet(false, true)) {
+                    onPeerConnected(expectedPeerId)
+                }
             }
+            // A socket that lost the race is not closed: the peer may have latched it and already
+            // written to it, so keep reading it until the peer closes it or the session ends.
 
             while (!closed.get() && !session.closed.get() && !socket.isClosed) {
                 val len = dis.readInt()
@@ -491,11 +497,16 @@ internal class DirectPeerLink(
             // Connection closed or handshake failed on this candidate
         } finally {
             try { socket.close() } catch (_: Throwable) {}
-            if (session.activeTcpSocket == socket) {
-                session.activeTcpSocket = null
-                session.activeTcpOut = null
-                handleSessionDisconnect(session)
+            val lostActive = synchronized(session) {
+                session.authenticatedTcp.remove(socket)
+                if (session.activeTcpSocket != socket) return@synchronized false
+                // Fall back to another authenticated socket to the same peer, if one is still open.
+                val spare = session.authenticatedTcp.entries.firstOrNull { !it.key.isClosed }
+                session.activeTcpSocket = spare?.key
+                session.activeTcpOut = spare?.value
+                spare == null
             }
+            if (lostActive) handleSessionDisconnect(session)
         }
     }
 
@@ -737,7 +748,8 @@ internal class DirectPeerLink(
             // Lets a stalled gap time out even when no new datagrams arrive.
             session.remotePeerId?.let { deliverInOrder(session, it, now) }
             val remote = session.activeUdpRemote ?: continue
-            if (session.activeTcpSocket != null) continue
+            // Keep retransmitting UDP messages sent before a TCP link came up; otherwise one whose
+            // datagram was lost would never arrive.
             for ((seq, frame) in session.pendingAcks) {
                 if (now - frame.lastSentMs >= 200) {
                     if (frame.retriesLeft <= 0) {
@@ -768,6 +780,9 @@ internal class DirectPeerLink(
         }
         sessionsByPlaceholder.remove(session.placeholderId, session)
         try { session.activeTcpSocket?.close() } catch (_: Throwable) {}
+        for (tcp in session.authenticatedTcp.keys) {
+            try { tcp.close() } catch (_: Throwable) {}
+        }
         try { session.tcpServer.close() } catch (_: Throwable) {}
         try { session.udpSocket.close() } catch (_: Throwable) {}
         if (notify && peerId != null && session.connected.getAndSet(false)) {

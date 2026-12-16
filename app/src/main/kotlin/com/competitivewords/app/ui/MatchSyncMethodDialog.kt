@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -722,10 +723,13 @@ fun MatchSyncStatusPill(
         else -> MaterialTheme.colorScheme.primary
     }
 
+    // The status dot is color only, so state it for accessibility services (and tests) too.
+    val connectionState = tr(if (isDisconnected) R.string.sync_status_disconnected else R.string.sync_status_connected)
     Surface(
         color = containerColor,
         modifier = modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = false) { stateDescription = connectionState }
             .testTag("match_sync_status_pill")
     ) {
         Row(
@@ -746,7 +750,7 @@ fun MatchSyncStatusPill(
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
                 maxLines = 1,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).testTag("match_sync_status_text")
             )
             TextButton(
                 onClick = onChangeSyncClick,

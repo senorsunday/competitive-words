@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -526,12 +527,11 @@ class CoreSecurityHardeningTest {
             // varint for 10_000_000 (0x989680 -> 0x80 0xAD 0xE2 0x04)
             write(0x80); write(0xAD); write(0xE2); write(0x04)
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val overrideFloodError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(overrideFlood))
-            fail("Expected unbounded CWT3 override count to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(overrideFloodError.message.orEmpty(), overrideFloodError.message.orEmpty().contains("Invalid CWT3 added override count"))
 
         // 2. Crafted CWT3 claiming 50_000 turns (exceeds MAX_TURNS = 2_000)
         val turnFlood = ByteArrayOutputStream().apply {
@@ -550,12 +550,11 @@ class CoreSecurityHardeningTest {
             write(0xD0); write(0x86); write(0x03)
             write(ByteArray(16))
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val turnFloodError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(turnFlood))
-            fail("Expected excessive CWT3 turnCount to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(turnFloodError.message.orEmpty(), turnFloodError.message.orEmpty().contains("Invalid CWT3 turn count"))
 
         // 3. Crafted CWT3 with custom ruleset length = Int.MAX_VALUE (integer overflow guard)
         val rulesetOverflow = ByteArrayOutputStream().apply {
@@ -566,12 +565,11 @@ class CoreSecurityHardeningTest {
             // varint for Int.MAX_VALUE (0x7FFFFFFF -> 0xFF 0xFF 0xFF 0xFF 0x07)
             write(0xFF); write(0xFF); write(0xFF); write(0xFF); write(0x07)
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val rulesetOverflowError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(rulesetOverflow))
-            fail("Expected Int.MAX_VALUE ruleset length to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(rulesetOverflowError.message.orEmpty(), rulesetOverflowError.message.orEmpty().contains("Invalid CWT3 ruleset size"))
     }
 
     @Test

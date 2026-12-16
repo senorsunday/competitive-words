@@ -279,9 +279,26 @@ class RemoteRelayTransportTest {
             val observedFrames = server.observedRelayEnvelopes.toList()
             assertTrue("Expected relayed frames", observedFrames.isNotEmpty())
             assertTrue(observedFrames.all { it.getString("type") == expectedWireType })
-            val allServerTraffic = observedFrames.joinToString("\n") { it.toString() }
+            // Check every inbound frame as received, before the fixture rewrites or filters it.
+            val allServerTraffic = server.rawInboundText.joinToString("\n")
             assertFalse("Relay server must not see plaintext display name", allServerTraffic.contains("SECRET_HOST_DISPLAY_NAME"))
             assertFalse("Relay server must not see plaintext deck hex", allServerTraffic.contains("a".repeat(64)))
+
+            // The large deck must actually be split: group data chunks by sender and message ID.
+            val dataChunksByMessage = observedFrames
+                .mapNotNull { env ->
+                    val payload = env.optJSONObject("payload") ?: return@mapNotNull null
+                    if (payload.optString("k") != "d") return@mapNotNull null
+                    Triple(env.getString("peerId") + ":" + payload.getInt("id"), payload.getInt("i"), payload.getInt("n"))
+                }
+                .groupBy { it.first }
+            val multiChunk = dataChunksByMessage.values.filter { chunks -> chunks.first().third > 1 }
+            assertEquals("Exactly the large deck should need several chunks", 1, multiChunk.size)
+            val deckChunks = multiChunk.single()
+            val expectedCount = deckChunks.first().third
+            assertTrue("Deck should use more than one chunk", expectedCount >= 2)
+            assertEquals((0 until expectedCount).toSet(), deckChunks.map { it.second }.toSet())
+            assertTrue(deckChunks.all { it.third == expectedCount })
 
             // Closing guest triggers peer_left notification at host
             guest.closeAll()
@@ -301,6 +318,11 @@ class RemoteRelayTransportTest {
         private val pool = Executors.newCachedThreadPool()
         private val rooms = ConcurrentHashMap<String, ConcurrentHashMap<String, WsClient>>()
         val observedRelayEnvelopes = Collections.synchronizedList(mutableListOf<JSONObject>())
+        /** Every inbound text frame, captured before dispatch so unrecognized frames are inspected too. */
+        val rawInboundText = Collections.synchronizedList(mutableListOf<String>())
+        /** Accepted sockets, tracked from accept() so stop() also closes ones that never joined a room. */
+        private val acceptedSockets = ConcurrentHashMap.newKeySet<Socket>()
+        @Volatile private var stopping = false
 
         val port: Int get() = serverSocket.localPort
 
@@ -327,13 +349,22 @@ class RemoteRelayTransportTest {
             pool.execute {
                 while (!serverSocket.isClosed) {
                     val sock = runCatching { serverSocket.accept() }.getOrNull() ?: break
+                    acceptedSockets.add(sock)
+                    if (stopping) {
+                        acceptedSockets.remove(sock)
+                        try { sock.close() } catch (_: Throwable) {}
+                        break
+                    }
                     pool.execute { handleClient(sock) }
                 }
             }
         }
 
         fun stop() {
+            stopping = true
             try { serverSocket.close() } catch (_: Throwable) {}
+            acceptedSockets.forEach { try { it.close() } catch (_: Throwable) {} }
+            acceptedSockets.clear()
             rooms.values.forEach { rm -> rm.values.forEach { try { it.socket.close() } catch (_: Throwable) {} } }
             rooms.clear()
             try { pool.shutdownNow() } catch (_: Throwable) {}
@@ -359,6 +390,7 @@ class RemoteRelayTransportTest {
                 val dis = DataInputStream(input)
                 while (!socket.isClosed) {
                     val text = readWsTextFrame(dis) ?: break
+                    rawInboundText.add(text)
                     val env = JSONObject(text)
                     when (val type = env.getString("type")) {
                         "create_room" -> {
@@ -436,6 +468,7 @@ class RemoteRelayTransportTest {
                     rm?.values?.forEach { try { it.sendText(left) } catch (_: Throwable) {} }
                 }
                 try { socket.close() } catch (_: Throwable) {}
+                acceptedSockets.remove(socket)
             }
         }
 
