@@ -161,13 +161,28 @@ object AiPlayerEngine {
         activeSymbols: List<String>,
         budgetMs: Long = 900L,
         timeoutMeansPlayable: Boolean = false
-    ): Boolean {
+    ): Boolean = when (searchLegalPlay(state, seatIndex, lexicon, activeSymbols, budgetMs)) {
+        LegalPlaySearch.FOUND -> true
+        LegalPlaySearch.NONE -> false
+        LegalPlaySearch.UNKNOWN -> timeoutMeansPlayable
+    }
+
+    /** Outcome of a legal-move search: [UNKNOWN] means the deadline stopped it before any move was found. */
+    enum class LegalPlaySearch { FOUND, NONE, UNKNOWN }
+
+    fun searchLegalPlay(
+        state: MatchState,
+        seatIndex: Int,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
+        budgetMs: Long = 900L
+    ): LegalPlaySearch {
         val publicState = sanitizeStateForSeat(state, seatIndex)
         val rack = publicState.racks[seatIndex].orEmpty()
-        if (rack.isEmpty()) return false
+        if (rack.isEmpty()) return LegalPlaySearch.NONE
         lexicon.root
         val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
-        if (allAnchors.isEmpty()) return false
+        if (allAnchors.isEmpty()) return LegalPlaySearch.NONE
         val deadlineNs = AiPlayerEngine.searchClockNs() + budgetMs * 1_000_000L
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
         val genResult = MoveGenerator(
@@ -191,9 +206,9 @@ object AiPlayerEngine {
             preferWordsmith = false,
             maxFinalists = 16
         )
-        if (genResult.candidates.isNotEmpty()) return true
+        if (genResult.candidates.isNotEmpty()) return LegalPlaySearch.FOUND
         // No move found: conclusive only if the deadline did not stop the search.
-        return timeoutMeansPlayable && genResult.timedOut
+        return if (genResult.timedOut) LegalPlaySearch.UNKNOWN else LegalPlaySearch.NONE
     }
 
     fun decide(

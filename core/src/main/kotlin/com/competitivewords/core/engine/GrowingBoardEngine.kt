@@ -233,6 +233,8 @@ object GrowingBoardEngine {
 
     const val SHARED_SLOT_KEY: Int = 0
     const val MAX_CONSECUTIVE_SWAPS: Int = 2
+    /** An inconclusive legal-move search is retried once with this many times the budget. */
+    const val INCONCLUSIVE_SEARCH_RETRY_FACTOR: Long = 5L
     const val INITIAL_BOARD_SIZE: Int = 5
     const val MAX_BOARD_SIZE: Int = 51
     const val MIN_DECAY_BOARD_SIZE: Int = 3
@@ -1696,13 +1698,14 @@ object GrowingBoardEngine {
             languageCodes = session.ruleset.languageCodes,
             splitDigraphs = session.ruleset.splitDigraphsInMixedLanguage && session.ruleset.languageCodes.size > 1
         ).nonBlankSymbols
-        return AiPlayerEngine.hasAnyLegalPlay(
-            state = synthetic,
-            seatIndex = seatIndex,
-            lexicon = lexicon,
-            activeSymbols = activeSymbols,
-            budgetMs = budgetMs
+        // "No word play" can skip the seat or end the game, so it must be established: an inconclusive
+        // search is retried with a longer budget, and if that also runs out the seat stays eligible.
+        val first = AiPlayerEngine.searchLegalPlay(synthetic, seatIndex, lexicon, activeSymbols, budgetMs)
+        if (first != AiPlayerEngine.LegalPlaySearch.UNKNOWN) return first == AiPlayerEngine.LegalPlaySearch.FOUND
+        val retry = AiPlayerEngine.searchLegalPlay(
+            synthetic, seatIndex, lexicon, activeSymbols, budgetMs * INCONCLUSIVE_SEARCH_RETRY_FACTOR
         )
+        return retry != AiPlayerEngine.LegalPlaySearch.NONE
     }
 
     fun canSeatSwap(session: GrowingBoardSession, seatIndex: Int): Boolean {

@@ -1087,5 +1087,35 @@ class GrowingBoardBalanceTest {
         assertEquals(blankA.id, after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.id)
         assertEquals("O", after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.assignedBlankSymbol)
     }
+
+    @Test
+    fun aSeatStaysEligibleWhenTheLegalMoveSearchCannotFinish() {
+        // No word in this lexicon can be formed, so a finished search proves there is no play.
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val session = GrowingBoardEngine.startSession(
+            sessionId = "gb-inconclusive",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        val finished = CoreTestFixtures.withUnboundedAiSearch {
+            GrowingBoardEngine.hasAnyLegalWordPlay(session, 0, lexicon)
+        }
+        assertFalse("A completed search with no word proves there is no play", finished)
+
+        // A clock that jumps a second per reading stops every search before it can conclude.
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val inconclusive = try {
+            GrowingBoardEngine.hasAnyLegalWordPlay(session, 0, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertTrue("An unfinished search must not skip the seat or end the game", inconclusive)
+    }
 }
 
