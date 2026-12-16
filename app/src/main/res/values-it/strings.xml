@@ -2435,5 +2435,6 @@
     <string name="gridlock_a11y_previous_column">Seleziona la colonna precedente</string>
     <string name="gridlock_a11y_next_column">Seleziona la colonna successiva</string>
     <string name="mini_board_a11y_activate">Tocca questa casella</string>
+    <string name="item_mode_save_failed">Non è stato possibile salvare parte dei progressi della Modalità Oggetti su questo dispositivo. Il risultato della partita resta valido.</string>
 </resources>
 

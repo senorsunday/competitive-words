@@ -2435,5 +2435,6 @@
     <string name="gridlock_a11y_previous_column">Selecionar coluna anterior</string>
     <string name="gridlock_a11y_next_column">Selecionar próxima coluna</string>
     <string name="mini_board_a11y_activate">Tocar nesta casa</string>
+    <string name="item_mode_save_failed">Não foi possível salvar parte do progresso do Modo Itens neste dispositivo. O resultado da partida continua valendo.</string>
 </resources>
 

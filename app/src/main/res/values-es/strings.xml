@@ -2435,5 +2435,6 @@
     <string name="gridlock_a11y_previous_column">Seleccionar columna anterior</string>
     <string name="gridlock_a11y_next_column">Seleccionar columna siguiente</string>
     <string name="mini_board_a11y_activate">Tocar esta casilla</string>
+    <string name="item_mode_save_failed">No se pudo guardar parte del progreso del Modo Objetos en este dispositivo. El resultado de tu partida sigue siendo válido.</string>
 </resources>
 

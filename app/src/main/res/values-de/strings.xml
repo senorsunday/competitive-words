@@ -2433,5 +2433,6 @@
     <string name="gridlock_a11y_previous_column">Vorherige Spalte wählen</string>
     <string name="gridlock_a11y_next_column">Nächste Spalte wählen</string>
     <string name="mini_board_a11y_activate">Dieses Feld antippen</string>
+    <string name="item_mode_save_failed">Ein Teil des Item-Modus-Fortschritts konnte auf diesem Gerät nicht gespeichert werden. Dein Spielergebnis bleibt bestehen.</string>
 </resources>
 

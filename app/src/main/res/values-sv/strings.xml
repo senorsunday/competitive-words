@@ -2433,5 +2433,6 @@
     <string name="gridlock_a11y_previous_column">Välj föregående kolumn</string>
     <string name="gridlock_a11y_next_column">Välj nästa kolumn</string>
     <string name="mini_board_a11y_activate">Tryck på den här rutan</string>
+    <string name="item_mode_save_failed">En del av framstegen i Föremålsläget kunde inte sparas på den här enheten. Ditt spelresultat står kvar.</string>
 </resources>
 

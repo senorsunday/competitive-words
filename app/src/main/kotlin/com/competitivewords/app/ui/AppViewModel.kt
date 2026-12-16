@@ -9049,6 +9049,24 @@ class AppViewModel(
         } else if (playChime && sfxEnabled()) {
             GameSoundEffects.playWordScored(isBigScore = false)
         }
+        if (outcome.persistenceFailed) {
+            postStatus(res().getString(R.string.item_mode_save_failed))
+        }
+        outcome.unsavedHistoryEntry?.let(::retryItemModeHistorySave)
+    }
+
+    /** Retries writing a finished Item Mode match to history; the write replaces any copy, so repeats are safe. */
+    private fun retryItemModeHistorySave(entry: MatchHistoryEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (waitMs in longArrayOf(2_000L, 10_000L, 30_000L)) {
+                delay(waitMs)
+                val saved = itemModeCoordinator.retryHistorySave(entry) ?: continue
+                withContext(Dispatchers.Main) {
+                    _uiState.value = _uiState.value.copy(matchHistory = saved)
+                }
+                return@launch
+            }
+        }
     }
 
     private fun schedulePendingItemModeAiTurnsIfNeeded() {

@@ -35,7 +35,14 @@ internal class ItemModeCoordinator(
         val updatedAchievements: List<AchievementProgress>? = null,
         val newlyUnlockedAchievements: List<AchievementProgress> = emptyList(),
         val savedHistory: List<MatchHistoryEntry>? = null,
-        val finishedEntry: MatchHistoryEntry? = null
+        val finishedEntry: MatchHistoryEntry? = null,
+        /**
+         * Set when the finished match could not be written to history. The game result still
+         * stands; the caller retries [retryHistorySave] with this entry (the write is idempotent).
+         */
+        val unsavedHistoryEntry: MatchHistoryEntry? = null,
+        /** True when some progress could not be written this step; the in-memory result is kept. */
+        val persistenceFailed: Boolean = false
     )
 
     data class FrenzyDraftUpdate(
@@ -495,6 +502,7 @@ internal class ItemModeCoordinator(
         var updatedAchievements: List<AchievementProgress>? = null
         var newlyUnlockedAchievements: List<AchievementProgress> = emptyList()
         var finalSession = session
+        var persistenceFailed = false
 
         if (hasDelta) {
             val (baseNextProg, directUnlocked) = currentProgress.withRecordedActivity(
@@ -523,7 +531,8 @@ internal class ItemModeCoordinator(
             var allNewlyUnlocked = directUnlocked
 
             if (localPlayerId.isNotBlank()) {
-                val achEval = storage.recordItemModeActivityForAchievements(
+                // A failed achievement write is skipped rather than retried, so it can never count twice.
+                val achEval = runCatching { storage.recordItemModeActivityForAchievements(
                     localPlayerId = localPlayerId,
                     observation = playObservation,
                     wordsPlayedDelta = wordsDelta,
@@ -534,17 +543,20 @@ internal class ItemModeCoordinator(
                     matchesPlayedDelta = matchesPlayedDelta,
                     matchesWonDelta = matchesWonDelta,
                     highestAiTierBeaten = highestAiTierBeaten
-                )
-                updatedAchievements = achEval.items
-                newlyUnlockedAchievements = achEval.newlyUnlocked
-                val (syncedProg, achUnlockedItems) = nextProg.withSyncedAchievements(achEval.updatedUnlockMap.keys)
-                nextProg = syncedProg
-                if (achUnlockedItems.isNotEmpty()) {
-                    allNewlyUnlocked = (allNewlyUnlocked + achUnlockedItems).distinct()
+                ) }.onFailure { persistenceFailed = true }.getOrNull()
+                if (achEval != null) {
+                    updatedAchievements = achEval.items
+                    newlyUnlockedAchievements = achEval.newlyUnlocked
+                    val (syncedProg, achUnlockedItems) = nextProg.withSyncedAchievements(achEval.updatedUnlockMap.keys)
+                    nextProg = syncedProg
+                    if (achUnlockedItems.isNotEmpty()) {
+                        allNewlyUnlocked = (allNewlyUnlocked + achUnlockedItems).distinct()
+                    }
                 }
             }
 
-            storage.saveItemUnlockProgress(nextProg)
+            // Progress is cumulative: if this write fails, the returned progress is written by the next save.
+            runCatching { storage.saveItemUnlockProgress(nextProg) }.onFailure { persistenceFailed = true }
             updatedProgress = nextProg
             newlyUnlocked = allNewlyUnlocked
             finalSession = session.copy(
@@ -559,11 +571,13 @@ internal class ItemModeCoordinator(
                 updatedProgress = updatedProgress,
                 newlyUnlocked = newlyUnlocked,
                 updatedAchievements = updatedAchievements,
-                newlyUnlockedAchievements = newlyUnlockedAchievements
+                newlyUnlockedAchievements = newlyUnlockedAchievements,
+                persistenceFailed = persistenceFailed
             )
         }
         val entry = buildHistoryEntry(finalSession)
-        val updatedHistory = storage.saveMatchHistoryEntry(entry)
+        // The accepted move stands even if history can't be written now; the caller retries it.
+        val updatedHistory = runCatching { storage.saveMatchHistoryEntry(entry) }.getOrNull()
         return StepOutcome(
             session = finalSession,
             updatedProgress = updatedProgress,
@@ -571,9 +585,15 @@ internal class ItemModeCoordinator(
             updatedAchievements = updatedAchievements,
             newlyUnlockedAchievements = newlyUnlockedAchievements,
             savedHistory = updatedHistory,
-            finishedEntry = entry
+            finishedEntry = entry,
+            unsavedHistoryEntry = if (updatedHistory == null) entry else null,
+            persistenceFailed = persistenceFailed || updatedHistory == null
         )
     }
+
+    /** Writes a finished match the coordinator could not save earlier. Safe to repeat. */
+    fun retryHistorySave(entry: MatchHistoryEntry): List<MatchHistoryEntry>? =
+        runCatching { storage.saveMatchHistoryEntry(entry) }.getOrNull()
 
     companion object {
         const val MIN_TURNS_FOR_EARLY_MATCH_CREDIT: Int = 6

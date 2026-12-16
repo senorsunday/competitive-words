@@ -2437,5 +2437,6 @@
     <string name="gridlock_a11y_previous_column">Wybierz poprzednią kolumnę</string>
     <string name="gridlock_a11y_next_column">Wybierz następną kolumnę</string>
     <string name="mini_board_a11y_activate">Dotknij tego pola</string>
+    <string name="item_mode_save_failed">Nie udało się zapisać części postępu Trybu Przedmiotów na tym urządzeniu. Wynik gry pozostaje ważny.</string>
 </resources>
 

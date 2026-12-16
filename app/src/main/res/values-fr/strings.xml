@@ -2435,5 +2435,6 @@
     <string name="gridlock_a11y_previous_column">Sélectionner la colonne précédente</string>
     <string name="gridlock_a11y_next_column">Sélectionner la colonne suivante</string>
     <string name="mini_board_a11y_activate">Toucher cette case</string>
+    <string name="item_mode_save_failed">Une partie de la progression du mode Objets n’a pas pu être enregistrée sur cet appareil. Le résultat de ta partie reste valable.</string>
 </resources>
 

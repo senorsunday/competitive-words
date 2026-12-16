@@ -2431,5 +2431,6 @@
     <string name="gridlock_a11y_previous_column">揀上一列</string>
     <string name="gridlock_a11y_next_column">揀下一列</string>
     <string name="mini_board_a11y_activate">撳呢格</string>
+    <string name="item_mode_save_failed">部機儲唔到部分道具模式進度。你局遊戲嘅結果照樣有效。</string>
 </resources>
 

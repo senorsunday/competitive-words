@@ -2437,5 +2437,6 @@
     <string name="gridlock_a11y_previous_column">Вибрати попередній стовпець</string>
     <string name="gridlock_a11y_next_column">Вибрати наступний стовпець</string>
     <string name="mini_board_a11y_activate">Торкнутися цієї клітинки</string>
+    <string name="item_mode_save_failed">Не вдалося зберегти частину прогресу режиму предметів на цьому пристрої. Результат гри залишається чинним.</string>
 </resources>
 
