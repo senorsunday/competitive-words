@@ -147,6 +147,8 @@ data class AppUiState(
     val discoveredLocalLobbies: List<Pair<String, String>> = emptyList(),
     val webHostRunning: Boolean = false,
     val webHostUrls: List<String> = emptyList(),
+    /** SHA-256 fingerprint of the web host's HTTPS certificate; null when not serving HTTPS. */
+    val webHostCertFingerprint: String? = null,
     val webHostRequirePin: Boolean = false,
     val webHostJoinPin: String = "",
     val lobbySeats: List<PlayerSeat> = emptyList(),
@@ -1307,6 +1309,7 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     webHostRunning = true,
                     webHostUrls = urls,
+                    webHostCertFingerprint = webHostCoordinator.certificateFingerprint,
                     statusMessage = res().getString(
                         if (alreadyRunning) R.string.status_web_live else R.string.status_web_running,
                         url
@@ -1317,11 +1320,15 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     webHostRunning = false,
                     webHostUrls = emptyList(),
+                    webHostCertFingerprint = null,
                     statusMessage = res().getString(R.string.status_web_error, err)
                 )
             },
             onBackgroundHostingUnavailable = {
                 postStatus(res().getString(R.string.status_web_background_unavailable))
+            },
+            onHttpsUnavailable = {
+                postStatus(res().getString(R.string.status_web_https_unavailable))
             }
         )
     }
@@ -1334,6 +1341,7 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(
             webHostRunning = false,
             webHostUrls = emptyList(),
+            webHostCertFingerprint = null,
             statusMessage = res().getString(R.string.status_web_stopped)
         )
     }

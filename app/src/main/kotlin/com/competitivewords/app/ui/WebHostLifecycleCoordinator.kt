@@ -2,12 +2,13 @@ package com.competitivewords.app.ui
 
 import android.app.Application
 import com.competitivewords.app.network.LocalWebHostServer
+import com.competitivewords.app.network.LocalWebHostTls
 import com.competitivewords.app.network.LocalWebHostService
 import com.competitivewords.app.network.WebHostBridge
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Coordinates the lifecycle of the embedded Local Wi-Fi HTTP server ([LocalWebHostServer]),
+ * Coordinates the lifecycle of the embedded Local Wi-Fi HTTPS server ([LocalWebHostServer]),
  * its foreground keep-alive service ([LocalWebHostService]), and atomic state-version notifications.
  */
 internal class WebHostLifecycleCoordinator(
@@ -19,6 +20,13 @@ internal class WebHostLifecycleCoordinator(
     @Volatile private var liveUrls: List<String> = emptyList()
 
     val currentVersion: Long get() = stateVersion.get()
+
+    /**
+     * The HTTPS certificate fingerprint of the running server, for guests to compare with their
+     * browser's certificate details. Null while stopped, or if HTTPS couldn't be set up.
+     */
+    @Volatile var certificateFingerprint: String? = null
+        private set
 
     fun bumpStateVersion() {
         stateVersion.incrementAndGet()
@@ -34,7 +42,9 @@ internal class WebHostLifecycleCoordinator(
          * The server runs, but Android would not keep it alive in the background: hosting only
          * lasts while the app stays open. Reported after [onLive], from any thread.
          */
-        onBackgroundHostingUnavailable: () -> Unit = {}
+        onBackgroundHostingUnavailable: () -> Unit = {},
+        /** HTTPS couldn't be set up, so this server runs over plain HTTP. */
+        onHttpsUnavailable: () -> Unit = {}
     ) {
         LocalWebHostService.onStopRequested = onStopRequested
         // The service can report a failed promotion before onLive has run. Such a report is held and
@@ -54,7 +64,7 @@ internal class WebHostLifecycleCoordinator(
         }
         val existing = server
         if (existing != null && existing.isRunning) {
-            val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port) }
+            val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port, existing.scheme) }
             synchronized(this) {
                 liveReported = false
                 unavailableBeforeLive = false
@@ -69,7 +79,12 @@ internal class WebHostLifecycleCoordinator(
             application.assets.open("web/index.html").use { it.readBytes() }
         }
         existing?.close()
-        val created = LocalWebHostServer(htmlBytesProvider, bridge)
+        // Browsers send the join PIN, seat tokens and racks, so serve HTTPS. If the certificate can't
+        // be loaded or made, host over plain HTTP rather than not at all, and say so.
+        val tls = runCatching { LocalWebHostTls.loadOrCreate(application.filesDir) }.getOrNull()
+        certificateFingerprint = tls?.fingerprint
+        if (tls == null) onHttpsUnavailable()
+        val created = LocalWebHostServer(htmlBytesProvider, bridge, tls?.sslContext)
         synchronized(this) {
             liveUrls = emptyList()
             liveReported = false
@@ -131,6 +146,7 @@ internal class WebHostLifecycleCoordinator(
             LocalWebHostService.onForegroundUnavailable = null
             LocalWebHostService.stop(application)
             liveUrls = emptyList()
+            certificateFingerprint = null
             server.also { server = null }
         }
         discarded?.close()

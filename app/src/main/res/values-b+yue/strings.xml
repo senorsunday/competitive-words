@@ -2436,5 +2436,7 @@
     <string name="growing_hard_finish_publish_failed">未能將最後結果儲存到雲端，其他玩家可能睇唔到遊戲已經結束。</string>
     <string name="cloud_room_connection_lost">同呢個網上遊戲嘅連線斷咗。再開一次就可以重新連線。</string>
     <string name="status_p2p_swap_reclaimed_blank">你喺棋盤攞返嘅萬能空白牌，喺呢場比賽唔可以換。</string>
+    <string name="web_host_cert_note">客人嘅瀏覽器會提示呢個頁面嘅憑證唔受信任，因為係呢部手機自己整嘅。想確認連到呢部手機，佢哋瀏覽器顯示嘅憑證指紋應該同呢個一樣：</string>
+    <string name="status_web_https_unavailable">設定唔到安全連線，所以 Wi-Fi 遊戲頁面冇加密。淨係喺你信得過嘅網絡度主持。</string>
 </resources>
 

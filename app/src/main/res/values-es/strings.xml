@@ -2440,5 +2440,7 @@
     <string name="growing_hard_finish_publish_failed">No se pudo guardar el resultado final en la nube, así que es posible que los demás jugadores no vean que la partida terminó.</string>
     <string name="cloud_room_connection_lost">Se perdió la conexión con esta partida en línea. Vuelve a abrirla para reconectarte.</string>
     <string name="status_p2p_swap_reclaimed_blank">Un comodín que recuperaste del tablero no se puede cambiar en esta partida.</string>
+    <string name="web_host_cert_note">Los navegadores de los invitados avisarán de que el certificado de esta página no es de confianza, porque lo creó este teléfono. Para comprobar que llegaron a este teléfono, la huella del certificado en su navegador debe coincidir con:</string>
+    <string name="status_web_https_unavailable">No se pudo configurar una conexión segura, así que la página de juego por Wi-Fi no está cifrada. Organiza partidas solo en una red de confianza.</string>
 </resources>
 

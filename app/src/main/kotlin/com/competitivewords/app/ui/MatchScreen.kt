@@ -2149,6 +2149,7 @@ fun MatchScreen(
                             }
                         }
                     }
+                    WebHostCertificateNote(uiState.webHostCertFingerprint)
                 }
             },
             confirmButton = {

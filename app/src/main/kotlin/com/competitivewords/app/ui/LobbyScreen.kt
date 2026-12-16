@@ -1488,6 +1488,7 @@ fun LobbyScreen(
                                                 }
                                             }
                                         }
+                                        WebHostCertificateNote(uiState.webHostCertFingerprint)
                                         val webJoinedCount = uiState.lobbySeats.count { it.playerId.startsWith("web-") }
                                         Text(
                                             if (webJoinedCount == 0) tr(R.string.web_server_waiting)
@@ -2482,5 +2483,19 @@ private enum class LobbyCategory {
     ONLINE
 }
 
-
-
+/**
+ * Explains the browser's certificate warning and shows the fingerprint guests can compare with their
+ * browser's certificate details, so they know they reached this phone.
+ */
+@Composable
+internal fun WebHostCertificateNote(fingerprint: String?) {
+    if (fingerprint.isNullOrBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr(R.string.web_host_cert_note), style = MaterialTheme.typography.bodySmall)
+        Text(
+            fingerprint,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+        )
+    }
+}

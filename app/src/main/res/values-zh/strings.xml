@@ -2436,5 +2436,7 @@
     <string name="growing_hard_finish_publish_failed">无法将最终结果保存到云端，其他玩家可能看不到游戏已结束。</string>
     <string name="cloud_room_connection_lost">与此在线游戏的连接已断开。请重新打开以重新连接。</string>
     <string name="status_p2p_swap_reclaimed_blank">你从棋盘上取回的万能空白牌在本局中不能交换。</string>
+    <string name="web_host_cert_note">访客的浏览器会提示此页面的证书不受信任，因为它由这部手机生成。要确认连到的是这部手机，他们浏览器中的证书指纹应与此一致：</string>
+    <string name="status_web_https_unavailable">无法建立安全连接，因此 Wi-Fi 游戏页面未加密。请只在你信任的网络上主持。</string>
 </resources>
 

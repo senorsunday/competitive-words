@@ -100,8 +100,15 @@ data class WebActionResult(
  */
 class LocalWebHostServer(
     private val indexHtmlProvider: () -> ByteArray,
-    private val bridge: WebHostBridge
+    private val bridge: WebHostBridge,
+    /**
+     * Serves HTTPS with this context when set, so the join PIN, seat tokens and racks are encrypted
+     * on the network. Null serves plain HTTP (tests).
+     */
+    private val tls: javax.net.ssl.SSLContext? = null
 ) {
+    /** "https" when [tls] is set, else "http". */
+    val scheme: String get() = if (tls != null) "https" else "http"
     private data class PinFailureState(
         var attempts: Int = 0,
         var lockedUntilMs: Long = 0L,
@@ -157,7 +164,7 @@ class LocalWebHostServer(
         onError: (String) -> Unit = {}
     ) {
         if (isRunning) {
-            onStarted(port, buildReachableUrls(port))
+            onStarted(port, buildReachableUrls(port, scheme))
             return
         }
         val gen = startGeneration.incrementAndGet()
@@ -174,9 +181,9 @@ class LocalWebHostServer(
                 serverSocket = ss
                 val boundPort = ss.localPort
                 val urls = when {
-                    bindAddress != null && bindAddress.isLoopbackAddress -> listOf("http://127.0.0.1:$boundPort")
-                    bindAddress != null && !bindAddress.isAnyLocalAddress -> listOf("http://${bindAddress.hostAddress}:$boundPort")
-                    else -> buildReachableUrls(boundPort)
+                    bindAddress != null && bindAddress.isLoopbackAddress -> listOf("$scheme://127.0.0.1:$boundPort")
+                    bindAddress != null && !bindAddress.isAnyLocalAddress -> listOf("$scheme://${bindAddress.hostAddress}:$boundPort")
+                    else -> buildReachableUrls(boundPort, scheme)
                 }
                 onStarted(boundPort, urls)
                 while (running && startGeneration.get() == gen && !ss.isClosed) {
@@ -251,17 +258,24 @@ class LocalWebHostServer(
     }
 
     private fun openServerSocket(preferredPort: Int, bindAddress: java.net.InetAddress?): ServerSocket {
+        val factory = tls?.serverSocketFactory ?: javax.net.ServerSocketFactory.getDefault()
+        fun open(port: Int): ServerSocket {
+            val ss = if (bindAddress != null) factory.createServerSocket(port, 50, bindAddress)
+            else factory.createServerSocket(port, 50)
+            // The TLS handshake runs on the client worker at its first read, not in the accept loop.
+            if (ss is javax.net.ssl.SSLServerSocket) ss.needClientAuth = false
+            return ss
+        }
         if (preferredPort > 0) {
             for (candidate in preferredPort..(preferredPort + 10)) {
                 try {
-                    return if (bindAddress != null) ServerSocket(candidate, 50, bindAddress)
-                    else ServerSocket(candidate, 50)
+                    return open(candidate)
                 } catch (_: Exception) {
                     // Try next port
                 }
             }
         }
-        return if (bindAddress != null) ServerSocket(0, 50, bindAddress) else ServerSocket(0, 50)
+        return open(0)
     }
 
     private fun handleClient(socket: Socket) {
@@ -272,6 +286,18 @@ class LocalWebHostServer(
                 val remoteIp = s.inetAddress?.hostAddress ?: return
                 // Defense-in-depth: refuse any client outside loopback / private LAN ranges
                 if (!isStrictLocalIpOrLoopback(remoteIp)) return
+                if (s is javax.net.ssl.SSLSocket) {
+                    // Finish the TLS handshake under its own short timeout before reading the request.
+                    // A plain-HTTP request to this port, or a browser that refuses the certificate,
+                    // fails here and frees the worker.
+                    s.soTimeout = TLS_HANDSHAKE_TIMEOUT_MS
+                    try {
+                        s.startHandshake()
+                    } catch (_: java.io.IOException) {
+                        return
+                    }
+                    s.soTimeout = 25_000
+                }
                 // Absolute deadline for the whole request (headers + body), independent of per-read activity.
                 // Long-poll waiting happens after parsing and is bounded separately.
                 val input = BufferedInputStream(
@@ -301,7 +327,8 @@ class LocalWebHostServer(
                             jsonResponse(403, JSONObject().put("ok", false).put("error", "Cross-site API request rejected"))
                         }
                         req.path.startsWith("/api/") && !originHeader.isNullOrBlank() &&
-                            !isSameOriginAsHost(originHeader, hostHeader.orEmpty()) -> {
+                            (!isSameOriginAsHost(originHeader, hostHeader.orEmpty()) ||
+                                !originHeader.trim().lowercase().startsWith("$scheme://")) -> {
                             jsonResponse(403, JSONObject().put("ok", false).put("error", "Cross-origin API request rejected"))
                         }
                         else -> try {
@@ -1143,6 +1170,7 @@ class LocalWebHostServer(
         private const val CLIENT_WORKERS = 32
         private const val CLIENT_QUEUE_CAPACITY = 64
         private const val REQUEST_READ_DEADLINE_MS = 10_000L
+        private const val TLS_HANDSHAKE_TIMEOUT_MS = 10_000
         private const val CSP_HEADER =
             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
@@ -1272,7 +1300,7 @@ class LocalWebHostServer(
          * Discovers all non-loopback local IPv4 addresses (prioritizing Wi-Fi / private LAN interfaces)
          * and formats them as reachable `http://<ip>:<port>` URLs.
          */
-        fun buildReachableUrls(port: Int): List<String> {
+        fun buildReachableUrls(port: Int, scheme: String = "http"): List<String> {
             val ranked = mutableListOf<Pair<Int, String>>()
             try {
                 val ifaces = NetworkInterface.getNetworkInterfaces()
@@ -1292,7 +1320,7 @@ class LocalWebHostServer(
                             if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
                                 val ip = addr.hostAddress ?: continue
                                 if (isStrictLocalIpOrLoopback(ip)) {
-                                    ranked.add(priority to "http://$ip:$port")
+                                    ranked.add(priority to "$scheme://$ip:$port")
                                 }
                             }
                         }
@@ -1300,7 +1328,7 @@ class LocalWebHostServer(
                 }
             } catch (_: Throwable) {}
             val unique = ranked.sortedBy { it.first }.map { it.second }.distinct()
-            return if (unique.isNotEmpty()) unique else listOf("http://127.0.0.1:$port")
+            return if (unique.isNotEmpty()) unique else listOf("$scheme://127.0.0.1:$port")
         }
     }
 }

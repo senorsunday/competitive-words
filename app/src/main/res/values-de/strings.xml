@@ -2438,5 +2438,7 @@
     <string name="growing_hard_finish_publish_failed">Das Endergebnis konnte nicht in der Cloud gespeichert werden, daher sehen andere Spieler eventuell nicht, dass das Spiel vorbei ist.</string>
     <string name="cloud_room_connection_lost">Die Verbindung zu diesem Online-Spiel wurde unterbrochen. Öffne es erneut, um dich wieder zu verbinden.</string>
     <string name="status_p2p_swap_reclaimed_blank">Einen Jokerstein, den du vom Brett zurückgenommen hast, kannst du in diesem Spiel nicht tauschen.</string>
+    <string name="web_host_cert_note">Die Browser der Gäste warnen, dass das Zertifikat dieser Seite nicht vertrauenswürdig ist, weil dieses Telefon es erstellt hat. Damit sie sicher sind, dieses Telefon erreicht zu haben, sollte der Zertifikat-Fingerabdruck im Browser hiermit übereinstimmen:</string>
+    <string name="status_web_https_unavailable">Eine sichere Verbindung konnte nicht eingerichtet werden, daher ist die WLAN-Spielseite nicht verschlüsselt. Hoste nur in einem Netzwerk, dem du vertraust.</string>
 </resources>
 

@@ -2448,6 +2448,8 @@
     <string name="growing_hard_finish_publish_failed">Couldn’t save the final result to the cloud, so other players may not see that the game ended.</string>
     <string name="cloud_room_connection_lost">Lost the connection to this online game. Open it again to reconnect.</string>
     <string name="status_p2p_swap_reclaimed_blank">A blank you took back from the board can\'t be swapped in this match.</string>
+    <string name="web_host_cert_note">Guests’ browsers will warn that this page’s certificate isn’t trusted, because this phone made it. To check they reached this phone, the certificate fingerprint in their browser should match:</string>
+    <string name="status_web_https_unavailable">Couldn’t set up a secure connection, so the Wi-Fi game page isn’t encrypted. Host only on a network you trust.</string>
 </resources>
 
 

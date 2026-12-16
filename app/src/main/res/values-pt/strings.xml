@@ -2440,5 +2440,7 @@
     <string name="growing_hard_finish_publish_failed">Não foi possível salvar o resultado final na nuvem, então os outros jogadores podem não ver que o jogo terminou.</string>
     <string name="cloud_room_connection_lost">A conexão com este jogo online foi perdida. Abra-o novamente para reconectar.</string>
     <string name="status_p2p_swap_reclaimed_blank">Uma peça curinga que você recuperou do tabuleiro não pode ser trocada nesta partida.</string>
+    <string name="web_host_cert_note">Os navegadores dos convidados vão avisar que o certificado desta página não é confiável, porque este telefone o criou. Para confirmar que chegaram a este telefone, a impressão digital do certificado no navegador deve ser igual a:</string>
+    <string name="status_web_https_unavailable">Não foi possível configurar uma conexão segura, então a página do jogo por Wi-Fi não está criptografada. Hospede apenas em uma rede confiável.</string>
 </resources>
 

@@ -2442,5 +2442,7 @@
     <string name="growing_hard_finish_publish_failed">Nie udało się zapisać wyniku końcowego w chmurze, więc inni gracze mogą nie zobaczyć, że gra się zakończyła.</string>
     <string name="cloud_room_connection_lost">Utracono połączenie z tą grą online. Otwórz ją ponownie, aby połączyć się znowu.</string>
     <string name="status_p2p_swap_reclaimed_blank">Płytki blank odzyskanej z planszy nie można wymienić w tej grze.</string>
+    <string name="web_host_cert_note">Przeglądarki gości ostrzegą, że certyfikat tej strony nie jest zaufany, bo utworzył go ten telefon. Aby sprawdzić, że połączyli się z tym telefonem, odcisk certyfikatu w ich przeglądarce powinien być taki sam:</string>
+    <string name="status_web_https_unavailable">Nie udało się skonfigurować bezpiecznego połączenia, więc strona gry przez Wi-Fi nie jest szyfrowana. Hostuj tylko w zaufanej sieci.</string>
 </resources>
 

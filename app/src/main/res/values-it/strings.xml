@@ -2440,5 +2440,7 @@
     <string name="growing_hard_finish_publish_failed">Impossibile salvare il risultato finale nel cloud, quindi gli altri giocatori potrebbero non vedere che la partita è finita.</string>
     <string name="cloud_room_connection_lost">Connessione a questa partita online persa. Riaprila per riconnetterti.</string>
     <string name="status_p2p_swap_reclaimed_blank">Un jolly ripreso dal tabellone non può essere scambiato in questa partita.</string>
+    <string name="web_host_cert_note">I browser degli ospiti avviseranno che il certificato di questa pagina non è attendibile, perché l’ha creato questo telefono. Per verificare di aver raggiunto questo telefono, l’impronta del certificato nel loro browser deve corrispondere a:</string>
+    <string name="status_web_https_unavailable">Impossibile configurare una connessione sicura, quindi la pagina di gioco Wi-Fi non è cifrata. Ospita solo su una rete di cui ti fidi.</string>
 </resources>
 
