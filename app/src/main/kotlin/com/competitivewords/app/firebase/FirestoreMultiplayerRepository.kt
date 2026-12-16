@@ -317,27 +317,38 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
-    suspend fun fetchMyRoomsOnce(uid: String): Result<List<MultiplayerRoomDoc>> {
-        if (uid.isBlank()) return Result.success(emptyList())
+    /** One background poll's rooms, and where the next poll resumes (null: the next poll starts over). */
+    data class RoomPollPage(val rooms: List<MultiplayerRoomDoc>, val nextCursor: String?)
+
+    /**
+     * Reads the user's rooms, at most MAX_ROOM_POLL_PAGES pages per call to bound the reads. A user with
+     * more rooms than that is covered across polls: each call resumes after [resumeAfterRoomId], and once
+     * the list ends the next call starts again from the beginning, so no room is skipped for good.
+     */
+    suspend fun fetchMyRoomsOnce(uid: String, resumeAfterRoomId: String? = null): Result<RoomPollPage> {
+        if (uid.isBlank()) return Result.success(RoomPollPage(emptyList(), null))
         val path = "rooms"
         return try {
-            // Page through every membership so older rooms can't hide an active one past the first page.
             val rooms = ArrayList<MultiplayerRoomDoc>()
-            var lastDoc: DocumentSnapshot? = null
+            var cursor: String? = resumeAfterRoomId?.takeIf { it.isNotBlank() }
+            var reachedEnd = false
             for (page in 0 until MAX_ROOM_POLL_PAGES) {
                 var query = db.collection("rooms")
                     .whereArrayContains("memberUids", uid)
                     .orderBy(com.google.firebase.firestore.FieldPath.documentId())
                     .limit(ROOM_POLL_PAGE_SIZE.toLong())
-                lastDoc?.let { query = query.startAfter(it) }
+                cursor?.let { query = query.startAfter(it) }
                 val snapshot = query.get().await()
                 snapshot.documents.mapNotNullTo(rooms) {
                     it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
-                if (snapshot.size() < ROOM_POLL_PAGE_SIZE) break
-                lastDoc = snapshot.documents.last()
+                if (snapshot.size() < ROOM_POLL_PAGE_SIZE) {
+                    reachedEnd = true
+                    break
+                }
+                cursor = snapshot.documents.last().id
             }
-            Result.success(rooms)
+            Result.success(RoomPollPage(rooms, if (reachedEnd) null else cursor))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -368,7 +379,12 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
-    fun observeRoom(roomId: String): Flow<MultiplayerRoomDoc?> {
+    /**
+     * The room as it changes: null once it is gone or this user lost access. If the listener keeps
+     * failing for any other reason, the flow ends after [onListenerLost], which callers use to show a
+     * disconnected state and offer to reconnect, never a null that would read as "room closed".
+     */
+    fun observeRoom(roomId: String, onListenerLost: () -> Unit = {}): Flow<MultiplayerRoomDoc?> {
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)
         val path = "rooms/$roomId"
@@ -392,7 +408,7 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
             .catch { e ->
                 if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
-                if (FirestoreErrorHandler.isPermissionDenied(e)) emit(null)
+                if (FirestoreErrorHandler.isPermissionDenied(e)) emit(null) else onListenerLost()
             }
     }
 
@@ -718,6 +734,21 @@ class FirestoreMultiplayerRepository(context: Context) {
         val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
         val path = "rooms/$roomId"
         val revision = turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION)
+        // The rules let the room's counter grow by at most MAX_REVISION_STEP per write. Modes that only
+        // write the snapshot during play (Growing Board Hard) reach the room's counter first at the
+        // finish, so that write advances it by at most one step from the stored value. The snapshot
+        // keeps the full revision; its own counter moved with every turn.
+        val roomRevision = if (finished) {
+            val stored = runCatching { roomRef.get().await().getLong("turnNumber") }.getOrNull()
+            if (stored == null) {
+                revision
+            } else {
+                val storedInt = stored.coerceIn(0L, FirestorePayloadBuilders.MAX_TURN_REVISION.toLong()).toInt()
+                revision.coerceIn(storedInt, minOf(storedInt + MAX_REVISION_STEP, FirestorePayloadBuilders.MAX_TURN_REVISION))
+            }
+        } else {
+            revision
+        }
         val turnUid = if (finished) "" else activeTurnUid.take(128)
         val turnName = if (finished) "" else activeTurnName.trim().take(40)
         val summary = scoresSummary.trim().take(200)
@@ -744,7 +775,7 @@ class FirestoreMultiplayerRepository(context: Context) {
                         "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
                         "activeTurnUid" to turnUid,
                         "activeTurnName" to turnName,
-                        "turnNumber" to revision,
+                        "turnNumber" to roomRevision,
                         "scoresSummary" to summary,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -1067,6 +1098,8 @@ class FirestoreMultiplayerRepository(context: Context) {
         private const val ROOM_POLL_PAGE_SIZE = 50
         private const val ROOM_OBSERVER_MAX_RETRIES = 5L
         private const val MAX_ROOM_POLL_PAGES = 20
+        /** Matches isPlausibleRevisionStep in firestore.rules: the most a room counter may grow per write. */
+        const val MAX_REVISION_STEP = 50_000
         const val PROFILE_BACKUP_DOC_ID = "profile_sync"
         const val LATEST_SNAPSHOT_DOC_ID = "latest"
         private const val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

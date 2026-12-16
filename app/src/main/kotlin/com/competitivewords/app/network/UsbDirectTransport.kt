@@ -263,7 +263,7 @@ class UsbDirectTransport(
             writeCrcFrame(output, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
         } catch (_: Throwable) {}
 
-        ioExecutor.execute {
+        val readerStarted = runCatching { ioExecutor.execute {
             var knownPeerId = remoteKey
             try {
                 while (running) {
@@ -287,6 +287,13 @@ class UsbDirectTransport(
                 accessoryOutputs.remove(remoteKey, output)
                 connectionListener?.invoke(knownPeerId, false)
             }
+        } }.isSuccess
+        if (!readerStarted) {
+            // The executor is shut down: undo the open so the caller can fall back to TCP.
+            accessoryOutputs.remove(remoteKey, output)
+            try { fd.close() } catch (_: Throwable) {}
+            if (accessoryFd === fd) accessoryFd = null
+            return false
         }
         return true
     }
@@ -304,7 +311,17 @@ class UsbDirectTransport(
     }
 
     private fun handleTcpPeerSocket(socket: Socket, gen: Int) {
-        ioExecutor.execute {
+        try {
+            ioExecutor.execute { runTcpPeerSocket(socket, gen) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // No thread will ever own this socket, so release it here.
+            synchronized(registrationLock) { pendingSockets.remove(socket) }
+            try { socket.close() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun runTcpPeerSocket(socket: Socket, gen: Int) {
+        run {
             var registeredSession: TcpPeerSession? = null
             try {
                 socket.tcpNoDelay = true
@@ -333,7 +350,7 @@ class UsbDirectTransport(
                 }
 
                 val kxLen = dis.readInt()
-                if (kxLen <= 0 || kxLen > MAX_HANDSHAKE_BYTES) return@execute
+                if (kxLen <= 0 || kxLen > MAX_HANDSHAKE_BYTES) return@run
                 val kxBuf = ByteArray(kxLen)
                 dis.readFully(kxBuf)
                 val kxJson = JSONObject(kxBuf.toString(StandardCharsets.UTF_8))
@@ -341,7 +358,7 @@ class UsbDirectTransport(
                 val remotePub = kxJson.optString("pub", "").trim()
                 val remoteSig = kxJson.optString("sig", "").trim()
                 if (!isValidPeerId(remotePeerId) || remotePeerId == localPeerId || remotePub.isEmpty()) {
-                    return@execute
+                    return@run
                 }
 
                 val localHasEd25519 = !localPrivateKeyHex.isNullOrBlank() &&
@@ -356,11 +373,11 @@ class UsbDirectTransport(
                         remoteEphemeralPubKeyEncoded = remotePub,
                         signatureHex = remoteSig
                     )
-                    if (!ok) return@execute
+                    if (!ok) return@run
                     authenticated = true
                 } else if (localHasEd25519 && remoteHasEd25519) {
                     // Downgrade protection: both peers have Ed25519 identity keys
-                    return@execute
+                    return@run
                 }
 
                 val aesKey = PeerChannelCrypto.deriveSharedAesKey(
@@ -387,15 +404,20 @@ class UsbDirectTransport(
                 // Register only while this transport generation is still running (Stop may have
                 // happened during the handshake); atomic registration also keeps a rogue socket
                 // from hijacking an active peerId.
+                // The connected announcement is made under the same lock as registration, so stop() can't
+                // tear the session down between the two; stop() then reports the disconnect itself.
                 val registered = synchronized(registrationLock) {
                     pendingSockets.remove(socket)
-                    running && generation.get() == gen && tcpSessions.size < MAX_PEERS &&
-                        tcpSessions.putIfAbsent(remotePeerId, session) == null
+                    (running && generation.get() == gen && tcpSessions.size < MAX_PEERS &&
+                        tcpSessions.putIfAbsent(remotePeerId, session) == null).also { ok ->
+                        if (ok) {
+                            registeredSession = session
+                            connectionListener?.invoke(remotePeerId, true)
+                        }
+                    }
                 }
-                if (!registered) return@execute
-                registeredSession = session
+                if (!registered) return@run
                 socket.soTimeout = 0
-                connectionListener?.invoke(remotePeerId, true)
 
                 // Send initial LobbyHello encrypted over the authenticated channel
                 sendEncryptedFrame(session, WireCodec.encode(PeerMessage.LobbyHello(localPeerId, displayName, emptyMap())))
@@ -518,18 +540,23 @@ class UsbDirectTransport(
     override fun connectedPeerIds(): Set<String> = tcpSessions.keys + accessoryOutputs.keys
 
     fun stop() {
-        synchronized(registrationLock) {
+        val dropped = synchronized(registrationLock) {
             running = false
             generation.incrementAndGet()
             pendingSockets.forEach { try { it.close() } catch (_: Throwable) {} }
             pendingSockets.clear()
+            // Taken under the lock: every session here has already had its connected announcement.
+            tcpSessions.values.toList().also { sessions -> sessions.forEach { tcpSessions.remove(it.peerId, it) } }
         }
         try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
         try { accessoryFd?.close() } catch (_: Throwable) {}
         accessoryFd = null
-        tcpSessions.values.forEach { try { it.socket.close() } catch (_: Throwable) {} }
-        tcpSessions.clear()
+        dropped.forEach { session ->
+            try { session.socket.close() } catch (_: Throwable) {}
+            // The reader's own cleanup can no longer remove it, so report the disconnect here.
+            connectionListener?.invoke(session.peerId, false)
+        }
         accessoryOutputs.clear()
     }
 }

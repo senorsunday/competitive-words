@@ -37,6 +37,20 @@ object DeviceSaveHelper {
     @Volatile
     var legacyDocumentSaver: ((fileName: String, mimeType: String, bytes: ByteArray) -> Boolean)? = null
 
+    /**
+     * Run once the document picker has written the file the last [SaveResult.awaitingPicker] save
+     * handed it; dropped when the user cancels or the write fails. Set it right after that save returns.
+     */
+    @Volatile
+    var pendingPickerCompletion: (() -> Unit)? = null
+
+    /** Called by the activity when the picker's file was written ([saved]) or abandoned. */
+    fun finishPickerSave(saved: Boolean) {
+        val completion = pendingPickerCompletion
+        pendingPickerCompletion = null
+        if (saved) completion?.invoke()
+    }
+
     private fun saveWithLegacyPicker(fileName: String, mimeType: String, bytes: () -> ByteArray): SaveResult {
         val saver = legacyDocumentSaver ?: return SaveResult(false, "")
         return if (saver(fileName, mimeType, bytes())) SaveResult(true, "", awaitingPicker = true) else SaveResult(false, "")

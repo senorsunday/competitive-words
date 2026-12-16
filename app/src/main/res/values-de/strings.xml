@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Unentschieden: %1$s (%2$d Pkt.)</string>
     <string name="backup_export_choice_lost">Die Sicherung wurde nicht gespeichert, weil die App neu gestartet wurde, während die Dateiauswahl offen war. Bitte erneut exportieren.</string>
     <string name="growing_board_missing_lexicon">Dieses Spiel nutzt eine Wortliste, die hier nicht installiert ist: %1$s. Installiere sie, um weiterzuspielen.</string>
-    <string name="growing_board_save_failed">Dein letzter Zug konnte auf diesem Gerät nicht gespeichert werden. Dein früherer Spielstand ist noch vorhanden.</string>
+    <string name="growing_board_save_failed">Dein letzter Zug konnte auf diesem Gerät nicht gespeichert werden. Ein früherer Spielstand bleibt unverändert.</string>
     <string name="sms_turn_send_failed">Keine Messaging-App konnte geöffnet werden. Versuche eine andere Option.</string>
     <string name="cloud_backup_save_ok">Sicherung in der Cloud gespeichert.</string>
     <string name="lan_discovery_failed">Andere Geräte finden dieses Spiel nicht automatisch. Bitte die Mitspieler, über diese Adresse beizutreten: %1$s</string>
@@ -2434,5 +2434,8 @@
     <string name="gridlock_a11y_next_column">Nächste Spalte wählen</string>
     <string name="mini_board_a11y_activate">Dieses Feld antippen</string>
     <string name="item_mode_save_failed">Ein Teil des Item-Modus-Fortschritts konnte auf diesem Gerät nicht gespeichert werden. Dein Spielergebnis bleibt bestehen.</string>
+    <string name="growing_board_switch_save_failed">Das aktuelle Spiel konnte auf diesem Gerät nicht gespeichert werden und bleibt daher geöffnet. Versuche es gleich noch einmal.</string>
+    <string name="growing_hard_finish_publish_failed">Das Endergebnis konnte nicht in der Cloud gespeichert werden, daher sehen andere Spieler eventuell nicht, dass das Spiel vorbei ist.</string>
+    <string name="cloud_room_connection_lost">Die Verbindung zu diesem Online-Spiel wurde unterbrochen. Öffne es erneut, um dich wieder zu verbinden.</string>
 </resources>
 

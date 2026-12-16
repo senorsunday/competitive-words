@@ -59,7 +59,10 @@ type outbox struct {
 	draining bool
 }
 
-func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
+// upgradeWebSocket completes the handshake. When track is set, the hijacked socket is handed to it
+// before the 101 response is written, so a concurrent shutdown can always find and close it; track
+// returning false (shutdown already started) closes it. If the handshake then fails, untrack is called.
+func upgradeWebSocket(w http.ResponseWriter, r *http.Request, track func(*wsConn) bool, untrack func(*wsConn)) (*wsConn, error) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return nil, errors.New("method not allowed")
@@ -100,6 +103,18 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	}
 	// Clear any HTTP server ReadTimeout inherited prior to Hijack().
 	_ = netConn.SetReadDeadline(time.Time{})
+	ws := &wsConn{conn: netConn, br: rw.Reader, bw: rw.Writer, isClient: false}
+	if track != nil && !track(ws) {
+		_ = netConn.Close()
+		return nil, errors.New("server shutting down")
+	}
+	fail := func(err error) (*wsConn, error) {
+		_ = netConn.Close()
+		if track != nil && untrack != nil {
+			untrack(ws)
+		}
+		return nil, err
+	}
 
 	_ = netConn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout))
 	accept := computeAcceptKey(key)
@@ -108,15 +123,13 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 		accept,
 	)
 	if _, err := rw.WriteString(resp); err != nil {
-		_ = netConn.Close()
-		return nil, err
+		return fail(err)
 	}
 	if err := rw.Flush(); err != nil {
-		_ = netConn.Close()
-		return nil, err
+		return fail(err)
 	}
 	_ = netConn.SetWriteDeadline(time.Time{})
-	return &wsConn{conn: netConn, br: rw.Reader, bw: rw.Writer, isClient: false}, nil
+	return ws, nil
 }
 
 func dialWebSocket(addr, path string) (*wsConn, error) {

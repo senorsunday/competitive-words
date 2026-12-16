@@ -35,7 +35,9 @@ internal class GrowingBoardCoordinator(
         val savedSlots: List<SavedGrowingBoardSummary> = emptyList(),
         val stats: GrowingBoardStatsSummary? = null,
         /** True when the local save of this step failed; the previous save is still on disk. */
-        val saveFailed: Boolean = false
+        val saveFailed: Boolean = false,
+        /** False when this step skipped the local save, so it says nothing about the last save's result. */
+        val saveAttempted: Boolean = false
     )
 
     fun listSavedSlots(): List<SavedGrowingBoardSummary> = slotStorage.listSavedSummaries()
@@ -53,9 +55,11 @@ internal class GrowingBoardCoordinator(
         return slotStorage.listSavedSummaries()
     }
 
-    fun persistSession(session: GrowingBoardSession): List<SavedGrowingBoardSummary> {
-        slotStorage.saveSession(session)
-        return slotStorage.listSavedSummaries()
+    data class PersistResult(val saved: Boolean, val savedSlots: List<SavedGrowingBoardSummary>)
+
+    fun persistSession(session: GrowingBoardSession): PersistResult {
+        val saved = slotStorage.saveSession(session)
+        return PersistResult(saved, slotStorage.listSavedSummaries())
     }
 
     /**
@@ -65,9 +69,18 @@ internal class GrowingBoardCoordinator(
     fun missingLexiconPacks(ruleset: Ruleset): List<com.competitivewords.core.model.LexiconRef> =
         ruleset.lexiconRefs.filter { localLexiconId(it) == null }
 
-    /** The local ID for [ref]: its own ID if present, else an installed pack with the same content and language. */
+    /**
+     * The local ID for [ref]: its own ID if that pack is present with the saved content, else an installed
+     * pack with the same content and language. A different list that happens to share the ID doesn't count.
+     */
     private fun localLexiconId(ref: com.competitivewords.core.model.LexiconRef): String? =
-        if (lexiconRepo.isLexiconAvailable(ref.id)) ref.id else lexiconRepo.installedIdForChecksum(ref.sha256, ref.languageCode)
+        if (lexiconRepo.isLexiconAvailable(ref.id) &&
+            lexiconRepo.installedPackMatches(ref.id, ref.sha256, ref.languageCode)
+        ) {
+            ref.id
+        } else {
+            lexiconRepo.installedIdForChecksum(ref.sha256, ref.languageCode)
+        }
 
     private fun hasAllLexicons(ruleset: Ruleset): Boolean = missingLexiconPacks(ruleset).isEmpty()
 
@@ -140,8 +153,13 @@ internal class GrowingBoardCoordinator(
             hardModeDecay = hardModeDecay,
             lexicon = lex
         )
-        slotStorage.saveSession(session)
-        return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+        val saved = slotStorage.saveSession(session)
+        return StepOutcome(
+            session = session,
+            savedSlots = slotStorage.listSavedSummaries(),
+            saveFailed = !saved,
+            saveAttempted = true
+        )
     }
 
     /** Starts a multiplayer Growing Board session using explicit [PlayerSeat] identities (Cloud, Web Host, P2P, SMS, UHF, Hard Same-Room). */
@@ -224,7 +242,8 @@ internal class GrowingBoardCoordinator(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange> = emptyList(),
-        persistLocally: Boolean = true
+        persistLocally: Boolean = true,
+        elapsedSeconds: Int = 1
     ): Pair<StepOutcome, DraftUpdate> {
         if (!session.hardModeDecay || session.isFinished || !hasAllLexicons(session.ruleset)) {
             return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
@@ -232,7 +251,7 @@ internal class GrowingBoardCoordinator(
         }
         val prevRingsLost = session.decayRingsLost
         val lex = ensureLexicon(session.ruleset)
-        val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = 1)
+        val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = elapsedSeconds.coerceAtLeast(1))
         val maskedBoard = GrowingBoardEngine.boardMaskedForSeat(next, next.activeSeatIndex)
         val didDecay = next.decayRingsLost > prevRingsLost
         val adjustedExchanges = when {
@@ -271,7 +290,10 @@ internal class GrowingBoardCoordinator(
             null
         }
         val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
-        val outcome = finalizeIfNeeded(next, persistEveryTick = persistLocally && (didDecay || activeSec % 5 == 0))
+        val outcome = finalizeIfNeeded(
+            next,
+            persistEveryTick = persistLocally && (didDecay || elapsedSeconds > 1 || activeSec % 5 == 0)
+        )
         return outcome to DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
     }
 
@@ -310,6 +332,18 @@ internal class GrowingBoardCoordinator(
             lexicon = lex
         ) ?: return null
         return finalizeIfNeeded(result.first, persistEveryTick = persistLocally)
+    }
+
+    /**
+     * The active human seat can't swap and its word search ran out of time when the turn began.
+     * Searches again with a long budget and moves the turn on only once that proves there is no play.
+     * Returns null when the seat keeps the turn.
+     */
+    fun recheckStuckSeat(session: GrowingBoardSession, persistLocally: Boolean = true): StepOutcome? {
+        if (session.isFinished || !hasAllLexicons(session.ruleset)) return null
+        val lex = ensureLexicon(session.ruleset)
+        val next = GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lex) ?: return null
+        return finalizeIfNeeded(next, persistEveryTick = persistLocally)
     }
 
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
@@ -422,7 +456,12 @@ internal class GrowingBoardCoordinator(
     private fun finalizeIfNeeded(session: GrowingBoardSession, persistEveryTick: Boolean = true): StepOutcome {
         if (!session.isFinished) {
             val saved = !persistEveryTick || slotStorage.saveSession(session)
-            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries(), saveFailed = !saved)
+            return StepOutcome(
+                session = session,
+                savedSlots = slotStorage.listSavedSummaries(),
+                saveFailed = !saved,
+                saveAttempted = persistEveryTick
+            )
         }
         val entry = buildHistoryEntryForSlot(session)
         // Save the replay first: if that write fails, the resume slot is still there.

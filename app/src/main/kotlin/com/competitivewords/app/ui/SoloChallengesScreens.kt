@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.PathEffect
@@ -143,13 +142,13 @@ fun InteractiveMiniBoardCanvas(
     }
     val cursorContent = draftMap[cursor]?.let { (it.assignedBlankSymbol ?: it.tile.effectiveSymbol).ifEmpty { "?" } }
         ?: board.placedTiles[cursor]?.tile?.effectiveSymbol
-        ?: stringResource(R.string.a11y_tts_empty_square)
-    val cursorDescription = stringResource(R.string.inspect_row_col, cursor.y + 1, cursor.x + 1) + ": " + cursorContent
-    val moveLeftLabel = stringResource(R.string.a11y_nav_move_left)
-    val moveRightLabel = stringResource(R.string.a11y_nav_move_right)
-    val moveUpLabel = stringResource(R.string.a11y_nav_move_up)
-    val moveDownLabel = stringResource(R.string.a11y_nav_move_down)
-    val activateLabel = stringResource(R.string.mini_board_a11y_activate)
+        ?: tr(R.string.a11y_tts_empty_square)
+    val cursorDescription = tr(R.string.inspect_row_col, cursor.y + 1, cursor.x + 1) + ": " + cursorContent
+    val moveLeftLabel = tr(R.string.a11y_nav_move_left)
+    val moveRightLabel = tr(R.string.a11y_nav_move_right)
+    val moveUpLabel = tr(R.string.a11y_nav_move_up)
+    val moveDownLabel = tr(R.string.a11y_nav_move_down)
+    val activateLabel = tr(R.string.mini_board_a11y_activate)
     val cursorOutline = MaterialTheme.colorScheme.primary
     Canvas(
         modifier = modifier

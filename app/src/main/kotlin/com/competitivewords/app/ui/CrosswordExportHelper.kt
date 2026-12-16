@@ -748,7 +748,8 @@ fun CrosswordExportDialog(
                                 }
                                 renderingPng = false
                                 if (saveResult.awaitingPicker) {
-                                    // The document picker reports the outcome when the user finishes.
+                                    // The document picker reports the outcome; the export counts once its file is written.
+                                    DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
                                 } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
@@ -786,7 +787,8 @@ fun CrosswordExportDialog(
                                 }
                                 renderingPng = false
                                 if (saveResult.awaitingPicker) {
-                                    // The document picker reports the outcome when the user finishes.
+                                    // The document picker reports the outcome; the export counts once its file is written.
+                                    DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
                                 } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(

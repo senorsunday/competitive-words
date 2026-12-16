@@ -265,12 +265,29 @@ class LexiconPackRepository(private val context: Context) {
         }?.id
     }
 
+    /**
+     * True when the pack installed as [id] has the content [sha256] names, in [languageCode]. Bundled
+     * packs ship with the app and always match; a blank checksum on either side can't be compared.
+     */
+    fun installedPackMatches(id: String, sha256: String, languageCode: String): Boolean {
+        if (BUNDLED_BY_ID.containsKey(id)) return true
+        if (sha256.isBlank()) return true
+        val ref = readInstalledIndex().firstOrNull { it.id == id } ?: return false
+        if (!ref.languageCode.equals(languageCode, ignoreCase = true)) return false
+        return ref.sha256.isBlank() || ref.sha256.equals(sha256, ignoreCase = true)
+    }
+
     fun isLexiconAvailable(id: String): Boolean {
         if (BUNDLED_BY_ID.containsKey(id)) return true
         if (!isValidPackId(id)) return false
         if (memoryCache.containsKey(id)) return true
         if (readInstalledIndex().none { it.id == id }) return false
-        return runCatching { safePackFile(id).exists() }.getOrDefault(false)
+        // The same checks loadLexicon applies before reading: a pack it would refuse (and replace with
+        // bundled English) is not available.
+        return runCatching {
+            val file = safePackFile(id)
+            file.isFile && file.length() in 1..MAX_LEXICON_STREAM_BYTES
+        }.getOrDefault(false)
     }
 
     @Synchronized
@@ -438,7 +455,7 @@ class LexiconPackRepository(private val context: Context) {
         synchronized(indexLock) {
             val current = readInstalledIndex()
             require(current.any { it.id == id } || current.size < MAX_INSTALLED_INDEX_ENTRIES) {
-                "Too many word lists installed; remove one before adding another"
+                "This device already has the most word lists it can hold ($MAX_INSTALLED_INDEX_ENTRIES), so no more can be added"
             }
             writeAtomically(safePackFile(id), bytes)
             memoryCache[id] = lexicon

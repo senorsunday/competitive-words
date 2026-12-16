@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -103,7 +105,9 @@ func TestShutdownDeadlineInterruptsBlockedWriter(t *testing.T) {
 	}()
 	// A writer stuck on a non-reading peer holds writeMu with its own longer timeout.
 	writerStarted := make(chan struct{})
+	writerDone := make(chan struct{})
 	go func() {
+		defer close(writerDone)
 		conn.writeMu.Lock()
 		close(writerStarted)
 		_ = conn.writeFrameLocked(opTextFrame, make([]byte, 64*1024))
@@ -114,10 +118,30 @@ func TestShutdownDeadlineInterruptsBlockedWriter(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_ = srv.Shutdown(ctx)
+	if err := srv.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("shutdown with a blocked writer should end at its deadline, got %v", err)
+	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("shutdown took %v; the deadline must interrupt the blocked writer", elapsed)
 	}
+	// The forced close must also release the blocked writer, before the peer side is closed.
+	select {
+	case <-writerDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the blocked writer did not exit after shutdown closed its socket")
+	}
+}
+
+// writeSignalConn reports its first write, so a test can wait for a write to begin instead of sleeping.
+type writeSignalConn struct {
+	net.Conn
+	once    sync.Once
+	writing chan struct{}
+}
+
+func (c *writeSignalConn) Write(p []byte) (int, error) {
+	c.once.Do(func() { close(c.writing) })
+	return c.Conn.Write(p)
 }
 
 func pipeConns() (server *wsConn, client *wsConn) {
@@ -132,7 +156,10 @@ func pipeConns() (server *wsConn, client *wsConn) {
 func TestMembershipNotificationsKeepRoomOrder(t *testing.T) {
 	srv := NewSignalingServer(5 * time.Minute)
 	hostSrv, _ := pipeConns()
-	guestSrv, guestClient := pipeConns()
+	guestRaw, guestPeer := net.Pipe()
+	guestWire := &writeSignalConn{Conn: guestRaw, writing: make(chan struct{})}
+	guestSrv := &wsConn{conn: guestWire, br: bufio.NewReader(guestWire), bw: bufio.NewWriter(guestWire)}
+	guestClient := &wsConn{conn: guestPeer, br: bufio.NewReader(guestPeer), bw: bufio.NewWriter(guestPeer), isClient: true}
 	code, hostToken, errMsg := srv.createRoom("host", hostSrv)
 	if errMsg != "" {
 		t.Fatalf("create: %s", errMsg)
@@ -148,7 +175,12 @@ func TestMembershipNotificationsKeepRoomOrder(t *testing.T) {
 		srv.removePeer(code, "host", hostSrv)
 		close(leftDone)
 	}()
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the guest's socket is being written (peer_left), with a deadline.
+	select {
+	case <-guestWire.writing:
+	case <-time.After(3 * time.Second):
+		t.Fatal("peer_left was never written to the guest")
+	}
 
 	// The replacement reclaims the host slot while peer_left is still being written.
 	replacement, _ := pipeConns()

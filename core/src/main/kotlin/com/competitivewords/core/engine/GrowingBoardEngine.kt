@@ -1708,6 +1708,34 @@ object GrowingBoardEngine {
         return retry != AiPlayerEngine.LegalPlaySearch.NONE
     }
 
+    /**
+     * The active seat was chosen because its word search ran out of time, but it can't swap either.
+     * Searches again with a long budget; if that proves there is no word play, the turn moves on as
+     * it would have. Returns null when the seat keeps the turn (it has a play, can swap, or the
+     * search is still inconclusive).
+     */
+    fun recheckActiveSeatWithoutMoves(
+        session: GrowingBoardSession,
+        lexicon: CompositeLexicon,
+        budgetMs: Long = 800L * INCONCLUSIVE_SEARCH_RETRY_FACTOR * 2
+    ): GrowingBoardSession? {
+        if (session.isFinished) return null
+        val seatIndex = session.activeSeatIndex
+        if (canSeatSwap(session, seatIndex)) return null
+        val rack = session.racks[seatIndex].orEmpty()
+        val noPlay = rack.isEmpty() || !hasOpenSquareInBoundary(session, seatIndex) || run {
+            val activeSymbols = LanguageRegistry.mergeLanguages(
+                languageCodes = session.ruleset.languageCodes,
+                splitDigraphs = session.ruleset.splitDigraphsInMixedLanguage && session.ruleset.languageCodes.size > 1
+            ).nonBlankSymbols
+            AiPlayerEngine.searchLegalPlay(
+                asSyntheticMatchState(session, seatIndex), seatIndex, lexicon, activeSymbols, budgetMs
+            ) == AiPlayerEngine.LegalPlaySearch.NONE
+        }
+        if (!noPlay) return null
+        return advanceTurnAndCheckLegalMoves(session, seatIndex, lexicon)
+    }
+
     fun canSeatSwap(session: GrowingBoardSession, seatIndex: Int): Boolean {
         val slot = session.sharedSlot()
         val rack = session.racks[seatIndex].orEmpty()

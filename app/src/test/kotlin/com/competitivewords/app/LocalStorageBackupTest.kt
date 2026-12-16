@@ -251,19 +251,24 @@ class LocalStorageBackupTest {
     fun completedMatchKeepsPassesAndSwapsForTheTurnLogExports() {
         val repo = tempRepo()
         val profile = repo.loadOrCreateProfile("Logger")
+        // The sample's plays are turns 1 and 2, so the pass and swap take turns 3 and 4.
         val entry = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-1").copy(
+            totalTurns = 4,
             nonPlayTurnRecords = listOf(
-                TurnRecord(2, 1, "p2", TurnAction.Pass, emptyList(), 0, 2L),
-                TurnRecord(3, 0, profile.publicKeyHex, TurnAction.TileSwap(listOf(5, 6)), emptyList(), 0, 3L)
+                TurnRecord(3, 0, "p0", TurnAction.Pass, emptyList(), 0, 3L),
+                TurnRecord(4, 1, "p1", TurnAction.TileSwap(listOf(5, 6)), emptyList(), 0, 4L)
             )
         )
         repo.saveMatchHistoryEntry(entry)
         val loaded = repo.loadHistory().first { it.matchId == "log-1" }
         assertTrue(loaded.hasCompleteTurnLog)
         val turns = loaded.exportTurnRecords()
-        assertEquals(turns.map { it.turnNumber }.sorted(), turns.map { it.turnNumber })
-        assertTrue(turns.any { it.turnNumber == 2 && it.action == TurnAction.Pass })
-        assertEquals(listOf(5, 6), (turns.first { it.turnNumber == 3 }.action as TurnAction.TileSwap).tileIds)
+        assertEquals(listOf(1, 2, 3, 4), turns.map { it.turnNumber })
+        assertEquals(
+            listOf("PlayWords", "PlayWords", "Pass", "TileSwap"),
+            turns.map { it.action::class.simpleName }
+        )
+        assertEquals(listOf(5, 6), (turns.first { it.turnNumber == 4 }.action as TurnAction.TileSwap).tileIds)
         val csv = com.competitivewords.core.engine.MatchReplay.exportTurnLogCsv(
             loaded.rulesetName, loaded.playerNamesBySeat, turns, completeLog = loaded.hasCompleteTurnLog
         )

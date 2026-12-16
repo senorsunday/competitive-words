@@ -2096,7 +2096,9 @@ class LocalStorageRepository(
     private data class StoredAchievementsRecord(
         val stats: AchievementStatsSnapshot = AchievementStatsSnapshot(),
         val unlockedAtById: Map<AchievementId, Long> = emptyMap(),
-        val processedMatchIds: Set<String> = emptySet()
+        val processedMatchIds: Set<String> = emptySet(),
+        /** Keys of recent per-turn updates already counted, so a retried one isn't counted twice. */
+        val appliedUpdateKeys: List<String> = emptyList()
     )
 
     private fun loadOrBackfillAchievementRecord(localPlayerId: String): StoredAchievementsRecord {
@@ -2291,9 +2293,17 @@ class LocalStorageRepository(
         stackedTilesPlayedDelta: Int = 0,
         matchesPlayedDelta: Int = 0,
         matchesWonDelta: Int = 0,
-        highestAiTierBeaten: Int = 0
+        highestAiTierBeaten: Int = 0,
+        /**
+         * Identifies this update. One that was already written (say, a retry after a write that committed
+         * but then reported a failure) is not counted again.
+         */
+        updateKey: String? = null
     ): AchievementEngine.EvaluationResult {
         val record = loadOrBackfillAchievementRecord(localPlayerId)
+        if (updateKey != null && updateKey in record.appliedUpdateKeys) {
+            return AchievementEngine.evaluate(record.stats, record.unlockedAtById)
+        }
         val updatedStats = AchievementEngine.applyPlayObservation(
             current = record.stats,
             observation = observation,
@@ -2307,9 +2317,17 @@ class LocalStorageRepository(
             highestAiTierBeaten = highestAiTierBeaten
         )
         val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
-        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
+        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById || updateKey != null) {
             saveAchievementsRecord(
-                record.copy(stats = updatedStats, unlockedAtById = eval.updatedUnlockMap)
+                record.copy(
+                    stats = updatedStats,
+                    unlockedAtById = eval.updatedUnlockMap,
+                    appliedUpdateKeys = if (updateKey != null) {
+                        (record.appliedUpdateKeys + updateKey).takeLast(MAX_APPLIED_ACHIEVEMENT_UPDATES)
+                    } else {
+                        record.appliedUpdateKeys
+                    }
+                )
             )
         }
         return eval
@@ -2395,6 +2413,7 @@ class LocalStorageRepository(
                 record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
             })
             put("processedMatches", JSONArray(record.processedMatchIds.toList().takeLast(500)))
+            put("appliedUpdates", JSONArray(record.appliedUpdateKeys.takeLast(MAX_APPLIED_ACHIEVEMENT_UPDATES)))
         }
         writeAtomic(achievementsFile, o.toString(2))
     }
@@ -2492,10 +2511,15 @@ class LocalStorageRepository(
             bestSpeedBlitzScore = o.optInt("bestSpeedBlitzScore", 0),
             dailyPuzzleThreeStars = o.optInt("dailyPuzzleThreeStars", 0)
         )
+        val appliedUpdates = buildList {
+            val arr = o.optJSONArray("appliedUpdates") ?: JSONArray()
+            for (i in 0 until arr.length()) arr.optString(i, "").takeIf { it.isNotBlank() }?.let { add(it) }
+        }
         return StoredAchievementsRecord(
             stats = stats,
             unlockedAtById = unlocks,
-            processedMatchIds = processed
+            processedMatchIds = processed,
+            appliedUpdateKeys = appliedUpdates
         )
     }
 
@@ -2731,8 +2755,40 @@ class LocalStorageRepository(
             sections++
         }
         require(sections > 0) { "Backup file contained no restorable sections" }
-        commitStagedRestore(stagedFiles)
-        afterFiles.forEach { it() }
+        if (afterFiles.isNotEmpty()) {
+            // Profile and network writes go through the encrypted secrets; check they can be updated
+            // before any file is replaced.
+            val secretsRes = loadSecretsResult()
+            if (secretsRes is SecretsLoadResult.Failed) {
+                throw IllegalStateException("Refusing to restore over unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
+            }
+        }
+        // Everything the restore can touch is snapshotted first. If a later step fails (a profile or
+        // network write after the files were moved in), all of it is put back, so a restore reported
+        // as failed leaves nothing half-applied.
+        val touched = (stagedFiles.keys + listOf(profileFile, networkFile, secretsFile)).distinct()
+        val originals = touched.associateWith { f -> if (f.isFile) f.readBytes() else null }
+        try {
+            commitStagedRestore(stagedFiles)
+            afterFiles.forEach { it() }
+        } catch (e: Throwable) {
+            for ((file, bytes) in originals) {
+                runCatching {
+                    if (bytes == null) {
+                        file.delete()
+                    } else {
+                        file.parentFile?.mkdirs()
+                        val tmp = File(file.parentFile, "${file.name}.rollback")
+                        tmp.writeBytes(bytes)
+                        if (!tmp.renameTo(file)) {
+                            file.writeBytes(bytes)
+                            tmp.delete()
+                        }
+                    }
+                }
+            }
+            throw e
+        }
         sections
     }
 
@@ -3017,7 +3073,8 @@ class LocalStorageRepository(
                 StoredAchievementsRecord(
                     stats = mergedStats,
                     unlockedAtById = eval.updatedUnlockMap,
-                    processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds
+                    processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds,
+                    appliedUpdateKeys = (cloudRec.appliedUpdateKeys + localRec.appliedUpdateKeys).distinct()
                 )
             )
             mergedSections++
@@ -3161,6 +3218,7 @@ class LocalStorageRepository(
 
     companion object {
         const val MAX_SAVED_IN_PROGRESS_MATCHES = 8
+        private const val MAX_APPLIED_ACHIEVEMENT_UPDATES = 64
         private const val MAX_JSON_FILE_BYTES = 16L * 1024L * 1024L
         private const val MAX_IMPORT_BACKUP_CHARS = 10 * 1024 * 1024
         private const val MAX_SMALL_FILE_BYTES = 256L * 1024L

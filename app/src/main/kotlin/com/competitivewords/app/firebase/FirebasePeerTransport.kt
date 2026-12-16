@@ -85,7 +85,18 @@ class FirebasePeerTransport(
         scope.launch {
             // collect (not collectLatest): a newer snapshot must not cancel the join/leave callbacks
             // for a membership change that has already been committed to currentPeerIds.
-            repo.observeRoom(roomId).collect { room ->
+            val lost = {
+                // The room listener gave up: report it, and treat the peers as gone until reconnect.
+                onTransportError(ROOM_LISTENER_LOST_MESSAGE)
+                val listener = connectionListener
+                val peers = currentPeerIds
+                currentPeerIds = emptySet()
+                if (listener != null) {
+                    scope.launch { for (peer in peers) deliveryMutex.withLock { listener(peer, false) } }
+                }
+                Unit
+            }
+            repo.observeRoom(roomId, onListenerLost = lost).collect { room ->
                 if (room != null) {
                     val prevPeers = currentPeerIds
                     currentMemberUids = room.memberUids.distinct()
@@ -188,6 +199,7 @@ class FirebasePeerTransport(
     }
 
     companion object {
+        private const val ROOM_LISTENER_LOST_MESSAGE = "Lost the connection to the online room. Reopen the game to reconnect."
         private const val TAG = "FirebasePeerTransport"
         private const val MAX_PENDING_MESSAGES = 512
     }

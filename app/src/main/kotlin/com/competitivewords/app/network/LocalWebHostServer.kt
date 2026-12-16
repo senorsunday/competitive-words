@@ -275,7 +275,7 @@ class LocalWebHostServer(
                 // Absolute deadline for the whole request (headers + body), independent of per-read activity.
                 // Long-poll waiting happens after parsing and is bounded separately.
                 val input = BufferedInputStream(
-                    DeadlineInputStream(s.getInputStream(), System.currentTimeMillis() + REQUEST_READ_DEADLINE_MS, s)
+                    DeadlineInputStream(s.getInputStream(), REQUEST_READ_DEADLINE_MS, s)
                 )
                 val parsed = try {
                     readHttpRequest(input, remoteIp)
@@ -629,10 +629,12 @@ class LocalWebHostServer(
                 if (clientVer != null && clientVer == serverVer) {
                     return jsonResponse(200, JSONObject().put("ok", true).put("unchanged", true).put("version", serverVer))
                 }
-                // The token may have been revoked while this poll waited: authorize against the current state.
-                if (waitMs > 0L && token.isNotBlank()) {
-                    seatInfo = bridge.resolveSeatForToken(token)
-                    isAuthed = requiredPin == null || seatInfo != null
+                // The token may have been revoked, or the PIN turned on, while this poll waited: authorize
+                // against the current token and PIN policy, for anonymous polls too.
+                if (waitMs > 0L) {
+                    seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
+                    val currentPin = bridge.requiredJoinPin()?.trim()?.takeIf { it.isNotEmpty() }
+                    isAuthed = currentPin == null || seatInfo != null
                 }
                 val lobby = bridge.currentLobbySnapshot()
                 val match = if (isAuthed) bridge.currentMatchState() else null
@@ -1303,15 +1305,21 @@ class LocalWebHostServer(
     }
 }
 
-/** Fails reads once [deadlineEpochMs] has passed, so a slow client can't hold a worker indefinitely. */
+/**
+ * Fails reads once [budgetMs] has elapsed since it was created, so a slow client can't hold a worker
+ * indefinitely. Elapsed time is measured on the monotonic clock, so a wall-clock change can't stretch it.
+ */
 private class DeadlineInputStream(
     private val delegate: java.io.InputStream,
-    private val deadlineEpochMs: Long,
+    private val budgetMs: Long,
     private val socket: Socket? = null
 ) : java.io.InputStream() {
-    /** Fails once the deadline has passed; otherwise caps the next blocking read at the time left. */
+    private val startNs = System.nanoTime()
+
+    /** Fails once the budget is spent; otherwise caps the next blocking read at the time left. */
     private fun check() {
-        val remaining = deadlineEpochMs - System.currentTimeMillis()
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        val remaining = budgetMs - elapsedMs
         if (remaining <= 0) {
             throw java.net.SocketTimeoutException("Request read deadline exceeded")
         }

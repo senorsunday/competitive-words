@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Ισοπαλία: %1$s (%2$d πόντοι)</string>
     <string name="backup_export_choice_lost">Το αντίγραφο ασφαλείας δεν αποθηκεύτηκε επειδή η εφαρμογή επανεκκινήθηκε ενώ ήταν ανοιχτή η επιλογή αρχείου. Κάντε ξανά εξαγωγή.</string>
     <string name="growing_board_missing_lexicon">Αυτό το παιχνίδι χρησιμοποιεί λίστα λέξεων που δεν είναι εγκατεστημένη εδώ: %1$s. Εγκαταστήστε την για να συνεχίσετε.</string>
-    <string name="growing_board_save_failed">Η τελευταία σας κίνηση δεν αποθηκεύτηκε σε αυτή τη συσκευή. Η προηγούμενη αποθήκευση παραμένει.</string>
+    <string name="growing_board_save_failed">Η τελευταία σας κίνηση δεν αποθηκεύτηκε σε αυτή τη συσκευή. Τυχόν προηγούμενη αποθήκευση παραμένει αμετάβλητη.</string>
     <string name="sms_turn_send_failed">Δεν ήταν δυνατό να ανοίξει εφαρμογή μηνυμάτων. Δοκιμάστε άλλη επιλογή.</string>
     <string name="cloud_backup_save_ok">Το αντίγραφο αποθηκεύτηκε στο cloud.</string>
     <string name="lan_discovery_failed">Άλλες συσκευές δεν μπορούν να βρουν αυτό το παιχνίδι αυτόματα. Ζητήστε από τους παίκτες να συνδεθούν με τη διεύθυνση: %1$s</string>
@@ -2434,5 +2434,8 @@
     <string name="gridlock_a11y_next_column">Επιλογή επόμενης στήλης</string>
     <string name="mini_board_a11y_activate">Πάτημα αυτού του τετραγώνου</string>
     <string name="item_mode_save_failed">Δεν ήταν δυνατή η αποθήκευση μέρους της προόδου της Λειτουργίας Αντικειμένων σε αυτή τη συσκευή. Το αποτέλεσμα του παιχνιδιού σου ισχύει.</string>
+    <string name="growing_board_switch_save_failed">Το τρέχον παιχνίδι δεν αποθηκεύτηκε σε αυτή τη συσκευή, οπότε παραμένει ανοιχτό. Δοκιμάστε ξανά σε λίγο.</string>
+    <string name="growing_hard_finish_publish_failed">Δεν ήταν δυνατή η αποθήκευση του τελικού αποτελέσματος στο cloud, οπότε οι άλλοι παίκτες ίσως δεν δουν ότι το παιχνίδι τελείωσε.</string>
+    <string name="cloud_room_connection_lost">Χάθηκε η σύνδεση με αυτό το διαδικτυακό παιχνίδι. Ανοίξτε το ξανά για επανασύνδεση.</string>
 </resources>
 

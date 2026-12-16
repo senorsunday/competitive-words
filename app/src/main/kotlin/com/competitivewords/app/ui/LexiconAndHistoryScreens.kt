@@ -179,6 +179,9 @@ fun LexiconManagerScreen(
     }
 }
 
+/** Player IDs that local (single-device) games give the device owner's seat 0. */
+private val LOCAL_DEVICE_SEAT_ZERO_IDS = setOf("gb-human-0", "item-human-0", "ffa-human-0", "local-human-0")
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MatchHistoryScreen(
@@ -206,10 +209,12 @@ fun MatchHistoryScreen(
             val passesFilter = when (filterTab) {
                 1 -> h.isFavorite
                 2 -> {
-                    // Match the profile key or the signed-in UID. Only records that carry no
-                    // player IDs (older single-device saves) fall back to seat 0.
+                    // Match the profile key or the signed-in UID. Records with no player IDs (older
+                    // single-device saves) and local games whose seat 0 carries this device's own local
+                    // seat ID (Item Mode, Free-for-All, Growing Board, local lobby seats) fall back to seat 0; any other set of IDs
+                    // belongs to other players.
                     val mySeat = h.playerIdsBySeat.entries.firstOrNull { it.value in myIds }?.key
-                        ?: if (h.playerIdsBySeat.isEmpty()) 0 else null
+                        ?: if (h.playerIdsBySeat.isEmpty() || h.playerIdsBySeat[0] in LOCAL_DEVICE_SEAT_ZERO_IDS) 0 else null
                     val top = h.finalScores.values.maxOrNull() ?: 0
                     val myScore = mySeat?.let { h.finalScores[it] } ?: Int.MIN_VALUE
                     myScore == top && top > 0

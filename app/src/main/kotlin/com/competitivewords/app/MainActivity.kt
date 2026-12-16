@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         // Only the invite still waiting is saved; a consumed one is null and so is cleared here.
         pendingJoinDeepLink.value?.let { outState.putString(STATE_PENDING_JOIN, it) } ?: outState.remove(STATE_PENDING_JOIN)
+        pendingDocumentFile?.let { outState.putString(STATE_PENDING_EXPORT, it.absolutePath) } ?: outState.remove(STATE_PENDING_EXPORT)
     }
 
     private val pendingRulesetDeepLink = mutableStateOf<String?>(null)
@@ -63,16 +64,29 @@ class MainActivity : ComponentActivity() {
     private val pendingJoinDeepLink = mutableStateOf<String?>(null)
     private val pendingUsbHostConfirm = mutableStateOf(false)
 
-    /** Bytes waiting for the user to pick a destination in the document picker (Android 8 and 9). */
-    private var pendingDocumentBytes: ByteArray? = null
+    /**
+     * The export waiting for the user to pick a destination in the document picker (Android 8 and 9).
+     * It is staged in a file, and the file's path is saved with the activity state, so the contents still
+     * reach the chosen document if Android recreates the activity while the picker is open.
+     */
+    private var pendingDocumentFile: java.io.File? = null
     private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val bytes = pendingDocumentBytes
-        pendingDocumentBytes = null
+        val staged = pendingDocumentFile
+        pendingDocumentFile = null
         val uri = result.data?.data
-        if (result.resultCode != RESULT_OK || uri == null || bytes == null) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || uri == null) {
+            staged?.delete()
+            DeviceSaveHelper.finishPickerSave(saved = false)
+            return@registerForActivityResult
+        }
         val saved = runCatching {
-            contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) } ?: error("No output stream")
+            val file = staged?.takeIf { it.isFile } ?: error("The staged export is gone")
+            contentResolver.openOutputStream(uri, "w")?.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            } ?: error("No output stream")
         }.isSuccess
+        staged?.delete()
+        DeviceSaveHelper.finishPickerSave(saved)
         val name = runCatching {
             contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
@@ -98,10 +112,19 @@ class MainActivity : ComponentActivity() {
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(mimeType)
             .putExtra(Intent.EXTRA_TITLE, fileName)
+        val dir = java.io.File(cacheDir, PENDING_EXPORT_DIR)
         return runCatching {
-            pendingDocumentBytes = bytes
+            dir.mkdirs()
+            // One export waits at a time; drop anything an earlier, abandoned picker left behind.
+            dir.listFiles()?.forEach { it.delete() }
+            val staged = java.io.File(dir, "export-${System.nanoTime()}.bin")
+            staged.writeBytes(bytes)
+            pendingDocumentFile = staged
             createDocumentLauncher.launch(intent)
-        }.onFailure { pendingDocumentBytes = null }.isSuccess
+        }.onFailure {
+            pendingDocumentFile?.delete()
+            pendingDocumentFile = null
+        }.isSuccess
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,6 +142,12 @@ class MainActivity : ComponentActivity() {
         } else {
             // A Cloud invite waits here until sign-in; keep it if Android recreated the Activity.
             savedInstanceState.getString(STATE_PENDING_JOIN)?.let { pendingJoinDeepLink.value = it }
+            // An export staged before Android recreated the activity still goes to the picked document.
+            savedInstanceState.getString(STATE_PENDING_EXPORT)?.let { path ->
+                val file = java.io.File(path)
+                val dir = java.io.File(cacheDir, PENDING_EXPORT_DIR)
+                if (file.parentFile?.canonicalPath == dir.canonicalPath) pendingDocumentFile = file
+            }
         }
 
         setContent {
@@ -342,6 +371,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
         private const val STATE_PENDING_JOIN = "pending_join_deep_link"
+        private const val STATE_PENDING_EXPORT = "pending_export_file"
+        private const val PENDING_EXPORT_DIR = "pending-export"
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
         internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536

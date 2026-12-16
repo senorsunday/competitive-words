@@ -37,24 +37,45 @@ internal class WebHostLifecycleCoordinator(
         onBackgroundHostingUnavailable: () -> Unit = {}
     ) {
         LocalWebHostService.onStopRequested = onStopRequested
+        // The service can report a failed promotion before onLive has run. Such a report is held and
+        // delivered right after onLive, so the "app must stay open" status isn't overwritten by it.
         LocalWebHostService.onForegroundUnavailable = {
-            if (synchronized(this) { server != null }) onBackgroundHostingUnavailable()
+            val deliverNow = synchronized(this) {
+                when {
+                    server == null -> false
+                    !liveReported -> {
+                        unavailableBeforeLive = true
+                        false
+                    }
+                    else -> true
+                }
+            }
+            if (deliverNow) onBackgroundHostingUnavailable()
         }
         val existing = server
         if (existing != null && existing.isRunning) {
             val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port) }
+            synchronized(this) {
+                liveReported = false
+                unavailableBeforeLive = false
+            }
             val launched = LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
             onLive(urls, true)
-            if (!launched) onBackgroundHostingUnavailable()
+            val heldUnavailable = markLiveReported()
+            if (!launched || heldUnavailable) onBackgroundHostingUnavailable()
             return
         }
         val htmlBytesProvider: () -> ByteArray = {
             application.assets.open("web/index.html").use { it.readBytes() }
         }
         existing?.close()
-        liveUrls = emptyList()
         val created = LocalWebHostServer(htmlBytesProvider, bridge)
-        server = created
+        synchronized(this) {
+            liveUrls = emptyList()
+            liveReported = false
+            unavailableBeforeLive = false
+            server = created
+        }
         created.start(
             preferredPort = 8080,
             bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
@@ -71,7 +92,8 @@ internal class WebHostLifecycleCoordinator(
                 }
                 if (current) {
                     onLive(urls, false)
-                    if (!launched) onBackgroundHostingUnavailable()
+                    val heldUnavailable = markLiveReported()
+                    if (!launched || heldUnavailable) onBackgroundHostingUnavailable()
                     bumpStateVersion()
                 } else {
                     created.close()
@@ -91,6 +113,16 @@ internal class WebHostLifecycleCoordinator(
                 if (current) onError(err)
             }
         )
+    }
+
+    // Whether onLive has run for the current server, and a promotion failure that arrived before it.
+    private var liveReported = false
+    private var unavailableBeforeLive = false
+
+    /** Records that onLive ran; true when a promotion failure was held for delivery after it. */
+    private fun markLiveReported(): Boolean = synchronized(this) {
+        liveReported = true
+        unavailableBeforeLive.also { unavailableBeforeLive = false }
     }
 
     fun stop() {

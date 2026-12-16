@@ -1117,5 +1117,39 @@ class GrowingBoardBalanceTest {
         }
         assertTrue("An unfinished search must not skip the seat or end the game", inconclusive)
     }
-}
 
+    @Test
+    fun aStuckSeatThatCannotSwapIsPassedOnceALongerSearchFindsNoPlay() {
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val started = GrowingBoardEngine.startSession(
+            sessionId = "gb-stuck",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        // An empty bag means the seat cannot swap, so only a word play could keep it on turn.
+        val session = started.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to started.sharedSlot().copy(tileBag = emptyList()))
+        )
+        assertFalse(GrowingBoardEngine.canSeatSwap(session, 0))
+
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val stillUnknown = try {
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertNull("An inconclusive recheck keeps the seat on turn", stillUnknown)
+
+        val advanced = CoreTestFixtures.withUnboundedAiSearch {
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        }
+        assertNotNull("A finished search with no play must move the game on", advanced)
+        assertTrue("The only seat has no play or swap, so the game ends", advanced!!.isFinished || advanced.sharedSlot().isFinished)
+    }
+}

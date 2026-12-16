@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Empate: %1$s (%2$d pts)</string>
     <string name="backup_export_choice_lost">La copia de seguridad no se guardó porque la app se reinició mientras el selector de archivos estaba abierto. Vuelve a exportarla.</string>
     <string name="growing_board_missing_lexicon">Esta partida usa una lista de palabras que no está instalada aquí: %1$s. Instálala para seguir jugando.</string>
-    <string name="growing_board_save_failed">No se pudo guardar tu última jugada en este dispositivo. Tu partida guardada anterior sigue ahí.</string>
+    <string name="growing_board_save_failed">No se pudo guardar tu última jugada en este dispositivo. Cualquier partida guardada anterior no ha cambiado.</string>
     <string name="sms_turn_send_failed">No se pudo abrir una app de mensajes. Prueba otra opción.</string>
     <string name="cloud_backup_save_ok">Copia guardada en la nube.</string>
     <string name="lan_discovery_failed">Otros dispositivos no pueden encontrar esta partida automáticamente. Pide a los jugadores que se unan con la dirección: %1$s</string>
@@ -2436,5 +2436,8 @@
     <string name="gridlock_a11y_next_column">Seleccionar columna siguiente</string>
     <string name="mini_board_a11y_activate">Tocar esta casilla</string>
     <string name="item_mode_save_failed">No se pudo guardar parte del progreso del Modo Objetos en este dispositivo. El resultado de tu partida sigue siendo válido.</string>
+    <string name="growing_board_switch_save_failed">No se pudo guardar la partida actual en este dispositivo, así que sigue abierta. Inténtalo de nuevo en un momento.</string>
+    <string name="growing_hard_finish_publish_failed">No se pudo guardar el resultado final en la nube, así que es posible que los demás jugadores no vean que la partida terminó.</string>
+    <string name="cloud_room_connection_lost">Se perdió la conexión con esta partida en línea. Vuelve a abrirla para reconectarte.</string>
 </resources>
 

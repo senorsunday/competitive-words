@@ -505,9 +505,15 @@ class GrowingBoardStorage(rootDir: File) {
         }
         val file = safeSlotFile(session.slotKey) ?: return false
         val tmp = safeSlotFile(session.slotKey, ".json.tmp") ?: return false
-        val json = encodeSessionJson(session, System.currentTimeMillis())
+        val bytes = encodeSessionJson(session, System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
+        // loadSession refuses files over this size, so writing one would replace a loadable save with one
+        // that can't be resumed.
+        if (bytes.size > MAX_SLOT_FILE_BYTES) {
+            android.util.Log.w("GrowingBoardStorage", "Save slot ${session.slotKey} is too large (${bytes.size} bytes)")
+            return false
+        }
         try {
-            tmp.writeText(json.toString())
+            tmp.writeBytes(bytes)
         } catch (e: java.io.IOException) {
             tmp.delete()
             android.util.Log.w("GrowingBoardStorage", "Could not write save slot ${session.slotKey}", e)

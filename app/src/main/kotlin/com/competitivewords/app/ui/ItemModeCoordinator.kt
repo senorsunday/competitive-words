@@ -25,6 +25,17 @@ internal class ItemModeCoordinator(
     private val storage: LocalStorageRepository,
     private val lexiconRepo: LexiconPackRepository
 ) {
+    /** Achievement updates whose write failed, by update key, retried in order before the next one. */
+    private val pendingAchievementUpdates = LinkedHashMap<String, () -> Unit>()
+
+    private fun retryPendingAchievementUpdates() {
+        val pending = synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.entries.map { it.key to it.value } }
+        for ((key, retry) in pending) {
+            if (runCatching { retry() }.isFailure) return
+            synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.remove(key) }
+        }
+    }
+
     private var cachedLexicon: CompositeLexicon? = null
     private var cachedLangKey: String? = null
 
@@ -531,8 +542,13 @@ internal class ItemModeCoordinator(
             var allNewlyUnlocked = directUnlocked
 
             if (localPlayerId.isNotBlank()) {
-                // A failed achievement write is skipped rather than retried, so it can never count twice.
+                // Each turn's achievement update carries a key, so a failed one is kept and retried on later
+                // turns; the key stops a write that did commit (but reported failure) from counting twice.
+                retryPendingAchievementUpdates()
+                // Unique per update; its retries reuse it.
+                val updateKey = "item:${session.sessionId}:${UUID.randomUUID()}"
                 val achEval = runCatching { storage.recordItemModeActivityForAchievements(
+                    updateKey = updateKey,
                     localPlayerId = localPlayerId,
                     observation = playObservation,
                     wordsPlayedDelta = wordsDelta,
@@ -543,7 +559,31 @@ internal class ItemModeCoordinator(
                     matchesPlayedDelta = matchesPlayedDelta,
                     matchesWonDelta = matchesWonDelta,
                     highestAiTierBeaten = highestAiTierBeaten
-                ) }.onFailure { persistenceFailed = true }.getOrNull()
+                ) }.onFailure {
+                    persistenceFailed = true
+                    val retry = {
+                        storage.recordItemModeActivityForAchievements(
+                            updateKey = updateKey,
+                            localPlayerId = localPlayerId,
+                            observation = playObservation,
+                            wordsPlayedDelta = wordsDelta,
+                            pointsDelta = pointsDelta,
+                            fullRackBingosDelta = fullRackBingosDelta,
+                            itemDropsClaimedDelta = itemDropsClaimedDelta,
+                            stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+                            matchesPlayedDelta = matchesPlayedDelta,
+                            matchesWonDelta = matchesWonDelta,
+                            highestAiTierBeaten = highestAiTierBeaten
+                        )
+                        Unit
+                    }
+                    synchronized(pendingAchievementUpdates) {
+                        pendingAchievementUpdates[updateKey] = retry
+                        while (pendingAchievementUpdates.size > MAX_PENDING_ACHIEVEMENT_UPDATES) {
+                            pendingAchievementUpdates.remove(pendingAchievementUpdates.keys.first())
+                        }
+                    }
+                }.getOrNull()
                 if (achEval != null) {
                     updatedAchievements = achEval.items
                     newlyUnlockedAchievements = achEval.newlyUnlocked
@@ -598,5 +638,6 @@ internal class ItemModeCoordinator(
     companion object {
         const val MIN_TURNS_FOR_EARLY_MATCH_CREDIT: Int = 6
         const val MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT: Int = 3
+        private const val MAX_PENDING_ACHIEVEMENT_UPDATES = 32
     }
 }

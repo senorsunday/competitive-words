@@ -164,7 +164,8 @@ fun SpecialModesScreen(
                 totalTurns = ms.turnNumber,
                 endReason = ms.endReason ?: "Finished",
                 finalBoard = ms.board,
-                playTurnRecords = ms.turnHistory,
+                // Plays and non-plays are stored apart; the export merges them so each turn appears once.
+                playTurnRecords = ms.turnHistory.filter { it.action is com.competitivewords.core.model.TurnAction.PlayWords },
                 nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
                 removedTiles = ms.removedTiles,
                 rulesetSnapshot = ms.ruleset,

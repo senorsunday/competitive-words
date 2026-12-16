@@ -2376,7 +2376,7 @@
     <string name="ffa_finished_tie">Pareggio: %1$s (%2$d punti)</string>
     <string name="backup_export_choice_lost">Il backup non è stato salvato perché l’app si è riavviata mentre il selettore file era aperto. Esporta di nuovo.</string>
     <string name="growing_board_missing_lexicon">Questa partita usa un elenco di parole non installato qui: %1$s. Installalo per continuare.</string>
-    <string name="growing_board_save_failed">Impossibile salvare l’ultima mossa su questo dispositivo. Il salvataggio precedente è ancora presente.</string>
+    <string name="growing_board_save_failed">Impossibile salvare l’ultima mossa su questo dispositivo. Un eventuale salvataggio precedente resta invariato.</string>
     <string name="sms_turn_send_failed">Impossibile aprire un’app di messaggi. Prova un’altra opzione.</string>
     <string name="cloud_backup_save_ok">Backup salvato nel cloud.</string>
     <string name="lan_discovery_failed">Gli altri dispositivi non trovano questa partita automaticamente. Chiedi ai giocatori di entrare con l’indirizzo: %1$s</string>
@@ -2436,5 +2436,8 @@
     <string name="gridlock_a11y_next_column">Seleziona la colonna successiva</string>
     <string name="mini_board_a11y_activate">Tocca questa casella</string>
     <string name="item_mode_save_failed">Non è stato possibile salvare parte dei progressi della Modalità Oggetti su questo dispositivo. Il risultato della partita resta valido.</string>
+    <string name="growing_board_switch_save_failed">Impossibile salvare la partita in corso su questo dispositivo, quindi resta aperta. Riprova tra un momento.</string>
+    <string name="growing_hard_finish_publish_failed">Impossibile salvare il risultato finale nel cloud, quindi gli altri giocatori potrebbero non vedere che la partita è finita.</string>
+    <string name="cloud_room_connection_lost">Connessione a questa partita online persa. Riaprila per riconnetterti.</string>
 </resources>
 

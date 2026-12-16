@@ -67,6 +67,8 @@ import com.competitivewords.core.util.RulesetCodec
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -2391,6 +2393,7 @@ class AppViewModel(
     private fun attachAsyncCloudObservers(roomId: String) {
         firebaseCoordinator.attachAsyncRoomObservers(
             roomId = roomId,
+            onRoomListenerLost = { postStatus(res().getString(R.string.cloud_room_connection_lost)) },
             onRoomChanged = { updatedRoom ->
                 if (updatedRoom != null) {
                     val isItemRoom = ItemModeSessionCodec.isItemModeRoomRuleset(updatedRoom.rulesetName)
@@ -5222,8 +5225,14 @@ class AppViewModel(
         viewModelScope.launch {
             clockTickerJob?.cancel()
             clockTickerJob = null
-            val (leftoverFiles, remainingGbSlots) = withContext(Dispatchers.IO) {
-                storage.clearAllLocalData(includeCustomRulesets) to growingBoardCoordinator.clearAllSavedSlots()
+            // Stop pending history-save retries first, so none can restore a match this clear deletes.
+            val retries = synchronized(itemHistoryRetryJobs) { itemHistoryRetryJobs.toList() }
+            retries.forEach { it.cancelAndJoin() }
+            val (leftoverFiles, remainingGbSlots) = historyRetryClearLock.withLock {
+                localDataGeneration.incrementAndGet()
+                withContext(Dispatchers.IO) {
+                    storage.clearAllLocalData(includeCustomRulesets) to growingBoardCoordinator.clearAllSavedSlots()
+                }
             }
             localBagTiles.clear()
             currentMatchInitialBag = emptyList()
@@ -5506,15 +5515,10 @@ class AppViewModel(
         hardModeDecay: Boolean = false
     ) {
         if (_uiState.value.growingBoardBusy) return
+        if (!keepGrowingBoardSessionIfUnsaved()) return
         recordAchievementProgress { it.copy(growingMatchesPlayed = it.growingMatchesPlayed + 1) }
         val ruleset = _uiState.value.activeRuleset
         val localName = _uiState.value.profile.displayName
-        // Persist any currently open local Growing Board session into its own slot before starting a new type
-        if (!isGrowingBoardNetworkSession()) {
-            _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
-                growingBoardCoordinator.persistSession(current)
-            }
-        }
         _uiState.value = _uiState.value.copy(
             growingBoardBusy = true,
             growingBoardConnectionMode = ConnectionMode.PASS_AND_PLAY,
@@ -5665,13 +5669,27 @@ class AppViewModel(
         postStatus(res().getString(R.string.growing_board_missing_lexicon, missing.joinToString { it.displayName.ifBlank { it.id } }))
     }
 
+    /**
+     * Saves the open local Growing Board game before another one replaces it. Returns false when that save
+     * failed: the open game is kept, the save warning is shown, and the caller must not switch away.
+     */
+    private fun keepGrowingBoardSessionIfUnsaved(): Boolean {
+        if (isGrowingBoardNetworkSession()) return true
+        val current = _uiState.value.growingBoardSession?.takeIf { !it.isFinished } ?: return true
+        val result = growingBoardCoordinator.persistSession(current)
+        if (result.saved) {
+            _uiState.value = _uiState.value.copy(savedGrowingBoardSlots = result.savedSlots, growingBoardSaveFailed = false)
+            return true
+        }
+        _uiState.value = _uiState.value.copy(savedGrowingBoardSlots = result.savedSlots, growingBoardSaveFailed = true)
+        postStatus(res().getString(R.string.growing_board_switch_save_failed))
+        return false
+    }
+
     fun resumeGrowingBoardSlot(slotKey: String) {
         if (_uiState.value.growingBoardBusy) return
-        if (!isGrowingBoardNetworkSession()) {
-            _uiState.value.growingBoardSession?.takeIf { !it.isFinished }?.let { current ->
-                growingBoardCoordinator.persistSession(current)
-            }
-        }
+        // Saves the open game first: an unsaved game stays open rather than being replaced.
+        if (!keepGrowingBoardSessionIfUnsaved()) return
         viewModelScope.launch(Dispatchers.Default) {
             val loaded = growingBoardCoordinator.resumeSavedSlot(slotKey)
             warnIfGrowingBoardPacksMissing(loaded)
@@ -5701,7 +5719,14 @@ class AppViewModel(
         val state = _uiState.value
         val current = state.growingBoardSession
         val updatedSlots = if (current != null && !current.isFinished && !isGrowingBoardNetworkSession(state)) {
-            growingBoardCoordinator.persistSession(current)
+            val result = growingBoardCoordinator.persistSession(current)
+            if (!result.saved) {
+                // Leaving would drop the only copy of this game's latest moves, so stay on it.
+                _uiState.value = _uiState.value.copy(savedGrowingBoardSlots = result.savedSlots, growingBoardSaveFailed = true)
+                postStatus(res().getString(R.string.growing_board_switch_save_failed))
+                return
+            }
+            result.savedSlots
         } else {
             growingBoardCoordinator.listSavedSlots()
         }
@@ -5730,10 +5755,12 @@ class AppViewModel(
         val state = _uiState.value
         val session = state.growingBoardSession ?: return
         val toggled = com.competitivewords.core.engine.GrowingBoardEngine.toggleShowAllRacks(session)
-        if (!isGrowingBoardNetworkSession(state)) {
-            growingBoardCoordinator.persistSession(toggled)
+        val saveFailed = if (!isGrowingBoardNetworkSession(state)) {
+            !growingBoardCoordinator.persistSession(toggled).saved
+        } else {
+            state.growingBoardSaveFailed
         }
-        _uiState.value = state.copy(growingBoardSession = toggled)
+        _uiState.value = state.copy(growingBoardSession = toggled, growingBoardSaveFailed = saveFailed)
         propagateGrowingBoardUpdate(toggled)
     }
 
@@ -5841,35 +5868,78 @@ class AppViewModel(
         val session = state.growingBoardSession ?: return
         if (!session.hardModeDecay || session.isFinished || state.growingBoardBusy) return
         if (!shouldLocalDeviceDriveGrowingBoardDecay(session, state)) return
-        val drafts = state.growingBoardDrafts
-        val exchanges = state.growingBoardBlankExchanges
-        val persistLocal = !isGrowingBoardNetworkSession(state)
-        val prevRingsLost = session.decayRingsLost
+        // Each second is counted once. A tick that arrives while an earlier one is still computing (its
+        // legal-move search can take a while) adds its second to the pending count, and the running worker
+        // applies it to the newest session.
+        growingBoardPendingDecaySeconds.incrementAndGet()
+        if (!growingBoardDecayWorkerRunning.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.Default) {
+            try {
+                drainGrowingBoardDecaySeconds()
+            } finally {
+                growingBoardDecayWorkerRunning.set(false)
+            }
+        }
+    }
+
+    private val growingBoardPendingDecaySeconds = java.util.concurrent.atomic.AtomicInteger(0)
+    private val growingBoardDecayWorkerRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun drainGrowingBoardDecaySeconds() {
+        while (true) {
+            val state = _uiState.value
+            val session = state.growingBoardSession
+            if (session == null || !session.hardModeDecay || session.isFinished ||
+                !shouldLocalDeviceDriveGrowingBoardDecay(session, state)
+            ) {
+                growingBoardPendingDecaySeconds.set(0)
+                return
+            }
+            val seconds = growingBoardPendingDecaySeconds.get()
+            if (seconds <= 0) return
+            val prevRingsLost = session.decayRingsLost
             val (outcome, draftUpdate) = growingBoardCoordinator.tickDecaySecond(
                 session = session,
-                currentDrafts = drafts,
-                currentBlankExchanges = exchanges,
-                persistLocally = persistLocal
+                currentDrafts = state.growingBoardDrafts,
+                currentBlankExchanges = state.growingBoardBlankExchanges,
+                persistLocally = !isGrowingBoardNetworkSession(state),
+                elapsedSeconds = seconds
             )
-            synchronized(gbStateLock) {
-                _uiState.value = _uiState.value.copy(
+            val committed = synchronized(gbStateLock) {
+                val current = _uiState.value
+                // A play, swap or other update landed while this was computing: its session is newer, so
+                // apply the same seconds to it instead of overwriting it with a stale result.
+                if (current.growingBoardSession !== session ||
+                    current.growingBoardDrafts !== state.growingBoardDrafts ||
+                    current.growingBoardBlankExchanges !== state.growingBoardBlankExchanges
+                ) {
+                    return@synchronized false
+                }
+                growingBoardPendingDecaySeconds.addAndGet(-seconds)
+                _uiState.value = current.copy(
                     growingBoardSession = outcome.session,
                     growingBoardDrafts = draftUpdate.drafts,
                     growingBoardBlankExchanges = draftUpdate.blankExchanges,
                     growingBoardPreview = draftUpdate.preview,
-                    matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
-                    growingBoardSaveFailed = outcome.saveFailed,
+                    matchHistory = outcome.savedHistory ?: current.matchHistory,
+                    // Most ticks skip the save; those keep the last save's warning instead of clearing it.
+                    growingBoardSaveFailed = if (outcome.saveAttempted || outcome.finishedEntry != null) {
+                        outcome.saveFailed
+                    } else {
+                        current.growingBoardSaveFailed
+                    },
                     savedGrowingBoardSlots = outcome.savedSlots,
-                    growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                    growingBoardStats = outcome.stats ?: current.growingBoardStats
                 )
+                true
             }
+            if (!committed) continue
             val next = outcome.session
             val ringCollapsed = next.decayRingsLost > prevRingsLost || next.isFinished
             val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
             if (state.growingHardSameRoom.isActive && state.growingHardSameRoom.isHost) {
                 growingHardSameRoomCoordinator.broadcastSession(next)
-            } else if (state.growingHardOnlineRoom != null && (ringCollapsed || activeSec % 3 == 0)) {
+            } else if (state.growingHardOnlineRoom != null && (ringCollapsed || seconds > 1 || activeSec % 3 == 0)) {
                 publishOnlineGrowingHardSnapshot(state.growingHardOnlineRoom, next)
             }
         }
@@ -6001,6 +6071,58 @@ class AppViewModel(
             propagateGrowingBoardUpdate(outcome.session)
         }
     }
+
+    /**
+     * Called while a human seat is on turn with no swap available. That seat was kept on turn only because
+     * its word search could not finish; a longer search either confirms a play (nothing changes) or proves
+     * there is none, and then the turn moves on so the game can't stall. Only the device that owns the
+     * session state runs it.
+     */
+    fun recheckGrowingBoardStuckSeat() {
+        val state = _uiState.value
+        val session = state.growingBoardSession ?: return
+        if (session.isFinished || state.growingBoardBusy || growingBoardStuckRecheckRunning) return
+        val seat = session.seats.getOrNull(session.activeSeatIndex) ?: return
+        if (seat.kind != PlayerKind.HUMAN || state.growingBoardDrafts.isNotEmpty()) return
+        if (isLocalGrowingHardSameRoomGuest(state)) return
+        val onlineRoom = state.growingHardOnlineRoom
+        if (onlineRoom != null && onlineRoom.hostUid != authenticatedUid) return
+        val cloudRoom = state.growingBoardActiveFirebaseRoom
+        if (cloudRoom != null && cloudRoom.hostUid != authenticatedUid) return
+        val persistLocal = !isGrowingBoardNetworkSession(state)
+        growingBoardStuckRecheckRunning = true
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val outcome = growingBoardCoordinator.recheckStuckSeat(session, persistLocally = persistLocal)
+                    ?: return@launch
+                val applied = synchronized(gbStateLock) {
+                    // A play, swap or decay tick that landed during the search wins over this result.
+                    if (_uiState.value.growingBoardSession !== session) return@synchronized false
+                    _uiState.value = _uiState.value.copy(
+                        growingBoardSession = outcome.session,
+                        growingBoardDrafts = emptyList(),
+                        growingBoardBlankExchanges = emptyList(),
+                        growingBoardPreview = null,
+                        matchHistory = outcome.savedHistory ?: _uiState.value.matchHistory,
+                        growingBoardSaveFailed = if (outcome.saveAttempted || outcome.finishedEntry != null) {
+                            outcome.saveFailed
+                        } else {
+                            _uiState.value.growingBoardSaveFailed
+                        },
+                        savedGrowingBoardSlots = outcome.savedSlots,
+                        growingBoardStats = outcome.stats ?: _uiState.value.growingBoardStats
+                    )
+                    true
+                }
+                if (applied) propagateGrowingBoardUpdate(outcome.session)
+            } finally {
+                growingBoardStuckRecheckRunning = false
+            }
+        }
+    }
+
+    @Volatile
+    private var growingBoardStuckRecheckRunning = false
 
     fun stepGrowingBoardAiTurn() {
         val state = _uiState.value
@@ -6857,19 +6979,30 @@ class AppViewModel(
         val statusStr = if (session.isFinished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS
         viewModelScope.launch {
             if (session.isFinished) {
-                // The final snapshot and the room's FINISHED status commit together.
-                repo.publishTurnState(
-                    roomId = room.id,
-                    memberUids = room.memberUids,
-                    matchId = session.sessionId,
-                    turnNumber = rev,
-                    activeTurnUid = "",
-                    activeTurnName = "",
-                    snapshotStatus = statusStr,
-                    scoresSummary = scoresSummary,
-                    snapshotJson = snapshotJson,
-                    finished = true
-                )
+                // The final snapshot and the room's FINISHED status commit together. It is the last write
+                // of the match, so a failure is retried and then reported rather than dropped.
+                var published = false
+                for (waitMs in longArrayOf(0L, 2_000L, 8_000L)) {
+                    if (waitMs > 0L) delay(waitMs)
+                    published = repo.publishTurnState(
+                        roomId = room.id,
+                        memberUids = room.memberUids,
+                        matchId = session.sessionId,
+                        turnNumber = rev,
+                        activeTurnUid = "",
+                        activeTurnName = "",
+                        snapshotStatus = statusStr,
+                        scoresSummary = scoresSummary,
+                        snapshotJson = snapshotJson,
+                        finished = true
+                    ).isSuccess
+                    if (published) break
+                }
+                if (!published) {
+                    val message = res().getString(R.string.growing_hard_finish_publish_failed)
+                    _uiState.value = _uiState.value.copy(growingHardOnlineStatus = message)
+                    postStatus(message)
+                }
             } else {
                 repo.saveRoomSnapshot(
                     roomId = room.id,
@@ -9087,17 +9220,28 @@ class AppViewModel(
 
     /** Retries writing a finished Item Mode match to history; the write replaces any copy, so repeats are safe. */
     private fun retryItemModeHistorySave(entry: MatchHistoryEntry) {
-        viewModelScope.launch(Dispatchers.IO) {
+        val generation = localDataGeneration.get()
+        val job = viewModelScope.launch(Dispatchers.IO) {
             for (waitMs in longArrayOf(2_000L, 10_000L, 30_000L)) {
                 delay(waitMs)
-                val saved = itemModeCoordinator.retryHistorySave(entry) ?: continue
+                // Serialized with the local-data clear: a retry never writes a match back after a clear.
+                val saved = historyRetryClearLock.withLock {
+                    if (localDataGeneration.get() != generation) return@launch
+                    itemModeCoordinator.retryHistorySave(entry)
+                } ?: continue
                 withContext(Dispatchers.Main) {
                     _uiState.value = _uiState.value.copy(matchHistory = saved)
                 }
                 return@launch
             }
         }
+        synchronized(itemHistoryRetryJobs) { itemHistoryRetryJobs += job }
+        job.invokeOnCompletion { synchronized(itemHistoryRetryJobs) { itemHistoryRetryJobs -= job } }
     }
+
+    private val itemHistoryRetryJobs = mutableSetOf<Job>()
+    private val historyRetryClearLock = kotlinx.coroutines.sync.Mutex()
+    private val localDataGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     private fun schedulePendingItemModeAiTurnsIfNeeded() {
         val state0 = _uiState.value
@@ -10585,7 +10729,8 @@ class AppViewModel(
                 totalTurns = ms.turnNumber,
                 endReason = ms.endReason ?: "Finished",
                 finalBoard = ms.board,
-                playTurnRecords = ms.turnHistory,
+                // Plays and non-plays are stored apart; the export merges them so each turn appears once.
+                playTurnRecords = ms.turnHistory.filter { it.action is com.competitivewords.core.model.TurnAction.PlayWords },
                 nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
                 removedTiles = ms.removedTiles,
                 rulesetSnapshot = ms.ruleset,

@@ -244,6 +244,21 @@ fun GrowingBoardScreen(
         }
     }
 
+    // A human seat that can't swap stays on turn when its word search ran out of time. Recheck now and then
+    // with a longer search so a seat with no real play can't stall the game (the view model only acts on
+    // the device that owns the session, and ignores the result if the turn changed meanwhile).
+    LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.turnNumber, session?.isFinished) {
+        val current = session ?: return@LaunchedEffect
+        if (current.isFinished) return@LaunchedEffect
+        if (current.seats.getOrNull(current.activeSeatIndex)?.kind != PlayerKind.HUMAN) return@LaunchedEffect
+        if (GrowingBoardEngine.canSeatSwap(current, current.activeSeatIndex)) return@LaunchedEffect
+        delay(15_000L)
+        while (true) {
+            viewModel.recheckGrowingBoardStuckSeat()
+            delay(30_000L)
+        }
+    }
+
     // Hard Mode Decaying Board 1-second countdown ticker (authoritative device only; paused during local handoff)
     val shouldDriveDecay = session != null && viewModel.shouldLocalDeviceDriveGrowingBoardDecay(session, uiState)
     LaunchedEffect(
@@ -1120,7 +1135,7 @@ fun GrowingBoardScreen(
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Shown on this screen because it has no general status line: Play stays disabled while
                 // a pack is missing, and a failed save would otherwise go unnoticed until the app closes.
-                val missingPacks = remember(session.ruleset) { viewModel.growingBoardMissingPackNames(session) }
+                val missingPacks = remember(session.ruleset, uiState.installedLexicons) { viewModel.growingBoardMissingPackNames(session) }
                 if (!session.isFinished && missingPacks.isNotEmpty()) {
                     Text(
                         tr(R.string.growing_board_missing_lexicon, missingPacks.joinToString()),
