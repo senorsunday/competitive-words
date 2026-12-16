@@ -125,13 +125,16 @@ fun FinishedMatchBoardScreen(
     val isDark = resolveDarkTheme(accessibility)
     val highContrast = accessibility.highContrast
     val finalBoard = entry.finalBoard
-    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords, entry.shiftHistory) {
+    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords, entry.shiftHistory, entry.scoreAdjustments) {
         if (finalBoard != null && entry.playTurnRecords.isNotEmpty()) {
             MatchReplay.buildFrames(
                 finalBoard = finalBoard,
                 playRecords = entry.playTurnRecords,
                 seatIndices = entry.playerNamesBySeat.keys,
-                shiftHistory = entry.shiftHistory
+
+                shiftHistory = entry.shiftHistory,
+
+                scoreAdjustments = entry.scoreAdjustments
             )
         } else {
             emptyList()

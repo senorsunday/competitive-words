@@ -603,6 +603,19 @@ class CoreDeepCoverageTest {
         )
         assertTrue(jsonNoBoard.contains("\"ruleset\": \"Classic \\\"Pro\\\"\""))
         assertTrue(jsonNoBoard.contains("\"board\": null"))
+        assertTrue(jsonNoBoard.contains("\"turnLog\": \"complete\""))
+
+        // An entry saved with word plays only says so rather than passing for a complete log.
+        val playsOnlyCsv = MatchReplay.exportTurnLogCsv("Classic", mapOf(0 to "Alice"), records.take(1), completeLog = false)
+        assertTrue(playsOnlyCsv.lines().first().startsWith("# Word plays only"))
+        assertFalse(csv.lines().first().startsWith("#"))
+        val playsOnlyJson = MatchReplay.exportMatchJson(
+            matchId = "m-1", rulesetName = "Classic", boardSizeLabel = "7×7", topologyLabel = "Flat",
+            playerNamesBySeat = mapOf(0 to "Alice"), finalScores = mapOf(0 to 10), highestWord = "CAT",
+            highestWordScore = 10, totalTurns = 1, endReason = "Done", playRecords = records.take(1),
+            completeLog = false
+        )
+        assertTrue(playsOnlyJson.contains("\"turnLog\": \"playsOnly\""))
     }
 
     // =========================================================================

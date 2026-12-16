@@ -54,8 +54,23 @@ data class MatchHistoryEntry(
     val isFavorite: Boolean = false,
     val cloudRoomId: String? = null,
     val eloFrozen: Boolean = false,
-    val shiftHistory: List<ExecutedBoardShift> = emptyList()
+    val shiftHistory: List<ExecutedBoardShift> = emptyList(),
+    /**
+     * Passes, swaps and resignations, kept for exports that promise a complete turn log.
+     * Null for entries saved before these were kept: their exports are labelled plays-only.
+     */
+    val nonPlayTurnRecords: List<TurnRecord>? = null,
+    /** Clock penalties and other score changes with no turn record, so replay frames show them. */
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
 ) {
+    /** True when [exportTurnRecords] is the complete turn log, not just the word plays. */
+    val hasCompleteTurnLog: Boolean
+        get() = nonPlayTurnRecords != null
+
+    /** Every saved turn in order: plays plus passes, swaps and resignations when they were kept. */
+    fun exportTurnRecords(): List<TurnRecord> =
+        (playTurnRecords + nonPlayTurnRecords.orEmpty()).sortedBy { it.turnNumber }
+
     val canReplaySameTiles: Boolean
         get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.isNotEmpty()
 }
@@ -810,6 +825,7 @@ class LocalStorageRepository(
                     initialBagTiles = initialBag,
                     rulesetSnapshot = rulesetSnap,
                     seatsSnapshot = seatsSnap,
+                    nonPlayTurnRecords = o.optJSONArray("nonPlayRecords")?.let { decodeNonPlayTurnRecords(it) },
                     isReplay = o.optBoolean("isReplay", false),
                     usedHints = o.optBoolean("usedHints", false),
                     missedPlays = o.optJSONArray("missedPlays")?.let { mpArr ->
@@ -867,7 +883,8 @@ class LocalStorageRepository(
                         (0 until arr.length()).mapNotNull { idx ->
                             arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                         }
-                    }.orEmpty()
+                    }.orEmpty(),
+                    scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj"))
                 )
             }
         }.getOrDefault(emptyList())
@@ -913,6 +930,8 @@ class LocalStorageRepository(
             finalBoard = state.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = state.turnHistory.filter { it.action !is TurnAction.PlayWords },
+            scoreAdjustments = state.scoreAdjustments,
             rackSize = state.ruleset.rackSize,
             fullRackBonus = state.ruleset.fullRackBonus,
             initialBagTiles = initialBagTiles,
@@ -990,6 +1009,8 @@ class LocalStorageRepository(
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
+                    e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
+                    if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
                     if (e.shiftHistory.isNotEmpty()) {
                         put("shiftHistory", JSONArray().apply {
                             e.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
@@ -1030,6 +1051,61 @@ class LocalStorageRepository(
                 }
             })
         }
+    }
+
+    private fun encodeScoreAdjustments(list: List<ScoreAdjustmentRecord>): JSONArray = JSONArray().apply {
+        for (a in list) put(JSONObject().put("turn", a.turnNumber).put("seat", a.seatIndex).put("delta", a.delta))
+    }
+
+    private fun decodeScoreAdjustments(arr: JSONArray?): List<ScoreAdjustmentRecord> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ScoreAdjustmentRecord(o.optInt("turn"), o.optInt("seat"), o.optInt("delta"))
+        }
+    }
+
+    private fun encodeNonPlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
+        for (rec in records) {
+            val kind = when (rec.action) {
+                is TurnAction.TileSwap -> "SWAP"
+                is TurnAction.Pass -> "PASS"
+                is TurnAction.Resign -> "RESIGN"
+                is TurnAction.PlayWords -> continue
+            }
+            put(JSONObject().apply {
+                put("turn", rec.turnNumber)
+                put("seat", rec.seatIndex)
+                put("pid", rec.playerId)
+                put("kind", kind)
+                put("delta", rec.scoreDelta)
+                put("ts", rec.timestampEpochMs)
+                (rec.action as? TurnAction.TileSwap)?.let { swap ->
+                    put("ids", JSONArray().apply { swap.tileIds.forEach { put(it) } })
+                }
+            })
+        }
+    }
+
+    private fun decodeNonPlayTurnRecords(arr: JSONArray): List<TurnRecord> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val action = when (o.optString("kind")) {
+            "SWAP" -> TurnAction.TileSwap(
+                o.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map { ids.optInt(it) } }.orEmpty()
+            )
+            "PASS" -> TurnAction.Pass
+            "RESIGN" -> TurnAction.Resign
+            else -> return@mapNotNull null
+        }
+        TurnRecord(
+            turnNumber = o.optInt("turn"),
+            seatIndex = o.optInt("seat"),
+            playerId = o.optString("pid"),
+            action = action,
+            formedWords = emptyList(),
+            scoreDelta = o.optInt("delta"),
+            timestampEpochMs = o.optLong("ts")
+        )
     }
 
     private fun encodePlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
@@ -3416,6 +3492,7 @@ class LocalStorageRepository(
                         s.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
                     })
                 }
+                if (s.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(s.scoreAdjustments))
                 s.pendingChallenge?.let { pc ->
                     put("pendingChallenge", JSONObject().apply {
                         put("turn", pc.turnNumber)
@@ -3610,6 +3687,7 @@ class LocalStorageRepository(
                         arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                     }
                 }.orEmpty(),
+                scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
                 pendingChallenge = o.optJSONObject("pendingChallenge")?.let { pc ->
                     val coords = buildList {
                         pc.optJSONArray("coords")?.let { arr ->

@@ -542,6 +542,16 @@ data class FormedWord(
     }
 }
 
+/**
+ * A score change made outside any turn record, such as a chess-clock overtime penalty, kept so
+ * replays can show it on the turn where it happened. [turnNumber] is the turn in progress.
+ */
+data class ScoreAdjustmentRecord(
+    val turnNumber: Int,
+    val seatIndex: Int,
+    val delta: Int
+)
+
 data class TurnRecord(
     val turnNumber: Int,
     val seatIndex: Int,
@@ -620,7 +630,9 @@ data class MatchState(
     val nextHandicapTileId: Int = FIRST_HANDICAP_TILE_ID,
     val pendingBoardShift: ScheduledBoardShift? = null,
     val lastBoardShift: ExecutedBoardShift? = null,
-    val shiftHistory: List<ExecutedBoardShift> = emptyList()
+    val shiftHistory: List<ExecutedBoardShift> = emptyList(),
+    /** Score changes with no turn record of their own (clock penalties), for replays. */
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 

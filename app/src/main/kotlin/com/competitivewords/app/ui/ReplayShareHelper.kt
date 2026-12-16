@@ -158,7 +158,8 @@ object ReplayShareHelper {
         val csv = MatchReplay.exportTurnLogCsv(
             rulesetName = entry.rulesetName,
             playerNamesBySeat = entry.playerNamesBySeat,
-            playRecords = entry.playTurnRecords
+            playRecords = entry.exportTurnRecords(),
+            completeLog = entry.hasCompleteTurnLog
         )
         return DeviceSaveHelper.saveTextDocumentToDownloads(
             context = context,
@@ -180,8 +181,9 @@ object ReplayShareHelper {
             highestWordScore = entry.highestWordScore,
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
-            playRecords = entry.playTurnRecords,
-            finalBoard = entry.finalBoard
+            playRecords = entry.exportTurnRecords(),
+            finalBoard = entry.finalBoard,
+            completeLog = entry.hasCompleteTurnLog
         )
         return DeviceSaveHelper.saveTextDocumentToDownloads(
             context = context,

@@ -419,6 +419,7 @@ internal class FreeForAllCoordinator(
             finalBoard = session.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = session.turnHistory.filter { it.action !is TurnAction.PlayWords },
             rackSize = session.ruleset.rackSize,
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false

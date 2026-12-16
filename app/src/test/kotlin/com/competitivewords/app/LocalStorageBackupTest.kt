@@ -211,6 +211,35 @@ class LocalStorageBackupTest {
     }
 
     @Test
+    fun completedMatchKeepsPassesAndSwapsForTheTurnLogExports() {
+        val repo = tempRepo()
+        val profile = repo.loadOrCreateProfile("Logger")
+        val entry = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-1").copy(
+            nonPlayTurnRecords = listOf(
+                TurnRecord(2, 1, "p2", TurnAction.Pass, emptyList(), 0, 2L),
+                TurnRecord(3, 0, profile.publicKeyHex, TurnAction.TileSwap(listOf(5, 6)), emptyList(), 0, 3L)
+            )
+        )
+        repo.saveMatchHistoryEntry(entry)
+        val loaded = repo.loadHistory().first { it.matchId == "log-1" }
+        assertTrue(loaded.hasCompleteTurnLog)
+        val turns = loaded.exportTurnRecords()
+        assertEquals(turns.map { it.turnNumber }.sorted(), turns.map { it.turnNumber })
+        assertTrue(turns.any { it.turnNumber == 2 && it.action == TurnAction.Pass })
+        assertEquals(listOf(5, 6), (turns.first { it.turnNumber == 3 }.action as TurnAction.TileSwap).tileIds)
+        val csv = com.competitivewords.core.engine.MatchReplay.exportTurnLogCsv(
+            loaded.rulesetName, loaded.playerNamesBySeat, turns, completeLog = loaded.hasCompleteTurnLog
+        )
+        assertTrue(csv.contains(",PASS,"))
+        assertTrue(csv.contains(",SWAP,"))
+
+        // An entry saved before passes were kept is labelled plays-only.
+        val legacy = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-old")
+        repo.saveMatchHistoryEntry(legacy)
+        assertFalse(repo.loadHistory().first { it.matchId == "log-old" }.hasCompleteTurnLog)
+    }
+
+    @Test
     fun backupImportRejectsMalformedAndWrongFormatWithoutCorruptingExistingData() {
         val repo = tempRepo()
         val original = repo.loadOrCreateProfile("SafeUser")

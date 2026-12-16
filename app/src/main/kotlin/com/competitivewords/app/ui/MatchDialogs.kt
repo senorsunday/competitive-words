@@ -1638,9 +1638,11 @@ internal fun MatchSummaryDialog(
                 endReason = AppLocalization.matchEndReason(res, match),
                 finalBoard = match.board,
                 playTurnRecords = playRecords,
+                nonPlayTurnRecords = match.turnHistory.filter { it.action !is TurnAction.PlayWords },
                 rackSize = match.ruleset.rackSize,
                 fullRackBonus = match.ruleset.fullRackBonus,
-                shiftHistory = match.shiftHistory
+                shiftHistory = match.shiftHistory,
+                scoreAdjustments = match.scoreAdjustments
             )
         }
         ReplayExportDialog(

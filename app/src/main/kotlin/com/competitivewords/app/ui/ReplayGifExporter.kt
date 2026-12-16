@@ -144,7 +144,10 @@ object ReplayGifExporter {
             finalBoard = finalBoard,
             playRecords = entry.playTurnRecords,
             seatIndices = entry.playerNamesBySeat.keys,
-            shiftHistory = entry.shiftHistory
+
+            shiftHistory = entry.shiftHistory,
+
+            scoreAdjustments = entry.scoreAdjustments
         )
         if (allFrames.isEmpty()) return null
 

@@ -1018,10 +1018,16 @@ object MatchEngine {
                     val newOvertimeMins = ((-newRemaining + 59_999L) / 60_000L).toInt()
                     val deltaMins = (newOvertimeMins - prevOvertimeMins).coerceAtLeast(0)
                     val newScores = state.scores.toMutableMap()
-                    if (deltaMins > 0) {
-                        newScores[seat] = (newScores[seat] ?: 0) - deltaMins * clockCfg.overtimePenaltyPerMinute
+                    val penalty = deltaMins * clockCfg.overtimePenaltyPerMinute
+                    if (penalty > 0) {
+                        newScores[seat] = (newScores[seat] ?: 0) - penalty
                     }
-                    state.copy(remainingClockMillis = updatedClocks, scores = newScores)
+                    val adjustments = if (penalty > 0) {
+                        state.scoreAdjustments + ScoreAdjustmentRecord(state.turnNumber, seat, -penalty)
+                    } else {
+                        state.scoreAdjustments
+                    }
+                    state.copy(remainingClockMillis = updatedClocks, scores = newScores, scoreAdjustments = adjustments)
                 } else {
                     state.copy(remainingClockMillis = updatedClocks)
                 }

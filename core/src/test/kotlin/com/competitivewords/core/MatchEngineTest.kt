@@ -1,6 +1,7 @@
 package com.competitivewords.core
 
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
@@ -92,6 +93,27 @@ class MatchEngineTest {
         chessState = MatchEngine.tickClock(chessState, 65_000L) // 5 seconds into overtime = 1st overtime minute = -10 pts
         assertEquals(-10, chessState.scores[0])
         assertEquals(MatchStatus.IN_PROGRESS, chessState.status)
+        // The penalty is kept with its turn, so replays can show it on the right frame.
+        assertEquals(
+            listOf(ScoreAdjustmentRecord(turnNumber = chessState.turnNumber, seatIndex = 0, delta = -10)),
+            chessState.scoreAdjustments
+        )
+        // A replay frame at that turn includes the penalty; the frame before it doesn't.
+        val board = MatchEngine.createBoard(chessPenaltyRuleset)
+        val playTurn = TurnRecord(
+            turnNumber = chessState.turnNumber, seatIndex = 0, playerId = "p0",
+            action = TurnAction.PlayWords(emptyList()), formedWords = emptyList(), scoreDelta = 25, timestampEpochMs = 1L
+        )
+        val laterTurn = playTurn.copy(turnNumber = chessState.turnNumber + 1, seatIndex = 1, playerId = "p1", scoreDelta = 7)
+        val frames = MatchReplay.buildFrames(
+            finalBoard = board,
+            playRecords = listOf(playTurn, laterTurn),
+            seatIndices = listOf(0, 1),
+            scoreAdjustments = chessState.scoreAdjustments
+        )
+        assertEquals(mapOf(0 to 0, 1 to 0), frames[0].scoresBySeat)
+        assertEquals(mapOf(0 to 15, 1 to 0), frames[1].scoresBySeat)
+        assertEquals(mapOf(0 to 15, 1 to 7), frames[2].scoresBySeat)
 
         // Chess Clock forfeit policy
         val chessForfeitRuleset = chessPenaltyRuleset.copy(

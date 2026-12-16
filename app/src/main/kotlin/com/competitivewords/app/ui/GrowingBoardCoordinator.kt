@@ -381,6 +381,7 @@ internal class GrowingBoardCoordinator(
             finalBoard = slot.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = slot.turnHistory.filter { it.action !is TurnAction.PlayWords },
             rackSize = session.ruleset.rackSize,
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false

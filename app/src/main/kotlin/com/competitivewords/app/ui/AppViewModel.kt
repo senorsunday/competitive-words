@@ -10424,6 +10424,7 @@ class AppViewModel(
                 endReason = ms.endReason ?: "Finished",
                 finalBoard = ms.board,
                 playTurnRecords = ms.turnHistory,
+                nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
                 rulesetSnapshot = ms.ruleset,
                 seatsSnapshot = ms.seats
             )

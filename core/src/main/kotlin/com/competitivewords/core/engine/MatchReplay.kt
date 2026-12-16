@@ -6,6 +6,7 @@ import com.competitivewords.core.model.PlacedTile
 import com.competitivewords.core.model.ScheduledBoardShift
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TurnAction
+import com.competitivewords.core.model.ScoreAdjustmentRecord
 import com.competitivewords.core.model.TurnRecord
 
 /**
@@ -37,9 +38,13 @@ object MatchReplay {
         finalBoard: Board,
         playRecords: List<TurnRecord>,
         seatIndices: Collection<Int>,
-        shiftHistory: List<ExecutedBoardShift> = emptyList()
+        shiftHistory: List<ExecutedBoardShift> = emptyList(),
+        /** Score changes outside turn records (clock penalties), applied from the turn they happened. */
+        scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
+        val sortedAdjustments = scoreAdjustments.sortedBy { it.turnNumber }
+        var adjustmentCursor = 0
         val baseScores = LinkedHashMap<Int, Int>().apply {
             for (s in seatIndices.sorted()) put(s, 0)
             for (r in sortedRecords) putIfAbsent(r.seatIndex, 0)
@@ -59,11 +64,19 @@ object MatchReplay {
         )
 
         val runningScores = LinkedHashMap(baseScores)
+        // A penalty during turn N belongs to turn N's frame (or the next play's, if turn N wasn't a play).
+        fun applyAdjustmentsUpTo(turnNumber: Int) {
+            while (adjustmentCursor < sortedAdjustments.size && sortedAdjustments[adjustmentCursor].turnNumber <= turnNumber) {
+                val adj = sortedAdjustments[adjustmentCursor++]
+                runningScores[adj.seatIndex] = (runningScores[adj.seatIndex] ?: 0) + adj.delta
+            }
+        }
         val hasBlankExchanges = sortedRecords.any {
             (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
         }
         if (shiftHistory.isEmpty() && !hasBlankExchanges) {
             for ((idx, rec) in sortedRecords.withIndex()) {
+                applyAdjustmentsUpTo(rec.turnNumber)
                 runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
                 val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
                 frames.add(
@@ -112,6 +125,7 @@ object MatchReplay {
         for ((idx, rec) in sortedRecords.withIndex()) {
             // Apply any shifts triggered after non-play turns strictly before this turn.
             applyShiftsUpTo(rec.turnNumber - 1)
+            applyAdjustmentsUpTo(rec.turnNumber)
             runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
 
             val play = rec.action as? TurnAction.PlayWords
@@ -346,12 +360,15 @@ object MatchReplay {
     fun exportTurnLogCsv(
         rulesetName: String,
         playerNamesBySeat: Map<Int, String>,
-        playRecords: List<TurnRecord>
+        playRecords: List<TurnRecord>,
+        /** False when only word plays were saved; the log then says so instead of implying it's complete. */
+        completeLog: Boolean = true
     ): String = buildString {
         fun csvCell(raw: String): String {
             val needsQuote = raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
             return if (needsQuote) "\"${raw.replace("\"", "\"\"")}\"" else raw
         }
+        if (!completeLog) appendLine("# Word plays only: passes, swaps and resignations were not saved for this match")
         appendLine("Turn,Ruleset,Seat,Player,Action,Words,TilesPlaced,ScoreDelta,CumulativeScore")
         val running = HashMap<Int, Int>()
         for (rec in playRecords.sortedBy { it.turnNumber }) {
@@ -396,7 +413,9 @@ object MatchReplay {
         totalTurns: Int,
         endReason: String,
         playRecords: List<TurnRecord>,
-        finalBoard: Board? = null
+        finalBoard: Board? = null,
+        /** False when only word plays were saved; recorded as "turnLog": "playsOnly". */
+        completeLog: Boolean = true
     ): String {
         fun esc(s: String): String = buildString(s.length + 2) {
             append('"')
@@ -419,6 +438,7 @@ object MatchReplay {
             appendLine("  \"boardSize\": ${esc(boardSizeLabel)},")
             appendLine("  \"topology\": ${esc(topologyLabel)},")
             appendLine("  \"totalTurns\": $totalTurns,")
+            appendLine("  \"turnLog\": ${esc(if (completeLog) "complete" else "playsOnly")},")
             appendLine("  \"endReason\": ${esc(endReason)},")
             appendLine("  \"highestWord\": ${esc(highestWord)},")
             appendLine("  \"highestWordScore\": $highestWordScore,")
