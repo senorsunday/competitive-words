@@ -1201,25 +1201,28 @@ fun ItemModeScreen(
 
         AdaptiveScreenContainer(modifier = Modifier.fillMaxSize().padding(pad)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
-                ) {
-                    ItemBoardSection(modifier = Modifier.weight(1.35f).fillMaxHeight())
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 300.dp, max = 440.dp)
-                            .weight(0.85f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(end = 4.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ItemHudSection(modifier = Modifier.fillMaxWidth())
-                        HorizontalDivider()
-                        ItemBeltAndRackSection(useFlowRack = true, modifier = Modifier.fillMaxWidth())
+                    firstWeight = 1.35f,
+                    secondWeight = 0.85f,
+                    secondMinWidth = 300.dp,
+                    secondMaxWidth = 440.dp,
+                    first = { ItemBoardSection(modifier = Modifier.fillMaxSize()) },
+                    second = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(end = 4.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ItemHudSection(modifier = Modifier.fillMaxWidth())
+                            HorizontalDivider()
+                            ItemBeltAndRackSection(useFlowRack = true, modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                }
+                )
             } else {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),

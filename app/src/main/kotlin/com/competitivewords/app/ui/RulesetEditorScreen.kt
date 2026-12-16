@@ -1103,19 +1103,22 @@ fun RulesetEditorScreen(
     ) { padding ->
         AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { QuickSetupSection() }
-                    Column(
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { AdvancedAccordionsSection() }
-                }
+                    first = {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        ) { QuickSetupSection() }
+                    },
+                    second = {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        ) { AdvancedAccordionsSection() }
+                    }
+                )
             } else {
                 CenteredReadableColumn {
                     Column(

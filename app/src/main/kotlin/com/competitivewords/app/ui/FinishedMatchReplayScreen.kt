@@ -574,16 +574,18 @@ fun FinishedMatchBoardScreen(
     ) { padding ->
         AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
+                    firstWeight = 1.35f,
+                    secondWeight = 0.85f,
+                    secondMinWidth = 310.dp,
+                    secondMaxWidth = 440.dp,
+                    first = { FinishedBoardArea(Modifier.fillMaxSize()) }
                 ) {
-                    FinishedBoardArea(Modifier.weight(1.35f).fillMaxHeight())
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 310.dp, max = 440.dp)
-                            .weight(0.85f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(end = 12.dp, top = 8.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
