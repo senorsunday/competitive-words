@@ -8,6 +8,9 @@ package com.competitivewords.proto;
 //   2. Never change a field's wire type.
 //   3. Decoders MUST skip unknown field tags cleanly (handled by ProtoWire.ProtoReader.skipField).
 //   4. Legacy v1 prefixes (CW1:, CWR1:, CWT1:) remain supported alongside v2 protobuf prefixes (CW2:, CWR2:, CWT2:, CWJ2:).
+//   5. Each payload's messages follow its Kotlin writer exactly (RulesetCodec, ReplayCodec,
+//      MessageTurnCodec, JoinInviteCodec). ProtoSchemaCompatibilityTest walks real encoded
+//      payloads against this file, so an undeclared tag or a wire-type mismatch fails the build.
 
 message RulesetProto {
   string name = 1;
@@ -18,7 +21,7 @@ message RulesetProto {
   uint32 bonus_layout_kind = 6;
   uint32 geometric_pattern = 7;
   sint64 bonus_seed = 8;
-  repeated BonusSquareProto custom_overrides = 9;
+  repeated BonusSquareProto custom_overrides = 9; // read for older codes; writers now use packed_custom_overrides (26)
   repeated string language_codes = 10;
   bool keep_digraphs_unsplit = 11;
   bool disable_auto_scale_bag = 12;
@@ -30,10 +33,28 @@ message RulesetProto {
   uint32 per_turn_seconds = 18;
   uint32 chess_total_seconds = 19;
   uint32 overtime_policy = 20;
-  uint32 rule_flags = 21; // bitmask: freePlay, overrideLock, revH, revV, bidir, palindrome, stealBlank, mystery
+  // bitmask, bit 0 upward: freePlay, overrideLock, revH, revV, bidir, palindrome, stealBlank,
+  // mystery, shiftyNoLines, shiftyRing, shiftyRingCenterOnly
+  uint32 rule_flags = 21;
   uint32 challenge_policy = 22;
   repeated string added_words = 23;
   repeated string banned_words = 24;
+  uint32 handicap_blank_deficit = 25;
+  bytes packed_custom_overrides = 26; // 3 bytes per square: x, y, bonus type ordinal (sorted by y, x)
+  uint32 density_double_letter_milli = 27; // ratios x1000; all four present when density isn't default
+  uint32 density_triple_letter_milli = 28;
+  uint32 density_double_word_milli = 29;
+  uint32 density_triple_word_milli = 30;
+  repeated TileSpecProto custom_tile_distribution = 31;
+  uint32 shifty_interval_turns = 32;
+  uint32 scoreless_turns_multiplier = 33; // absent means 2
+}
+
+message TileSpecProto {
+  string symbol = 1; // absent for the blank
+  uint32 count = 2;
+  uint32 points = 3;
+  bool is_blank = 4;
 }
 
 message BonusSquareProto {
@@ -73,14 +94,99 @@ message PlacementInputProto {
   string assigned_blank_symbol = 4;
 }
 
-message TurnRecordProto {
+message BlankExchangeProto {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 rack_tile_id = 3;
+}
+
+// Turn record inside a replay (ReplayProto.turn_records).
+message ReplayTurnRecordProto {
   uint32 turn_number = 1;
   uint32 seat_index = 2;
   uint32 action_kind = 3; // 0=PlayWords, 1=TileSwap, 2=Pass, 3=Resign
   sint32 score_delta = 4;
   repeated FormedWordProto formed_words = 5;
   repeated PlacementInputProto placements = 6;
-  repeated uint32 swapped_tile_ids = 7;
+  repeated uint32 swapped_tile_ids = 7; // packed
+  repeated BlankExchangeProto blank_exchanges = 8;
+}
+
+// Turn record inside a turn packet (TurnPacketProto.turn_history). Tag 7 differs from the
+// replay record: here it carries blank exchanges, and swaps keep no tile IDs.
+message PacketTurnRecordProto {
+  uint32 turn_number = 1;
+  uint32 seat_index = 2;
+  uint32 action_kind = 3; // 0=PlayWords, 1=TileSwap, 2=Pass, 3=Resign
+  sint32 score_delta = 4;
+  repeated FormedWordProto formed_words = 5; // packed_coords (6) is not written here
+  repeated PlacementInputProto placements = 6;
+  repeated BlankExchangeProto blank_exchanges = 7;
+}
+
+// Executed shift in a replay: moved coordinates alternate x, y.
+message ReplayShiftProto {
+  uint32 axis = 1;
+  uint32 index = 2;
+  uint32 direction = 3;
+  uint32 executed_after_turn = 4;
+  uint32 kind = 5;
+  uint32 ring_min_x = 6;
+  uint32 ring_min_y = 7;
+  uint32 ring_size = 8;
+  repeated uint32 moved_tile_coords = 9; // packed, alternating x, y
+}
+
+// Scheduled shift in a turn packet.
+message PacketScheduledShiftProto {
+  uint32 axis = 1;
+  uint32 index = 2;
+  uint32 direction = 3;
+  uint32 trigger_after_turn = 4;
+  uint32 kind = 6; // absent means LINE
+  uint32 ring_min_x = 7;
+  uint32 ring_min_y = 8;
+  uint32 ring_size = 9;
+}
+
+// Executed shift in a turn packet: moved coordinates packed as (y << 16) | x.
+message PacketExecutedShiftProto {
+  uint32 axis = 1;
+  uint32 index = 2;
+  uint32 direction = 3;
+  uint32 executed_after_turn = 4;
+  repeated uint32 moved_tile_coords = 5; // packed, (y << 16) | x
+  uint32 kind = 6; // absent means LINE
+  uint32 ring_min_x = 7;
+  uint32 ring_min_y = 8;
+  uint32 ring_size = 9;
+}
+
+message PendingChallengeProto {
+  uint32 turn_number = 1;
+  uint32 mover_seat_index = 2;
+  repeated uint32 placed_coords = 3; // packed, alternating x, y
+  repeated TileProto played_tiles = 4;
+  repeated TileProto drawn_replacement_tiles = 5;
+  sint32 score_delta = 6;
+  repeated string formed_words = 7;
+  repeated string unverified_words = 8;
+  bool has_board_before_play = 9;
+  repeated PlacedTileProto board_before_play = 10;
+  bool has_mover_rack_before_play = 11;
+  repeated TileProto mover_rack_before_play = 12;
+  sint32 mover_rack_count_before_play = 13; // -1 when unknown
+  PacketScheduledShiftProto pending_shift_before_play = 14;
+  PacketExecutedShiftProto last_shift_before_play = 15;
+  sint32 shift_history_size_before_play = 16; // -1 when unknown
+  uint32 handicap_grant_seat_index = 17;
+  uint32 handicap_grant_tile_id = 18;
+  uint32 handicap_prev_triggered_turn = 19;
+}
+
+message HandicapTriggerProto {
+  uint32 seat_index = 1;
+  uint32 turn_number = 2;
 }
 
 message SeatSummaryProto {
@@ -102,7 +208,8 @@ message ReplayProto {
   repeated SeatSummaryProto seats = 10;
   repeated BonusSquareProto bonus_squares = 11;
   repeated PlacedTileProto placed_tiles = 12;
-  repeated TurnRecordProto turn_records = 13;
+  repeated ReplayTurnRecordProto turn_records = 13;
+  repeated ReplayShiftProto shift_history = 14;
 }
 
 message PlayerSeatProto {
@@ -127,6 +234,8 @@ message TurnPacketProto {
   uint32 full_rack_bonus = 8;
   uint32 min_bag_for_swap = 9;
   uint32 scoreless_multiplier = 10;
+  // bitmask, bit 0 upward: freePlay, revH, revV, bidirDouble, palindromeTriple, stealBlank,
+  // mystery, shiftyNoLines, shiftyRing, shiftyRingCenterOnly, challengeDouble, challengeFivePoint
   uint32 rule_flags = 11;
   repeated string language_codes = 12;
   uint32 active_seat_index = 13;
@@ -140,7 +249,19 @@ message TurnPacketProto {
   repeated TileProto remaining_bag = 21;
   repeated BonusSquareProto bonus_squares = 22;
   repeated PlacedTileProto placed_tiles = 23;
-  repeated TurnRecordProto turn_history = 24;
+  repeated PacketTurnRecordProto turn_history = 24; // the last 80 turns
+  uint32 shifty_interval_turns = 25;
+  PacketScheduledShiftProto pending_board_shift = 26;
+  PacketExecutedShiftProto last_board_shift = 27;
+  repeated PacketExecutedShiftProto shift_history = 28;
+  PendingChallengeProto pending_challenge = 29;
+  reserved 30 to 39;
+  repeated string override_added_words = 40;
+  repeated string override_banned_words = 41;
+  string override_list_id = 42;
+  uint32 handicap_blank_deficit = 43;
+  repeated HandicapTriggerProto handicap_last_triggered = 44;
+  uint32 next_handicap_tile_id = 45;
 }
 
 message JoinInviteProto {
