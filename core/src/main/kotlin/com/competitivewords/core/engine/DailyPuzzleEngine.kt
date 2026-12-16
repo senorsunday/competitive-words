@@ -110,12 +110,16 @@ object DailyPuzzleEngine {
         )
     }
 
+    /**
+     * Builds the day's puzzle, or returns null when none of the sampled racks has a legal move
+     * on the generated board (for example, a lexicon whose only words don't fit the board).
+     */
     fun generateDailyPuzzle(
         isoDate: String = LocalDate.now().toString(),
         languageCode: String = "en",
         lexicon: CompositeLexicon,
         lexiconRefs: List<LexiconRef> = emptyList()
-    ): DailyPuzzleSpec {
+    ): DailyPuzzleSpec? {
         val cleanLang = if (languageCode in LanguageRegistry.ALL_LANGUAGES) languageCode else "en"
         val seed = seedForDate(isoDate, cleanLang)
         val rng = Random(seed)
@@ -240,10 +244,11 @@ object DailyPuzzleEngine {
             }
         }
 
-        val optPlacements = bestCandidate?.action?.placements.orEmpty()
-        val optGhost = bestCandidate?.placedTiles?.associate { it.coord to it.tile }.orEmpty()
-        val optDisplayWords = bestCandidate?.displayWords.orEmpty()
-        val optScore = bestCandidate?.rawScore ?: 0
+        val solution = bestCandidate?.takeIf { it.action.placements.isNotEmpty() } ?: return null
+        val optPlacements = solution.action.placements
+        val optGhost = solution.placedTiles.associate { it.coord to it.tile }
+        val optDisplayWords = solution.displayWords
+        val optScore = solution.rawScore
 
         val oneStar = ceil(optScore * 0.50).toInt().coerceAtLeast(1)
         val twoStar = ceil(optScore * 0.75).toInt().coerceAtLeast(oneStar)

@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Desafio tático diário</string>
     <string name="daily_puzzle_home_stars">Desafio diário • %1$s (%2$d pts)</string>
     <string name="daily_puzzle_loading">Montando o tabuleiro tático de hoje…</string>
+    <string name="daily_puzzle_unavailable">Não foi possível montar o quebra-cabeça de hoje com seus dicionários instalados. Tente outro idioma ou dicionário.</string>
     <string name="daily_puzzle_subtitle">Encontre a jogada legal de maior pontuação com o suporte de hoje.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d pts</string>
     <string name="daily_puzzle_result_title">Você fez %1$d / %2$d pts</string>

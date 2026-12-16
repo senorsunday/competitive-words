@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Dagelijkse één-zet-puzzel</string>
     <string name="daily_puzzle_home_stars">Dagpuzzel • %1$s (%2$d ptn)</string>
     <string name="daily_puzzle_loading">Tactisch bord van vandaag wordt gemaakt…</string>
+    <string name="daily_puzzle_unavailable">De puzzel van vandaag kon niet worden gemaakt met je geïnstalleerde woordenboeken. Probeer een andere taal of een ander woordenboek.</string>
     <string name="daily_puzzle_subtitle">Vind de hoogst scorende geldige zet met het rekje van vandaag.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d ptn</string>
     <string name="daily_puzzle_result_title">Je scoorde %1$d / %2$d ptn</string>

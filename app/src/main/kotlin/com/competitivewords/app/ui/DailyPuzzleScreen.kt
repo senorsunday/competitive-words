@@ -68,7 +68,7 @@ fun DailyPuzzleScreen(
     var pendingBlankPlacement by remember(spec?.isoDate) { mutableStateOf<Pair<Tile, Coord>?>(null) }
 
     LaunchedEffect(Unit) {
-        if (uiState.dailyPuzzle == null && !uiState.dailyPuzzleLoading) {
+        if (uiState.dailyPuzzle == null && !uiState.dailyPuzzleLoading && !uiState.dailyPuzzleUnavailable) {
             viewModel.loadDailyPuzzle()
         }
     }
@@ -152,9 +152,10 @@ fun DailyPuzzleScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator()
+                    val unavailable = !loading && uiState.dailyPuzzleUnavailable
+                    if (!unavailable) CircularProgressIndicator()
                     Text(
-                        tr(R.string.daily_puzzle_loading),
+                        tr(if (unavailable) R.string.daily_puzzle_unavailable else R.string.daily_puzzle_loading),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

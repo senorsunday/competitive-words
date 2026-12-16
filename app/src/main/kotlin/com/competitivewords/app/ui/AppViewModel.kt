@@ -238,6 +238,8 @@ data class AppUiState(
     val pinnedRulesetIds: Set<String> = emptySet(),
     val dailyPuzzle: DailyPuzzleEngine.DailyPuzzleSpec? = null,
     val dailyPuzzleLoading: Boolean = false,
+    /** True when today's puzzle couldn't be built from the installed dictionaries. */
+    val dailyPuzzleUnavailable: Boolean = false,
     val dailyPuzzleDrafts: List<DraftPlacement> = emptyList(),
     val dailyPuzzlePreview: MatchEngine.MovePreviewResult? = null,
     val dailyPuzzleAttempt: DailyPuzzleEngine.AttemptResult? = null,
@@ -9473,6 +9475,7 @@ class AppViewModel(
         }
         _uiState.value = _uiState.value.copy(
             dailyPuzzleLoading = true,
+            dailyPuzzleUnavailable = false,
             dailyPuzzleDrafts = emptyList(),
             dailyPuzzlePreview = null,
             dailyPuzzleAttempt = null,
@@ -9498,11 +9501,12 @@ class AppViewModel(
             _uiState.value = _uiState.value.copy(
                 dailyPuzzle = spec,
                 dailyPuzzleLoading = false,
+                dailyPuzzleUnavailable = spec == null,
                 dailyPuzzleDrafts = emptyList(),
                 dailyPuzzlePreview = null,
                 dailyPuzzleAttempt = null,
                 dailyPuzzleShowOptimal = false,
-                dailyPuzzleRackOrder = spec.rack
+                dailyPuzzleRackOrder = spec?.rack.orEmpty()
             )
         }
     }

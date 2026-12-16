@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Codzienna łamigłówka jednego ruchu</string>
     <string name="daily_puzzle_home_stars">Łamigłówka dnia • %1$s (%2$d pkt)</string>
     <string name="daily_puzzle_loading">Tworzenie dzisiejszej planszy taktycznej…</string>
+    <string name="daily_puzzle_unavailable">Nie udało się utworzyć dzisiejszej łamigłówki z zainstalowanych słowników. Spróbuj innego języka lub słownika.</string>
     <string name="daily_puzzle_subtitle">Znajdź najwyżej punktowany dozwolony ruch z dzisiejszego stojaka.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d pkt</string>
     <string name="daily_puzzle_result_title">Twój wynik: %1$d / %2$d pkt</string>

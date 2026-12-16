@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Puzzle tattico giornaliero</string>
     <string name="daily_puzzle_home_stars">Puzzle del giorno • %1$s (%2$d pt)</string>
     <string name="daily_puzzle_loading">Creazione della plancia tattica di oggi…</string>
+    <string name="daily_puzzle_unavailable">Non è stato possibile creare il rompicapo di oggi con i dizionari installati. Prova un\'altra lingua o un altro dizionario.</string>
     <string name="daily_puzzle_subtitle">Trova la mossa legale con il punteggio più alto dal leggio di oggi.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d pt</string>
     <string name="daily_puzzle_result_title">Hai totalizzato %1$d / %2$d pt</string>

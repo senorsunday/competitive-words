@@ -280,14 +280,18 @@ class CoreCoverageGapsTest {
             ),
             splitDigraphs = false
         )
-        val specA = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "unknown-lang", lex)
-        val specB = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", lex)
+        val specA = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "unknown-lang", lex)!!
+        val specB = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", lex)!!
         assertEquals("Unknown language must fall back to en", "en", specA.languageCode)
         assertEquals(DailyPuzzleEngine.PuzzleTheme.BONUS_HUNTER, specA.theme)
         assertEquals(specA.rack.map { it.symbol }, specB.rack.map { it.symbol })
         assertEquals(specA.board.placedTiles.keys, specB.board.placedTiles.keys)
         assertTrue("Generated puzzle should have a positive optimal score", specA.optimalScore > 0)
         assertTrue("Optimal placements must be non-empty", specA.optimalPlacements.isNotEmpty())
+
+        // A lexicon whose only word can't fit the 11x11 board has no legal move: no puzzle.
+        val tooLong = CoreTestFixtures.lexicon(listOf("CONVERSATION"), splitDigraphs = false)
+        assertNull(CoreTestFixtures.withUnboundedAiSearch { DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", tooLong) })
 
         // Evaluating optimal placements reproduces exact optimal score and 3 stars / 100%
         val optAttempt = DailyPuzzleEngine.evaluateAttempt(specA, specA.optimalPlacements, lex)

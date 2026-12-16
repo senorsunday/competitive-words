@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Щоденна головоломка одного ходу</string>
     <string name="daily_puzzle_home_stars">Головоломка дня • %1$s (%2$d очк.)</string>
     <string name="daily_puzzle_loading">Створення сьогоднішньої тактичної дошки…</string>
+    <string name="daily_puzzle_unavailable">Не вдалося створити сьогоднішню головоломку з установлених словників. Спробуйте іншу мову чи словник.</string>
     <string name="daily_puzzle_subtitle">Знайдіть найрезультативніший дозволений хід із сьогоднішньої підставки.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d очк.</string>
     <string name="daily_puzzle_result_title">Ви набрали %1$d / %2$d очк.</string>

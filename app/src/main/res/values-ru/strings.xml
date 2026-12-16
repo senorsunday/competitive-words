@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Ежедневная задача в один ход</string>
     <string name="daily_puzzle_home_stars">Задача дня • %1$s (%2$d очк.)</string>
     <string name="daily_puzzle_loading">Собираем сегодняшнюю тактическую доску…</string>
+    <string name="daily_puzzle_unavailable">Не удалось собрать сегодняшнюю головоломку из установленных словарей. Попробуйте другой язык или словарь.</string>
     <string name="daily_puzzle_subtitle">Найдите самый результативный допустимый ход из сегодняшнего набора.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d очк.</string>
     <string name="daily_puzzle_result_title">Вы набрали %1$d / %2$d очк.</string>

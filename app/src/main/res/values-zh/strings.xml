@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">每日一步战术谜题</string>
     <string name="daily_puzzle_home_stars">每日谜题 • %1$s（%2$d 分）</string>
     <string name="daily_puzzle_loading">正在生成今日战术棋盘…</string>
+    <string name="daily_puzzle_unavailable">无法用已安装的词典生成今日谜题。请尝试其他语言或词典。</string>
     <string name="daily_puzzle_subtitle">从今日字架中找出得分最高的合法走法。</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d 分</string>
     <string name="daily_puzzle_result_title">你获得了 %1$d / %2$d 分</string>

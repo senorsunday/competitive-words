@@ -925,6 +925,7 @@
     <string name="daily_puzzle_home_btn">Dagligt endragspussel</string>
     <string name="daily_puzzle_home_stars">Dagligt pussel • %1$s (%2$d p)</string>
     <string name="daily_puzzle_loading">Bygger dagens taktiska bräde…</string>
+    <string name="daily_puzzle_unavailable">Dagens pussel kunde inte byggas med dina installerade ordlistor. Prova ett annat språk eller en annan ordlista.</string>
     <string name="daily_puzzle_subtitle">Hitta det högst poänggivande giltiga draget från dagens ställ.</string>
     <string name="daily_puzzle_optimal_label">★ %1$d  •  ★★ %2$d  •  ★★★ %3$d p</string>
     <string name="daily_puzzle_result_title">Du fick %1$d / %2$d p</string>

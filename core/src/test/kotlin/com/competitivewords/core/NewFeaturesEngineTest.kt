@@ -155,8 +155,8 @@ class NewFeaturesEngineTest {
 
         // Daily One-Move Tactical Puzzle determinism + evaluation + share card
         val lex = richLexicon()
-        val p1 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)
-        val p2 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)
+        val p1 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)!!
+        val p2 = DailyPuzzleEngine.generateDailyPuzzle("2026-12-03", "en", lex)!!
         assertTrue("Fixture puzzle must be playable", p1.optimalScore > 0)
         assertTrue("Fixture puzzle must have a solution", p1.optimalPlacements.isNotEmpty())
         assertEquals(p1.board.placedTiles, p2.board.placedTiles)
