@@ -523,16 +523,17 @@ object SpecialModesEngine {
         val defusedCounts = session.bombsDefusedBySeat.toMutableMap()
         defusedCounts[seat] = (defusedCounts[seat] ?: 0) + defusedNow
 
-        val (afterBoard, afterBombs, blastedCoords, detonatedCount, removedTileCount) = tickAndDetonateBombs(
+        val tick = tickAndDetonateBombs(
             board = nextState.board,
             bombs = bombs,
             turnNumber = nextState.turnNumber,
             seed = session.seed
         )
+        val (afterBoard, afterBombs, blastedCoords, detonatedCount, removedTileCount) = tick
         if (detonatedCount > 0) {
             nextState = withModeScoreAdjustment(nextState, seat, -detonatedCount * BOMB_BLAST_PENALTY)
         }
-        nextState = nextState.copy(board = afterBoard)
+        nextState = nextState.copy(board = afterBoard, removedTiles = withRemovals(nextState, tick.removedTiles))
 
         val msg = buildList {
             if (defusedNow > 0) add("Defused $defusedNow bomb${if (defusedNow > 1) "s" else ""}! (+${defusedNow * BOMB_DEFUSE_BONUS} pts)")
@@ -566,12 +567,18 @@ object SpecialModesEngine {
         return state.copy(scores = state.scores + (seat to after), turnHistory = nextHistory)
     }
 
+    /** Records tiles a blast removed at the end of the turn that just finished (state.turnNumber - 1). */
+    private fun withRemovals(state: MatchState, removed: List<PlacedTile>): List<RemovedTileRecord> =
+        if (removed.isEmpty()) state.removedTiles
+        else state.removedTiles + removed.map { RemovedTileRecord(state.turnNumber - 1, it) }
+
     private data class BombTickOutcome(
         val board: Board,
         val remainingBombs: Map<Coord, Int>,
         val blastedCoords: Set<Coord>,
         val detonatedCount: Int,
-        val removedTileCount: Int = 0
+        val removedTileCount: Int = 0,
+        val removedTiles: List<PlacedTile> = emptyList()
     )
 
     private fun tickAndDetonateBombs(
@@ -591,7 +598,7 @@ object SpecialModesEngine {
             }
         }
 
-        val blastedTiles = HashSet<Coord>()
+        val blastedTiles = LinkedHashSet<Coord>()
         val blastAreaCoords = HashSet<Coord>()
         var updatedBoard = board
         if (explodedCenters.isNotEmpty()) {
@@ -624,7 +631,10 @@ object SpecialModesEngine {
             }
         }
 
-        return BombTickOutcome(updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size, blastedTiles.size)
+        return BombTickOutcome(
+            updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size, blastedTiles.size,
+            removedTiles = blastedTiles.mapNotNull { board.placedTiles[it] }
+        )
     }
 
     private fun spawnInitialBombs(board: Board, rng: Random): Map<Coord, Int> {
@@ -851,17 +861,18 @@ object SpecialModesEngine {
         var updated = afterTurn
         val turnState = afterTurn.matchState
         if (session.modeKind == SpecialModeKind.BOMB_SQUARES && !updated.isFinished) {
-            val (boardAfter, bombsAfter, blasted, detonated) = tickAndDetonateBombs(
+            val tick = tickAndDetonateBombs(
                 board = turnState.board,
                 bombs = session.bombsByCoord.toMutableMap(),
                 turnNumber = turnState.turnNumber,
                 seed = session.seed
             )
+            val (boardAfter, bombsAfter, blasted, detonated) = tick
             val penalized = if (detonated > 0) {
                 withModeScoreAdjustment(turnState, seat, -detonated * BOMB_BLAST_PENALTY)
             } else turnState
             updated = updated.copy(
-                matchState = penalized.copy(board = boardAfter),
+                matchState = penalized.copy(board = boardAfter, removedTiles = withRemovals(penalized, tick.removedTiles)),
                 bombsByCoord = bombsAfter,
                 lastBlastCoords = blasted,
                 lastEventMessage = if (detonated > 0) "BOOM! $detonated bomb detonated (-${detonated * BOMB_BLAST_PENALTY} pts)" else null

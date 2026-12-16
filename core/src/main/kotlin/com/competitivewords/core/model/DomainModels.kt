@@ -552,6 +552,15 @@ data class ScoreAdjustmentRecord(
     val delta: Int
 )
 
+/**
+ * A tile taken off the board by a mode event (a bomb blast) at the end of turn [removedOnTurn],
+ * kept so replays still show it on the turns before it was removed.
+ */
+data class RemovedTileRecord(
+    val removedOnTurn: Int,
+    val placed: PlacedTile
+)
+
 data class TurnRecord(
     val turnNumber: Int,
     val seatIndex: Int,
@@ -632,7 +641,9 @@ data class MatchState(
     val lastBoardShift: ExecutedBoardShift? = null,
     val shiftHistory: List<ExecutedBoardShift> = emptyList(),
     /** Score changes with no turn record of their own (clock penalties), for replays. */
-    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+    /** Tiles removed by mode events (bomb blasts), for replays of the turns before removal. */
+    val removedTiles: List<RemovedTileRecord> = emptyList()
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
 

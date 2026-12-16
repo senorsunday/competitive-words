@@ -61,7 +61,9 @@ data class MatchHistoryEntry(
      */
     val nonPlayTurnRecords: List<TurnRecord>? = null,
     /** Clock penalties and other score changes with no turn record, so replay frames show them. */
-    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+    /** Tiles removed mid-match (bomb blasts), so earlier replay frames still show them. */
+    val removedTiles: List<RemovedTileRecord> = emptyList()
 ) {
     /** True when [exportTurnRecords] is the complete turn log, not just the word plays. */
     val hasCompleteTurnLog: Boolean
@@ -884,7 +886,8 @@ class LocalStorageRepository(
                             arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                         }
                     }.orEmpty(),
-                    scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj"))
+                    scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
+                    removedTiles = decodeRemovedTiles(o.optJSONArray("removed"))
                 )
             }
         }.getOrDefault(emptyList())
@@ -932,6 +935,7 @@ class LocalStorageRepository(
             playTurnRecords = playRecords,
             nonPlayTurnRecords = state.turnHistory.filter { it.action !is TurnAction.PlayWords },
             scoreAdjustments = state.scoreAdjustments,
+            removedTiles = state.removedTiles,
             rackSize = state.ruleset.rackSize,
             fullRackBonus = state.ruleset.fullRackBonus,
             initialBagTiles = initialBagTiles,
@@ -1011,6 +1015,7 @@ class LocalStorageRepository(
                     if (e.eloFrozen) put("eloFrozen", true)
                     e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
                     if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
+                    if (e.removedTiles.isNotEmpty()) put("removed", encodeRemovedTiles(e.removedTiles))
                     if (e.shiftHistory.isNotEmpty()) {
                         put("shiftHistory", JSONArray().apply {
                             e.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
@@ -1050,18 +1055,6 @@ class LocalStorageRepository(
                     })
                 }
             })
-        }
-    }
-
-    private fun encodeScoreAdjustments(list: List<ScoreAdjustmentRecord>): JSONArray = JSONArray().apply {
-        for (a in list) put(JSONObject().put("turn", a.turnNumber).put("seat", a.seatIndex).put("delta", a.delta))
-    }
-
-    private fun decodeScoreAdjustments(arr: JSONArray?): List<ScoreAdjustmentRecord> {
-        if (arr == null) return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            ScoreAdjustmentRecord(o.optInt("turn"), o.optInt("seat"), o.optInt("delta"))
         }
     }
 
@@ -3161,6 +3154,43 @@ class LocalStorageRepository(
                 SeatControlScope.valueOf(so.optString("scope", SeatControlScope.THIS_DEVICE.name))
             }.getOrDefault(SeatControlScope.THIS_DEVICE)
         )
+
+        private fun encodeScoreAdjustments(list: List<ScoreAdjustmentRecord>): JSONArray = JSONArray().apply {
+            for (a in list) put(JSONObject().put("turn", a.turnNumber).put("seat", a.seatIndex).put("delta", a.delta))
+        }
+
+        private fun decodeScoreAdjustments(arr: JSONArray?): List<ScoreAdjustmentRecord> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ScoreAdjustmentRecord(o.optInt("turn"), o.optInt("seat"), o.optInt("delta"))
+            }
+        }
+
+        private fun encodeRemovedTiles(list: List<RemovedTileRecord>): JSONArray = JSONArray().apply {
+            for (r in list) {
+                put(
+                    JSONObject()
+                        .put("turn", r.removedOnTurn)
+                        .put("x", r.placed.coord.x)
+                        .put("y", r.placed.coord.y)
+                        .put("placedOn", r.placed.placedOnTurn)
+                        .put("tile", encodeTile(r.placed.tile))
+                )
+            }
+        }
+
+        private fun decodeRemovedTiles(arr: JSONArray?): List<RemovedTileRecord> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val tile = o.optJSONObject("tile")?.let { runCatching { decodeTile(it) }.getOrNull() } ?: return@mapNotNull null
+                RemovedTileRecord(
+                    removedOnTurn = o.optInt("turn"),
+                    placed = PlacedTile(Coord(o.optInt("x"), o.optInt("y")), tile, o.optInt("placedOn"))
+                )
+            }
+        }
 
         private fun encodeTile(tile: Tile): JSONObject = JSONObject().apply {
             put("id", tile.id)

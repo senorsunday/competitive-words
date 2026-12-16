@@ -237,6 +237,24 @@ class LocalStorageBackupTest {
         val legacy = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-old")
         repo.saveMatchHistoryEntry(legacy)
         assertFalse(repo.loadHistory().first { it.matchId == "log-old" }.hasCompleteTurnLog)
+
+        // Blasted tiles and clock penalties survive the history round trip for replays.
+        val blasted = com.competitivewords.core.model.RemovedTileRecord(
+            removedOnTurn = 4,
+            placed = com.competitivewords.core.model.PlacedTile(
+                com.competitivewords.core.model.Coord(7, 7),
+                com.competitivewords.core.model.Tile(41, "?", 0, isBlank = true, assignedBlankSymbol = "Q"),
+                placedOnTurn = 1
+            )
+        )
+        val penalty = com.competitivewords.core.model.ScoreAdjustmentRecord(3, 1, -10)
+        repo.saveMatchHistoryEntry(
+            AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-bomb")
+                .copy(removedTiles = listOf(blasted), scoreAdjustments = listOf(penalty))
+        )
+        val bomb = repo.loadHistory().first { it.matchId == "log-bomb" }
+        assertEquals(listOf(blasted), bomb.removedTiles)
+        assertEquals(listOf(penalty), bomb.scoreAdjustments)
     }
 
     @Test

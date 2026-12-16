@@ -1,6 +1,8 @@
 package com.competitivewords.core.engine
 
 import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.Coord
+import com.competitivewords.core.model.RemovedTileRecord
 import com.competitivewords.core.model.ExecutedBoardShift
 import com.competitivewords.core.model.PlacedTile
 import com.competitivewords.core.model.ScheduledBoardShift
@@ -40,7 +42,9 @@ object MatchReplay {
         seatIndices: Collection<Int>,
         shiftHistory: List<ExecutedBoardShift> = emptyList(),
         /** Score changes outside turn records (clock penalties), applied from the turn they happened. */
-        scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList()
+        scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+        /** Tiles removed mid-match (bomb blasts); shown on frames before the turn that removed them. */
+        removedTiles: List<RemovedTileRecord> = emptyList()
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
         val sortedAdjustments = scoreAdjustments.sortedBy { it.turnNumber }
@@ -78,7 +82,13 @@ object MatchReplay {
             for ((idx, rec) in sortedRecords.withIndex()) {
                 applyAdjustmentsUpTo(rec.turnNumber)
                 runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
-                val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
+                val tilesUpToTurn = LinkedHashMap<Coord, PlacedTile>()
+                for (r in removedTiles) {
+                    if (r.placed.placedOnTurn <= rec.turnNumber && r.removedOnTurn > rec.turnNumber) {
+                        tilesUpToTurn[r.placed.coord] = r.placed
+                    }
+                }
+                for ((c, t) in finalBoard.placedTiles) if (t.placedOnTurn <= rec.turnNumber) tilesUpToTurn[c] = t
                 frames.add(
                     ReplayFrame(
                         stepIndex = idx + 1,
@@ -95,8 +105,18 @@ object MatchReplay {
 
         // Forward reconstruction for Shifty matches: apply historical placements and shifts in order.
         val sortedShifts = shiftHistory.sortedBy { it.executedAfterTurnNumber }
-        val finalTilesById = finalBoard.placedTiles.values.associateBy { it.tile.id }
+        val finalTilesById = removedTiles.map { it.placed }.associateBy { it.tile.id } +
+            finalBoard.placedTiles.values.associateBy { it.tile.id }
         var currentBoard = emptyBoard
+        val sortedRemovals = removedTiles.sortedBy { it.removedOnTurn }
+        var removalCursor = 0
+        fun applyRemovalsUpTo(turnNumber: Int) {
+            val coords = HashSet<Coord>()
+            while (removalCursor < sortedRemovals.size && sortedRemovals[removalCursor].removedOnTurn <= turnNumber) {
+                coords.add(sortedRemovals[removalCursor++].placed.coord)
+            }
+            if (coords.isNotEmpty()) currentBoard = currentBoard.withoutPlacements(coords)
+        }
         var shiftCursor = 0
 
         fun applyShiftsUpTo(maxExecutedAfterTurn: Int) {
@@ -125,6 +145,7 @@ object MatchReplay {
         for ((idx, rec) in sortedRecords.withIndex()) {
             // Apply any shifts triggered after non-play turns strictly before this turn.
             applyShiftsUpTo(rec.turnNumber - 1)
+            applyRemovalsUpTo(rec.turnNumber - 1)
             applyAdjustmentsUpTo(rec.turnNumber)
             runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
 
@@ -176,6 +197,7 @@ object MatchReplay {
                 }
             }
 
+            applyRemovalsUpTo(if (idx == sortedRecords.lastIndex) Int.MAX_VALUE else rec.turnNumber)
             // Apply any shift that fired at the end of this turn (or trailing shifts on the final frame).
             val isLast = idx == sortedRecords.lastIndex
             if (isLast) {

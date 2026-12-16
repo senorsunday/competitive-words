@@ -495,6 +495,65 @@ class NewModesAndCrosswordTest {
     }
 
     @Test
+    fun bombBlastOnPassKeepsBlastedTilesInEarlierReplayFrames() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.BOMB_SQUARES,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 21L
+        )
+        val aliceRack = listOf(
+            Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1),
+            Tile(1004, "S", 1), Tile(1005, "R", 1), Tile(1006, "E", 1), Tile(1007, "N", 1)
+        )
+        // The bomb under A's south neighbour ticks to 1 after the play and detonates on Bob's pass.
+        session = session.copy(
+            bombsByCoord = mapOf(Coord(8, 8) to 2),
+            matchState = session.matchState.copy(racks = session.matchState.racks + (0 to aliceRack))
+        )
+        val afterPlay = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertEquals(3, afterPlay.matchState.board.placedTiles.size)
+        assertTrue(afterPlay.matchState.removedTiles.isEmpty())
+        val playTurn = afterPlay.matchState.turnHistory.last().turnNumber
+
+        val afterPass = SpecialModesEngine.applyPass(afterPlay)
+        val passTurn = afterPass.matchState.turnHistory.last().turnNumber
+        assertTrue("CAT should be blasted off the board", afterPass.matchState.board.placedTiles.isEmpty())
+        val removed = afterPass.matchState.removedTiles
+        assertEquals(setOf(Coord(7, 7), Coord(8, 7), Coord(9, 7)), removed.map { it.placed.coord }.toSet())
+        assertTrue(removed.all { it.removedOnTurn == passTurn && it.placed.placedOnTurn == playTurn })
+
+        val plays = afterPass.matchState.turnHistory.filter { it.action is TurnAction.PlayWords }
+        val frames = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1),
+            removedTiles = removed
+        )
+        assertEquals(
+            "The opening frame still shows CAT",
+            mapOf(Coord(7, 7) to "C", Coord(8, 7) to "A", Coord(9, 7) to "T"),
+            frames[1].board.placedTiles.mapValues { it.value.tile.symbol }
+        )
+        val withoutRemovals = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1)
+        )
+        assertTrue(withoutRemovals[1].board.placedTiles.isEmpty())
+    }
+
+    @Test
     fun coopCrossword_giftsTilesAndTracksTeamVictory() {
         val lex = testLexicon()
         val session = SpecialModesEngine.createSession(
