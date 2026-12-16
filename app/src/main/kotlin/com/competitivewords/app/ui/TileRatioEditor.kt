@@ -58,9 +58,14 @@ fun TileRatioControlsSection(
 ) {
     var showStudioDialog by remember { mutableStateOf(false) }
 
-    val alignedSpecs = remember(languageBase, customDistribution) {
+    // Rows set to zero drop out of the saved distribution, but their edited points are kept here
+    // so turning a tile back on restores what the player set rather than the language default.
+    var zeroRowEdits by remember(languageBase) { mutableStateOf<Map<String, TileSpec>>(emptyMap()) }
+    val alignedSpecs = remember(languageBase, customDistribution, zeroRowEdits) {
         if (customDistribution != null) {
-            TileRatioPresets.alignWithBase(customDistribution, languageBase)
+            TileRatioPresets.alignWithBase(customDistribution, languageBase).map { spec ->
+                if (spec.count == 0 && !spec.isBlank) zeroRowEdits[spec.symbol] ?: spec else spec
+            }
         } else {
             TileRatioPresets.orderBaseSpecs(languageBase)
         }
@@ -72,6 +77,7 @@ fun TileRatioControlsSection(
     val isScaled = breakdown.totalTiles > 0 && breakdown.totalTiles != effectiveBagSize
 
     fun updateSpecs(updated: List<TileSpec>) {
+        zeroRowEdits = updated.filter { it.count == 0 && !it.isBlank }.associateBy { it.symbol }
         val active = TileRatioPresets.toActiveDistribution(updated)
         if (active != null) {
             onCustomDistributionChange(active)

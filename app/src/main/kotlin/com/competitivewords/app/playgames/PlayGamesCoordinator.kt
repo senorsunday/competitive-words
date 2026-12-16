@@ -197,6 +197,7 @@ class PlayGamesCoordinator(
         }
     }
 
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class) // CoroutineStart.ATOMIC, to always close the snapshot
     fun saveCloudBackup(
         jsonPayload: String,
         description: String,
@@ -268,6 +269,7 @@ class PlayGamesCoordinator(
         }
     }
 
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class) // CoroutineStart.ATOMIC, to always close the snapshot
     fun loadCloudBackup(
         onLoaded: (String?) -> Unit,
         onError: (String?) -> Unit

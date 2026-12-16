@@ -1648,18 +1648,23 @@ class LocalStorageRepository(
         return loadInProgressMatches().firstOrNull { it.state.matchId == matchId }
     }
 
-    fun deleteInProgressMatch(matchId: String) {
+    /** Returns true when no saved copy of [matchId] remains on disk. */
+    fun deleteInProgressMatch(matchId: String): Boolean {
         migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             try { direct.delete() } catch (_: Throwable) {}
         }
+        var legacyStillHoldsMatch = false
         if (legacyActiveMatchFile.exists()) {
             try {
                 val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
-                if (snap == null || snap.state.matchId == matchId) legacyActiveMatchFile.delete()
+                if (snap == null || snap.state.matchId == matchId) {
+                    legacyStillHoldsMatch = !legacyActiveMatchFile.delete() && snap != null
+                }
             } catch (_: Throwable) {}
         }
+        return !direct.exists() && !legacyStillHoldsMatch
     }
 
     fun isAtSavedMatchCapacity(excludingMatchId: String? = null): Boolean {

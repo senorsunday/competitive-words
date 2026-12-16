@@ -2389,5 +2389,30 @@
     <string name="lexicon_downloaded_label">Gedownload woordenboek</string>
     <string name="sync_lan_address_invalid">Voer een adres in zoals 192.168.1.12 of 192.168.1.12:41927. Zet een IPv6-adres met poort tussen haken, zoals [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Die code is geen speluitnodiging. Scan de QR-code op het andere apparaat.</string>
+    <string name="a11y_state_expanded">Uitgevouwen</string>
+    <string name="a11y_state_collapsed">Ingevouwen</string>
+    <string name="nfc_reader_start_failed">NFC kon niet starten op dit apparaat. Sluit dit venster en probeer het opnieuw, of gebruik een QR-code.</string>
+    <string name="practice_word_already_found">Je hebt %1$s al gevonden op dit rek.</string>
+    <string name="ruleset_qr_a11y">QR-code voor de regelset %1$s</string>
+    <string name="pattern_qr_a11y">QR-code voor het bordpatroon %1$s</string>
+    <string name="saved_game_delete_failed">Dit opgeslagen spel kon niet worden verwijderd. Probeer het opnieuw of kies een ander.</string>
+    <string name="replay_export_failed">Dit spel kon niet worden geëxporteerd. Probeer het opnieuw of kies een andere optie.</string>
+    <string name="ruleset_share_desc_paste_only">Vrienden kunnen de code hieronder plakken bij Regelset importeren. Deze regelset is te groot voor een scanbare QR-code.</string>
+    <string name="score_breakdown_cat_adjustments">Aanpassingen: %1$s</string>
+    <string name="cloud_backup_none_yet">Nog geen cloudback-up</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d ptn (%2$d steen)</item>
+        <item quantity="other">+%1$d ptn (%2$d stenen)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s ruilde %2$d steen</item>
+        <item quantity="other">%1$s ruilde %2$d stenen</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Speler %1$d</string>
+    <string name="turn_recap_played">%1$s speelde %2$s</string>
+    <string name="turn_recap_no_points">Geen punten</string>
+    <string name="turn_recap_passed">%1$s paste</string>
+    <string name="turn_recap_resigned">%1$s gaf op</string>
+    <string name="turn_recap_match_ended">Spel beëindigd</string>
 </resources>
 

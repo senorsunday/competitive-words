@@ -70,9 +70,9 @@ object ShareCardRenderer {
         entry: MatchHistoryEntry,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
-    ) {
-        val bitmap = renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme)
-        shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
+    ): Boolean {
+        val bitmap = runCatching { renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme) }.getOrNull() ?: return false
+        return shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
     }
 
     fun saveMatchHistoryCardToPhone(
@@ -368,8 +368,9 @@ object ShareCardRenderer {
         return outFile
     }
 
-    private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String) {
-        try {
+    /** Returns true when the share sheet was opened. */
+    private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String): Boolean {
+        return try {
             val outFile = safeShareCardFile(context.cacheDir, fileName)
             val encoded = FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
@@ -377,7 +378,7 @@ object ShareCardRenderer {
             if (!encoded) {
                 // A partial PNG must not be shared.
                 outFile.delete()
-                return
+                return false
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -387,7 +388,10 @@ object ShareCardRenderer {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(sendIntent, null))
-        } catch (_: Throwable) {}
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun truncateText(text: String, maxChars: Int): String {

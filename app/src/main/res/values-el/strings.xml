@@ -2389,5 +2389,30 @@
     <string name="lexicon_downloaded_label">Λεξικό που έχει ληφθεί</string>
     <string name="sync_lan_address_invalid">Εισαγάγετε διεύθυνση όπως 192.168.1.12 ή 192.168.1.12:41927. Βάλτε διεύθυνση IPv6 σε αγκύλες όταν προσθέτετε θύρα, π.χ. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Αυτός ο κωδικός δεν είναι πρόσκληση παιχνιδιού. Σαρώστε τον κωδικό QR της άλλης συσκευής.</string>
+    <string name="a11y_state_expanded">Αναπτυγμένο</string>
+    <string name="a11y_state_collapsed">Συμπτυγμένο</string>
+    <string name="nfc_reader_start_failed">Δεν ήταν δυνατή η εκκίνηση του NFC. Κλείστε το παράθυρο και δοκιμάστε ξανά ή χρησιμοποιήστε κωδικό QR.</string>
+    <string name="practice_word_already_found">Έχετε ήδη βρει το %1$s σε αυτή τη θήκη.</string>
+    <string name="ruleset_qr_a11y">Κωδικός QR για το σύνολο κανόνων %1$s</string>
+    <string name="pattern_qr_a11y">Κωδικός QR για το μοτίβο ταμπλό %1$s</string>
+    <string name="saved_game_delete_failed">Δεν ήταν δυνατή η κατάργηση αυτού του παιχνιδιού. Δοκιμάστε ξανά ή επιλέξτε άλλο.</string>
+    <string name="replay_export_failed">Δεν ήταν δυνατή η εξαγωγή του παιχνιδιού. Δοκιμάστε ξανά ή επιλέξτε άλλη επιλογή.</string>
+    <string name="ruleset_share_desc_paste_only">Οι φίλοι μπορούν να επικολλήσουν τον παρακάτω κωδικό στην Εισαγωγή κανόνων. Οι κανόνες είναι πολύ μεγάλοι για αναγνώσιμο κωδικό QR.</string>
+    <string name="score_breakdown_cat_adjustments">Προσαρμογές: %1$s</string>
+    <string name="cloud_backup_none_yet">Δεν υπάρχει ακόμη αντίγραφο στο cloud</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d πόντοι (%2$d πλακίδιο)</item>
+        <item quantity="other">+%1$d πόντοι (%2$d πλακίδια)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s άλλαξε %2$d πλακίδιο</item>
+        <item quantity="other">%1$s άλλαξε %2$d πλακίδια</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Παίκτης %1$d</string>
+    <string name="turn_recap_played">%1$s έπαιξε %2$s</string>
+    <string name="turn_recap_no_points">Χωρίς πόντους</string>
+    <string name="turn_recap_passed">%1$s πάσαρε</string>
+    <string name="turn_recap_resigned">%1$s παραιτήθηκε</string>
+    <string name="turn_recap_match_ended">Το παιχνίδι τελείωσε</string>
 </resources>
 

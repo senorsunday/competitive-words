@@ -109,7 +109,7 @@ fun NfcJoinAndHandoffDialog(
                 }
                 NfcDialogMode.SCAN_READ -> {
                     NfcHcePayloadStore.clear()
-                    activity?.let { act ->
+                    val started = activity?.let { act ->
                         NfcJoinManager.startReaderMode(
                             activity = act,
                             writeUriPayload = null,
@@ -130,11 +130,16 @@ fun NfcJoinAndHandoffDialog(
                                 }
                             }
                         )
+                    } ?: false
+                    if (!started) {
+                        // Reader mode didn't register, so a tap would do nothing: say so.
+                        feedbackIsError = true
+                        feedbackMessage = res.getString(R.string.nfc_reader_start_failed)
                     }
                 }
                 NfcDialogMode.WRITE_TAG -> {
                     NfcHcePayloadStore.clear()
-                    activity?.let { act ->
+                    val started = activity?.let { act ->
                         NfcJoinManager.startReaderMode(
                             activity = act,
                             writeUriPayload = outboundDeepLinkUri,
@@ -152,6 +157,10 @@ fun NfcJoinAndHandoffDialog(
                                 }
                             }
                         )
+                    } ?: false
+                    if (!started) {
+                        feedbackIsError = true
+                        feedbackMessage = res.getString(R.string.nfc_reader_start_failed)
                     }
                 }
             }

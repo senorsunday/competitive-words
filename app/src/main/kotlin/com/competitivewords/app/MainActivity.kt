@@ -332,6 +332,35 @@ private fun AppContent(
         AppLocalization.resolveLanguageCode(overrideLang, AppLocalization.systemLocalesOf(configuration))
     }
 
+    // One language setting, two places to change it (Android 13+): the in-app picker and Android's
+    // per-app language. Whichever changed most recently wins, and the other is updated to match.
+    // At launch, a per-app language set in system settings is adopted; otherwise the in-app choice
+    // is pushed to the system so both agree.
+    var lastSyncedOverride by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(overrideLang, localeTags) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        val localeManager = context.getSystemService(android.app.LocaleManager::class.java) ?: return@LaunchedEffect
+        val appLocales = localeManager.applicationLocales
+        val systemPick = if (appLocales.isEmpty) "" else AppLocalization.resolveLanguageCode(appLocales[0].toLanguageTag(), emptyList())
+        val inAppChanged = lastSyncedOverride != null && lastSyncedOverride != overrideLang
+        when {
+            inAppChanged || (lastSyncedOverride == null && systemPick.isEmpty()) -> {
+                if (!systemPick.equals(overrideLang, ignoreCase = true)) {
+                    localeManager.applicationLocales =
+                        if (overrideLang.isBlank()) android.os.LocaleList.getEmptyLocaleList()
+                        else android.os.LocaleList.forLanguageTags(overrideLang)
+                }
+                lastSyncedOverride = overrideLang
+            }
+            !systemPick.equals(overrideLang, ignoreCase = true) && systemPick.isNotEmpty() -> {
+                // Changed in Android's per-app language settings: adopt it in the app.
+                lastSyncedOverride = systemPick
+                vm.updateAccessibilitySettings(uiState.accessibilitySettings.copy(appLanguageCode = systemPick))
+            }
+            else -> lastSyncedOverride = overrideLang
+        }
+    }
+
     DisposableEffect(vm) {
         vm.attachPlayGamesActivity(activity)
         onDispose { vm.detachPlayGamesActivity(activity) }

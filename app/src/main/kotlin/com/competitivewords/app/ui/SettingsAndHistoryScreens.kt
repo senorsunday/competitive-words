@@ -1375,7 +1375,7 @@ fun ProfileAndSettingsScreen(
                                             uiState.cloudBackupSyncing -> tr(R.string.fb_room_syncing_badge)
                                             !uiState.cloudBackupError.isNullOrBlank() -> uiState.cloudBackupError
                                             uiState.cloudBackupLastSyncedEpochMs != null -> tr(R.string.fb_room_synced_badge)
-                                            else -> tr(R.string.fb_room_synced_badge)
+                                            else -> tr(R.string.cloud_backup_none_yet)
                                         }
                                         Text(
                                             text = syncStatusText,

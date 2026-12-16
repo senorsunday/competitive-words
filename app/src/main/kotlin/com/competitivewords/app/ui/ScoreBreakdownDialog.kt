@@ -38,7 +38,7 @@ internal fun PlayerScoreBreakdownDialog(
         ?: 0
     var selectedSeatIndex by remember(initialSeatIndex, seats) { mutableIntStateOf(validInitial) }
 
-    val entries = remember(selectedSeatIndex, scores) { entriesForSeat(selectedSeatIndex) }
+    val entries = remember(selectedSeatIndex, scores, entriesForSeat) { entriesForSeat(selectedSeatIndex) }
     val runningTotals = remember(entries) {
         var acc = 0
         entries.map { entry ->
@@ -61,9 +61,12 @@ internal fun PlayerScoreBreakdownDialog(
     val endgameTotal = remember(entries) {
         entries.filter {
             it.kind == ScoreEntryKind.ENDGAME_GO_OUT_BONUS ||
-                it.kind == ScoreEntryKind.ENDGAME_RACK_PENALTY ||
-                it.kind == ScoreEntryKind.ADJUSTMENT
+                it.kind == ScoreEntryKind.ENDGAME_RACK_PENALTY
         }.sumOf { it.totalDelta }
+    }
+    // Other adjustments (e.g. clock penalties during play) get their own pill, not Endgame's.
+    val adjustmentTotal = remember(entries) {
+        entries.filter { it.kind == ScoreEntryKind.ADJUSTMENT }.sumOf { it.totalDelta }
     }
 
     AlertDialog(
@@ -142,6 +145,13 @@ internal fun PlayerScoreBreakdownDialog(
                             SummaryCategoryPill(
                                 label = tr(R.string.score_breakdown_cat_endgame, signed),
                                 isPositive = endgameTotal >= 0
+                            )
+                        }
+                        if (adjustmentTotal != 0) {
+                            val signed = if (adjustmentTotal > 0) "+$adjustmentTotal" else "$adjustmentTotal"
+                            SummaryCategoryPill(
+                                label = tr(R.string.score_breakdown_cat_adjustments, signed),
+                                isPositive = adjustmentTotal >= 0
                             )
                         }
                     }

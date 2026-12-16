@@ -90,7 +90,9 @@ fun QrCodeDisplayDialog(
                                 .padding(14.dp)
                         ) {
                             val modules = qrMatrix.size
-                            val cell = minOf(size.width, size.height) / modules.toFloat()
+                            // Four blank modules on every side (the QR quiet zone), as in QrCodeCard.
+                            val quietModules = 4
+                            val cell = minOf(size.width, size.height) / (modules + quietModules * 2).toFloat()
                             val offsetX = (size.width - cell * modules) / 2f
                             val offsetY = (size.height - cell * modules) / 2f
                             for (y in 0 until modules) {

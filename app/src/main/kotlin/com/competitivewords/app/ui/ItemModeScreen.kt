@@ -134,7 +134,7 @@ fun ItemModeScreen(
             lastClarityTurnCount = cur.turnHistory.size
             val latest = cur.turnHistory.lastOrNull()
             if (latest != null) {
-                val recap = buildTurnRecapInfo(latest, cur.seats)
+                val recap = buildTurnRecapInfo(latest, cur.seats, res)
                 if (a11y.announceTurnsAloud && pendingItemSplash == null) {
                     speakTurn("${recap.headline}. ${recap.detail}")
                 }
@@ -334,7 +334,7 @@ fun ItemModeScreen(
         @Composable
         fun ItemHudSection(modifier: Modifier = Modifier) {
             val lastTurnRecap = remember(session.turnHistory, session.seats) {
-                session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats) }
+                session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats, res) }
             }
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ItemModeHudCard(

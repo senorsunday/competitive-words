@@ -2389,5 +2389,34 @@
     <string name="lexicon_downloaded_label">Pobrany słownik</string>
     <string name="sync_lan_address_invalid">Wpisz adres, np. 192.168.1.12 lub 192.168.1.12:41927. Adres IPv6 z portem umieść w nawiasach, np. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Ten kod nie jest zaproszeniem do gry. Zeskanuj kod QR z drugiego urządzenia.</string>
+    <string name="a11y_state_expanded">Rozwinięte</string>
+    <string name="a11y_state_collapsed">Zwinięte</string>
+    <string name="nfc_reader_start_failed">Nie udało się uruchomić NFC. Zamknij to okno i spróbuj ponownie lub użyj kodu QR.</string>
+    <string name="practice_word_already_found">Słowo %1$s zostało już znalezione na tym stojaku.</string>
+    <string name="ruleset_qr_a11y">Kod QR zestawu zasad %1$s</string>
+    <string name="pattern_qr_a11y">Kod QR wzoru planszy %1$s</string>
+    <string name="saved_game_delete_failed">Nie udało się usunąć tej zapisanej gry. Spróbuj ponownie lub wybierz inną.</string>
+    <string name="replay_export_failed">Nie udało się wyeksportować tej gry. Spróbuj ponownie lub wybierz inną opcję.</string>
+    <string name="ruleset_share_desc_paste_only">Znajomi mogą wkleić poniższy kod w Importuj zasady. Ten zestaw zasad jest za duży na czytelny kod QR.</string>
+    <string name="score_breakdown_cat_adjustments">Korekty: %1$s</string>
+    <string name="cloud_backup_none_yet">Brak kopii w chmurze</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d pkt (%2$d płytka)</item>
+        <item quantity="few">+%1$d pkt (%2$d płytki)</item>
+        <item quantity="many">+%1$d pkt (%2$d płytek)</item>
+        <item quantity="other">+%1$d pkt (%2$d płytki)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s wymienia %2$d płytkę</item>
+        <item quantity="few">%1$s wymienia %2$d płytki</item>
+        <item quantity="many">%1$s wymienia %2$d płytek</item>
+        <item quantity="other">%1$s wymienia %2$d płytki</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Gracz %1$d</string>
+    <string name="turn_recap_played">%1$s zagrywa %2$s</string>
+    <string name="turn_recap_no_points">Brak punktów</string>
+    <string name="turn_recap_passed">%1$s pasuje</string>
+    <string name="turn_recap_resigned">%1$s poddaje się</string>
+    <string name="turn_recap_match_ended">Gra zakończona</string>
 </resources>
 

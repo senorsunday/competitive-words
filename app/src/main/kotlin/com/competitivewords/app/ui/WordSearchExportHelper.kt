@@ -562,12 +562,16 @@ fun WordSearchExportDialog(
                         onClick = {
                             exportingPng = true
                             scope.launch {
-                                withContext(Dispatchers.IO) {
+                                val ok = withContext(Dispatchers.IO) {
                                     WordSearchExportHelper.sharePuzzleHtml(context, entry, puzzle)
                                 }
                                 exportingPng = false
-                                onPuzzleExported()
-                                onDismiss()
+                                if (ok) {
+                                    onPuzzleExported()
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         modifier = Modifier
@@ -591,9 +595,12 @@ fun WordSearchExportDialog(
                         OutlinedButton(
                             enabled = !exportingPng,
                             onClick = {
-                                WordSearchExportHelper.sharePuzzleText(context, puzzle)
-                                onPuzzleExported()
-                                onDismiss()
+                                if (WordSearchExportHelper.sharePuzzleText(context, puzzle)) {
+                                    onPuzzleExported()
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)

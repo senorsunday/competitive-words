@@ -2389,5 +2389,32 @@
     <string name="lexicon_downloaded_label">Dizionario scaricato</string>
     <string name="sync_lan_address_invalid">Inserisci un indirizzo come 192.168.1.12 o 192.168.1.12:41927. Metti un indirizzo IPv6 tra parentesi quadre se aggiungi una porta, come [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Questo codice non è un invito alla partita. Scansiona il codice QR mostrato sull\'altro dispositivo.</string>
+    <string name="a11y_state_expanded">Espanso</string>
+    <string name="a11y_state_collapsed">Compresso</string>
+    <string name="nfc_reader_start_failed">Impossibile avviare l\'NFC su questo dispositivo. Chiudi questa finestra e riprova, oppure usa un codice QR.</string>
+    <string name="practice_word_already_found">Hai già trovato %1$s su questo leggio.</string>
+    <string name="ruleset_qr_a11y">Codice QR del regolamento %1$s</string>
+    <string name="pattern_qr_a11y">Codice QR dello schema di tabellone %1$s</string>
+    <string name="saved_game_delete_failed">Impossibile rimuovere questa partita salvata. Riprova o scegline un\'altra.</string>
+    <string name="replay_export_failed">Impossibile esportare questa partita. Riprova o scegli un\'altra opzione.</string>
+    <string name="ruleset_share_desc_paste_only">Gli amici possono incollare il codice qui sotto in Importa regolamento. Questo regolamento è troppo grande per un codice QR leggibile.</string>
+    <string name="score_breakdown_cat_adjustments">Rettifiche: %1$s</string>
+    <string name="cloud_backup_none_yet">Nessun backup nel cloud</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d pt (%2$d tessera)</item>
+        <item quantity="many">+%1$d pt (%2$d tessere)</item>
+        <item quantity="other">+%1$d pt (%2$d tessere)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s ha scambiato %2$d tessera</item>
+        <item quantity="many">%1$s ha scambiato %2$d tessere</item>
+        <item quantity="other">%1$s ha scambiato %2$d tessere</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Giocatore %1$d</string>
+    <string name="turn_recap_played">%1$s ha giocato %2$s</string>
+    <string name="turn_recap_no_points">Nessun punto</string>
+    <string name="turn_recap_passed">%1$s ha passato</string>
+    <string name="turn_recap_resigned">%1$s si è arreso</string>
+    <string name="turn_recap_match_ended">Partita terminata</string>
 </resources>
 

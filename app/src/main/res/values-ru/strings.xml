@@ -2389,5 +2389,34 @@
     <string name="lexicon_downloaded_label">Загруженный словарь</string>
     <string name="sync_lan_address_invalid">Введите адрес, например 192.168.1.12 или 192.168.1.12:41927. Адрес IPv6 с портом заключите в квадратные скобки, например [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Этот код не является приглашением в игру. Отсканируйте QR-код на другом устройстве.</string>
+    <string name="a11y_state_expanded">Развернуто</string>
+    <string name="a11y_state_collapsed">Свернуто</string>
+    <string name="nfc_reader_start_failed">Не удалось запустить NFC. Закройте это окно и попробуйте снова или используйте QR-код.</string>
+    <string name="practice_word_already_found">Вы уже нашли %1$s на этой подставке.</string>
+    <string name="ruleset_qr_a11y">QR-код набора правил %1$s</string>
+    <string name="pattern_qr_a11y">QR-код узора доски %1$s</string>
+    <string name="saved_game_delete_failed">Не удалось удалить сохранённую игру. Попробуйте снова или выберите другую.</string>
+    <string name="replay_export_failed">Не удалось экспортировать игру. Попробуйте снова или выберите другой вариант.</string>
+    <string name="ruleset_share_desc_paste_only">Друзья могут вставить код ниже в «Импорт правил». Этот набор правил слишком велик для сканируемого QR-кода.</string>
+    <string name="score_breakdown_cat_adjustments">Корректировки: %1$s</string>
+    <string name="cloud_backup_none_yet">Облачной копии пока нет</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d очк. (%2$d фишка)</item>
+        <item quantity="few">+%1$d очк. (%2$d фишки)</item>
+        <item quantity="many">+%1$d очк. (%2$d фишек)</item>
+        <item quantity="other">+%1$d очк. (%2$d фишки)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s обменял(а) %2$d фишку</item>
+        <item quantity="few">%1$s обменял(а) %2$d фишки</item>
+        <item quantity="many">%1$s обменял(а) %2$d фишек</item>
+        <item quantity="other">%1$s обменял(а) %2$d фишки</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Игрок %1$d</string>
+    <string name="turn_recap_played">%1$s сыграл(а) %2$s</string>
+    <string name="turn_recap_no_points">Без очков</string>
+    <string name="turn_recap_passed">%1$s пропустил(а) ход</string>
+    <string name="turn_recap_resigned">%1$s сдался(-лась)</string>
+    <string name="turn_recap_match_ended">Игра окончена</string>
 </resources>
 

@@ -15,6 +15,8 @@ internal class WebHostLifecycleCoordinator(
 ) {
     private val stateVersion = AtomicLong(1L)
     @Volatile private var server: LocalWebHostServer? = null
+    // The URLs the running server reported from its actual bind; reused while it stays up.
+    @Volatile private var liveUrls: List<String> = emptyList()
 
     val currentVersion: Long get() = stateVersion.get()
 
@@ -32,7 +34,7 @@ internal class WebHostLifecycleCoordinator(
         LocalWebHostService.onStopRequested = onStopRequested
         val existing = server
         if (existing != null && existing.isRunning) {
-            val urls = LocalWebHostServer.buildReachableUrls(existing.port)
+            val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port) }
             LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
             onLive(urls, true)
             return
@@ -41,6 +43,7 @@ internal class WebHostLifecycleCoordinator(
             application.assets.open("web/index.html").use { it.readBytes() }
         }
         existing?.close()
+        liveUrls = emptyList()
         val created = LocalWebHostServer(htmlBytesProvider, bridge)
         server = created
         created.start(
@@ -50,7 +53,10 @@ internal class WebHostLifecycleCoordinator(
                 // Ignore a start that finished after Stop, or after a newer start replaced this server.
                 val current = synchronized(this) {
                     (server === created).also { live ->
-                        if (live) LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
+                        if (live) {
+                            liveUrls = urls
+                            LocalWebHostService.start(application, urls.firstOrNull().orEmpty())
+                        }
                     }
                 }
                 if (current) {
@@ -65,6 +71,7 @@ internal class WebHostLifecycleCoordinator(
                     (server === created).also { live ->
                         if (live) {
                             server = null
+                            liveUrls = emptyList()
                             LocalWebHostService.stop(application)
                         }
                     }
@@ -79,6 +86,7 @@ internal class WebHostLifecycleCoordinator(
         val discarded = synchronized(this) {
             LocalWebHostService.onStopRequested = null
             LocalWebHostService.stop(application)
+            liveUrls = emptyList()
             server.also { server = null }
         }
         discarded?.close()

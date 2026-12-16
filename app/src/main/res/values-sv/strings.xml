@@ -2389,5 +2389,30 @@
     <string name="lexicon_downloaded_label">Nedladdad ordlista</string>
     <string name="sync_lan_address_invalid">Ange en adress som 192.168.1.12 eller 192.168.1.12:41927. Sätt en IPv6-adress inom hakparentes när du anger port, t.ex. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Koden är ingen spelinbjudan. Skanna QR-koden som visas på den andra enheten.</string>
+    <string name="a11y_state_expanded">Expanderad</string>
+    <string name="a11y_state_collapsed">Hopfälld</string>
+    <string name="nfc_reader_start_failed">NFC kunde inte startas på enheten. Stäng dialogen och försök igen, eller använd en QR-kod.</string>
+    <string name="practice_word_already_found">Du har redan hittat %1$s på det här stället.</string>
+    <string name="ruleset_qr_a11y">QR-kod för regeluppsättningen %1$s</string>
+    <string name="pattern_qr_a11y">QR-kod för brädmönstret %1$s</string>
+    <string name="saved_game_delete_failed">Det sparade spelet kunde inte tas bort. Försök igen eller välj ett annat.</string>
+    <string name="replay_export_failed">Spelet kunde inte exporteras. Försök igen eller välj ett annat alternativ.</string>
+    <string name="ruleset_share_desc_paste_only">Vänner kan klistra in koden nedan i Importera regler. Regeluppsättningen är för stor för en skannbar QR-kod.</string>
+    <string name="score_breakdown_cat_adjustments">Justeringar: %1$s</string>
+    <string name="cloud_backup_none_yet">Ingen molnsäkerhetskopia ännu</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d p (%2$d bricka)</item>
+        <item quantity="other">+%1$d p (%2$d brickor)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s bytte %2$d bricka</item>
+        <item quantity="other">%1$s bytte %2$d brickor</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Spelare %1$d</string>
+    <string name="turn_recap_played">%1$s lade %2$s</string>
+    <string name="turn_recap_no_points">Inga poäng</string>
+    <string name="turn_recap_passed">%1$s stod över</string>
+    <string name="turn_recap_resigned">%1$s gav upp</string>
+    <string name="turn_recap_match_ended">Matchen är slut</string>
 </resources>
 

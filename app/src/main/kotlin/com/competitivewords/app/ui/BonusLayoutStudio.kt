@@ -1566,7 +1566,12 @@ private fun ExportBoardPatternDialog(
                     )
                 }
                 if (format == PatternExportFormat.COMPACT && compactCode.toByteArray(Charsets.UTF_8).size <= 150) {
-                    QrCodeCard(url = compactCode, caption = "${pattern.name} (${pattern.width}×${pattern.height})", qrSize = 160.dp)
+                    QrCodeCard(
+                        url = compactCode,
+                        caption = "${pattern.name} (${pattern.width}×${pattern.height})",
+                        qrSize = 160.dp,
+                        a11yDescription = tr(R.string.pattern_qr_a11y, pattern.name)
+                    )
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,

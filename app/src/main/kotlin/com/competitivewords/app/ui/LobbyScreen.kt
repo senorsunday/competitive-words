@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -2270,7 +2271,11 @@ fun LobbyScreen(
             savedMatches = uiState.savedMatches,
             localPlayerId = uiState.profile.publicKeyHex,
             onEvictAndContinue = { evictId ->
-                viewModel.abandonSavedMatch(evictId)
+                if (!viewModel.abandonSavedMatch(evictId)) {
+                    // Still full: keep the dialog open so the player can retry or pick another game.
+                    Toast.makeText(context, res.getString(R.string.saved_game_delete_failed), Toast.LENGTH_SHORT).show()
+                    return@SavedGamesFullDialog
+                }
                 showCapacityWarning = false
                 when (uiState.lobbyGameVariant) {
                     LobbyGameVariant.ITEM_MODE -> {

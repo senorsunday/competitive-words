@@ -2389,5 +2389,32 @@
     <string name="lexicon_downloaded_label">Dicionário transferido</string>
     <string name="sync_lan_address_invalid">Introduza um endereço como 192.168.1.12 ou 192.168.1.12:41927. Coloque um endereço IPv6 entre parênteses retos ao indicar uma porta, como [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Esse código não é um convite de jogo. Leia o código QR mostrado no outro dispositivo.</string>
+    <string name="a11y_state_expanded">Expandido</string>
+    <string name="a11y_state_collapsed">Recolhido</string>
+    <string name="nfc_reader_start_failed">Não foi possível iniciar o NFC neste dispositivo. Feche esta janela e tente novamente, ou use um código QR.</string>
+    <string name="practice_word_already_found">Já encontrou %1$s neste suporte.</string>
+    <string name="ruleset_qr_a11y">Código QR do conjunto de regras %1$s</string>
+    <string name="pattern_qr_a11y">Código QR do padrão de tabuleiro %1$s</string>
+    <string name="saved_game_delete_failed">Não foi possível remover esse jogo guardado. Tente novamente ou escolha outro.</string>
+    <string name="replay_export_failed">Não foi possível exportar este jogo. Tente novamente ou escolha outra opção.</string>
+    <string name="ruleset_share_desc_paste_only">Os amigos podem colar o código abaixo em Importar regras. Este conjunto de regras é grande demais para um código QR legível.</string>
+    <string name="score_breakdown_cat_adjustments">Ajustes: %1$s</string>
+    <string name="cloud_backup_none_yet">Ainda sem cópia na nuvem</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d pts (%2$d peça)</item>
+        <item quantity="many">+%1$d pts (%2$d peças)</item>
+        <item quantity="other">+%1$d pts (%2$d peças)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s trocou %2$d peça</item>
+        <item quantity="many">%1$s trocou %2$d peças</item>
+        <item quantity="other">%1$s trocou %2$d peças</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Jogador %1$d</string>
+    <string name="turn_recap_played">%1$s jogou %2$s</string>
+    <string name="turn_recap_no_points">Sem pontos</string>
+    <string name="turn_recap_passed">%1$s passou</string>
+    <string name="turn_recap_resigned">%1$s desistiu</string>
+    <string name="turn_recap_match_ended">Jogo terminado</string>
 </resources>
 

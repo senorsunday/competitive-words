@@ -125,6 +125,14 @@ fun PracticeToolsScreen(
         }
     }
 
+    /** Blitz always deals seven-tile STANDARD racks with no blank, whatever the trainer is set to. */
+    fun loadBlitzRack(lexId: String) = loadNewRack(
+        lexId,
+        mode = RackPracticeEngine.PracticeMode.STANDARD,
+        rackSize = BLITZ_RACK_SIZE,
+        includeBlank = false
+    )
+
     fun loadStudyRackForWord(entry: WordBankEntry) {
         val targetLexId = lexicons.firstOrNull {
             it.languageCode.equals(entry.languageCode, ignoreCase = true)
@@ -382,7 +390,7 @@ fun PracticeToolsScreen(
                                                 blitzStreak = 0
                                                 blitzFinished = false
                                                 blitzRunning = true
-                                                loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                                loadBlitzRack(selectedLexId)
                                             },
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
@@ -500,23 +508,30 @@ fun PracticeToolsScreen(
                                                     isPalindrome = eval.isPalindrome,
                                                     reverseWord = eval.reverseWord
                                                 )
-                                                if (foundWords.none { it.word == item.word }) {
+                                                val alreadyFound = foundWords.any { it.word == item.word }
+                                                var appliedSeconds = 0
+                                                if (!alreadyFound) {
                                                     foundWords = (listOf(item) + foundWords).sortedByDescending { it.score }
                                                     if (blitzMode && blitzRunning) {
                                                         val timeBonus = if (eval.isBingo) 10 else 3
+                                                        val before = blitzSecondsLeft
                                                         blitzSecondsLeft = (blitzSecondsLeft + timeBonus).coerceAtMost(99)
+                                                        appliedSeconds = blitzSecondsLeft - before
                                                         blitzScore += eval.score
                                                         blitzWordsFound += 1
                                                         blitzStreak += 1
                                                         if (blitzStreak % 2 == 0) {
-                                                            loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                                            loadBlitzRack(selectedLexId)
                                                         }
                                                     }
                                                 }
                                                 feedbackPositive = true
-                                                feedbackMsg = if (blitzMode && blitzRunning) {
-                                                    val bonusSec = if (eval.isBingo) 10 else 3
-                                                    res.getString(R.string.blitz_bonus_feedback, eval.normalizedWord, eval.score, bonusSec)
+                                                feedbackMsg = if (alreadyFound) {
+                                                    // Nothing was added for a repeat, so don't show a bonus.
+                                                    res.getString(R.string.practice_word_already_found, eval.normalizedWord)
+                                                } else if (blitzMode && blitzRunning) {
+                                                    // Report the seconds actually added after the 99-second cap.
+                                                    res.getString(R.string.blitz_bonus_feedback, eval.normalizedWord, eval.score, appliedSeconds)
                                                 } else if (eval.isBingo) {
                                                     res.getString(R.string.practice_drill_bingo, eval.normalizedWord, eval.score)
                                                 } else {
@@ -542,7 +557,7 @@ fun PracticeToolsScreen(
                                 ) { Text(tr(R.string.practice_drill_check)) }
 
                                 FilledTonalButton(
-                                    onClick = { loadNewRack(selectedLexId) },
+                                    onClick = { if (blitzMode) loadBlitzRack(selectedLexId) else loadNewRack(selectedLexId) },
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("practice_new_rack_button")
@@ -642,3 +657,5 @@ fun PracticeToolsScreen(
         }
     }
 }
+
+private const val BLITZ_RACK_SIZE = 7

@@ -2389,5 +2389,28 @@
     <string name="lexicon_downloaded_label">已下载的词典</string>
     <string name="sync_lan_address_invalid">请输入地址，例如 192.168.1.12 或 192.168.1.12:41927。添加端口时，请将 IPv6 地址放在方括号中，例如 [fe80::1]:41927。</string>
     <string name="sync_handoff_scan_rejected">该代码不是游戏邀请。请扫描另一台设备上显示的二维码。</string>
+    <string name="a11y_state_expanded">已展开</string>
+    <string name="a11y_state_collapsed">已收起</string>
+    <string name="nfc_reader_start_failed">无法在此设备上启动 NFC。请关闭此对话框后重试，或改用二维码。</string>
+    <string name="practice_word_already_found">你已在此字架上找到 %1$s。</string>
+    <string name="ruleset_qr_a11y">规则集 %1$s 的二维码</string>
+    <string name="pattern_qr_a11y">棋盘图案 %1$s 的二维码</string>
+    <string name="saved_game_delete_failed">无法删除该存档游戏。请重试或选择其他游戏。</string>
+    <string name="replay_export_failed">无法导出此对局。请重试或选择其他选项。</string>
+    <string name="ruleset_share_desc_paste_only">好友可以将下方代码粘贴到“导入规则集”中。此规则集过大，无法生成可扫描的二维码。</string>
+    <string name="score_breakdown_cat_adjustments">调整：%1$s</string>
+    <string name="cloud_backup_none_yet">尚无云端备份</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="other">+%1$d 分（%2$d 个字块）</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="other">%1$s 交换了 %2$d 个字块</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">玩家 %1$d</string>
+    <string name="turn_recap_played">%1$s 打出了 %2$s</string>
+    <string name="turn_recap_no_points">未得分</string>
+    <string name="turn_recap_passed">%1$s 选择了跳过</string>
+    <string name="turn_recap_resigned">%1$s 认输了</string>
+    <string name="turn_recap_match_ended">对局结束</string>
 </resources>
 

@@ -2389,5 +2389,34 @@
     <string name="lexicon_downloaded_label">Завантажений словник</string>
     <string name="sync_lan_address_invalid">Введіть адресу, як-от 192.168.1.12 або 192.168.1.12:41927. Адресу IPv6 з портом беріть у квадратні дужки, напр. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Цей код не є запрошенням до гри. Скануйте QR-код на іншому пристрої.</string>
+    <string name="a11y_state_expanded">Розгорнуто</string>
+    <string name="a11y_state_collapsed">Згорнуто</string>
+    <string name="nfc_reader_start_failed">Не вдалося запустити NFC. Закрийте це вікно й спробуйте ще раз або скористайтеся QR-кодом.</string>
+    <string name="practice_word_already_found">Ви вже знайшли %1$s на цій підставці.</string>
+    <string name="ruleset_qr_a11y">QR-код набору правил %1$s</string>
+    <string name="pattern_qr_a11y">QR-код візерунка дошки %1$s</string>
+    <string name="saved_game_delete_failed">Не вдалося видалити збережену гру. Спробуйте ще раз або виберіть іншу.</string>
+    <string name="replay_export_failed">Не вдалося експортувати гру. Спробуйте ще раз або виберіть інший варіант.</string>
+    <string name="ruleset_share_desc_paste_only">Друзі можуть вставити код нижче в «Імпорт правил». Цей набір правил завеликий для QR-коду, який можна відсканувати.</string>
+    <string name="score_breakdown_cat_adjustments">Коригування: %1$s</string>
+    <string name="cloud_backup_none_yet">Хмарної копії ще немає</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d оч. (%2$d плитка)</item>
+        <item quantity="few">+%1$d оч. (%2$d плитки)</item>
+        <item quantity="many">+%1$d оч. (%2$d плиток)</item>
+        <item quantity="other">+%1$d оч. (%2$d плитки)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s обміняв(-ла) %2$d плитку</item>
+        <item quantity="few">%1$s обміняв(-ла) %2$d плитки</item>
+        <item quantity="many">%1$s обміняв(-ла) %2$d плиток</item>
+        <item quantity="other">%1$s обміняв(-ла) %2$d плитки</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Гравець %1$d</string>
+    <string name="turn_recap_played">%1$s зіграв(-ла) %2$s</string>
+    <string name="turn_recap_no_points">Без очок</string>
+    <string name="turn_recap_passed">%1$s пропустив(-ла) хід</string>
+    <string name="turn_recap_resigned">%1$s здався(-лася)</string>
+    <string name="turn_recap_match_ended">Гру завершено</string>
 </resources>
 

@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -296,11 +297,9 @@ fun MultiplayerImplicationsDialog(
                     actions = {
                         TextButton(
                             onClick = {
-                                expandedIds = if (allExpanded) {
-                                    emptySet()
-                                } else {
-                                    filteredItems.map { it.id }.toSet()
-                                }
+                                // Only the cards in the current filter change; hidden cards keep their state.
+                                val visibleIds = filteredItems.map { it.id }.toSet()
+                                expandedIds = if (allExpanded) expandedIds - visibleIds else expandedIds + visibleIds
                             },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -450,6 +449,8 @@ private fun MultiplayerImplicationCard(
         AudioSignalTier.ULTRASONIC_AUDIBLE -> MaterialTheme.colorScheme.onErrorContainer
     }
 
+    val expandedState = tr(R.string.a11y_state_expanded)
+    val collapsedState = tr(R.string.a11y_state_collapsed)
     OutlinedCard(
         onClick = onToggleExpand,
         border = BorderStroke(
@@ -465,6 +466,9 @@ private fun MultiplayerImplicationCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .semantics {
+                stateDescription = if (isExpanded) expandedState else collapsedState
+            }
             .testTag("mp_guide_card_${item.id}")
     ) {
         Column(
@@ -504,7 +508,8 @@ private fun MultiplayerImplicationCard(
                 }
                 Icon(
                     imageVector = if (isExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
-                    contentDescription = if (isExpanded) tr(R.string.mp_guide_collapse_all) else tr(R.string.mp_guide_expand_all),
+                    // Decorative: the card itself announces its expanded state below.
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

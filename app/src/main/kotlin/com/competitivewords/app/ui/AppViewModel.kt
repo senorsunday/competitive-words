@@ -772,10 +772,16 @@ class AppViewModel(
         return true
     }
 
-    fun abandonSavedMatch(matchId: String) {
+    /** Returns true when the saved game was removed from disk. */
+    fun abandonSavedMatch(matchId: String): Boolean {
         synchronized(hostStateLock) {
-            storage.deleteInProgressMatch(matchId)
+            val removed = storage.deleteInProgressMatch(matchId)
             val remaining = storage.loadInProgressMatches(_uiState.value.profile.publicKeyHex)
+            if (!removed) {
+                // The slot is still on disk: keep everything as it was so nothing acts as if it's gone.
+                _uiState.value = _uiState.value.copy(savedMatches = remaining)
+                return false
+            }
             val wasActive = _uiState.value.activeMatch?.matchId == matchId
             if (wasActive) {
                 clockTickerJob?.cancel()
@@ -789,6 +795,7 @@ class AppViewModel(
                 savedMatches = remaining
             )
             bumpWebStateVersion()
+            return true
         }
     }
 

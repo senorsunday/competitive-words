@@ -255,6 +255,10 @@ fun ReplayExportDialog(
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
     var busyWork by remember { mutableStateOf(false) }
+    // A failed export keeps this dialog open so the player can retry or pick another option.
+    val showExportFailed: () -> Unit = {
+        Toast.makeText(context, res.getString(R.string.replay_export_failed), Toast.LENGTH_SHORT).show()
+    }
     var showWordSearchDialog by remember { mutableStateOf(false) }
     var showCrosswordDialog by remember { mutableStateOf(false) }
     var showGifOptionsDialog by remember { mutableStateOf(false) }
@@ -528,11 +532,11 @@ fun ReplayExportDialog(
                         onClick = {
                             busyWork = true
                             scope.launch {
-                                withContext(Dispatchers.IO) {
+                                val started = withContext(Dispatchers.IO) {
                                     ReplayShareHelper.shareInteractiveHtml(context, entry)
                                 }
                                 busyWork = false
-                                onDismiss()
+                                if (started) onDismiss() else showExportFailed()
                             }
                         },
                         modifier = Modifier
@@ -550,11 +554,13 @@ fun ReplayExportDialog(
                 OutlinedButton(
                     enabled = !busyWork,
                     onClick = {
-                        onDismiss()
                         if (onShareImageCard != null) {
+                            onDismiss()
                             onShareImageCard()
+                        } else if (ShareCardRenderer.shareMatchHistoryCard(context, entry)) {
+                            onDismiss()
                         } else {
-                            ShareCardRenderer.shareMatchHistoryCard(context, entry)
+                            showExportFailed()
                         }
                     },
                     modifier = Modifier
@@ -575,11 +581,13 @@ fun ReplayExportDialog(
                     OutlinedButton(
                         enabled = !busyWork,
                         onClick = {
-                            onDismiss()
                             if (onShareTextSummary != null) {
+                                onDismiss()
                                 onShareTextSummary()
+                            } else if (ReplayShareHelper.shareRichTextReport(context, entry)) {
+                                onDismiss()
                             } else {
-                                ReplayShareHelper.shareRichTextReport(context, entry)
+                                showExportFailed()
                             }
                         },
                         modifier = Modifier
@@ -626,12 +634,12 @@ fun ReplayExportDialog(
                         OutlinedButton(
                             enabled = !busyWork,
                             onClick = {
-                                ReplayShareHelper.shareReplayCodeAndLink(
+                                val started = ReplayShareHelper.shareReplayCodeAndLink(
                                     context = context,
                                     entry = entry,
                                     linkFormat = currentShareLinkFormat(useWebRedirect)
                                 )
-                                onDismiss()
+                                if (started) onDismiss() else showExportFailed()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -653,8 +661,10 @@ fun ReplayExportDialog(
                                         res.getString(R.string.replay_code_copied_toast),
                                         Toast.LENGTH_SHORT
                                     ).show()
+                                    onDismiss()
+                                } else {
+                                    showExportFailed()
                                 }
-                                onDismiss()
                             },
                             modifier = Modifier
                                 .weight(1f)

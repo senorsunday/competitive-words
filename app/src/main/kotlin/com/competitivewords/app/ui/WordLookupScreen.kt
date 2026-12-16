@@ -54,6 +54,17 @@ fun WordLookupScreen(
     var activeDeckKind by remember { mutableStateOf<RackPracticeEngine.CuratedDeckKind?>(null) }
     var activeDeckWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var loadingDeck by remember { mutableStateOf(false) }
+    // Only the newest lookup or deck request may update the screen; older ones are canceled.
+    var lookupJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var deckJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun runLookup(word: String) {
+        lookupJob?.cancel()
+        val lexId = selectedLexId
+        lookupJob = scope.launch {
+            val result = viewModel.lookupWordInLexicon(lexId, word)
+            if (lexId == selectedLexId) lookupResult = result
+        }
+    }
     var flashcardRevealed by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -95,6 +106,9 @@ fun WordLookupScreen(
                             onClick = {
                                 if (selectedLexId != ref.id) {
                                     selectedLexId = ref.id
+                                    lookupJob?.cancel()
+                                    deckJob?.cancel()
+                                    loadingDeck = false
                                     lookupResult = null
                                     activeDeckKind = null
                                     activeDeckWords = emptyList()
@@ -148,10 +162,9 @@ fun WordLookupScreen(
                             onValueChange = { next ->
                                 query = next
                                 if (next.trim().length >= 2 && selectedLexId.isNotBlank()) {
-                                    scope.launch {
-                                        lookupResult = viewModel.lookupWordInLexicon(selectedLexId, next)
-                                    }
+                                    runLookup(next)
                                 } else {
+                                    lookupJob?.cancel()
                                     lookupResult = null
                                 }
                             },
@@ -197,7 +210,7 @@ fun WordLookupScreen(
                                             if (isSaved) {
                                                 viewModel.removeBookmarkedWord(lr.normalizedQuery)
                                             } else {
-                                                viewModel.bookmarkWord(lr.normalizedQuery)
+                                                viewModel.bookmarkWord(lr.normalizedQuery, languageCode = lexicons.firstOrNull { it.id == selectedLexId }?.languageCode)
                                             }
                                         }) {
                                             Icon(
@@ -291,9 +304,7 @@ fun WordLookupScreen(
                                         AssistChip(
                                             onClick = {
                                                 query = rev
-                                                scope.launch {
-                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, rev)
-                                                }
+                                                runLookup(rev)
                                             },
                                             label = {
                                                 Text(
@@ -346,9 +357,7 @@ fun WordLookupScreen(
                                                         AssistChip(
                                                             onClick = {
                                                                 query = hooked
-                                                                scope.launch {
-                                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, hooked)
-                                                                }
+                                                                runLookup(hooked)
                                                             },
                                                             label = {
                                                                 Text(
@@ -377,9 +386,7 @@ fun WordLookupScreen(
                                                         AssistChip(
                                                             onClick = {
                                                                 query = hooked
-                                                                scope.launch {
-                                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, hooked)
-                                                                }
+                                                                runLookup(hooked)
                                                             },
                                                             label = {
                                                                 Text(
@@ -411,9 +418,7 @@ fun WordLookupScreen(
                                         AssistChip(
                                             onClick = {
                                                 query = word
-                                                scope.launch {
-                                                    lookupResult = viewModel.lookupWordInLexicon(selectedLexId, word)
-                                                }
+                                                runLookup(word)
                                             },
                                             label = { Text(word, fontWeight = FontWeight.SemiBold) }
                                         )
@@ -468,14 +473,22 @@ fun WordLookupScreen(
                                     selected = activeDeckKind == kind,
                                     onClick = {
                                         if (activeDeckKind == kind) {
+                                            deckJob?.cancel()
+                                            loadingDeck = false
                                             activeDeckKind = null
                                             activeDeckWords = emptyList()
                                         } else {
                                             activeDeckKind = kind
                                             loadingDeck = true
-                                            scope.launch {
-                                                activeDeckWords = viewModel.loadCuratedStudyDeck(selectedLexId, kind)
-                                                loadingDeck = false
+                                            deckJob?.cancel()
+                                            val lexId = selectedLexId
+                                            deckJob = scope.launch {
+                                                val words = viewModel.loadCuratedStudyDeck(lexId, kind)
+                                                // A newer deck or dictionary choice supersedes this one.
+                                                if (activeDeckKind == kind && selectedLexId == lexId) {
+                                                    activeDeckWords = words
+                                                    loadingDeck = false
+                                                }
                                             }
                                         }
                                     },
@@ -512,7 +525,7 @@ fun WordLookupScreen(
                                             selected = saved,
                                             onClick = {
                                                 if (saved) viewModel.removeBookmarkedWord(deckWord)
-                                                else viewModel.bookmarkWord(deckWord)
+                                                else viewModel.bookmarkWord(deckWord, languageCode = lexicons.firstOrNull { it.id == selectedLexId }?.languageCode)
                                             },
                                             label = { Text(deckWord, fontWeight = FontWeight.Bold) },
                                             trailingIcon = {

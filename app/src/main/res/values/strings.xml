@@ -2399,6 +2399,31 @@
     <string name="lexicon_downloaded_label">Downloaded dictionary</string>
     <string name="sync_lan_address_invalid">Enter an address like 192.168.1.12 or 192.168.1.12:41927. Put an IPv6 address in brackets when adding a port, like [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">That code isn\'t a game invite. Scan the QR code shown on the other device.</string>
+    <string name="a11y_state_expanded">Expanded</string>
+    <string name="a11y_state_collapsed">Collapsed</string>
+    <string name="nfc_reader_start_failed">NFC couldn\'t start on this device. Close this dialog and try again, or use a QR code instead.</string>
+    <string name="practice_word_already_found">You already found %1$s on this rack.</string>
+    <string name="ruleset_qr_a11y">QR code for the ruleset %1$s</string>
+    <string name="pattern_qr_a11y">QR code for the board pattern %1$s</string>
+    <string name="saved_game_delete_failed">Couldn\'t remove that saved game. Try again or choose another one.</string>
+    <string name="replay_export_failed">Couldn\'t export this game. Try again or choose another option.</string>
+    <string name="ruleset_share_desc_paste_only">Friends can paste the code below in Import Ruleset. This ruleset is too large for a scannable QR code.</string>
+    <string name="score_breakdown_cat_adjustments">Adjustments: %1$s</string>
+    <string name="cloud_backup_none_yet">No cloud backup yet</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d pts (%2$d tile)</item>
+        <item quantity="other">+%1$d pts (%2$d tiles)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s swapped %2$d tile</item>
+        <item quantity="other">%1$s swapped %2$d tiles</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Player %1$d</string>
+    <string name="turn_recap_played">%1$s played %2$s</string>
+    <string name="turn_recap_no_points">No points scored</string>
+    <string name="turn_recap_passed">%1$s passed</string>
+    <string name="turn_recap_resigned">%1$s resigned</string>
+    <string name="turn_recap_match_ended">Match ended</string>
 </resources>
 
 

@@ -2389,5 +2389,28 @@
     <string name="lexicon_downloaded_label">已下載嘅字典</string>
     <string name="sync_lan_address_invalid">請輸入例如 192.168.1.12 或 192.168.1.12:41927 嘅地址。加埠號時，IPv6 地址要用方括號，例如 [fe80::1]:41927。</string>
     <string name="sync_handoff_scan_rejected">呢個代碼唔係遊戲邀請。請掃描另一部裝置顯示嘅 QR 碼。</string>
+    <string name="a11y_state_expanded">已展開</string>
+    <string name="a11y_state_collapsed">已收埋</string>
+    <string name="nfc_reader_start_failed">呢部裝置開唔到 NFC。請關閉呢個視窗再試，或者改用 QR 碼。</string>
+    <string name="practice_word_already_found">你喺呢個字架已經搵到 %1$s。</string>
+    <string name="ruleset_qr_a11y">規則組 %1$s 嘅 QR 碼</string>
+    <string name="pattern_qr_a11y">棋盤圖案 %1$s 嘅 QR 碼</string>
+    <string name="saved_game_delete_failed">刪唔到呢個已儲存遊戲。請再試，或者揀另一個。</string>
+    <string name="replay_export_failed">匯出唔到呢場遊戲。請再試，或者揀其他選項。</string>
+    <string name="ruleset_share_desc_paste_only">朋友可以將下面嘅代碼貼喺「匯入規則」。呢套規則太大，冇辦法做成可掃描嘅 QR 碼。</string>
+    <string name="score_breakdown_cat_adjustments">調整：%1$s</string>
+    <string name="cloud_backup_none_yet">未有雲端備份</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="other">+%1$d 分（%2$d 粒字塊）</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="other">%1$s 換咗 %2$d 粒字塊</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">玩家 %1$d</string>
+    <string name="turn_recap_played">%1$s 出咗 %2$s</string>
+    <string name="turn_recap_no_points">冇得分</string>
+    <string name="turn_recap_passed">%1$s 過咗</string>
+    <string name="turn_recap_resigned">%1$s 認輸咗</string>
+    <string name="turn_recap_match_ended">對局完結</string>
 </resources>
 

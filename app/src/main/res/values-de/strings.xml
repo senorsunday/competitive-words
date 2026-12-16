@@ -2389,5 +2389,30 @@
     <string name="lexicon_downloaded_label">Heruntergeladenes Wörterbuch</string>
     <string name="sync_lan_address_invalid">Gib eine Adresse wie 192.168.1.12 oder 192.168.1.12:41927 ein. Setze eine IPv6-Adresse mit Port in eckige Klammern, z. B. [fe80::1]:41927.</string>
     <string name="sync_handoff_scan_rejected">Dieser Code ist keine Spieleinladung. Scanne den QR-Code auf dem anderen Gerät.</string>
+    <string name="a11y_state_expanded">Ausgeklappt</string>
+    <string name="a11y_state_collapsed">Eingeklappt</string>
+    <string name="nfc_reader_start_failed">NFC konnte nicht gestartet werden. Schließe diesen Dialog und versuche es erneut oder nutze einen QR-Code.</string>
+    <string name="practice_word_already_found">Du hast %1$s auf dieser Bank schon gefunden.</string>
+    <string name="ruleset_qr_a11y">QR-Code für das Regelwerk %1$s</string>
+    <string name="pattern_qr_a11y">QR-Code für das Brettmuster %1$s</string>
+    <string name="saved_game_delete_failed">Dieses gespeicherte Spiel konnte nicht entfernt werden. Versuche es erneut oder wähle ein anderes.</string>
+    <string name="replay_export_failed">Dieses Spiel konnte nicht exportiert werden. Versuche es erneut oder wähle eine andere Option.</string>
+    <string name="ruleset_share_desc_paste_only">Freunde können den Code unten unter „Regelwerk importieren“ einfügen. Dieses Regelwerk ist zu groß für einen scanbaren QR-Code.</string>
+    <string name="score_breakdown_cat_adjustments">Anpassungen: %1$s</string>
+    <string name="cloud_backup_none_yet">Noch keine Cloud-Sicherung</string>
+    <plurals name="turn_recap_played_detail">
+        <item quantity="one">+%1$d Pkt. (%2$d Stein)</item>
+        <item quantity="other">+%1$d Pkt. (%2$d Steine)</item>
+    </plurals>
+    <plurals name="turn_recap_swapped">
+        <item quantity="one">%1$s hat %2$d Stein getauscht</item>
+        <item quantity="other">%1$s hat %2$d Steine getauscht</item>
+    </plurals>
+    <string name="turn_recap_player_fallback">Spieler %1$d</string>
+    <string name="turn_recap_played">%1$s legte %2$s</string>
+    <string name="turn_recap_no_points">Keine Punkte</string>
+    <string name="turn_recap_passed">%1$s hat gepasst</string>
+    <string name="turn_recap_resigned">%1$s hat aufgegeben</string>
+    <string name="turn_recap_match_ended">Spiel beendet</string>
 </resources>
 

@@ -227,6 +227,8 @@ object MessageTurnShareHelper {
                     canvas.drawRoundRect(rect, radius, radius, fillPaint)
                     canvas.drawRoundRect(rect, radius, radius, if (isLatest) highlightPaint else borderPaint)
                     val base = ry + cell * 0.5f - (letterPaint.descent() + letterPaint.ascent()) / 2f
+                    // The pale last-turn highlight needs dark ink whatever the tile theme's ink is.
+                    letterPaint.color = if (isLatest) 0xFF1A1A1A.toInt() else tileInk
                     canvas.drawText(placed.tile.effectiveSymbol, rx + cell * 0.5f, base, letterPaint)
                 } else {
                     val bonus = board.bonusAt(c)

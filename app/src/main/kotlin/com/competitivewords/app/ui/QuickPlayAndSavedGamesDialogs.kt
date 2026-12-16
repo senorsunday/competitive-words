@@ -260,10 +260,8 @@ internal fun QuickPlayCustomizeDialog(
                 }
 
                 OutlinedButton(
-                    onClick = {
-                        draft = QuickPlaySettings()
-                        viewModel.resetQuickPlaySettings()
-                    },
+                    // Resets the draft only; Save commits it and Cancel keeps the saved settings.
+                    onClick = { draft = QuickPlaySettings() },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(AppIcons.Restore, contentDescription = null, modifier = Modifier.size(18.dp))

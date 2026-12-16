@@ -282,7 +282,7 @@ class AppCoverageGapsRobolectricTest {
             scoreDelta = 4,
             timestampEpochMs = 1L
         )
-        val singleRecap = buildTurnRecapInfo(singlePlay, seats)
+        val singleRecap = buildTurnRecapInfo(singlePlay, seats, context.resources)
         assertEquals("Alice played AT", singleRecap.headline)
         assertEquals("+4 pts (1 tile)", singleRecap.detail)
         assertEquals(4, singleRecap.scoreDelta)
@@ -294,28 +294,30 @@ class AppCoverageGapsRobolectricTest {
             formedWords = emptyList(),
             scoreDelta = 12
         )
-        val multiRecap = buildTurnRecapInfo(multiPlay, seats)
+        val multiRecap = buildTurnRecapInfo(multiPlay, seats, context.resources)
         assertEquals("Player 6", multiRecap.actorName)
         assertEquals("Player 6 played —", multiRecap.headline)
         assertEquals("+12 pts (2 tiles)", multiRecap.detail)
 
         val swapOne = buildTurnRecapInfo(
             singlePlay.copy(seatIndex = 1, action = TurnAction.TileSwap(listOf(1)), scoreDelta = 0),
-            seats
+            seats,
+            context.resources
         )
         assertEquals("Bob swapped 1 tile", swapOne.headline)
         assertEquals("No points scored", swapOne.detail)
 
         val swapThree = buildTurnRecapInfo(
             singlePlay.copy(seatIndex = 1, action = TurnAction.TileSwap(listOf(1, 2, 3)), scoreDelta = 0),
-            seats
+            seats,
+            context.resources
         )
         assertEquals("Bob swapped 3 tiles", swapThree.headline)
 
-        val passRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Pass, scoreDelta = 0), seats)
+        val passRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Pass, scoreDelta = 0), seats, context.resources)
         assertEquals("Alice passed", passRecap.headline)
 
-        val resignRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Resign, scoreDelta = 0), seats)
+        val resignRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Resign, scoreDelta = 0), seats, context.resources)
         assertEquals("Alice resigned", resignRecap.headline)
         assertEquals("Match ended", resignRecap.detail)
     }

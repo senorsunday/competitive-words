@@ -92,7 +92,9 @@ class FirebaseSessionCoordinator(
                         if (sections > 0) onCloudBackupRestored(sections)
                     }
                 }
-                val ts = backupDoc?.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+                // No backup in the cloud is not a sync: report no timestamp so the UI doesn't
+                // show a confirmed backup. A real upload records its own time.
+                val ts = backupDoc?.let { it.updatedAt?.toDate()?.time ?: System.currentTimeMillis() }
                 onCloudSyncStatusChanged(false, ts, null)
             }.onFailure { err ->
                 onCloudSyncStatusChanged(false, null, err.localizedMessage)

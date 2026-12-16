@@ -70,7 +70,7 @@ fun SpecialModesScreen(
     // Detect pass-and-play handoff when active human seat changes between 2+ human seats
     val humanSeatCount = session?.matchState?.seats?.count { it.kind == PlayerKind.HUMAN } ?: 0
     var lastSeenHumanSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(session?.activeSeatIndex, session?.isFinished) {
+    LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.isFinished) {
         if (session != null && !session.isFinished && humanSeatCount >= 2 && session.activeSeat.kind == PlayerKind.HUMAN) {
             if (lastSeenHumanSeat != null && lastSeenHumanSeat != session.activeSeatIndex) {
                 handoffHiddenForSeat = session.activeSeatIndex

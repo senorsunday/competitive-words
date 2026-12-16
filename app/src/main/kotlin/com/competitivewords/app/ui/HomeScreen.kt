@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,7 @@ fun HomeScreen(
     onRequestSignIn: () -> Unit = {}
 ) {
     val res = LocalAppResources.current
+    val context = LocalContext.current
     var pendingDeleteRuleset by remember { mutableStateOf<Ruleset?>(null) }
     var showQuickDisplayDialog by remember { mutableStateOf(false) }
     var showQuickPlayCustomizeDialog by remember { mutableStateOf(false) }
@@ -2435,9 +2437,13 @@ fun HomeScreen(
             savedMatches = savedMatches,
             localPlayerId = localPlayerId,
             onEvictAndContinue = { evictMatchId ->
-                viewModel.abandonSavedMatch(evictMatchId)
-                pendingCapacityAction = null
-                proceedAction()
+                if (viewModel.abandonSavedMatch(evictMatchId)) {
+                    pendingCapacityAction = null
+                    proceedAction()
+                } else {
+                    // Still full: keep the dialog open so the player can retry or pick another game.
+                    Toast.makeText(context, res.getString(R.string.saved_game_delete_failed), Toast.LENGTH_SHORT).show()
+                }
             },
             onDismiss = { pendingCapacityAction = null }
         )
