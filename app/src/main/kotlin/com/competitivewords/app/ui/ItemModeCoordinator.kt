@@ -150,7 +150,9 @@ internal class ItemModeCoordinator(
         blankExchanges: List<BlankExchange> = emptyList(),
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex,
+        creditActor: Boolean = true
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
@@ -181,6 +183,8 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
+            creditActor = creditActor,
             wordsDelta = maxOf(1, featObservation.wordsFormedInTurn),
             pointsDelta = scoreDelta,
             itemsUsedDelta = 0,
@@ -216,7 +220,8 @@ internal class ItemModeCoordinator(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex
     ): StepOutcome? {
         if (session.isFinished) return null
         val next = ItemModeEngine.applyPass(session, seatIndex) ?: return null
@@ -224,6 +229,7 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -236,7 +242,9 @@ internal class ItemModeCoordinator(
         target: ItemTarget,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex,
+        creditActor: Boolean = true
     ): StepOutcome? {
         if (session.isFinished) return null
         val usedType = session.heldItems(seatIndex).firstOrNull { it.instanceId == instanceId }?.type
@@ -250,6 +258,8 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
+            creditActor = creditActor,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 1,
@@ -260,7 +270,9 @@ internal class ItemModeCoordinator(
     fun runAiTurn(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        /** The local player's seat: an AI turn that ends the match is scored for them, not the AI. */
+        progressSeat: Int = session.humanSeatIndex()
     ): StepOutcome {
         if (session.isFinished || session.isFrenzyActive) return StepOutcome(session)
         val active = session.activeSeat()
@@ -271,6 +283,7 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -285,7 +298,8 @@ internal class ItemModeCoordinator(
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
         /** The seat whose rack the local drafts come from. Both reconciliation and preview use it. */
-        viewingSeat: Int = session.humanSeatIndex()
+        viewingSeat: Int = session.humanSeatIndex(),
+        progressSeat: Int = viewingSeat
     ): Pair<StepOutcome, FrenzyDraftUpdate> {
         if (!session.isFrenzyActive) {
             return StepOutcome(session) to FrenzyDraftUpdate(currentDrafts, currentBlankExchanges, null)
@@ -298,6 +312,7 @@ internal class ItemModeCoordinator(
                 session = next,
                 currentProgress = currentProgress,
                 localPlayerId = localPlayerId,
+                progressSeat = progressSeat,
                 wordsDelta = 0,
                 pointsDelta = 0,
                 itemsUsedDelta = 0
@@ -358,13 +373,15 @@ internal class ItemModeCoordinator(
     fun finishSession(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        progressSeat: Int = session.humanSeatIndex()
     ): StepOutcome {
         val finished = ItemModeEngine.finishSession(session, "Match ended by player")
         return recordActivityAndFinalize(
             session = finished,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0,
@@ -411,10 +428,18 @@ internal class ItemModeCoordinator(
         )
     }
 
+    /**
+     * Records unlock and achievement progress for the player who owns this device's progress, at
+     * [progressSeat]. The match result is judged for that seat, whoever acted last. When the turn
+     * was taken by someone else on this device's session (a browser guest of the web host),
+     * [creditActor] is false and only the match result counts.
+     */
     private fun recordActivityAndFinalize(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
+        progressSeat: Int,
+        creditActor: Boolean = true,
         wordsDelta: Int,
         pointsDelta: Int,
         itemsUsedDelta: Int,
@@ -427,12 +452,24 @@ internal class ItemModeCoordinator(
         usedItemType: ItemType? = null,
         endedEarlyByPlayer: Boolean = false
     ): StepOutcome {
+        if (!creditActor) {
+            return recordActivityAndFinalize(
+                session = session,
+                currentProgress = currentProgress,
+                localPlayerId = localPlayerId,
+                progressSeat = progressSeat,
+                wordsDelta = 0,
+                pointsDelta = 0,
+                itemsUsedDelta = 0,
+                endedEarlyByPlayer = endedEarlyByPlayer
+            )
+        }
         // Prevent 1-word quit-farming of match/win unlock milestones while crediting genuine games.
         val meetsEarlyFinishThreshold = !endedEarlyByPlayer ||
             (session.turnHistory.size >= MIN_TURNS_FOR_EARLY_MATCH_CREDIT &&
                 session.totalWordsPlayedByHuman >= MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT)
         val matchesPlayedDelta = if (session.isFinished && meetsEarlyFinishThreshold) 1 else 0
-        val humanSeat = session.humanSeatIndex()
+        val humanSeat = progressSeat
         val humanScore = session.scores[humanSeat] ?: 0
         val bestOpponentScore = session.scores.filterKeys { it != humanSeat }.values.maxOrNull() ?: 0
         val humanWon = session.isFinished &&

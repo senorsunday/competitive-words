@@ -1643,7 +1643,10 @@ class AppViewModel(
                         blankExchanges = blankExchanges,
                         currentProgress = state.itemModeProgress,
                         localPlayerId = state.profile.publicKeyHex,
-                        seatIndex = seat
+                        seatIndex = seat,
+                        progressSeat = resolveItemModeProgressSeat(itemSession, state),
+                        // A browser guest's words are theirs, not this device's player's.
+                        creditActor = seat == resolveItemModeProgressSeat(itemSession, state)
                     ) ?: return WebActionResult(false, error = "Could not apply move")
                     applyItemModeOutcome(outcome, clearDrafts = false, playChime = true)
                     schedulePendingItemModeAiTurnsIfNeeded()
@@ -1737,7 +1740,8 @@ class AppViewModel(
                         session = itemSession,
                         currentProgress = state.itemModeProgress,
                         localPlayerId = state.profile.publicKeyHex,
-                        seatIndex = seat
+                        seatIndex = seat,
+                        progressSeat = resolveItemModeProgressSeat(itemSession, state)
                     ) ?: return WebActionResult(false, error = "Could not pass turn")
                     applyItemModeOutcome(outcome, clearDrafts = false)
                     schedulePendingItemModeAiTurnsIfNeeded()
@@ -1764,7 +1768,8 @@ class AppViewModel(
                     val outcome = itemModeCoordinator.finishSession(
                         session = itemSession,
                         currentProgress = state.itemModeProgress,
-                        localPlayerId = state.profile.publicKeyHex
+                        localPlayerId = state.profile.publicKeyHex,
+                        progressSeat = resolveItemModeProgressSeat(itemSession, state)
                     )
                     applyItemModeOutcome(outcome, clearDrafts = true)
                     return WebActionResult(ok = true)
@@ -8390,6 +8395,18 @@ class AppViewModel(
         return session.humanSeatIndex()
     }
 
+    /**
+     * The seat whose result this device's progress records. In pass-and-play every seat is local and
+     * the first human keeps the record; otherwise it is this device's own seat, never the last actor.
+     */
+    fun resolveItemModeProgressSeat(
+        session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
+        state: AppUiState = _uiState.value
+    ): Int {
+        if (state.itemModeConnectionMode == ConnectionMode.PASS_AND_PLAY) return session.humanSeatIndex()
+        return resolveItemModeViewingSeat(session, state)
+    }
+
     fun isLocalItemModePlayersTurn(
         session: com.competitivewords.core.engine.ItemModeEngine.ItemModeSession,
         state: AppUiState = _uiState.value
@@ -8652,7 +8669,8 @@ class AppViewModel(
                     blankExchanges = state.itemModeBlankExchanges,
                     currentProgress = state.itemModeProgress,
                     localPlayerId = state.profile.publicKeyHex,
-                    seatIndex = humanSeat
+                    seatIndex = humanSeat,
+                    progressSeat = resolveItemModeProgressSeat(session, state)
                 )
             } ?: return@launch
             applyItemModeOutcome(outcome, clearDrafts = true, playChime = true, prevActiveSeat = prevActiveSeat)
@@ -8705,7 +8723,8 @@ class AppViewModel(
                     session = session,
                     currentProgress = state.itemModeProgress,
                     localPlayerId = state.profile.publicKeyHex,
-                    seatIndex = humanSeat
+                    seatIndex = humanSeat,
+                    progressSeat = resolveItemModeProgressSeat(session, state)
                 )
             } ?: return@launch
             applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevActiveSeat)
@@ -8731,7 +8750,8 @@ class AppViewModel(
                     target = target,
                     currentProgress = state.itemModeProgress,
                     localPlayerId = state.profile.publicKeyHex,
-                    seatIndex = humanSeat
+                    seatIndex = humanSeat,
+                    progressSeat = resolveItemModeProgressSeat(session, state)
                 )
             } ?: return@launch
             // Clear drafts safely on item activation (board geometry or rack may have changed)
@@ -8756,7 +8776,8 @@ class AppViewModel(
                         currentBlankExchanges = state.itemModeBlankExchanges,
                         currentProgress = state.itemModeProgress,
                         localPlayerId = state.profile.publicKeyHex,
-                        viewingSeat = resolveItemModeViewingSeat(session, state)
+                        viewingSeat = resolveItemModeViewingSeat(session, state),
+                        progressSeat = resolveItemModeProgressSeat(session, state)
                     )
                     val mergedUnlocked = if (outcome.newlyUnlocked.isNotEmpty()) {
                         (state.itemModeNewlyUnlocked + outcome.newlyUnlocked).distinct()
@@ -8799,7 +8820,8 @@ class AppViewModel(
                 itemModeCoordinator.finishSession(
                     session = session,
                     currentProgress = state.itemModeProgress,
-                    localPlayerId = state.profile.publicKeyHex
+                    localPlayerId = state.profile.publicKeyHex,
+                    progressSeat = resolveItemModeProgressSeat(session, state)
                 )
             } ?: return@launch
             applyItemModeOutcome(outcome, clearDrafts = true)
@@ -9021,7 +9043,8 @@ class AppViewModel(
                         itemModeCoordinator.runAiTurn(
                             session = s,
                             currentProgress = latest.itemModeProgress,
-                            localPlayerId = latest.profile.publicKeyHex
+                            localPlayerId = latest.profile.publicKeyHex,
+                            progressSeat = resolveItemModeProgressSeat(s, latest)
                         )
                     } ?: break
                     applyItemModeOutcome(outcome, clearDrafts = true, prevActiveSeat = prevSeat)
