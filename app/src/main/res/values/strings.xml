@@ -2437,6 +2437,12 @@
     <string name="status_web_background_unavailable">Android won\'t keep the game server running in the background. Keep this app open while others play.</string>
     <string name="status_match_start_failed">The match couldn\'t start: %1$s</string>
     <string name="crossword_lookup_clues_online">Find clues online for %1$d words (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Row %1$d, column %2$d selected. Use the arrow keys or actions to pick another lane.</string>
+    <string name="gridlock_a11y_previous_row">Select previous row</string>
+    <string name="gridlock_a11y_next_row">Select next row</string>
+    <string name="gridlock_a11y_previous_column">Select previous column</string>
+    <string name="gridlock_a11y_next_column">Select next column</string>
+    <string name="mini_board_a11y_activate">Tap this square</string>
 </resources>
 
 

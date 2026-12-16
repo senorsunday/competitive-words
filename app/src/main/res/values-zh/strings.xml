@@ -2425,5 +2425,11 @@
     <string name="status_web_background_unavailable">Android 不会在后台保持游戏服务器运行。其他人游戏期间请保持此应用打开。</string>
     <string name="status_match_start_failed">无法开始对局：%1$s</string>
     <string name="crossword_lookup_clues_online">在线查找 %1$d 个单词的提示（Wiktionary）</string>
+    <string name="gridlock_a11y_lane_selected">已选择第 %1$d 行、第 %2$d 列。使用方向键或操作选择其他行列。</string>
+    <string name="gridlock_a11y_previous_row">选择上一行</string>
+    <string name="gridlock_a11y_next_row">选择下一行</string>
+    <string name="gridlock_a11y_previous_column">选择上一列</string>
+    <string name="gridlock_a11y_next_column">选择下一列</string>
+    <string name="mini_board_a11y_activate">点按此方格</string>
 </resources>
 

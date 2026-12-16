@@ -2425,5 +2425,11 @@
     <string name="status_web_background_unavailable">Android 唔會喺背景保持遊戲伺服器運行。其他人玩緊嘅時候請保持呢個 app 開住。</string>
     <string name="status_match_start_failed">對局開始唔到：%1$s</string>
     <string name="crossword_lookup_clues_online">上網搵 %1$d 個字嘅提示（Wiktionary）</string>
+    <string name="gridlock_a11y_lane_selected">已揀第 %1$d 行、第 %2$d 列。用方向鍵或者動作揀另一條。</string>
+    <string name="gridlock_a11y_previous_row">揀上一行</string>
+    <string name="gridlock_a11y_next_row">揀下一行</string>
+    <string name="gridlock_a11y_previous_column">揀上一列</string>
+    <string name="gridlock_a11y_next_column">揀下一列</string>
+    <string name="mini_board_a11y_activate">撳呢格</string>
 </resources>
 

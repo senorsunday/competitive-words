@@ -2431,5 +2431,11 @@
     <string name="status_web_background_unavailable">Android не триматиме ігровий сервер у фоні. Не закривайте застосунок, поки інші грають.</string>
     <string name="status_match_start_failed">Не вдалося розпочати гру: %1$s</string>
     <string name="crossword_lookup_clues_online">Знайти підказки онлайн для %1$d слів (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Вибрано рядок %1$d, стовпець %2$d. Використовуйте стрілки або дії, щоб вибрати інший.</string>
+    <string name="gridlock_a11y_previous_row">Вибрати попередній рядок</string>
+    <string name="gridlock_a11y_next_row">Вибрати наступний рядок</string>
+    <string name="gridlock_a11y_previous_column">Вибрати попередній стовпець</string>
+    <string name="gridlock_a11y_next_column">Вибрати наступний стовпець</string>
+    <string name="mini_board_a11y_activate">Торкнутися цієї клітинки</string>
 </resources>
 

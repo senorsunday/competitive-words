@@ -34,7 +34,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -649,6 +660,24 @@ private fun GridlockBoardCanvas(
     val latestSession by rememberUpdatedState(session)
     val latestOnSelect by rememberUpdatedState(onSelectCoord)
     val latestOnShift by rememberUpdatedState(onShift)
+    val latestSelected by rememberUpdatedState(selectedCoord)
+
+    // Keyboard and screen-reader lane selection: moves the selected row or column without
+    // shifting the board, like a tap does.
+    fun moveSelection(dx: Int, dy: Int): Boolean {
+        val n = latestSession.gridSize
+        if (n <= 0) return false
+        val cur = latestSelected
+        val next = Coord((cur.x + dx).coerceIn(0, n - 1), (cur.y + dy).coerceIn(0, n - 1))
+        if (next == cur) return false
+        latestOnSelect(next)
+        return true
+    }
+    val laneDescription = stringResource(R.string.gridlock_a11y_lane_selected, selectedCoord.y + 1, selectedCoord.x + 1)
+    val previousRowLabel = stringResource(R.string.gridlock_a11y_previous_row)
+    val nextRowLabel = stringResource(R.string.gridlock_a11y_next_row)
+    val previousColumnLabel = stringResource(R.string.gridlock_a11y_previous_column)
+    val nextColumnLabel = stringResource(R.string.gridlock_a11y_next_column)
 
     // Live drag gesture state for smooth row/column sliding preview
     var activeDragAxis by remember { mutableStateOf<GridlockEngine.ShiftAxis?>(null) }
@@ -700,6 +729,26 @@ private fun GridlockBoardCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .semantics {
+                    contentDescription = laneDescription
+                    customActions = listOf(
+                        CustomAccessibilityAction(previousRowLabel) { moveSelection(0, -1) },
+                        CustomAccessibilityAction(nextRowLabel) { moveSelection(0, 1) },
+                        CustomAccessibilityAction(previousColumnLabel) { moveSelection(-1, 0) },
+                        CustomAccessibilityAction(nextColumnLabel) { moveSelection(1, 0) }
+                    )
+                }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionUp -> moveSelection(0, -1)
+                        Key.DirectionDown -> moveSelection(0, 1)
+                        Key.DirectionLeft -> moveSelection(-1, 0)
+                        Key.DirectionRight -> moveSelection(1, 0)
+                        else -> false
+                    }
+                }
+                .focusable()
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val n = latestSession.gridSize

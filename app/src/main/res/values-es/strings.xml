@@ -2429,5 +2429,11 @@
     <string name="status_web_background_unavailable">Android no mantendrá el servidor de la partida en segundo plano. Deja esta app abierta mientras los demás juegan.</string>
     <string name="status_match_start_failed">No se pudo iniciar la partida: %1$s</string>
     <string name="crossword_lookup_clues_online">Buscar pistas en línea para %1$d palabras (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Fila %1$d, columna %2$d seleccionadas. Usa las flechas o las acciones para elegir otra.</string>
+    <string name="gridlock_a11y_previous_row">Seleccionar fila anterior</string>
+    <string name="gridlock_a11y_next_row">Seleccionar fila siguiente</string>
+    <string name="gridlock_a11y_previous_column">Seleccionar columna anterior</string>
+    <string name="gridlock_a11y_next_column">Seleccionar columna siguiente</string>
+    <string name="mini_board_a11y_activate">Tocar esta casilla</string>
 </resources>
 

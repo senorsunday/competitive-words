@@ -2427,5 +2427,11 @@
     <string name="status_web_background_unavailable">Android håller inte spelservern igång i bakgrunden. Håll appen öppen medan de andra spelar.</string>
     <string name="status_match_start_failed">Matchen kunde inte starta: %1$s</string>
     <string name="crossword_lookup_clues_online">Sök ledtrådar online för %1$d ord (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Rad %1$d, kolumn %2$d vald. Använd piltangenterna eller åtgärder för att välja en annan.</string>
+    <string name="gridlock_a11y_previous_row">Välj föregående rad</string>
+    <string name="gridlock_a11y_next_row">Välj nästa rad</string>
+    <string name="gridlock_a11y_previous_column">Välj föregående kolumn</string>
+    <string name="gridlock_a11y_next_column">Välj nästa kolumn</string>
+    <string name="mini_board_a11y_activate">Tryck på den här rutan</string>
 </resources>
 

@@ -2427,5 +2427,11 @@
     <string name="status_web_background_unavailable">Το Android δεν θα κρατήσει τον διακομιστή του παιχνιδιού στο παρασκήνιο. Κράτα την εφαρμογή ανοιχτή όσο παίζουν οι άλλοι.</string>
     <string name="status_match_start_failed">Η παρτίδα δεν μπόρεσε να ξεκινήσει: %1$s</string>
     <string name="crossword_lookup_clues_online">Αναζήτηση στοιχείων online για %1$d λέξεις (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Επιλέχθηκε γραμμή %1$d, στήλη %2$d. Χρησιμοποίησε τα βέλη ή τις ενέργειες για άλλη.</string>
+    <string name="gridlock_a11y_previous_row">Επιλογή προηγούμενης γραμμής</string>
+    <string name="gridlock_a11y_next_row">Επιλογή επόμενης γραμμής</string>
+    <string name="gridlock_a11y_previous_column">Επιλογή προηγούμενης στήλης</string>
+    <string name="gridlock_a11y_next_column">Επιλογή επόμενης στήλης</string>
+    <string name="mini_board_a11y_activate">Πάτημα αυτού του τετραγώνου</string>
 </resources>
 

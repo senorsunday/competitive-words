@@ -2431,5 +2431,11 @@
     <string name="status_web_background_unavailable">Android nie utrzyma serwera gry w tle. Nie zamykaj aplikacji, gdy inni grają.</string>
     <string name="status_match_start_failed">Nie udało się rozpocząć meczu: %1$s</string>
     <string name="crossword_lookup_clues_online">Szukaj wskazówek online dla %1$d słów (Wiktionary)</string>
+    <string name="gridlock_a11y_lane_selected">Wybrano wiersz %1$d, kolumnę %2$d. Użyj strzałek lub akcji, by wybrać inną.</string>
+    <string name="gridlock_a11y_previous_row">Wybierz poprzedni wiersz</string>
+    <string name="gridlock_a11y_next_row">Wybierz następny wiersz</string>
+    <string name="gridlock_a11y_previous_column">Wybierz poprzednią kolumnę</string>
+    <string name="gridlock_a11y_next_column">Wybierz następną kolumnę</string>
+    <string name="mini_board_a11y_activate">Dotknij tego pola</string>
 </resources>
 
