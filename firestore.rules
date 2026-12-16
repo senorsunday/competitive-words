@@ -263,7 +263,7 @@ service cloud.firestore {
           || (
           // A closing room only allows members to remove themselves (Actions 2, 6a, 6b do not touch it).
           !(wasClosing && next.status != 'FINISHED')
-          && old.status == 'WAITING'
+          && (old.status == 'WAITING'
           ? (
             // Action 1: Join a WAITING room
             (
@@ -372,7 +372,7 @@ service cloud.firestore {
                   && remainingMembersMatchUids(next.members, next.memberUids)
                 )
               )
-          ));
+          )));
       }
 
       allow update: if isSignedIn()
