@@ -9,6 +9,7 @@ import com.competitivewords.core.engine.ItemUnlockProgress
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.ScoreBreakdownBuilder
 import com.competitivewords.core.engine.ScoreEntryKind
+import com.competitivewords.core.engine.ScoreBreakdownEntry
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
@@ -1479,7 +1480,11 @@ class ItemModeEngineTest {
                 ),
                 1 to emptyList()
             ),
-            scores = mapOf(0 to 0, 1 to 20)
+            scores = mapOf(0 to 0, 1 to 20),
+            // Seat 1's opening 20 points come with their own entry, so nothing needs an adjustment.
+            scoreEntries = listOf(
+                ScoreBreakdownEntry(turnNumber = 0, seatIndex = 1, kind = ScoreEntryKind.WORD_PLAY, title = "Opening", totalDelta = 20)
+            )
         )
 
         // 1. UNBAN_LETTER (+5)
@@ -1522,11 +1527,20 @@ class ItemModeEngineTest {
             finished.scores[1],
             seat1Breakdown.sumOf { it.totalDelta }
         )
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ITEM_BONUS })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.WORD_PLAY })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.DROP_BONUS })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_GO_OUT_BONUS })
-        assertTrue(seat1Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_RACK_PENALTY })
+        // Every point is attributed to its event, with the right amount: no unexplained remainder.
+        fun amounts(entries: List<ScoreBreakdownEntry>, kind: ScoreEntryKind) =
+            entries.filter { it.kind == kind }.map { it.totalDelta }
+        assertTrue(seat0Breakdown.none { it.kind == ScoreEntryKind.ADJUSTMENT })
+        assertTrue(seat1Breakdown.none { it.kind == ScoreEntryKind.ADJUSTMENT })
+        assertEquals("Letter amnesty +5, then cage breaking +4", listOf(5, 4), amounts(seat0Breakdown, ScoreEntryKind.ITEM_BONUS))
+        val wordPlay = seat0Breakdown.single { it.kind == ScoreEntryKind.WORD_PLAY }
+        assertEquals("AT scores 2, doubled by the blessing", 4, wordPlay.totalDelta)
+        assertEquals(listOf(2, 2), wordPlay.parts.map { it.points })
+        assertEquals("Full-inventory drop bonus", listOf(6), amounts(seat0Breakdown, ScoreEntryKind.DROP_BONUS))
+        assertEquals("Go-out bonus is the opponent's KK rack", listOf(10), amounts(seat0Breakdown, ScoreEntryKind.ENDGAME_GO_OUT_BONUS))
+        assertEquals(listOf(-10), amounts(seat1Breakdown, ScoreEntryKind.ENDGAME_RACK_PENALTY))
+        assertEquals(29, finished.scores[0])
+        assertEquals(10, finished.scores[1])
     }
 
     @Test

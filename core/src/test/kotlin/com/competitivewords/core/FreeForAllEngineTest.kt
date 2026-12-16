@@ -246,10 +246,11 @@ class FreeForAllEngineTest {
         assertEquals(5, session.board.width)
         assertEquals(5, session.board.height)
 
-        // Stage 1 is TILES (refill) and Stage 2 is BOARD_SIZE (5x5 -> 7x7).
-        // Seed score high enough that a single human play crosses Stage 2's threshold!
-        val stage2Thresh = GrowingBoardEngine.effectiveStageThreshold(
-            stage = GrowingBoardEngine.STAGES[2],
+        // Stage 1 is BOARD_SIZE (5x5 -> 7x7). Seed the score just below it, so one play crosses
+        // only that milestone and not the Stage 2 refill.
+        assertEquals(GrowingBoardEngine.StageRewardType.BOARD_SIZE, GrowingBoardEngine.STAGES[1].rewardType)
+        val stage1Thresh = GrowingBoardEngine.effectiveStageThreshold(
+            stage = GrowingBoardEngine.STAGES[1],
             mode = GrowingBoardEngine.GrowingBoardMode.COOPERATIVE,
             seatCount = session.seats.size,
             decayedRingInset = 0,
@@ -259,17 +260,19 @@ class FreeForAllEngineTest {
             Tile(9501, "C", 3), Tile(9502, "A", 1), Tile(9503, "T", 1),
             Tile(9504, "E", 1), Tile(9505, "R", 1), Tile(9506, "S", 1), Tile(9507, "N", 1)
         )
-        // Place a fake bot PLACING plan at (0,0) so we can verify coordinate shifting (+1, +1) -> (1, 1)
+        // A bot plan that stays legal after the human's CAT: an S at (4,2) makes CATS. The expansion
+        // must keep it and move it by (+1, +1) to (5,3).
+        val botRack = listOf(Tile(9601, "S", 1)) + session.racks[1]!!.drop(1)
         val seededBot = session.botStates[1]!!.copy(
             phase = BotPhase.PLACING,
             remainingDelayMs = 4_000L,
             totalPhaseDelayMs = 4_000L,
-            plannedPlacements = listOf(TilePlacementInput(Coord(0, 0), session.racks[1]!!.first().id)),
-            plannedWordLength = 3
+            plannedPlacements = listOf(TilePlacementInput(Coord(4, 2), 9601)),
+            plannedWordLength = 4
         )
         session = session.copy(
-            scores = mapOf(0 to (stage2Thresh - 1), 1 to 0),
-            racks = session.racks + (0 to humanRack),
+            scores = mapOf(0 to (stage1Thresh - 1), 1 to 0),
+            racks = session.racks + (0 to humanRack) + (1 to botRack),
             botStates = mapOf(1 to seededBot)
         )
 
@@ -285,7 +288,8 @@ class FreeForAllEngineTest {
                 rng = rng
             )
         )
-        assertTrue("Crossing Stage 2 threshold must expand Growing Board FFA", res.boardExpandedByOneRing)
+        assertTrue("Crossing Stage 1 threshold must expand Growing Board FFA", res.boardExpandedByOneRing)
+        assertEquals("Only the first milestone is reached", 1, res.session.growingStageIndex)
         assertEquals(7, res.session.board.width)
         assertEquals(7, res.session.board.height)
         assertTrue(
@@ -295,6 +299,12 @@ class FreeForAllEngineTest {
         // Newly occupied human coords must be shifted by (+1, +1) -> (2,3), (3,3), (4,3)
         assertTrue(Coord(3, 3) in res.newlyOccupiedCoords)
         assertEquals("A", res.session.board.tileAt(Coord(3, 3))?.tile?.symbol)
+
+        // The bot's still-legal plan survives, with the same tiles, shifted by (+1, +1).
+        val bot = res.session.botStates.getValue(1)
+        assertEquals(BotPhase.PLACING, bot.phase)
+        assertEquals(listOf(9601), bot.plannedPlacements.map { it.tileId })
+        assertEquals(listOf(Coord(5, 3)), bot.plannedPlacements.map { it.coord })
     }
 
     @Test

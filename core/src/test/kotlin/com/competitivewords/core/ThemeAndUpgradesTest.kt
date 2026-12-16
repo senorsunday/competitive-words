@@ -265,7 +265,9 @@ class ThemeAndUpgradesTest {
             "CAT", "CATS", "SCAT", "CAR", "CARS", "SCAR", "CART", "CARD", "CARE", "EAR", "EARS",
             "TEAR", "BEAR", "PEAR", "WEAR", "FEAR", "NEAR", "HEAR", "GEAR", "DEAR", "SEAR",
             "ATE", "RATE", "LATE", "MATE", "DATE", "GATE", "FATE", "HATE", "TALE", "SALE", "PALE",
-            "QUIZ", "JAZZ", "FIZZ", "BUZZ", "QUARTZ", "JACKET", "ZEBRA"
+            "QUIZ", "JAZZ", "FIZZ", "BUZZ", "QUARTZ", "JACKET", "ZEBRA",
+            // Eight-letter words, so Bingo Hunter can seed an eight-tile rack
+            "STAINERS", "RETRAINS", "TRAINERS", "STRAINER"
         )
         val lex = testLexicon(sampleWords)
         val dist = LanguageRegistry.ENGLISH.distribution
@@ -275,10 +277,30 @@ class ThemeAndUpgradesTest {
             val deck = RackPracticeEngine.buildCuratedDeck(lex, deckKind, maxResults = 50)
             assertNotNull(deck)
         }
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.THREE_LETTER_POWER).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.VOWEL_DUMPS).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.CONSONANT_DUMPS).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.BINGO_STEMS).isNotEmpty())
+        fun deck(kind: RackPracticeEngine.CuratedDeckKind) = RackPracticeEngine.buildCuratedDeck(lex, kind)
+        // Each deck picks its own kind of word: check what goes in and what stays out.
+        val twos = deck(RackPracticeEngine.CuratedDeckKind.TWO_LETTER)
+        assertTrue(twos.containsAll(listOf("AA", "QI", "ZA")))
+        assertTrue(twos.all { it.length == 2 })
+        val qNoU = deck(RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U)
+        assertTrue(qNoU.containsAll(listOf("QI", "QAT", "QIS")))
+        assertTrue(qNoU.all { 'Q' in it && 'U' !in it })
+        assertFalse(qNoU.contains("QUIZ"))
+        val threes = deck(RackPracticeEngine.CuratedDeckKind.THREE_LETTER_POWER)
+        assertTrue(threes.isNotEmpty() && threes.all { it.length == 3 })
+        assertTrue(threes.containsAll(listOf("ZAX", "JAZ")))
+        assertFalse("A plain three-letter word isn't a power word", threes.contains("CAT"))
+        val vowelDumps = deck(RackPracticeEngine.CuratedDeckKind.VOWEL_DUMPS)
+        assertTrue(vowelDumps.contains("AEIOU"))
+        assertFalse(vowelDumps.contains("RHYTHM"))
+        val consonantDumps = deck(RackPracticeEngine.CuratedDeckKind.CONSONANT_DUMPS)
+        assertTrue(consonantDumps.contains("CRWTH"))
+        assertFalse(consonantDumps.contains("AEIOU"))
+        val stems = deck(RackPracticeEngine.CuratedDeckKind.BINGO_STEMS)
+        assertTrue(stems.containsAll(listOf("RETAINS", "SATIRES")))
+        assertTrue(stems.all { it.length == 7 })
+        assertFalse(stems.contains("JACKETS"))
+        assertNotEquals(twos, threes)
 
         // Bingo Hunter & High-Value Dump practice challenges with configurable rack size + blank
         val bingoChallenge = RackPracticeEngine.generateChallenge(
@@ -291,6 +313,8 @@ class ThemeAndUpgradesTest {
         )
         assertEquals(8, bingoChallenge.tiles.size)
         assertTrue("includeBlank = true should include a blank tile", bingoChallenge.tiles.any { it.isBlank })
+        assertTrue("Bingo Hunter must deal a rack with an eight-tile play", bingoChallenge.hasBingo)
+        assertTrue(bingoChallenge.validWords.any { it.isBingo && it.word.length == 8 })
 
         val dumpChallenge = RackPracticeEngine.generateChallenge(
             distribution = dist,
@@ -301,6 +325,12 @@ class ThemeAndUpgradesTest {
             rng = Random(88)
         )
         assertTrue(dumpChallenge.validWords.isNotEmpty())
+        val heavySymbols = dist.specs.filter { !it.isBlank && it.points >= 5 }.map { it.symbol }.toSet()
+        assertTrue("High-Value Dump must deal a high-value tile", dumpChallenge.tiles.any { it.symbol in heavySymbols })
+        assertTrue(
+            "High-Value Dump must offer a word that plays a high-value tile",
+            dumpChallenge.validWords.any { w -> w.word.any { it.toString() in heavySymbols } }
+        )
 
         // Hook Master Drill
         val hookDrill = RackPracticeEngine.generateHookDrill(lex, rng = Random(99))
