@@ -83,6 +83,15 @@ class P2pMatchSession(
     // are in and the final score is the same on every peer.
     private var awaitingFinalRacks: Boolean = false
     private var revealedLocalSeats: MutableSet<Int> = HashSet()
+    /** Local seats whose swap is applied but whose replacement draw isn't allocated yet. */
+    private val swapDrawOutstandingSeats: MutableSet<Int> = HashSet()
+    /**
+     * Scores before the engine's provisional rack deductions, taken when rack collection starts.
+     * Later draws change the racks but not the deductions that were made.
+     */
+    private var endGameBaseScores: Map<Int, Int>? = null
+    /** Rack reveals that arrived before a key share they need; retried when shares arrive. */
+    private val revealsAwaitingKeyShares: MutableMap<Int, Pair<String, PeerMessage.EndGameRackReveal>> = HashMap()
 
     private val stateListeners = mutableListOf<(MatchState) -> Unit>()
     private var turnStateSyncListener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)? = null
@@ -90,7 +99,8 @@ class P2pMatchSession(
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
         transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
-        transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
+        val initialTransport = transport
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(initialTransport, peerId, connected) }
     }
 
     fun addStateListener(listener: (MatchState) -> Unit) {
@@ -125,7 +135,7 @@ class P2pMatchSession(
         transport.setConnectionListener { _, _ -> }
         transport = newTransport
         transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
-        transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(newTransport, peerId, connected) }
 
         // Rebuild the missing set from the new transport: a peer that this transport can't reach is
         // missing even if the old transport never reported it as disconnected. The snapshot read and
@@ -552,8 +562,11 @@ class P2pMatchSession(
 
     private val connectionLock = Any()
 
-    private fun onConnectionChanged(peerId: String, connected: Boolean) {
-        serialized { applyConnectionChange(peerId, connected) }
+    private fun onConnectionChanged(source: PeerTransport, peerId: String, connected: Boolean) {
+        serialized {
+            // An event the old transport captured before a rebind describes a link that's gone.
+            if (source === transport) applyConnectionChange(peerId, connected)
+        }
     }
 
     private fun applyConnectionChange(peerId: String, connected: Boolean) {
@@ -609,6 +622,9 @@ class P2pMatchSession(
         earlyRackReveals.clear()
         awaitingFinalRacks = false
         revealedLocalSeats = HashSet()
+        swapDrawOutstandingSeats.clear()
+        endGameBaseScores = null
+        revealsAwaitingKeyShares.clear()
         activeOverrideProposals.clear()
         pokerPeer = MentalPokerPeer(
             peerId = profile.publicKeyHex,
@@ -786,6 +802,7 @@ class P2pMatchSession(
             releasedKeysBySlot.getOrPut(slotId) { HashMap() }.putIfAbsent(fromPeerId, key)
         }
         tryDecryptPendingDraws(msg.targetSeatIndex)
+        retryRevealsAwaitingKeyShares()
     }
 
     private fun tryDecryptPendingDraws(seatIndex: Int) {
@@ -1168,6 +1185,8 @@ class P2pMatchSession(
             )
             val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
             val turnMsg = PeerMessage.SignedTurnBroadcast(current.matchId, signed)
+            // If this swap ends the match, the rack is revealed only once its replacements are drawn.
+            swapDrawOutstandingSeats.add(swapperSeatIndex)
             applyVerifiedSignedTurn(profile.publicKeyHex, turnMsg, isLocal = true)
             transport.broadcast(turnMsg)
         } else {
@@ -1176,8 +1195,11 @@ class P2pMatchSession(
             updateState(current.copy(rackCounts = newCounts, remainingBagCount = undrawnSlotQueue.size))
         }
 
+        val waitedForDraw = swapDrawOutstandingSeats.remove(swapperSeatIndex)
         if (swapCount > 0) {
             allocateAndRequestDraws(swapperSeatIndex, swapCount)
+        } else if (waitedForDraw && awaitingFinalRacks) {
+            revealLocalRacksWhenReady()
         }
     }
 
@@ -1202,6 +1224,7 @@ class P2pMatchSession(
         }
         if (msg.releasedUndrawnKeysHex.isNotEmpty()) {
             resignedPeerIds.add(resigningPeerId)
+            retryRevealsAwaitingKeyShares()
         }
 
         val updated = MatchEngine.applyResign(
@@ -1304,7 +1327,13 @@ class P2pMatchSession(
             if (holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                 candidateKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
             }
-            val allKeys = holders.map { candidateKeys[it] ?: return }
+            val allKeys = holders.map {
+                candidateKeys[it] ?: run {
+                    // A key share for this slot is still on its way: keep the reveal and retry when it lands.
+                    revealsAwaitingKeyShares[msg.seatIndex] = fromPeerId to msg
+                    return
+                }
+            }
             if (!pp.verifyPlayedTileOwnership(ciphertext, allKeys, tileId)) return
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
@@ -1312,8 +1341,16 @@ class P2pMatchSession(
             if (tileId in msg.rackTileSlots) return
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
+        revealsAwaitingKeyShares.remove(msg.seatIndex)
         revealedEndGameRacks[msg.seatIndex] = verifiedTiles
         completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun retryRevealsAwaitingKeyShares() {
+        if (!awaitingFinalRacks || revealsAwaitingKeyShares.isEmpty()) return
+        val waiting = revealsAwaitingKeyShares.values.toList()
+        revealsAwaitingKeyShares.clear()
+        for ((from, msg) in waiting) handleEndGameRackReveal(from, msg)
     }
 
     /**
@@ -1324,6 +1361,15 @@ class P2pMatchSession(
     private fun beginEndGameRackReveal(finished: MatchState) {
         awaitingFinalRacks = true
         state = finished
+        val provisionalWentOut = if (finished.endCode == MatchEndCode.PLAYER_EMPTIED_RACK) {
+            finished.seats.firstOrNull {
+                it.seatIndex !in finished.resignedSeats && (finished.rackCounts[it.seatIndex] ?: 0) == 0
+            }?.seatIndex
+        } else {
+            null
+        }
+        val provisionalDeltas = MatchEngine.endGameRackScoreDeltas(finished.seats, provisionalWentOut, finished.racks)
+        endGameBaseScores = finished.scores.mapValues { (seatIndex, score) -> score - (provisionalDeltas[seatIndex] ?: 0) }
         revealLocalRacksWhenReady()
         val early = earlyRackReveals.values.toList()
         earlyRackReveals.clear()
@@ -1337,6 +1383,7 @@ class P2pMatchSession(
         for (seat in current.seats) {
             if (seat.seatIndex in current.resignedSeats || seat.seatIndex in revealedLocalSeats) continue
             if (physicalPeerForSeat(seat) != profile.publicKeyHex) continue
+            if (seat.seatIndex in swapDrawOutstandingSeats) continue
             // Wait for replacement draws still being decrypted, so the reveal is the whole rack.
             if (pendingDrawSlotsBySeat[seat.seatIndex].orEmpty().isNotEmpty()) continue
             val rack = current.racks[seat.seatIndex].orEmpty()
@@ -1375,8 +1422,12 @@ class P2pMatchSession(
         } else {
             null
         }
-        val localDeltas = MatchEngine.endGameRackScoreDeltas(provisional.seats, wentOut, provisional.racks)
-        val baseScores = provisional.scores.mapValues { (seatIndex, score) -> score - (localDeltas[seatIndex] ?: 0) }
+        // Undo the deductions as they were made, from the racks held when collection began.
+        val baseScores = endGameBaseScores ?: run {
+            val localDeltas = MatchEngine.endGameRackScoreDeltas(provisional.seats, wentOut, provisional.racks)
+            provisional.scores.mapValues { (seatIndex, score) -> score - (localDeltas[seatIndex] ?: 0) }
+        }
+        endGameBaseScores = null
         val finalRacks = playing.associate { it.seatIndex to revealedEndGameRacks.getValue(it.seatIndex) }
         val final = MatchEngine.finalizeEndGame(
             state = provisional.copy(scores = baseScores),
@@ -1478,12 +1529,30 @@ class P2pMatchSession(
             if (notifying) return
             notifying = true
         }
-        while (true) {
-            val next = synchronized(notifyLock) {
-                pendingNotifications.removeFirstOrNull().also { if (it == null) notifying = false }
-            } ?: return
-            for (l in stateListeners) l(next)
+        var released = false
+        try {
+            while (true) {
+                val next = synchronized(notifyLock) {
+                    pendingNotifications.removeFirstOrNull().also { if (it == null) { notifying = false; released = true } }
+                } ?: return
+                // One failing listener must not starve the others or stop later updates.
+                for (l in stateListeners) {
+                    try {
+                        l(next)
+                    } catch (e: Exception) {
+                        listenerFailureHandler(e)
+                    }
+                }
+            }
+        } finally {
+            if (!released) synchronized(notifyLock) { notifying = false }
         }
+    }
+
+    /** Reports a state listener that threw; delivery continues to the other listeners. */
+    @Volatile
+    var listenerFailureHandler: (Exception) -> Unit = { e ->
+        System.err.println("P2pMatchSession: state listener failed: ${e.message}")
     }
 
     private companion object {

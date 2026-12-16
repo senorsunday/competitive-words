@@ -686,6 +686,31 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
       payload: { t: "rel", seq: 2, crc: "00", p: "x", extra: "y" },
     })
   );
+  // Envelopes and ACKs carry the sender's sequence-space id ('ss')
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel_ss").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 5,
+      payload: { t: "rel", seq: 2, crc: "1a2b3c4d", p: "eyJ0IjoiaGVsbG8ifQ", ss: "1765000000000.0f6c2d1e" },
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack_ss").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 6,
+      payload: { t: "ack", seq: 2, ok: true, ss: "1765000000000.0f6c2d1e" },
+    })
+  );
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack_bad").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 7,
+      payload: { t: "ack", seq: 3, ok: true, ss: "1765000000000.0f6c2d1e", extra: "y" },
+    })
+  );
 
   await assertSucceeds(
     bobDb

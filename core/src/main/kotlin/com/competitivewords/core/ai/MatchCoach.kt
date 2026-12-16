@@ -116,7 +116,7 @@ object MatchCoach {
             val leaveAnalysis = RackLeaveEvaluator.analyzeLeave(rackBefore, chosen.leave, englishValues)
             if (snap.actualAction != null && isSameMove(snap.actualAction, chosen.action)) continue
             val actualLeaveEquity = snap.actualAction?.let { act ->
-                RackLeaveEvaluator.analyzeLeave(rackBefore, leaveAfter(rackBefore, act), englishValues).leaveEquity
+                RackLeaveEvaluator.analyzeLeave(rackBefore, leaveAfter(snap.stateBeforeTurn.board, rackBefore, act), englishValues).leaveEquity
             }
             val gain = when (coachMode) {
                 RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
@@ -169,17 +169,27 @@ object MatchCoach {
         val play = actual as? TurnAction.PlayWords ?: return false
         fun key(p: com.competitivewords.core.model.TilePlacementInput) =
             Triple(p.coord, p.tileId, p.assignedBlankSymbol?.uppercase())
-        return play.placements.map(::key).toSet() == suggested.placements.map(::key).toSet()
+        return play.placements.map(::key).toSet() == suggested.placements.map(::key).toSet() &&
+            play.chosenLoopStarts == suggested.chosenLoopStarts &&
+            play.blankExchanges.toSet() == suggested.blankExchanges.toSet()
     }
 
     /** The rack the player kept after [action]. */
     private fun leaveAfter(
+        board: com.competitivewords.core.model.Board,
         rack: List<com.competitivewords.core.model.Tile>,
         action: TurnAction
     ): List<com.competitivewords.core.model.Tile> = when (action) {
         is TurnAction.PlayWords -> {
+            // A Steal the Blank exchange trades a rack tile for a board blank before the play,
+            // so the leave is what remains of the exchanged rack.
+            val exchangedRack = if (action.blankExchanges.isEmpty()) rack else {
+                com.competitivewords.core.engine.MatchEngine
+                    .applyBlankExchanges(board, rack, action.blankExchanges)
+                    ?.second ?: rack
+            }
             val used = action.placements.map { it.tileId }.toSet()
-            rack.filterNot { it.id in used }
+            exchangedRack.filterNot { it.id in used }
         }
         is TurnAction.TileSwap -> rack.filterNot { it.id in action.tileIds.toSet() }
         else -> rack
@@ -195,7 +205,12 @@ object MatchCoach {
         val state = snap.stateBeforeTurn
         val preview = com.competitivewords.core.engine.MatchEngine.previewPlay(state, snap.humanSeatIndex, play, lexicon)
             as? com.competitivewords.core.engine.MatchEngine.MovePreviewResult.Valid ?: return 0.0
-        val rackById = state.racks[snap.humanSeatIndex].orEmpty().associateBy { it.id }
+        // Rebuild the play on the board and rack as they stand after any Steal the Blank exchange,
+        // so a reclaimed blank is found in the rack and the rest is judged against the new board.
+        val (boardAfterExchange, rackAfterExchange) = com.competitivewords.core.engine.MatchEngine
+            .applyBlankExchanges(state.board, state.racks[snap.humanSeatIndex].orEmpty(), play.blankExchanges)
+            ?: return 0.0
+        val rackById = rackAfterExchange.associateBy { it.id }
         val placed = play.placements.mapNotNull { p ->
             val tile = rackById[p.tileId] ?: return@mapNotNull null
             val assigned = p.assignedBlankSymbol?.takeIf { tile.isBlank }
@@ -209,7 +224,7 @@ object MatchCoach {
             state.ruleset.isShiftyMode && (it.triggerAfterTurnNumber - state.turnNumber + 1) <= 1
         }
         return BoardDefense.evaluate(
-            before = state.board,
+            before = boardAfterExchange,
             placed = placed,
             formedWords = preview.formedWords,
             lexicon = lexicon,

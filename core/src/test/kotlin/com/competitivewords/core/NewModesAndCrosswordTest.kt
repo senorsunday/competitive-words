@@ -613,6 +613,9 @@ class NewModesAndCrosswordTest {
             mapOf(Coord(7, 7) to "C", Coord(8, 7) to "A", Coord(9, 7) to "T"),
             frames[1].board.placedTiles.mapValues { it.value.tile.symbol }
         )
+        assertEquals("The blast on the pass gets a final frame", 3, frames.size)
+        assertTrue("The final frame shows the empty board after the blast", frames.last().board.placedTiles.isEmpty())
+        assertEquals(passTurn, frames.last().turnNumber)
         val withoutRemovals = com.competitivewords.core.engine.MatchReplay.buildFrames(
             finalBoard = afterPass.matchState.board,
             playRecords = plays,

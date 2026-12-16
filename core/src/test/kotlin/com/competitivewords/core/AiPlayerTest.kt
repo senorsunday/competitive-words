@@ -506,6 +506,18 @@ class AiPlayerTest {
                 "$mode flagged the move the player already made",
                 MatchCoach.findTopMissedPlays(listOf(sameMove), lex, symbols, minGain = 1, perTurnBudgetMs = 600L, coachMode = mode).isEmpty()
             )
+            // Two different moves with the same score: one keeps the blank and a good leave, the
+            // other throws them back. The leave term must make the second one the bigger miss.
+            fun gainFor(action: TurnAction): Int = MatchCoach.findTopMissedPlays(
+                listOf(sameMove.copy(actualScore = 0, actualWords = emptyList(), actualAction = action)),
+                lex, symbols, minGain = Int.MIN_VALUE, perTurnBudgetMs = 600L, coachMode = mode
+            ).single().coachGain
+            val keptGoodLeave = gainFor(TurnAction.TileSwap(listOf(5, 6)))
+            val threwAwayBlank = gainFor(TurnAction.TileSwap(listOf(2, 3, 4)))
+            assertTrue(
+                "$mode ignored the leave of the move the player made ($keptGoodLeave vs $threwAwayBlank)",
+                threwAwayBlank > keptGoodLeave
+            )
         }
     }
 

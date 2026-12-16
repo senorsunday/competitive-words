@@ -117,6 +117,34 @@ class ChallengeAndDailyTest {
     }
 
     @Test
+    fun theChallengerGetsAFullPerTurnClockToAnswerAGoingOutPlay() {
+        val ruleset = Ruleset.classic().copy(
+            challengePolicy = ChallengePolicy.DOUBLE_CHALLENGE,
+            matchClock = MatchClockConfig(mode = MatchClockMode.PER_TURN, perTurnSeconds = 30)
+        )
+        val initial = MatchEngine.createInitialState(
+            matchId = "chal-out-clock",
+            ruleset = ruleset,
+            seats = CoreTestFixtures.twoHumanSeats(),
+            initialRacks = mapOf(
+                0 to listOf(Tile(1, "Z", 10), Tile(2, "X", 8)),
+                1 to listOf(Tile(4, "C", 3), Tile(5, "A", 1), Tile(6, "T", 1))
+            ),
+            initialRackCounts = mapOf(0 to 2, 1 to 3),
+            remainingBagCount = 0
+        )
+        // Bob used all but one second of his last turn.
+        val bobNearlyOut = initial.copy(remainingClockMillis = initial.remainingClockMillis + (1 to 1_000L))
+        val afterBluff = MatchEngine.applyPlayWords(
+            bobNearlyOut, 0,
+            TurnAction.PlayWords(listOf(TilePlacementInput(Coord(7, 7), 1), TilePlacementInput(Coord(8, 7), 2))),
+            smallLexicon(), emptyList()
+        )
+        assertTrue(MatchEngine.isGoingOutChallengePending(afterBluff))
+        assertEquals(30_000L, afterBluff.remainingClockMillis[1])
+    }
+
+    @Test
     fun aFailedChallengeOfAGoingOutPlayEndsTheMatch() {
         val lex = CoreTestFixtures.lexicon("ZX", "CAT", splitDigraphs = true)
         for (policy in listOf(ChallengePolicy.DOUBLE_CHALLENGE, ChallengePolicy.FIVE_POINT_PENALTY)) {
@@ -127,9 +155,13 @@ class ChallengeAndDailyTest {
             assertEquals("$policy", MatchStatus.FINISHED, failed.newState.status)
             assertEquals(MatchEndCode.PLAYER_EMPTIED_RACK, failed.newState.endCode)
             val bonus = if (policy == ChallengePolicy.FIVE_POINT_PENALTY) 5 else 0
-            assertTrue(
+            // Going out transfers Bob's C, A, T (5 points); the challenge penalty comes on top.
+            val opponentRack = afterPlay.racks[1]!!.sumOf { it.points }
+            assertEquals(5, opponentRack)
+            assertEquals(
                 "$policy keeps the +$bonus challenge penalty in the final score",
-                failed.newState.scores[0]!! >= scoreBefore + bonus
+                scoreBefore + opponentRack + bonus,
+                failed.newState.scores[0]!!
             )
         }
     }

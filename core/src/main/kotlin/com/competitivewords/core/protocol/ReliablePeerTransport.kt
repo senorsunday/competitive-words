@@ -33,8 +33,12 @@ class ReliablePeerTransport(
     override val localPeerId: String get() = delegate.localPeerId
 
     private val seqGen = AtomicLong(1L)
-    /** This wrapper's sequence space; see [PeerMessage.ReliableEnvelope.session]. */
-    private val session: String = java.util.UUID.randomUUID().toString()
+    /**
+     * This wrapper's sequence space; see [PeerMessage.ReliableEnvelope.session]. It starts with a
+     * creation stamp that grows with every wrapper, so a receiver can tell a replacement from a late
+     * frame of an older wrapper.
+     */
+    private val session: String = "${nextSessionEpoch()}.${java.util.UUID.randomUUID()}"
     /** Each peer's current sequence space, and the ones it has left (whose late frames are dropped). */
     private val sessionByPeer = HashMap<String, String>()
     private val retiredSessionsByPeer = HashMap<String, ArrayDeque<String>>()
@@ -42,6 +46,8 @@ class ReliablePeerTransport(
     private val seenSeqByPeer = ConcurrentHashMap<String, MutableSet<Long>>()
     private val minAcceptedSeqByPeer = ConcurrentHashMap<String, Long>()
     private val seenLock = Any()
+    /** Frames admitted but not yet handed upstream; a copy arriving meanwhile isn't ACKed yet. */
+    private val inFlight = HashSet<String>()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "cw-reliable-transport").apply { isDaemon = true }
     }
@@ -105,7 +111,18 @@ class ReliablePeerTransport(
                     pending
                 }
             } ?: break
-            batch.forEach { (from, msg) -> listener(from, msg) }
+            for ((index, entry) in batch.withIndex()) {
+                try {
+                    listener(entry.first, entry.second)
+                } catch (e: Throwable) {
+                    // Keep the entries not yet handed over (they were ACKed) and let a later drain run.
+                    synchronized(upstreamLock) {
+                        for (rest in batch.subList(index + 1, batch.size).asReversed()) earlyMessages.addFirst(rest)
+                        drainingBacklog = false
+                    }
+                    throw e
+                }
+            }
         }
     }
 
@@ -204,18 +221,30 @@ class ReliablePeerTransport(
                     onIntegrityError?.invoke(fromPeerId, "Corrupt payload on seq=${msg.seqId}")
                     return
                 }
-                val verdict = synchronized(seenLock) { admit(fromPeerId, msg) }
+                val flightKey = "$fromPeerId#${msg.session}#${msg.seqId}"
+                val verdict = synchronized(seenLock) {
+                    admit(fromPeerId, msg).also { if (it == Admission.NEW) inFlight.add(flightKey) }
+                }
                 when (verdict) {
                     Admission.REJECTED -> return
+                    // The first copy may still fail to be taken: no ACK yet, so the sender keeps retrying.
+                    Admission.IN_FLIGHT -> return
                     Admission.DUPLICATE -> {
                         ack(fromPeerId, msg)
                         return
                     }
                     Admission.NEW -> Unit
                 }
-                if (!deliverUpstream(fromPeerId, inner)) {
+                val taken = try {
+                    deliverUpstream(fromPeerId, inner)
+                } finally {
+                    synchronized(seenLock) { inFlight.remove(flightKey) }
+                }
+                if (!taken) {
                     // Not taken (buffer full): forget it so the sender's retry is delivered later.
-                    synchronized(seenLock) { seenSeqByPeer[fromPeerId]?.remove(msg.seqId) }
+                    synchronized(seenLock) {
+                        if (sessionByPeer[fromPeerId] == msg.session) seenSeqByPeer[fromPeerId]?.remove(msg.seqId)
+                    }
                     return
                 }
                 ack(fromPeerId, msg)
@@ -227,7 +256,7 @@ class ReliablePeerTransport(
         }
     }
 
-    private enum class Admission { NEW, DUPLICATE, REJECTED }
+    private enum class Admission { NEW, DUPLICATE, IN_FLIGHT, REJECTED }
 
     private fun ack(toPeerId: String, envelope: PeerMessage.ReliableEnvelope) {
         try {
@@ -244,6 +273,13 @@ class ReliablePeerTransport(
         val known = sessionByPeer[fromPeerId]
         if (known != msg.session) {
             if (retiredSessionsByPeer[fromPeerId]?.contains(msg.session) == true) return Admission.REJECTED
+            // A wrapper older than the current one: a late frame, not a replacement.
+            if (known != null && sessionEpoch(msg.session) < sessionEpoch(known)) {
+                val retired = retiredSessionsByPeer.getOrPut(fromPeerId) { ArrayDeque() }
+                retired.addLast(msg.session)
+                while (retired.size > MAX_RETIRED_SESSIONS) retired.removeFirst()
+                return Admission.REJECTED
+            }
             if (known == null && !seenSeqByPeer.containsKey(fromPeerId) && sessionByPeer.size >= MAX_TRACKED_PEERS) {
                 return Admission.REJECTED
             }
@@ -260,7 +296,9 @@ class ReliablePeerTransport(
         // Below the window floor: delivered long ago in this space.
         if (msg.seqId < floor) return Admission.DUPLICATE
         val seen = seenSeqByPeer.computeIfAbsent(fromPeerId) { HashSet() }
-        if (!seen.add(msg.seqId)) return Admission.DUPLICATE
+        if (!seen.add(msg.seqId)) {
+            return if ("$fromPeerId#${msg.session}#${msg.seqId}" in inFlight) Admission.IN_FLIGHT else Admission.DUPLICATE
+        }
         if (seen.size > MAX_SEEN_PER_PEER) {
             val newFloor = (seen.maxOrNull() ?: msg.seqId) - (MAX_SEEN_PER_PEER / 2)
             if (newFloor > floor) {
@@ -293,6 +331,16 @@ class ReliablePeerTransport(
     }
 
     companion object {
+        private val lastSessionEpoch = AtomicLong(0L)
+
+        /** A creation stamp that never repeats or goes back within this process. */
+        private fun nextSessionEpoch(): Long =
+            lastSessionEpoch.updateAndGet { prev -> maxOf(prev + 1, System.currentTimeMillis()) }
+
+        /** The creation stamp of a session id, or 0 for an id without one. */
+        internal fun sessionEpoch(session: String): Long =
+            session.substringBefore('.', "").toLongOrNull() ?: 0L
+
         /** Inner frame cap; after base64 + envelope it still fits the 4.5 MiB wire/relay limits. */
         private const val MAX_ENVELOPE_PAYLOAD_BYTES = 3 * 1024 * 1024
         private const val MAX_ENVELOPE_BASE64_CHARS = ((MAX_ENVELOPE_PAYLOAD_BYTES + 2) / 3) * 4 + 16

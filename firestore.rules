@@ -154,11 +154,18 @@ service cloud.firestore {
         && (
           data.messageType != 'rel'
           || (
-            data.payload.keys().hasOnly(['t', 'seq', 'crc', 'p'])
+            data.payload.keys().hasOnly(['t', 'seq', 'crc', 'p', 'ss'])
             && data.payload.p is string && data.payload.p.size() <= 900000
+            && (!('ss' in data.payload) || (data.payload.ss is string && data.payload.ss.size() <= 64))
           )
         )
-        && (data.messageType != 'ack' || data.payload.keys().hasOnly(['t', 'seq', 'ok']))
+        && (
+          data.messageType != 'ack'
+          || (
+            data.payload.keys().hasOnly(['t', 'seq', 'ok', 'ss'])
+            && (!('ss' in data.payload) || (data.payload.ss is string && data.payload.ss.size() <= 64))
+          )
+        )
         && data.clientSeq is int && data.clientSeq >= 1
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
         && data.payload is map && data.payload.keys().size() >= 1 && data.payload.keys().size() <= 40

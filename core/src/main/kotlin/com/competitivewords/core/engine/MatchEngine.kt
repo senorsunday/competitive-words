@@ -48,7 +48,12 @@ object MatchEngine {
             val formedWords: List<FormedWord>,
             val fullRackBonusAwarded: Int,
             val totalScore: Int,
-            val unverifiedWords: List<String> = emptyList()
+            val unverifiedWords: List<String> = emptyList(),
+            /**
+             * Points removed by the single-play cap after the whole rack bonus was dropped (zero, or
+             * negative when the word points alone exceed the cap). Word scores + awarded bonus + this = total.
+             */
+            val scoreCapAdjustment: Int = 0
         ) : MovePreviewResult()
 
         data class AmbiguousCyclicLoop(
@@ -502,11 +507,15 @@ object MatchEngine {
             .coerceIn(-MAX_SINGLE_PLAY_SCORE.toLong(), MAX_SINGLE_PLAY_SCORE.toLong()).toInt()
         // If the cap bit, report only the part of the bonus that was actually awarded.
         val awardedBonus = (total.toLong() - wordTotal).coerceIn(0L, fullRackBonus.toLong()).toInt()
+        // When the word points alone pass the cap, say how much the cap took off so the breakdown adds up.
+        val capAdjustment = (total.toLong() - wordTotal - awardedBonus)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         return MovePreviewResult.Valid(
             formedWords = formedWords,
             fullRackBonusAwarded = awardedBonus,
             totalScore = total,
-            unverifiedWords = unverifiedWords
+            unverifiedWords = unverifiedWords,
+            scoreCapAdjustment = capAdjustment
         )
     }
 
@@ -643,7 +652,8 @@ object MatchEngine {
         if (newBagCount == 0 && (newRackCounts[seatIndex] ?: 0) == 0) {
             // In challenge mode the play that decides the result stays open to a challenge; the match
             // ends when the next player accepts it (any move) or the challenge fails.
-            if (nextPendingChallenge != null) return updated
+            // The challenger gets a fresh per-turn clock to answer, as after any other play.
+            if (nextPendingChallenge != null) return resetPerTurnClockIfNeeded(updated)
             return finishGoingOut(updated, seatIndex)
         }
         val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)

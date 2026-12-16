@@ -58,8 +58,11 @@ object MatchReplay {
             seatIndices = earlierPlays.map { it.seatIndex }.distinct(),
             shiftHistory = earlierShifts,
             removedTiles = earlierRemovals,
-            // Final positions include every shift, so rebuild from placements whenever there were any.
-            forceForwardReconstruction = shiftHistory.isNotEmpty()
+            // Final positions include every shift and every later blank exchange (which keeps the
+            // square's original turn), so rebuild from placements whenever there were any.
+            forceForwardReconstruction = shiftHistory.isNotEmpty() || playRecords.any {
+                (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
+            }
         )
         return frames.last().board
     }
@@ -126,6 +129,21 @@ object MatchReplay {
                         scoresBySeat = runningScores.toMap(),
                         highlightedTurnNumber = rec.turnNumber,
                         activeRecord = rec
+                    )
+                )
+            }
+            // Tiles blasted after the last play (on a pass or swap): end on the board as it finished.
+            val lastTurn = sortedRecords.lastOrNull()?.turnNumber
+            if (lastTurn != null && removedTiles.any { it.removedOnTurn > lastTurn && it.placed.placedOnTurn <= lastTurn }) {
+                applyAdjustmentsUpTo(Int.MAX_VALUE)
+                frames.add(
+                    ReplayFrame(
+                        stepIndex = frames.size,
+                        turnNumber = removedTiles.maxOf { it.removedOnTurn },
+                        board = finalBoard,
+                        scoresBySeat = runningScores.toMap(),
+                        highlightedTurnNumber = null,
+                        activeRecord = null
                     )
                 )
             }
@@ -226,13 +244,22 @@ object MatchReplay {
                 }
             }
 
-            applyRemovalsUpTo(if (idx == sortedRecords.lastIndex) Int.MAX_VALUE else rec.turnNumber)
-            // Apply any shift that fired at the end of this turn (or trailing shifts on the final frame).
+            applyRemovalsUpTo(rec.turnNumber)
+            // Apply any shift that fired at the end of this turn.
+            applyShiftsUpTo(rec.turnNumber)
             val isLast = idx == sortedRecords.lastIndex
+            var hadTrailingRemovals = false
             if (isLast) {
-                applyShiftsUpTo(Int.MAX_VALUE)
-            } else {
-                applyShiftsUpTo(rec.turnNumber)
+                // Shifts and blasts after the last play happen in turn order; trailing shifts stay on
+                // this frame, while blasts get a final frame of their own below.
+                while (removalCursor < sortedRemovals.size || shiftCursor < sortedShifts.size) {
+                    val nextRemoval = sortedRemovals.getOrNull(removalCursor)?.removedOnTurn ?: Int.MAX_VALUE
+                    val nextShift = sortedShifts.getOrNull(shiftCursor)?.executedAfterTurnNumber ?: Int.MAX_VALUE
+                    val turn = minOf(nextRemoval, nextShift)
+                    if (nextRemoval == turn) hadTrailingRemovals = true
+                    if (hadTrailingRemovals) break
+                    applyShiftsUpTo(turn)
+                }
             }
 
             frames.add(
@@ -245,6 +272,28 @@ object MatchReplay {
                     activeRecord = rec
                 )
             )
+            if (isLast && hadTrailingRemovals) {
+                var lastEventTurn = rec.turnNumber
+                while (removalCursor < sortedRemovals.size || shiftCursor < sortedShifts.size) {
+                    val nextRemoval = sortedRemovals.getOrNull(removalCursor)?.removedOnTurn ?: Int.MAX_VALUE
+                    val nextShift = sortedShifts.getOrNull(shiftCursor)?.executedAfterTurnNumber ?: Int.MAX_VALUE
+                    val turn = minOf(nextRemoval, nextShift)
+                    applyRemovalsUpTo(turn)
+                    applyShiftsUpTo(turn)
+                    lastEventTurn = turn
+                }
+                applyAdjustmentsUpTo(Int.MAX_VALUE)
+                frames.add(
+                    ReplayFrame(
+                        stepIndex = frames.size,
+                        turnNumber = lastEventTurn,
+                        board = currentBoard,
+                        scoresBySeat = runningScores.toMap(),
+                        highlightedTurnNumber = null,
+                        activeRecord = null
+                    )
+                )
+            }
         }
         return frames
     }
