@@ -465,6 +465,51 @@ class AiPlayerTest {
     }
 
     @Test
+    fun matchCoachValuesTheActualMoveOnTheSuggestionsScale() = CoreTestFixtures.withUnboundedAiSearch {
+        val lex = richEnglishLexicon()
+        val ruleset = Ruleset.classic()
+        val seats = listOf(
+            PlayerSeat(0, "p0", "Human", PlayerKind.HUMAN),
+            PlayerSeat(1, "ai1", "Bot", PlayerKind.AI, aiTier = 7, aiRunnerPeerId = "local")
+        )
+        val symbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        // A blank and a good leave in the rack give the leave modes a large leave equity.
+        val rack = listOf(
+            Tile(0, "A", 1), Tile(1, "T", 1), Tile(2, "?", 0, isBlank = true),
+            Tile(3, "S", 1), Tile(4, "E", 1), Tile(5, "Q", 10), Tile(6, "V", 4)
+        )
+        val stateBefore = MatchEngine.createInitialState(
+            "coach-scale", ruleset, seats, mapOf(0 to rack, 1 to emptyList()), mapOf(0 to 7, 1 to 7), 86
+        )
+        for (mode in listOf(
+            RackLeaveEvaluator.CoachMode.STRATEGIC_LEAVE,
+            RackLeaveEvaluator.CoachMode.BINGO_HUNTER,
+            RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL
+        )) {
+            // The coach's own suggestion for this turn (same tier, seed and mode as MatchCoach).
+            val decision = AiPlayerEngine.decide(
+                state = stateBefore, seatIndex = 0, lexicon = lex, tier = 11, activeSymbols = symbols,
+                budgetMs = 600L, rng = Random(1L * 31L + 7L), coachMode = mode
+            )
+            val suggested = decision.action as TurnAction.PlayWords
+            val chosen = decision.chosen!!
+            // The player made exactly that move: nothing was missed.
+            val sameMove = MatchCoach.HumanTurnSnapshot(
+                turnNumber = 1,
+                stateBeforeTurn = stateBefore,
+                humanSeatIndex = 0,
+                actualScore = chosen.rawScore,
+                actualWords = chosen.words,
+                actualAction = suggested
+            )
+            assertTrue(
+                "$mode flagged the move the player already made",
+                MatchCoach.findTopMissedPlays(listOf(sameMove), lex, symbols, minGain = 1, perTurnBudgetMs = 600L, coachMode = mode).isEmpty()
+            )
+        }
+    }
+
+    @Test
     fun aiFindsReverseLeftAndUpPlaysWhenEnabled() {
         val lex = CompositeLexicon(
             listOf(LexiconLoader.loadFromText("en", "en", "English", "AT\nTAZ")),

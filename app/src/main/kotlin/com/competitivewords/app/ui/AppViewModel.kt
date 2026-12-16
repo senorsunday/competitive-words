@@ -4411,7 +4411,8 @@ class AppViewModel(
                                 stateBeforeTurn = match,
                                 humanSeatIndex = match.activeSeatIndex,
                                 actualScore = preview.totalScore,
-                                actualWords = preview.formedWords.map { it.word }
+                                actualWords = preview.formedWords.map { it.word },
+                                actualAction = action
                             )
                         )
                     }
@@ -4438,7 +4439,8 @@ class AppViewModel(
                         stateBeforeTurn = match,
                         humanSeatIndex = match.activeSeatIndex,
                         actualScore = 0,
-                        actualWords = emptyList()
+                        actualWords = emptyList(),
+                        actualAction = TurnAction.Pass
                     )
                 )
             }
@@ -4467,7 +4469,8 @@ class AppViewModel(
                         stateBeforeTurn = match,
                         humanSeatIndex = match.activeSeatIndex,
                         actualScore = 0,
-                        actualWords = emptyList()
+                        actualWords = emptyList(),
+                        actualAction = TurnAction.TileSwap(tileIds)
                     )
                 )
             }
