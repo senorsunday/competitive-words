@@ -8,6 +8,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.competitivewords.app.R
 import com.competitivewords.app.firebase.CloudTurnNotificationManager
 import com.competitivewords.app.firebase.MultiplayerRoomDoc
 import com.competitivewords.app.firebase.RoomMemberEntry
@@ -98,6 +102,11 @@ class UiCriticalJourneysRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("match_sync_status_pill").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.sync_status_connected)))
+        // The pill shows the cloud mode and its room code, not another mode's label.
+        composeRule.onNodeWithTag("match_sync_status_text")
+            .assertTextContains(context.getString(R.string.conn_firebase_online), substring = true)
+            .assertTextContains("CLOUD9", substring = true)
         composeRule.onNodeWithTag("match_sync_status_switch_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertTrue("Clicking Change Sync button in status pill must fire callback", switchClicked.get())
@@ -126,6 +135,8 @@ class UiCriticalJourneysRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("match_sync_status_pill").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.sync_status_disconnected)))
+        composeRule.onNodeWithTag("match_sync_status_text").assertTextContains("192.168.1.42:41927", substring = true)
         composeRule.onNodeWithTag("match_sync_status_switch_btn").assertIsDisplayed()
     }
 
@@ -226,19 +237,32 @@ class UiCriticalJourneysRobolectricTest {
         )
 
         val prefs = context.getSharedPreferences("cloud_turn_notif_watermarks", Context.MODE_PRIVATE)
-        assertEquals(3, prefs.getInt("turn_room-wm-1", -1))
+        assertEquals(3, prefs.getInt("turn_room-wm-1:match-wm-1", -1))
 
-        // Background WorkManager instance reads same watermark, updates cleanly on turn 4
+        // Background WorkManager instance reads the same watermark: replaying turn 3 posts nothing,
+        // and only the newer turn 4 posts a notification.
+        org.robolectric.Shadows.shadowOf(context.applicationContext as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val shadowNm = org.robolectric.Shadows.shadowOf(
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        )
         val mgr2 = CloudTurnNotificationManager(context)
+        mgr2.onBackgroundRoomsFetched(
+            rooms = listOf(roomTurn3),
+            myUid = "uid-me",
+            notificationsEnabled = true
+        )
+        assertEquals("A turn already recorded must not notify again", 0, shadowNm.allNotifications.size)
         mgr2.onBackgroundRoomsFetched(
             rooms = listOf(roomTurn3.copy(turnNumber = 4)),
             myUid = "uid-me",
             notificationsEnabled = true
         )
-        assertEquals(4, prefs.getInt("turn_room-wm-1", -1))
+        assertEquals(1, shadowNm.allNotifications.size)
+        assertEquals(4, prefs.getInt("turn_room-wm-1:match-wm-1", -1))
 
         // Reset clears persisted watermarks cleanly on sign-out
         mgr2.reset()
-        assertFalse(prefs.contains("turn_room-wm-1"))
+        assertFalse(prefs.contains("turn_room-wm-1:match-wm-1"))
     }
 }

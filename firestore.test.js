@@ -117,14 +117,59 @@ beforeEach(async () => {
 // --- 1. UNAUTHENTICATED ACCESS DENIALS ---
 
 test("Unauthenticated users cannot read or write users, backups, rooms, snapshots, or messages", async () => {
+  // Seed real documents first so every denial below is about authentication, not missing data.
+  const seededMessage = {
+    senderUid: ALICE_UID,
+    senderPeerId: "peer_alice_hex",
+    targetPeerId: "",
+    messageType: "hello",
+    clientSeq: 1,
+    memberUids: [ALICE_UID, BOB_UID],
+    payload: { t: "hello", peerId: "peer_alice_hex", name: "Alice", checksums: { en_enable: "abc123" } },
+    createdAt: pastTimestamp(1000),
+  };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set(buildUserCreate(ALICE_UID));
+    await db.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").set(buildUserBackup(ALICE_UID));
+    const room = buildRoomCreate(ALICE_UID, "H3J5KM");
+    room.memberUids = [ALICE_UID, BOB_UID];
+    await db.collection("rooms").doc("room_1").set(room);
+    await db.collection("rooms").doc("room_1").collection("snapshots").doc("latest")
+      .set(buildSnapshot("match_1", 3, ALICE_UID, "Alice", ALICE_UID));
+    await db.collection("rooms").doc("room_1").collection("messages").doc("msg_1").set(seededMessage);
+  });
+
+  // Control: a signed-in member can read the same seeded documents.
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest").get());
+  await assertSucceeds(aliceDb.collection("rooms").doc("room_1").collection("messages").doc("msg_1").get());
+
   const unauthDb = testEnv.unauthenticatedContext().firestore();
+  // Users and backups
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).set(buildUserCreate(ALICE_UID)));
+  await assertFails(unauthDb.collection("users").doc(BOB_UID).set(buildUserCreate(BOB_UID, "Bob", "peer_bob_hex")));
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").set(buildUserBackup(ALICE_UID)));
+  // Rooms
+  await assertFails(unauthDb.collection("rooms").doc("room_1").get());
   await assertFails(unauthDb.collection("rooms").where("status", "==", "WAITING").limit(20).get());
-  await assertFails(unauthDb.collection("rooms").doc("room_1").set(buildRoomCreate(ALICE_UID)));
+  await assertFails(unauthDb.collection("rooms").doc("room_2").set(buildRoomCreate(ALICE_UID, "P2Q4RS")));
+  // Snapshots
   await assertFails(unauthDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest").get());
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("snapshots").get());
+  await assertFails(
+    unauthDb.collection("rooms").doc("room_1").collection("snapshots").doc("latest")
+      .set(buildSnapshot("match_1", 4, BOB_UID, "Bob", ALICE_UID))
+  );
+  // Messages
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("messages").doc("msg_1").get());
+  await assertFails(unauthDb.collection("rooms").doc("room_1").collection("messages").get());
+  await assertFails(
+    unauthDb.collection("rooms").doc("room_1").collection("messages").doc("msg_2")
+      .set({ ...seededMessage, clientSeq: 2, createdAt: pastTimestamp(500) })
+  );
 });
 
 // --- 2. USER PROFILE & CLOUD BACKUP RULES (/users/{userId}, /users/{userId}/backups/{backupId}) ---
@@ -503,6 +548,13 @@ test("Async match snapshots: members save/advance/rematch snapshots; rollback an
     )
   );
 
+  // A delayed save for a different match than the room's current one is rejected
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_old", 2, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(1200))
+    )
+  );
+
   // Spoofed updatedByUid rejected
   await assertFails(
     roomBob.collection("snapshots").doc("latest").set(
@@ -540,6 +592,32 @@ test("Async match snapshots: members save/advance/rematch snapshots; rollback an
   await assertSucceeds(
     roomBob.collection("snapshots").doc("latest").set(
       buildSnapshot("match_s2", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(600))
+    )
+  );
+
+  // Batched rematch: the room's new matchId and the turn-zero snapshot commit together.
+  await assertSucceeds(roomBob.update({ status: "FINISHED", updatedAt: pastTimestamp(500) }));
+  const rematchBatch = bobDb.batch();
+  rematchBatch.update(roomBob, {
+    status: "IN_PROGRESS",
+    matchId: "match_s3",
+    activeTurnUid: ALICE_UID,
+    activeTurnName: "Alice",
+    turnNumber: 0,
+    scoresSummary: "Alice: 0 • Bob: 0",
+    rematchCount: 2,
+    updatedAt: pastTimestamp(400),
+  });
+  rematchBatch.set(
+    roomBob.collection("snapshots").doc("latest"),
+    buildSnapshot("match_s3", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(400))
+  );
+  await assertSucceeds(rematchBatch.commit());
+
+  // A snapshot for a match ID the room doesn't point at is still refused.
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_other", 0, ALICE_UID, "Alice", BOB_UID, "IN_PROGRESS", pastTimestamp(300))
     )
   );
 });
@@ -580,6 +658,58 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
 
   await assertSucceeds(
     aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").set(validMsg)
+  );
+
+  // Reliable-transport envelope and ACK frames, as the cloud lobby sends them
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 2,
+      payload: { t: "rel", seq: 1, crc: "1a2b3c4d", p: "eyJ0IjoiaGVsbG8ifQ" },
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 3,
+      payload: { t: "ack", seq: 1, ok: true },
+    })
+  );
+  // An envelope with extra fields is still refused
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel_bad").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 4,
+      payload: { t: "rel", seq: 2, crc: "00", p: "x", extra: "y" },
+    })
+  );
+  // Envelopes and ACKs carry the sender's sequence-space id ('ss')
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel_ss").set({
+      ...validMsg,
+      messageType: "rel",
+      clientSeq: 5,
+      payload: { t: "rel", seq: 2, crc: "1a2b3c4d", p: "eyJ0IjoiaGVsbG8ifQ", ss: "1765000000000.0f6c2d1e" },
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack_ss").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 6,
+      payload: { t: "ack", seq: 2, ok: true, ss: "1765000000000.0f6c2d1e" },
+    })
+  );
+  await assertFails(
+    aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_ack_bad").set({
+      ...validMsg,
+      messageType: "ack",
+      clientSeq: 7,
+      payload: { t: "ack", seq: 3, ok: true, ss: "1765000000000.0f6c2d1e", extra: "y" },
+    })
   );
 
   await assertSucceeds(
@@ -646,8 +776,31 @@ test("Room messages: members relay native-Map payloads, outsiders blocked, immut
       .doc("msg_1")
       .update({ clientSeq: 2 })
   );
+  // In a WAITING room only the sender (still a member) may delete a message, e.g. during
+  // account-deletion cleanup before leaving; other members and outsiders may not.
   await assertFails(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  await assertSucceeds(
     aliceDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_1").delete()
+  );
+  // A guest can clean up their own lobby messages too, but not the host's.
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_bob").set({
+      ...validMsg,
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      clientSeq: 9,
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_rel").delete()
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_msg").collection("messages").doc("msg_bob").delete()
   );
 });
 
@@ -817,15 +970,58 @@ test("Account deletion: host cleans up profile, backup, FINISHED room snapshots/
   await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("backups").doc("profile_sync").delete());
 
-  // Host transitions room to FINISHED, then cleans up snapshots, messages, and room
+  // A member cannot close the room; only the host can.
+  await assertFails(
+    roomBob.update({
+      closing: true,
+      status: "FINISHED",
+      activeTurnUid: "",
+      activeTurnName: "",
+      updatedAt: pastTimestamp(1300),
+    })
+  );
+
+  // Host closes the room (FINISHED + closing), then cleans up snapshots, messages, and room
   await assertSucceeds(
     roomAlice.update({
+      closing: true,
       status: "FINISHED",
       activeTurnUid: "",
       activeTurnName: "",
       updatedAt: pastTimestamp(1200),
     })
   );
+
+  // Once closing, members can't add children or restart the room, and nobody can reopen it.
+  await assertFails(
+    roomBob.collection("messages").doc("m_bob_late").set({
+      senderUid: BOB_UID,
+      senderPeerId: "peer_bob_hex",
+      targetPeerId: "",
+      messageType: "reaction",
+      clientSeq: 2001,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { reactionId: "NICE_PLAY", senderName: "Bob" },
+      createdAt: pastTimestamp(1100),
+    })
+  );
+  await assertFails(
+    roomBob.collection("snapshots").doc("latest").set(
+      buildSnapshot("match_del_1", 1, BOB_UID, "Bob", BOB_UID, "IN_PROGRESS", pastTimestamp(1100))
+    )
+  );
+  await assertFails(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      matchId: "match_del_2",
+      activeTurnUid: BOB_UID,
+      activeTurnName: "Bob",
+      turnNumber: 0,
+      scoresSummary: "Alice: 0 • Bob: 0",
+      updatedAt: pastTimestamp(1000),
+    })
+  );
+  await assertFails(roomAlice.update({ closing: false, updatedAt: pastTimestamp(1000) }));
 
   // Non-host Bob & outsider Charlie still cannot delete host's snapshot, Alice's message, or room
   await assertFails(roomBob.collection("snapshots").doc("latest").delete());
@@ -881,6 +1077,19 @@ test("Account deletion: non-host member deletes own FINISHED messages and remove
       createdAt: pastTimestamp(2000),
     })
   );
+  await assertSucceeds(
+    roomAlice.collection("messages").doc("m_alice").set({
+      senderUid: ALICE_UID,
+      senderPeerId: "peer_alice_hex",
+      targetPeerId: "",
+      messageType: "reaction",
+      clientSeq: 3,
+      memberUids: [ALICE_UID, BOB_UID],
+      payload: { reactionId: "NICE_PLAY", senderName: "Alice" },
+      createdAt: pastTimestamp(1900),
+    })
+  );
+  await assertSucceeds(roomBob.collection("messages").doc("m_alice").get());
 
   // Bob cannot remove Alice instead of himself
   await assertFails(
@@ -914,6 +1123,11 @@ test("Account deletion: non-host member deletes own FINISHED messages and remove
       updatedAt: pastTimestamp(1000),
     })
   );
+
+  // Leaving revokes reads of earlier messages that still list Bob; Alice keeps hers.
+  await assertFails(roomBob.collection("messages").doc("m_alice").get());
+  await assertFails(roomBob.collection("messages").where("memberUids", "array-contains", BOB_UID).get());
+  await assertSucceeds(roomAlice.collection("messages").doc("m_alice").get());
 });
 
 test("Room board dimension bounds: 4x4 and 100x100 succeed; <4 and >100 rejected", async () => {
@@ -1010,6 +1224,44 @@ test("Room leave rejects memberUids/members desync evicting host and IN_PROGRESS
       turnNumber: 4,
       scoresSummary: "Alice: 22 • Bob: 29",
       updatedAt: pastTimestamp(1600),
+    })
+  );
+
+  // One write cannot pin the counter far beyond normal play (step bound is 50,000)
+  await assertFails(
+    roomBob.update({
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 4 + 50001,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1590),
+    })
+  );
+
+  // A progress write fenced on an old matchId is rejected (it would change matchId)
+  await assertFails(
+    roomBob.update({
+      matchId: "match_stale_previous",
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 5,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1580),
+    })
+  );
+
+  // The same write fenced on the current matchId succeeds
+  await assertSucceeds(
+    roomBob.update({
+      matchId: "match_mono_1",
+      status: "IN_PROGRESS",
+      activeTurnUid: ALICE_UID,
+      activeTurnName: "Alice",
+      turnNumber: 5,
+      scoresSummary: "Alice: 22 • Bob: 29",
+      updatedAt: pastTimestamp(1570),
     })
   );
 

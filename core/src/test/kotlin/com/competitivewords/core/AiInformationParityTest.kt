@@ -4,6 +4,7 @@ import com.competitivewords.core.ai.AiCommentaryEngine
 import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.BoardDefense
+import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.ai.CommentaryCategory
 import com.competitivewords.core.engine.DuplicateMatchEngine
 import com.competitivewords.core.engine.FreeForAllEngine
@@ -277,7 +278,24 @@ class AiInformationParityTest {
             postShiftDefense < noShiftDefense
         )
 
-        // Also test 90° ring rotation shifting a tile beside a TW square!
+        // 90° ring rotation: CAT across row 2, with the new A at the ring's top middle (3, 2).
+        // A clockwise turn of the 3x3 ring at (2, 2) carries it to the right middle (4, 3),
+        // directly beside the TW at (5, 3).
+        val ringBoard = Board(
+            width = 7,
+            height = 7,
+            topology = BoardTopology(),
+            startZone = StartZone.forDimensions(7, 7),
+            bonusSquares = mapOf(Coord(5, 3) to BonusSquareType.TRIPLE_WORD)
+        ).withPlacements(
+            listOf(
+                PlacedTile(Coord(2, 2), Tile(11, "C", 3), 1),
+                PlacedTile(Coord(4, 2), Tile(12, "T", 1), 1)
+            )
+        )
+        val ringPlaced = listOf(PlacedTile(Coord(3, 2), Tile(13, "A", 1), 2))
+        val ringFormed = listOf(FormedWord("CAT", Axis.HORIZONTAL, listOf(Coord(2, 2), Coord(3, 2), Coord(4, 2)), 5))
+        val ringNoShiftDefense = BoardDefense.evaluate(ringBoard, ringPlaced, ringFormed, lex, symbols, hookFactor = 1.0)
         val ringShift = ScheduledBoardShift(
             axis = Axis.HORIZONTAL,
             index = 0,
@@ -288,11 +306,19 @@ class AiInformationParityTest {
             ringMinY = 2,
             ringSize = 3
         )
+        assertEquals(
+            "Clockwise ring turn must carry the top-middle tile to the right middle",
+            Coord(4, 3),
+            ShiftyBoardEngine.previewDestination(ringBoard.withPlacements(ringPlaced), Coord(3, 2), ringShift)
+        )
         val ringDefense = BoardDefense.evaluate(
-            board, placed, formed, lex, symbols, hookFactor = 1.0,
+            ringBoard, ringPlaced, ringFormed, lex, symbols, hookFactor = 1.0,
             imminentShift = ringShift, shiftTurnNumber = 2
         )
-        assertTrue("Ring shift defense should return finite value", ringDefense.isFinite())
+        assertTrue(
+            "Ring turn moving the new tile beside TW should worsen defense (noShift=$ringNoShiftDefense, ring=$ringDefense)",
+            ringDefense < ringNoShiftDefense
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -582,6 +608,13 @@ class AiInformationParityTest {
         )
         val t1 = FreeForAllEngine.tick(s1, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
         val t2 = FreeForAllEngine.tick(s2, deltaMs = 200L, lexicon = lex, rng = Random(55), aiSearchBudgetMs = 15_000L)
+        val plan = t1.session.botStates[1]?.plannedPlacements.orEmpty()
+        assertTrue("Control bot must plan a real opening move", plan.isNotEmpty())
+        val botIds = botRack.map { it.id }.toSet()
+        assertTrue("Plan must use only the bot's own tiles: $plan", plan.all { it.tileId in botIds })
+        assertEquals("Plan must not reuse a tile", plan.size, plan.map { it.tileId }.toSet().size)
+        assertEquals("Plan must not stack on one square", plan.size, plan.map { it.coord }.toSet().size)
+        assertTrue("Plan must target empty squares", plan.all { t1.session.board.tileAt(it.coord) == null })
         assertEquals(
             "FFA bot planned move must be completely invariant to human's private rack & bag draw order!",
             t1.session.botStates[1]?.plannedPlacements,
@@ -1234,6 +1267,29 @@ class AiInformationParityTest {
         assertTrue("Shifty HTML export should emit per-frame tiles arrays", html.contains("\"tiles\":["))
         assertTrue("Pre-shift HTML frame should place C at (4,4)", html.contains("{\"x\":4,\"y\":4,\"sym\":\"C\""))
         assertTrue("Post-shift HTML frame should place C at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"C\""))
+        val htmlFrames = exportedFrameTiles(html)
+        assertEquals(3, htmlFrames.size)
+        assertTrue("Frame 1 (pre-shift) must hold C at (4,4)", htmlFrames[1].any { it.startsWith("{\"x\":4,\"y\":4,\"sym\":\"C\"") })
+        assertFalse("Frame 1 must not hold C at (5,4) yet", htmlFrames[1].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"C\"") })
+        assertTrue("Frame 2 (post-shift) must hold C at (5,4)", htmlFrames[2].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"C\"") })
+    }
+
+    /** Per-frame tile objects from the exported replay's DATA.frames, in frame order. */
+    private fun exportedFrameTiles(html: String): List<List<String>> {
+        val framesStart = html.indexOf("\"frames\":[")
+        assertTrue("Export must contain a frames array", framesStart >= 0)
+        val out = mutableListOf<List<String>>()
+        var i = framesStart
+        while (true) {
+            val t = html.indexOf("\"tiles\":[", i)
+            if (t < 0) break
+            val start = t + "\"tiles\":[".length
+            val end = html.indexOf(']', start)
+            val body = html.substring(start, end)
+            out += if (body.isEmpty()) emptyList() else body.split("},{").map { if (it.startsWith("{")) it else "{$it" }
+            i = end
+        }
+        return out
     }
 
     @Test
@@ -1826,8 +1882,12 @@ class AiInformationParityTest {
         // HTML export must emit per-frame tiles for Steal-the-Blank games too
         val html = com.competitivewords.core.util.ReplayHtmlExporter.exportHtml(decoded, shareCode = encoded)
         assertTrue("HTML export must include per-frame tiles when blankExchanges occur", html.contains("\"tiles\":["))
-        assertTrue("HTML Frame 1 must show blank A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":0,\"blank\":true"))
-        assertTrue("HTML Frame 2 must show real A at (5,4)", html.contains("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":1,\"blank\":false"))
+        val htmlFrames = exportedFrameTiles(html)
+        assertEquals(3, htmlFrames.size)
+        assertTrue("HTML Frame 1 must show blank A at (5,4)", htmlFrames[1].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":0,\"blank\":true") })
+        assertTrue("HTML Frame 1 must not yet hold (7,4)", htmlFrames[1].none { it.startsWith("{\"x\":7,\"y\":4,") })
+        assertTrue("HTML Frame 2 must show real A at (5,4)", htmlFrames[2].any { it.startsWith("{\"x\":5,\"y\":4,\"sym\":\"A\",\"pts\":1,\"blank\":false") })
+        assertTrue("HTML Frame 2 must show stolen blank S at (7,4)", htmlFrames[2].any { it.startsWith("{\"x\":7,\"y\":4,\"sym\":\"S\",\"pts\":0,\"blank\":true") })
     }
 }
 

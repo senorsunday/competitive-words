@@ -254,6 +254,7 @@ object BoardPatternTransforms {
                 val priority = listOf(
                     BonusSquareType.DOUBLE_LETTER,
                     BonusSquareType.TRIPLE_LETTER,
+                    BonusSquareType.QUADRUPLE_LETTER,
                     BonusSquareType.DOUBLE_WORD,
                     BonusSquareType.TRIPLE_WORD,
                     BonusSquareType.BLOCKED
@@ -340,7 +341,8 @@ object BoardPatternCodec {
         val w = pattern.width
         val h = pattern.height
         val totalCells = w * h
-        // Pack 2 cells per byte (4 bits per cell: 0=NONE, 1=2L, 2=3L, 3=2W, 4=3W, 5=BLOCKED)
+        // Pack 2 cells per byte (4 bits per cell, the BonusSquareType ordinal: 0=NONE, 1=2L, 2=3L, 3=4L, 4=2W, 5=3W, 6=BLOCKED).
+        // The ordinal is part of the wire format, so new BonusSquareType entries must be appended.
         val nibbleGrid = ByteArray((totalCells + 1) / 2)
         for (y in 0 until h) {
             for (x in 0 until w) {
@@ -532,8 +534,13 @@ object BoardPatternCodec {
         val declaredH = extractJsonIntField(trimmed, "height")
         val rows = extractJsonStringArrayField(trimmed, "rows")
         require(rows != null && rows.size in 4..100) { "JSON board pattern must contain 4..100 rows" }
-        val gridPattern = decodeAsciiGrid(rows.joinToString("\n"))
+        // Every entry is a board row: no blank or comment rows, and all the same width.
+        val cleanedRows = rows.map { it.trim() }
+        require(cleanedRows.none { it.isEmpty() || it.startsWith("//") || it.startsWith("#!") }) { "JSON board pattern rows must not be blank" }
+        val gridPattern = decodeAsciiGrid(cleanedRows.joinToString("\n"))
+        require(gridPattern.height == rows.size) { "JSON board pattern has rows that are not board rows" }
         if (declaredW != null) require(declaredW == gridPattern.width) { "JSON width mismatch" }
+        if (declaredH != null) require(declaredH in 4..100) { "JSON height must be in 4..100" }
         if (declaredH != null) require(declaredH == gridPattern.height) { "JSON height mismatch" }
         return gridPattern.copy(name = name)
     }
@@ -673,9 +680,15 @@ object BoardPatternCodec {
         return unescapeJsonString(match.groupValues[1])
     }
 
+    /**
+     * Returns the integer value of [field], or null when the field is absent. A field that is present
+     * with anything other than a plain integer (negative, fractional, quoted, …) is rejected.
+     */
     private fun extractJsonIntField(json: String, field: String): Int? {
-        val regex = Regex("\"$field\"\\s*:\\s*(\\d+)")
-        return regex.find(json)?.groupValues?.get(1)?.toIntOrNull()
+        val keyRegex = Regex("\"$field\"\\s*:\\s*([^,}\\s]+)")
+        val raw = keyRegex.find(json)?.groupValues?.get(1) ?: return null
+        require(Regex("-?\\d{1,9}").matches(raw)) { "JSON $field must be an integer" }
+        return raw.toInt()
     }
 
     private fun extractJsonStringArrayField(json: String, field: String): List<String>? {

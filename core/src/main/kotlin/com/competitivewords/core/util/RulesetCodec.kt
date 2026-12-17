@@ -1,5 +1,6 @@
 package com.competitivewords.core.util
 
+import com.competitivewords.core.tiles.TileRatioPresets
 import com.competitivewords.core.model.*
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -24,7 +25,7 @@ object RulesetCodec {
     const val PREFIX_V1 = "CW1:"
     const val PREFIX = PREFIX_V2
     const val DEEP_LINK_PREFIX = "competitivewords://ruleset?data="
-    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/ruleset/?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/ruleset/#data="
     private const val MAX_DECOMPRESSED_BYTES = 128 * 1024
 
     fun buildDeepLink(
@@ -32,6 +33,8 @@ object RulesetCodec {
         format: ShareLinkFormat = ShareLinkFormat.DIRECT_URI
     ): String = ShareLinkFormat.buildLink("ruleset", code, format)
 
+    private const val MAX_SCORELESS_TURNS_MULTIPLIER = 10
+    private const val MAX_FULL_RACK_BONUS = 1_000
     private const val FLAG_FREE_PLAY = 1 shl 0
     private const val FLAG_OVERRIDE_LOCK = 1 shl 1
     private const val FLAG_REV_H = 1 shl 2
@@ -46,6 +49,10 @@ object RulesetCodec {
 
     fun encode(ruleset: Ruleset): String {
         val protoBytes = encodeProtoBytes(ruleset)
+        // decode() refuses more than this after inflation; don't hand out a code it can't import.
+        require(protoBytes.size <= MAX_DECOMPRESSED_BYTES) {
+            "This ruleset is too large to share (${protoBytes.size / 1024} KB; limit ${MAX_DECOMPRESSED_BYTES / 1024} KB). Remove some word overrides."
+        }
         val compressed = deflateRaw(protoBytes)
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
         return PREFIX_V2 + encoded
@@ -92,6 +99,9 @@ object RulesetCodec {
             writeUInt32(18, ruleset.matchClock.perTurnSeconds)
             writeUInt32(19, ruleset.matchClock.chessTotalSeconds)
             writeUInt32(20, ruleset.matchClock.overtimePolicy.ordinal)
+            if (ruleset.matchClock.overtimePenaltyPerMinute != 10) {
+                writeUInt32(34, ruleset.matchClock.overtimePenaltyPerMinute.coerceIn(0, 1_000), omitIfDefault = false)
+            }
         }
         var flags = 0
         if (ruleset.freePlayHonorRules) flags = flags or FLAG_FREE_PLAY
@@ -135,6 +145,10 @@ object RulesetCodec {
         if (ruleset.shiftyIntervalTurns in 2..12) {
             writeUInt32(32, ruleset.shiftyIntervalTurns)
         }
+        // Older codes omit this and decode with the model default of 2.
+        if (ruleset.scorelessTurnsMultiplier != 2) {
+            writeUInt32(33, ruleset.scorelessTurnsMultiplier.coerceIn(1, MAX_SCORELESS_TURNS_MULTIPLIER), omitIfDefault = false)
+        }
     }
 
     fun decodeProtoBytes(bytes: ByteArray, newId: String = UUID.randomUUID().toString()): Ruleset {
@@ -159,6 +173,7 @@ object RulesetCodec {
         var perTurnSec = 90
         var chessTotalSec = 900
         var overtimePolicy = ChessOvertimePolicy.POINT_PENALTY_PER_MINUTE
+        var overtimePenaltyPerMinute = 10
         var flags = 0
         var challengePolicy = ChallengePolicy.NONE
         val addedWords = LinkedHashSet<String>()
@@ -170,6 +185,7 @@ object RulesetCodec {
         var densityTwMilli: Int? = null
         val customTileSpecs = ArrayList<TileSpec>()
         var shiftyIntervalTurns = 0
+        var scorelessTurnsMultiplier = 2
 
         val bonusKinds = BonusLayoutKind.entries
         val geoPatterns = GeometricPattern.entries
@@ -212,7 +228,8 @@ object RulesetCodec {
                 12 -> disableAutoScale = reader.readBool()
                 13 -> targetBag = reader.readUInt32().coerceIn(12, 10_000)
                 14 -> rackSize = reader.readUInt32().coerceIn(3, 12)
-                15 -> fullRackBonus = reader.readUInt32().coerceAtLeast(0)
+                // Bounded so a full-rack play can't overflow the Int score.
+                15 -> fullRackBonus = reader.readUInt32().coerceIn(0, MAX_FULL_RACK_BONUS)
                 16 -> minSwap = reader.readUInt32().coerceAtLeast(1)
                 17 -> clockMode = clockModes.getOrElse(reader.readUInt32()) { MatchClockMode.NONE }
                 18 -> perTurnSec = reader.readUInt32().coerceIn(15, 300)
@@ -248,8 +265,8 @@ object RulesetCodec {
                         val st = sub.readTag()
                         when (sub.fieldNumber(st)) {
                             1 -> sym = sub.readString().trim().take(8)
-                            2 -> cnt = sub.readUInt32().coerceIn(0, 10_000)
-                            3 -> pts = sub.readUInt32().coerceIn(0, 100)
+                            2 -> cnt = sub.readUInt32().coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)
+                            3 -> pts = sub.readUInt32().coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)
                             4 -> blank = sub.readBool()
                             else -> sub.skipField(sub.wireType(st))
                         }
@@ -266,6 +283,8 @@ object RulesetCodec {
                     val v = reader.readUInt32()
                     shiftyIntervalTurns = if (v in 2..12) v else 0
                 }
+                33 -> scorelessTurnsMultiplier = reader.readUInt32().coerceIn(1, MAX_SCORELESS_TURNS_MULTIPLIER)
+                34 -> overtimePenaltyPerMinute = reader.readUInt32().coerceIn(0, 1_000)
                 else -> reader.skipField(wire)
             }
         }
@@ -288,7 +307,17 @@ object RulesetCodec {
             val tw = (densityTwMilli?.div(1000.0) ?: defaultDensity.tripleWordRatio).coerceIn(0.0, 1.0)
             val sum = dl + tl + dw + tw
             if (sum <= 1.0) BonusDensityConfig(dl, tl, dw, tw)
-            else BonusDensityConfig(dl / sum, tl / sum, dw / sum, tw / sum)
+            else {
+                // Division can still leave the sum a rounding error above 1.0, which the model rejects;
+                // take any excess off the largest ratio.
+                val parts = doubleArrayOf(dl / sum, tl / sum, dw / sum, tw / sum)
+                val excess = parts.sum() - 1.0
+                if (excess > 0.0) {
+                    val i = parts.indices.maxByOrNull { parts[it] }!!
+                    parts[i] = (parts[i] - excess - 1e-12).coerceAtLeast(0.0)
+                }
+                BonusDensityConfig(parts[0], parts[1], parts[2], parts[3])
+            }
         } else {
             defaultDensity
         }
@@ -319,7 +348,8 @@ object RulesetCodec {
                 mode = clockMode,
                 perTurnSeconds = perTurnSec,
                 chessTotalSeconds = chessTotalSec,
-                overtimePolicy = overtimePolicy
+                overtimePolicy = overtimePolicy,
+                overtimePenaltyPerMinute = overtimePenaltyPerMinute
             ),
             wordOverrides = WordOverrideList(
                 id = "imported-$newId",
@@ -340,7 +370,8 @@ object RulesetCodec {
             shiftyIntervalTurns = shiftyIntervalTurns,
             shiftyLineShiftsEnabled = (flags and FLAG_SHIFTY_NO_LINES) == 0,
             shiftyRingRotationEnabled = (flags and FLAG_SHIFTY_RING) != 0,
-            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0
+            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0,
+            scorelessTurnsMultiplier = scorelessTurnsMultiplier
         )
     }
 
@@ -468,7 +499,8 @@ object RulesetCodec {
         val autoScaleBag = kv["asb"] != "0"
         val targetBag = if (autoScaleBag) null else kv["tbg"]?.toIntOrNull()?.coerceIn(12, 10_000)
         val rackSize = (kv["rs"]?.toIntOrNull() ?: 7).coerceIn(3, 12)
-        val fullRackBonus = (kv["frb"]?.toIntOrNull() ?: 50).coerceAtLeast(0)
+        // Same bound as the protobuf format, so every decode path agrees on the bonus.
+        val fullRackBonus = (kv["frb"]?.toIntOrNull() ?: 50).coerceIn(0, MAX_FULL_RACK_BONUS)
         val minSwap = (kv["msb"]?.toIntOrNull() ?: 7).coerceAtLeast(1)
 
         val clockModes = MatchClockMode.entries

@@ -58,9 +58,14 @@ fun TileRatioControlsSection(
 ) {
     var showStudioDialog by remember { mutableStateOf(false) }
 
-    val alignedSpecs = remember(languageBase, customDistribution) {
+    // Rows set to zero drop out of the saved distribution, but their edited points are kept here
+    // so turning a tile back on restores what the player set rather than the language default.
+    var zeroRowEdits by remember(languageBase) { mutableStateOf<Map<String, TileSpec>>(emptyMap()) }
+    val alignedSpecs = remember(languageBase, customDistribution, zeroRowEdits) {
         if (customDistribution != null) {
-            TileRatioPresets.alignWithBase(customDistribution, languageBase)
+            TileRatioPresets.alignWithBase(customDistribution, languageBase).map { spec ->
+                if (spec.count == 0 && !spec.isBlank) zeroRowEdits[spec.symbol] ?: spec else spec
+            }
         } else {
             TileRatioPresets.orderBaseSpecs(languageBase)
         }
@@ -72,6 +77,7 @@ fun TileRatioControlsSection(
     val isScaled = breakdown.totalTiles > 0 && breakdown.totalTiles != effectiveBagSize
 
     fun updateSpecs(updated: List<TileSpec>) {
+        zeroRowEdits = updated.filter { it.count == 0 && !it.isBlank }.associateBy { it.symbol }
         val active = TileRatioPresets.toActiveDistribution(updated)
         if (active != null) {
             onCustomDistributionChange(active)
@@ -160,20 +166,22 @@ fun TileRatioControlsSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                AssistChip(
-                    onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, +1)) },
-                    label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_plus)) },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("tile_ratio_quick_vowels_plus")
-                )
-                AssistChip(
-                    onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, -1)) },
-                    label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_minus)) },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("tile_ratio_quick_vowels_minus")
-                )
+                if (breakdown.hasVowelConsonantSplit) {
+                    AssistChip(
+                        onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, +1)) },
+                        label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_plus)) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("tile_ratio_quick_vowels_plus")
+                    )
+                    AssistChip(
+                        onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.VOWELS, -1)) },
+                        label = { Text(tr(R.string.ruleset_tile_ratios_quick_vowels_minus)) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("tile_ratio_quick_vowels_minus")
+                    )
+                }
                 AssistChip(
                     onClick = { updateSpecs(TileRatioPresets.adjustCategory(alignedSpecs, TileRatioCategory.HIGH_VALUE, +1)) },
                     label = { Text(tr(R.string.ruleset_tile_ratios_quick_high_plus)) },
@@ -249,6 +257,7 @@ private fun TileRatioSummaryCard(
             val vWeight = (breakdown.vowelCount / totalF).coerceAtLeast(0f)
             val cWeight = (breakdown.consonantCount / totalF).coerceAtLeast(0f)
             val bWeight = (breakdown.blankCount / totalF).coerceAtLeast(0f)
+            val oWeight = (breakdown.otherCount / totalF).coerceAtLeast(0f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -273,6 +282,14 @@ private fun TileRatioSummaryCard(
                             .background(MaterialTheme.colorScheme.secondary)
                     )
                 }
+                if (oWeight > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(oWeight)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.secondary)
+                    )
+                }
                 if (bWeight > 0f) {
                     Box(
                         modifier = Modifier
@@ -284,12 +301,20 @@ private fun TileRatioSummaryCard(
             }
 
             Text(
-                text = tr(
-                    R.string.ruleset_tile_ratios_vcb_summary,
-                    breakdown.vowelPercent,
-                    breakdown.consonantPercent,
-                    breakdown.blankPercent
-                ),
+                text = if (breakdown.hasVowelConsonantSplit) {
+                    tr(
+                        R.string.ruleset_tile_ratios_vcb_summary,
+                        breakdown.vowelPercent,
+                        breakdown.consonantPercent,
+                        breakdown.blankPercent
+                    )
+                } else {
+                    tr(
+                        R.string.ruleset_tile_ratios_symbols_summary,
+                        breakdown.otherPercent,
+                        breakdown.blankPercent
+                    )
+                },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -360,7 +385,9 @@ private fun TileRatioStudioDialog(
 
     val breakdown = remember(specs) { TileRatioPresets.computeBreakdown(specs) }
     val isScaled = breakdown.totalTiles > 0 && breakdown.totalTiles != effectiveBagSize
-    val scaledCountByKey = remember(specs, effectiveBagSize, isScaled) {
+    // A symbol can have several rows (e.g. two "A" rows with different points), so each row is
+    // identified by its position in [specs]; list keys, edits and scaled counts all use that index.
+    val scaledCountByIndex = remember(specs, effectiveBagSize, isScaled) {
         if (!isScaled || effectiveBagSize < 12) {
             emptyMap()
         } else {
@@ -368,30 +395,40 @@ private fun TileRatioStudioDialog(
             if (active == null) {
                 emptyMap()
             } else {
-                val scaled = LanguageRegistry.scaleDistribution(active, effectiveBagSize)
-                scaled.specs.associate { spec ->
-                    (if (spec.isBlank) "__BLANK__" else spec.symbol) to spec.count
-                }
+                // toActiveDistribution keeps the count > 0 rows in order, and scaleRowCounts maps them one
+                // to one (rows that scale to zero included), so the zip lines up with the source rows.
+                val scaled = LanguageRegistry.scaleRowCounts(active, effectiveBagSize)
+                val activeIndices = specs.indices.filter { specs[it].count > 0 }
+                activeIndices.zip(scaled).associate { (index, spec) -> index to spec.count }
             }
         }
     }
 
     val activeNonBlankTypes = remember(specs) { specs.count { !it.isBlank && it.count > 0 } }
+    // Vowel and consonant filters only apply to alphabetic tile sets (not Hanzi).
+    val hasAlphabeticTiles = remember(specs) {
+        specs.any { !it.isBlank && TileRatioPresets.isAlphabeticSymbol(it.symbol) }
+    }
+    val visibleFilters = remember(hasAlphabeticTiles) {
+        TileStudioFilter.entries.filter {
+            hasAlphabeticTiles || (it != TileStudioFilter.VOWELS && it != TileStudioFilter.CONSONANTS)
+        }
+    }
     val filteredSpecs = remember(specs, activeFilter) {
-        specs.filter { spec ->
+        specs.withIndex().filter { (_, spec) ->
             when (activeFilter) {
                 TileStudioFilter.ALL -> true
                 TileStudioFilter.VOWELS -> !spec.isBlank && TileRatioPresets.isVowelSymbol(spec.symbol)
-                TileStudioFilter.CONSONANTS -> !spec.isBlank && !TileRatioPresets.isVowelSymbol(spec.symbol)
+                TileStudioFilter.CONSONANTS -> !spec.isBlank && TileRatioPresets.isConsonantSymbol(spec.symbol)
                 TileStudioFilter.HIGH_VALUE -> !spec.isBlank && spec.points >= 4
                 TileStudioFilter.EXCLUDED -> spec.count == 0
             }
         }
     }
 
-    fun updateSingleSpec(target: TileSpec, transform: (TileSpec) -> TileSpec) {
-        val next = specs.map { spec ->
-            if (spec.isBlank == target.isBlank && spec.symbol == target.symbol) transform(spec) else spec
+    fun updateSingleSpec(targetIndex: Int, transform: (TileSpec) -> TileSpec) {
+        val next = specs.mapIndexed { index, spec ->
+            if (index == targetIndex) transform(spec) else spec
         }
         if (next.any { !it.isBlank && it.count > 0 }) {
             onSpecsChange(next)
@@ -496,7 +533,7 @@ private fun TileRatioStudioDialog(
                                 .testTag("tile_ratio_edit_points_chip")
                         )
                     }
-                    items(TileStudioFilter.entries, key = { it.name }) { filter ->
+                    items(visibleFilters, key = { it.name }) { filter ->
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },
@@ -515,13 +552,12 @@ private fun TileRatioStudioDialog(
                 ) {
                     items(
                         items = filteredSpecs,
-                        key = { if (it.isBlank) "__BLANK__" else "sym_${it.symbol}" }
-                    ) { spec ->
-                        val specKey = if (spec.isBlank) "__BLANK__" else spec.symbol
+                        key = { "row_${it.index}" }
+                    ) { (specIndex, spec) ->
                         val sharePct = if (breakdown.totalTiles > 0) {
                             (spec.count * 100.0) / breakdown.totalTiles.toDouble()
                         } else 0.0
-                        val scaledCount = if (isScaled) (scaledCountByKey[specKey] ?: 0) else null
+                        val scaledCount = if (isScaled) (scaledCountByIndex[specIndex] ?: 0) else null
                         val canDecrementCount = when {
                             spec.count <= 0 -> false
                             spec.isBlank -> true
@@ -535,11 +571,11 @@ private fun TileRatioStudioDialog(
                             showPointsEditor = editPoints,
                             canDecrementCount = canDecrementCount,
                             onCountChange = { newCount ->
-                                updateSingleSpec(spec) { it.copy(count = newCount.coerceIn(0, 99)) }
+                                updateSingleSpec(specIndex) { it.copy(count = newCount.coerceIn(0, TileRatioPresets.MAX_TILE_COUNT)) }
                             },
                             onPointsChange = { newPts ->
                                 if (!spec.isBlank) {
-                                    updateSingleSpec(spec) { it.copy(points = newPts.coerceIn(0, 25)) }
+                                    updateSingleSpec(specIndex) { it.copy(points = newPts.coerceIn(0, TileRatioPresets.MAX_TILE_POINTS)) }
                                 }
                             }
                         )
@@ -687,7 +723,7 @@ private fun TileRatioEditorRow(
                     )
                     FilledTonalIconButton(
                         onClick = { onCountChange(spec.count + 1) },
-                        enabled = spec.count < 99,
+                        enabled = spec.count < TileRatioPresets.MAX_TILE_COUNT,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("tile_ratio_inc_$tileKey")
@@ -739,7 +775,7 @@ private fun TileRatioEditorRow(
                         )
                         OutlinedIconButton(
                             onClick = { onPointsChange(spec.points + 1) },
-                            enabled = spec.points < 25,
+                            enabled = spec.points < TileRatioPresets.MAX_TILE_POINTS,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("tile_ratio_pts_inc_$tileKey")

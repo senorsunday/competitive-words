@@ -541,7 +541,7 @@ private fun WordBreakdownCard(
 
             if (showDefinition && breakdown.rawWord.length >= 2) {
                 var definition by remember(breakdown.rawWord, languageCode) {
-                    mutableStateOf(WordDefinitionRepository.lookupOffline(breakdown.rawWord))
+                    mutableStateOf(WordDefinitionRepository.lookupOffline(breakdown.rawWord, languageCode))
                 }
                 var loadingDef by remember(breakdown.rawWord, languageCode) { mutableStateOf(true) }
                 LaunchedEffect(breakdown.rawWord, languageCode) {
@@ -726,7 +726,7 @@ internal fun BagAndHistoryDialog(
     val res = LocalAppResources.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
-    val unseen = remember(match.board.placedTiles, match.racks, match.status, viewerSeatIndex) {
+    val unseen = remember(match.board.placedTiles, match.racks, match.rackCounts, match.remainingBagCount, match.status, viewerSeatIndex) {
         TileBagTracker.computeUnseenTiles(match, viewerSeatIndex)
     }
     val namesBySeat = remember(match.seats) { match.seats.associate { it.seatIndex to it.displayName } }
@@ -1276,7 +1276,7 @@ internal fun MatchSummaryDialog(
                                 activeSeries.isComplete ->
                                     tr(R.string.series_lost_banner, activeSeries.humanWins, activeSeries.opponentWins)
                                 else ->
-                                    tr(R.string.series_scoreboard, activeSeries.bestOfTotal, activeSeries.humanWins, activeSeries.opponentWins)
+                                    tr(R.string.series_scoreboard, activeSeries.targetWins, activeSeries.humanWins, activeSeries.opponentWins)
                             }
                             Text(
                                 text = seriesText,
@@ -1638,9 +1638,11 @@ internal fun MatchSummaryDialog(
                 endReason = AppLocalization.matchEndReason(res, match),
                 finalBoard = match.board,
                 playTurnRecords = playRecords,
+                nonPlayTurnRecords = match.turnHistory.filter { it.action !is TurnAction.PlayWords },
                 rackSize = match.ruleset.rackSize,
                 fullRackBonus = match.ruleset.fullRackBonus,
-                shiftHistory = match.shiftHistory
+                shiftHistory = match.shiftHistory,
+                scoreAdjustments = match.scoreAdjustments
             )
         }
         ReplayExportDialog(

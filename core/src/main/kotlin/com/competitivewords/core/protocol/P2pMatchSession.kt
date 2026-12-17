@@ -2,6 +2,7 @@ package com.competitivewords.core.protocol
 
 import com.competitivewords.core.crypto.Ed25519
 import com.competitivewords.core.crypto.MentalPokerPeer
+import com.competitivewords.core.crypto.MentalPokerProofs
 import com.competitivewords.core.crypto.hexToBytes
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
@@ -59,6 +60,12 @@ class P2pMatchSession(
     private val pendingDrawSlotsBySeat: MutableMap<Int, MutableList<Int>> = HashMap()
     private val consumedSlotIds: MutableSet<Int> = HashSet()
     private val resignedPeerIds: MutableSet<String> = HashSet()
+    // Peers whose key locks each slot. Slots made by a Tile Swap after a resignation are locked only
+    // by the peers still playing; every other slot is locked by all of physicalPeerIds.
+    private val slotKeyHolders: MutableMap<Int, List<String>> = HashMap()
+    // Blanks a seat took back from the board with Steal the Blank. Everyone saw them on the board,
+    // so they are played and revealed without a Mental Poker slot.
+    private val reclaimedBlanksBySeat: MutableMap<Int, MutableSet<Int>> = HashMap()
     private var nextSyntheticSlotId: Int = 0
 
     // Pending Tile Swap state
@@ -70,14 +77,55 @@ class P2pMatchSession(
 
     // End-game revealed racks from remote peers
     private val revealedEndGameRacks: MutableMap<Int, List<Tile>> = HashMap()
+    // Rack reveals that arrived before this peer reached the end of the match (at most one per seat).
+    private val earlyRackReveals: MutableMap<Int, Pair<String, PeerMessage.EndGameRackReveal>> = HashMap()
+    // Set while a match that ends with rack scoring waits for every seat's verified rack. The state
+    // is already FINISHED so no turn is accepted, but listeners only hear about it once the racks
+    // are in and the final score is the same on every peer.
+    private var awaitingFinalRacks: Boolean = false
+    private var revealedLocalSeats: MutableSet<Int> = HashSet()
+    /** Local seats whose swap is applied but whose replacement draw isn't allocated yet. */
+    private val swapDrawOutstandingSeats: MutableSet<Int> = HashSet()
+    /**
+     * Scores before the engine's provisional rack deductions, taken when rack collection starts.
+     * Later draws change the racks but not the deductions that were made.
+     */
+    private var endGameBaseScores: Map<Int, Int>? = null
+    /** Rack reveals that arrived before a key share they need; retried when shares arrive. */
+    private val revealsAwaitingKeyShares: MutableMap<Int, Pair<String, PeerMessage.EndGameRackReveal>> = HashMap()
 
     private val stateListeners = mutableListOf<(MatchState) -> Unit>()
     private var turnStateSyncListener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)? = null
+    private var tileBagViolationListener: ((peerId: String) -> Unit)? = null
+
+    // Verifiable bag setup: every shuffle and lock step is broadcast with a proof, and every peer
+    // checks each one against the deck it has already verified before taking the next.
+    private var setupDeck: List<BigInteger>? = null
+    private var setupNextStep: Int = 0
+    private var setupAborted: Boolean = false
+    private val pendingSetupSteps: MutableMap<Int, Pair<String, PeerMessage>> = HashMap()
+    /** Setup steps that arrived before the RulesetSync for their match (sent separately, maybe by other peers). */
+    private val earlySetupSteps: MutableList<Pair<String, PeerMessage>> = ArrayList()
+
+    /** A Tile Swap in progress: re-mask, shuffle and lock passes around [ring], each step proven. */
+    private class SwapRun(
+        val swapperSeatIndex: Int,
+        val turnNumber: Int,
+        val returnedSlotIds: List<Int>,
+        val poolSlotIds: List<Int>,
+        val newSlotIds: List<Int>,
+        val ring: List<String>,
+        var deck: List<BigInteger>,
+        var nextStep: Int = 0,
+        val pending: MutableMap<Int, Pair<String, PeerMessage>> = HashMap()
+    )
+    private var activeSwap: SwapRun? = null
+    private var deferredSwapTurn: Pair<String, PeerMessage.SignedTurnBroadcast>? = null
+    /** Swap steps that arrived before the swap's announcement. */
+    private val earlySwapSteps: MutableList<Pair<String, PeerMessage>> = ArrayList()
 
     init {
         peerChecksums[profile.publicKeyHex] = localLexiconChecksums
-        transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
-        transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
     }
 
     fun addStateListener(listener: (MatchState) -> Unit) {
@@ -86,6 +134,14 @@ class P2pMatchSession(
 
     fun setTurnStateSyncListener(listener: ((fromPeerId: String, msg: PeerMessage.TurnStateSync) -> Unit)?) {
         turnStateSyncListener = listener
+    }
+
+    /**
+     * Called (under the session lock) when a peer sends a tile bag step whose proof fails, so the bag
+     * can't be trusted. The setup or swap stops there; the match can't go on with that peer.
+     */
+    fun setTileBagViolationListener(listener: ((peerId: String) -> Unit)?) {
+        tileBagViolationListener = listener
     }
 
     /**
@@ -112,17 +168,25 @@ class P2pMatchSession(
         transport.setConnectionListener { _, _ -> }
         transport = newTransport
         transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
-        transport.setConnectionListener { peerId, connected -> onConnectionChanged(peerId, connected) }
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(newTransport, peerId, connected) }
 
-        val connectedNow = newTransport.connectedPeerIds()
-        disconnectedPeers.removeAll(connectedNow)
-        val current = state
-        if (current != null &&
-            current.status == MatchStatus.PAUSED_DISCONNECTED &&
-            activePhysicalPeers().all { it == profile.publicKeyHex || it in connectedNow }
-        ) {
+        // Rebuild the missing set from the new transport: a peer that this transport can't reach is
+        // missing even if the old transport never reported it as disconnected. The snapshot read and
+        // the status decision run under the same lock as connection callbacks, so a callback either
+        // lands before the snapshot (and is reflected in it) or after (and updates the result).
+        serialized {
+            val connectedNow = newTransport.connectedPeerIds()
+            val missingNow = activePhysicalPeers().filter { it != profile.publicKeyHex && it !in connectedNow }
             disconnectedPeers.clear()
-            updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+            disconnectedPeers.addAll(missingNow)
+            val current = state
+            if (current != null) {
+                if (missingNow.isNotEmpty() && current.status == MatchStatus.IN_PROGRESS) {
+                    updateState(current.copy(status = MatchStatus.PAUSED_DISCONNECTED))
+                } else if (missingNow.isEmpty() && current.status == MatchStatus.PAUSED_DISCONNECTED) {
+                    updateState(current.copy(status = MatchStatus.IN_PROGRESS))
+                }
+            }
         }
         sendLobbyHello()
     }
@@ -152,31 +216,29 @@ class P2pMatchSession(
         targetRuleset: Ruleset,
         targetSeats: List<PlayerSeat>
     ) {
-        require(targetSeats.size in 2..4) { "Match requires 2–4 Players" }
-        val peers = extractPhysicalPeerOrder(targetSeats)
-        val checksumErrors = verifyLexiconChecksums(targetRuleset, peers)
-        require(checksumErrors.isEmpty()) {
-            "Lexicon checksum verification failed: ${checksumErrors.joinToString("; ")}"
-        }
+        serialized {
+            require(targetSeats.size in 2..4) { "Match requires 2–4 Players" }
+            val peers = extractPhysicalPeerOrder(targetSeats)
+            val checksumErrors = verifyLexiconChecksums(targetRuleset, peers)
+            require(checksumErrors.isEmpty()) {
+                "Lexicon checksum verification failed: ${checksumErrors.joinToString("; ")}"
+            }
 
-        val syncMsg = PeerMessage.RulesetSync(newMatchId, targetRuleset, targetSeats)
-        handleRulesetSync(profile.publicKeyHex, syncMsg)
-        transport.broadcast(syncMsg)
+            val syncMsg = PeerMessage.RulesetSync(newMatchId, targetRuleset, targetSeats)
+            handleRulesetSync(profile.publicKeyHex, syncMsg)
+            transport.broadcast(syncMsg)
 
-        // Kick off Mental Poker Step 1 (Shuffle) starting with physicalPeerIds[0]
-        val pp = requireNotNull(pokerPeer)
-        val firstDeck = pp.shuffleAndEncryptDeck(pp.initialPlaintextDeck())
-        val stepMsg = PeerMessage.ShuffleDeckStep(
-            matchId = newMatchId,
-            stepIndex = 0,
-            encryptedDeckHex = firstDeck.map(HexCodec::bigIntToHex)
-        )
-        if (physicalPeerIds.size == 1) {
-            // Solo / Pass-and-Play (single physical device)
-            val locked = pp.applyPerSlotKeys(firstDeck, firstDeck.indices.toList())
-            finalizeInitialLockedBag(firstDeck.indices.toList(), locked)
-        } else {
-            transport.sendToPeer(physicalPeerIds[1], stepMsg)
+            // Kick off Mental Poker Step 1 (Shuffle) starting with physicalPeerIds[0]
+            val pp = requireNotNull(pokerPeer)
+            if (physicalPeerIds.size == 1) {
+                // Solo / Pass-and-Play (single physical device): nobody else to convince.
+                setupDeck = null
+                val firstDeck = pp.shuffleAndEncryptDeck(pp.initialPlaintextDeck())
+                val locked = pp.applyPerSlotKeys(firstDeck, firstDeck.indices.toList())
+                finalizeInitialLockedBag(firstDeck.indices.toList(), locked)
+            } else {
+                advanceSetup()
+            }
         }
     }
 
@@ -189,67 +251,79 @@ class P2pMatchSession(
         action: TurnAction.PlayWords,
         timestampEpochMs: Long = System.currentTimeMillis()
     ) {
-        val current = requireNotNull(state) { "Match not started" }
-        val preview = MatchEngine.previewPlay(current, seatIndex, action, lexicon)
-        require(preview is MatchEngine.MovePreviewResult.Valid) {
-            "Invalid local play: $preview"
-        }
-
-        val pp = requireNotNull(pokerPeer)
-        val seatSlots = ownSlotIdsBySeat[seatIndex].orEmpty()
-        val revealKeysHex = LinkedHashMap<Int, String>()
-        val tileToSlot = LinkedHashMap<Int, Int>()
-        for (placement in action.placements) {
-            val slotId = requireNotNull(seatSlots[placement.tileId]) {
-                "Missing Mental Poker slot mapping for tile ${placement.tileId}"
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val preview = MatchEngine.previewPlay(current, seatIndex, action, lexicon)
+            require(preview is MatchEngine.MovePreviewResult.Valid) {
+                "Invalid local play: $preview"
             }
-            tileToSlot[placement.tileId] = slotId
-            revealKeysHex[slotId] = HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(slotId))
-        }
 
-        val drawnCount = minOf(action.placements.size, current.remainingBagCount)
-        val unsignedRecord = TurnRecord(
-            turnNumber = current.turnNumber,
-            seatIndex = seatIndex,
-            playerId = current.seats[seatIndex].playerId,
-            action = action,
-            formedWords = preview.formedWords,
-            scoreDelta = preview.totalScore,
-            timestampEpochMs = timestampEpochMs
-        )
-        val signedRecord = if (current.seats[seatIndex].kind == PlayerKind.HUMAN) {
-            MatchEngine.signTurnRecord(current.matchId, unsignedRecord, profile.privateKeyHex)
-        } else {
-            // AI seat hosted on this runner peer signs with runner's key or keeps deterministic runner attestation
-            MatchEngine.signTurnRecord(current.matchId, unsignedRecord, profile.privateKeyHex)
-        }
+            val pp = requireNotNull(pokerPeer)
+            val seatSlots = ownSlotIdsBySeat[seatIndex].orEmpty()
+            val revealKeysHex = LinkedHashMap<Int, String>()
+            val tileToSlot = LinkedHashMap<Int, Int>()
+            for (tileId in tilesNeedingOwnershipProof(current, seatIndex, action)) {
+                val slotId = requireNotNull(seatSlots[tileId]) {
+                    "Missing Mental Poker slot mapping for tile $tileId"
+                }
+                tileToSlot[tileId] = slotId
+                revealKeysHex[slotId] = HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(slotId))
+            }
 
-        val msg = PeerMessage.SignedTurnBroadcast(
-            matchId = current.matchId,
-            record = signedRecord,
-            playedSlotRevealKeysHex = revealKeysHex,
-            playedTileSlots = tileToSlot,
-            drawnCount = drawnCount
-        )
-        applyVerifiedSignedTurn(profile.publicKeyHex, msg, isLocal = true)
-        transport.broadcast(msg)
+            val drawnCount = minOf(action.placements.size, current.remainingBagCount)
+            val unsignedRecord = TurnRecord(
+                turnNumber = current.turnNumber,
+                seatIndex = seatIndex,
+                playerId = current.seats[seatIndex].playerId,
+                action = action,
+                formedWords = preview.formedWords,
+                scoreDelta = preview.totalScore,
+                timestampEpochMs = timestampEpochMs
+            )
+            val signedRecord = if (current.seats[seatIndex].kind == PlayerKind.HUMAN) {
+                MatchEngine.signTurnRecord(current.matchId, unsignedRecord, profile.privateKeyHex)
+            } else {
+                // AI seat hosted on this runner peer signs with runner's key or keeps deterministic runner attestation
+                MatchEngine.signTurnRecord(current.matchId, unsignedRecord, profile.privateKeyHex)
+            }
+
+            val msg = PeerMessage.SignedTurnBroadcast(
+                matchId = current.matchId,
+                record = signedRecord,
+                playedSlotRevealKeysHex = revealKeysHex,
+                playedTileSlots = tileToSlot,
+                drawnCount = drawnCount
+            )
+            applyVerifiedSignedTurn(profile.publicKeyHex, msg, isLocal = true)
+            transport.broadcast(msg)
+        }
     }
 
     fun submitLocalPass(seatIndex: Int, timestampEpochMs: Long = System.currentTimeMillis()) {
-        val current = requireNotNull(state) { "Match not started" }
-        val unsigned = TurnRecord(
-            turnNumber = current.turnNumber,
-            seatIndex = seatIndex,
-            playerId = current.seats[seatIndex].playerId,
-            action = TurnAction.Pass,
-            formedWords = emptyList(),
-            scoreDelta = 0,
-            timestampEpochMs = timestampEpochMs
-        )
-        val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
-        val msg = PeerMessage.SignedTurnBroadcast(current.matchId, signed)
-        applyVerifiedSignedTurn(profile.publicKeyHex, msg, isLocal = true)
-        transport.broadcast(msg)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val unsigned = TurnRecord(
+                turnNumber = current.turnNumber,
+                seatIndex = seatIndex,
+                playerId = current.seats[seatIndex].playerId,
+                action = TurnAction.Pass,
+                formedWords = emptyList(),
+                scoreDelta = 0,
+                timestampEpochMs = timestampEpochMs
+            )
+            val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
+            val msg = PeerMessage.SignedTurnBroadcast(current.matchId, signed)
+            applyVerifiedSignedTurn(profile.publicKeyHex, msg, isLocal = true)
+            transport.broadcast(msg)
+        }
+    }
+
+    /**
+     * Whether [tileId] in [seatIndex]'s rack can go back in the bag with a Tile Swap. A blank taken back
+     * from the board has no Mental Poker slot, so it can't be shuffled back in.
+     */
+    fun canSwapTile(seatIndex: Int, tileId: Int): Boolean = synchronized(connectionLock) {
+        ownSlotIdsBySeat[seatIndex]?.containsKey(tileId) == true
     }
 
     /**
@@ -258,47 +332,52 @@ class P2pMatchSession(
      * then all peers jointly shuffle and apply fresh per-slot keys before drawing replacements.
      */
     fun submitLocalTileSwap(seatIndex: Int, tileIds: List<Int>, timestampEpochMs: Long = System.currentTimeMillis()) {
-        val current = requireNotNull(state) { "Match not started" }
-        require(current.status == MatchStatus.IN_PROGRESS) { "Match not in progress" }
-        require(seatIndex == current.activeSeatIndex) { "Not seat $seatIndex's turn" }
-        require(tileIds.isNotEmpty() && current.remainingBagCount >= current.ruleset.minBagSizeForSwap) {
-            "Tile Swap preconditions not met"
-        }
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            require(current.status == MatchStatus.IN_PROGRESS) { "Match not in progress" }
+            require(seatIndex == current.activeSeatIndex) { "Not seat $seatIndex's turn" }
+            require(tileIds.isNotEmpty() && current.remainingBagCount >= current.ruleset.minBagSizeForSwap) {
+                "Tile Swap preconditions not met"
+            }
 
-        val seatSlots = requireNotNull(ownSlotIdsBySeat[seatIndex])
-        val returnedSlotIds = tileIds.map { requireNotNull(seatSlots[it]) { "Tile $it not in seat $seatIndex's rack" } }
-        val poolSlotIds = returnedSlotIds + undrawnSlotQueue.toList()
-        val initialPool = poolSlotIds.map { it to slotCiphertexts.getValue(it) }
+            val seatSlots = requireNotNull(ownSlotIdsBySeat[seatIndex])
+            val reclaimed = reclaimedBlanksBySeat[seatIndex].orEmpty()
+            require(tileIds.none { it in reclaimed }) { "A blank taken back from the board can't be swapped" }
+            val returnedSlotIds = tileIds.map { requireNotNull(seatSlots[it]) { "Tile $it not in seat $seatIndex's rack" } }
+            val poolSlotIds = returnedSlotIds + undrawnSlotQueue.toList()
+            val swapRing = swapPeerOrderFor(seatIndex)
+            val initialPool = poolSlotIds.map { slotId ->
+                slotId to requireNotNull(swapPoolCiphertext(slotId, swapRing)) {
+                    "Tile Swap unavailable: a departed player's key for slot $slotId is missing"
+                }
+            }
 
-        pendingSwapActionSeat = seatIndex
-        pendingSwapReturnedTileIds = tileIds
+            pendingSwapActionSeat = seatIndex
+            pendingSwapReturnedTileIds = tileIds
 
-        val activePeers = activePhysicalPeers()
-        if (activePeers.size == 1) {
-            val pp = requireNotNull(pokerPeer)
-            val remasked = pp.remaskSlotsToFreshDeckKey(initialPool)
-            val shuffled = pp.shuffleRemaskedDeck(remasked)
-            val newSlots = List(shuffled.size) { nextSyntheticSlotId++ }
-            val locked = pp.applyPerSlotKeys(shuffled, newSlots)
-            applyNewSwapBagAndDraw(seatIndex, newSlots, locked)
-            return
-        }
+            val activePeers = activePhysicalPeers()
+            if (activePeers.size == 1) {
+                val pp = requireNotNull(pokerPeer)
+                val remasked = pp.remaskSlotsToFreshDeckKey(initialPool)
+                val shuffled = pp.shuffleRemaskedDeck(remasked)
+                val newSlots = List(shuffled.size) { nextSyntheticSlotId++ }
+                val locked = pp.applyPerSlotKeys(shuffled, newSlots)
+                applyNewSwapBagAndDraw(seatIndex, newSlots, locked)
+                return
+            }
 
-        // Order peers so non-swapping peers re-mask BEFORE the swapping peer (zero plaintext exposure)
-        val swapOrder = swapPeerOrderFor(seatIndex)
-        val firstPeer = swapOrder.first()
-        val msg = PeerMessage.SwapRemaskStep(
-            matchId = current.matchId,
-            swapperSeatIndex = seatIndex,
-            returnedSlotIds = returnedSlotIds,
-            poolSlotIds = poolSlotIds,
-            stepIndex = 0,
-            remaskedHex = initialPool.map { HexCodec.bigIntToHex(it.second) }
-        )
-        if (firstPeer == profile.publicKeyHex) {
-            handleSwapRemaskStep(profile.publicKeyHex, msg)
-        } else {
-            transport.sendToPeer(firstPeer, msg)
+            // Announce the swap (step -1) to everyone. Non-swapping peers then re-mask BEFORE the
+            // swapping peer (zero plaintext exposure), and every step is broadcast with a proof.
+            val announce = PeerMessage.SwapRemaskStep(
+                matchId = current.matchId,
+                swapperSeatIndex = seatIndex,
+                returnedSlotIds = returnedSlotIds,
+                poolSlotIds = poolSlotIds,
+                stepIndex = SWAP_ANNOUNCE_STEP,
+                remaskedHex = initialPool.map { HexCodec.bigIntToHex(it.second) }
+            )
+            handleSwapAnnounce(profile.publicKeyHex, announce)
+            transport.broadcast(announce)
         }
     }
 
@@ -307,67 +386,73 @@ class P2pMatchSession(
      * decryption keys so 3-4 Player Matches continue seamlessly without this peer.
      */
     fun submitLocalResign(seatIndex: Int, timestampEpochMs: Long = System.currentTimeMillis()) {
-        val current = requireNotNull(state) { "Match not started" }
-        val pp = requireNotNull(pokerPeer)
-        val unsigned = TurnRecord(
-            turnNumber = current.turnNumber,
-            seatIndex = seatIndex,
-            playerId = current.seats[seatIndex].playerId,
-            action = TurnAction.Resign,
-            formedWords = emptyList(),
-            scoreDelta = 0,
-            timestampEpochMs = timestampEpochMs
-        )
-        val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val pp = requireNotNull(pokerPeer)
+            val unsigned = TurnRecord(
+                turnNumber = current.turnNumber,
+                seatIndex = seatIndex,
+                playerId = current.seats[seatIndex].playerId,
+                action = TurnAction.Resign,
+                formedWords = emptyList(),
+                scoreDelta = 0,
+                timestampEpochMs = timestampEpochMs
+            )
+            val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
 
-        // Only release keys if this physical peer has no other active human/AI seats
-        val peerId = physicalPeerForSeat(current.seats[seatIndex])
-        val hasOtherActiveSeats = current.seats.any {
-            it.seatIndex != seatIndex && it.seatIndex !in current.resignedSeats && physicalPeerForSeat(it) == peerId
-        }
-        val releasedKeysHex = if (!hasOtherActiveSeats) {
-            pp.releaseAllUndrawnKeys(undrawnSlotQueue).mapValues { (_, v) -> HexCodec.bigIntToHex(v) }
-        } else {
-            emptyMap()
-        }
+            // Only release keys if this physical peer has no other active human/AI seats
+            val peerId = physicalPeerForSeat(current.seats[seatIndex])
+            val hasOtherActiveSeats = current.seats.any {
+                it.seatIndex != seatIndex && it.seatIndex !in current.resignedSeats && physicalPeerForSeat(it) == peerId
+            }
+            val releasedKeysHex = if (!hasOtherActiveSeats) {
+                pp.releaseAllUndrawnKeys(undrawnSlotQueue).mapValues { (_, v) -> HexCodec.bigIntToHex(v) }
+            } else {
+                emptyMap()
+            }
 
-        val msg = PeerMessage.ResignKeyRelease(
-            matchId = current.matchId,
-            seatIndex = seatIndex,
-            record = signed,
-            releasedUndrawnKeysHex = releasedKeysHex
-        )
-        handleResignKeyRelease(profile.publicKeyHex, msg)
-        transport.broadcast(msg)
+            val msg = PeerMessage.ResignKeyRelease(
+                matchId = current.matchId,
+                seatIndex = seatIndex,
+                record = signed,
+                releasedUndrawnKeysHex = releasedKeysHex
+            )
+            handleResignKeyRelease(profile.publicKeyHex, msg)
+            transport.broadcast(msg)
+        }
     }
 
     /**
      * Proposes adding or banning a word mid-Match (only valid when Override Lock was disabled pre-Match).
      */
     fun proposeMidMatchWordOverride(proposalId: String, word: String, isBan: Boolean) {
-        val current = requireNotNull(state) { "Match not started" }
-        require(!current.ruleset.overrideLock) { "Override Lock is enabled; Word Overrides cannot be changed mid-Match" }
-        val msg = PeerMessage.WordOverrideProposed(
-            matchId = current.matchId,
-            proposalId = proposalId,
-            word = word.trim().uppercase(),
-            isBan = isBan,
-            proposedByPlayerId = profile.publicKeyHex
-        )
-        handleWordOverrideProposed(profile.publicKeyHex, msg)
-        transport.broadcast(msg)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            require(!current.ruleset.overrideLock) { "Override Lock is enabled; Word Overrides cannot be changed mid-Match" }
+            val msg = PeerMessage.WordOverrideProposed(
+                matchId = current.matchId,
+                proposalId = proposalId,
+                word = word.trim().uppercase(),
+                isBan = isBan,
+                proposedByPlayerId = profile.publicKeyHex
+            )
+            handleWordOverrideProposed(profile.publicKeyHex, msg)
+            transport.broadcast(msg)
+        }
     }
 
     fun voteOnWordOverride(proposalId: String, approve: Boolean) {
-        val current = requireNotNull(state) { "Match not started" }
-        val msg = PeerMessage.WordOverrideVoted(
-            matchId = current.matchId,
-            proposalId = proposalId,
-            voterPlayerId = profile.publicKeyHex,
-            approve = approve
-        )
-        handleWordOverrideVoted(profile.publicKeyHex, msg)
-        transport.broadcast(msg)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val msg = PeerMessage.WordOverrideVoted(
+                matchId = current.matchId,
+                proposalId = proposalId,
+                voterPlayerId = profile.publicKeyHex,
+                approve = approve
+            )
+            handleWordOverrideVoted(profile.publicKeyHex, msg)
+            transport.broadcast(msg)
+        }
     }
 
     /**
@@ -381,28 +466,32 @@ class P2pMatchSession(
         newScope: SeatControlScope,
         proposerSeatIndex: Int
     ) {
-        val current = requireNotNull(state) { "Match not started" }
-        val msg = PeerMessage.SeatScopeChangeProposed(
-            matchId = current.matchId,
-            proposalId = proposalId,
-            targetSeatIndex = targetSeatIndex,
-            newScope = newScope,
-            proposerSeatIndex = proposerSeatIndex
-        )
-        handleSeatScopeChangeProposed(profile.publicKeyHex, msg)
-        transport.broadcast(msg)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val msg = PeerMessage.SeatScopeChangeProposed(
+                matchId = current.matchId,
+                proposalId = proposalId,
+                targetSeatIndex = targetSeatIndex,
+                newScope = newScope,
+                proposerSeatIndex = proposerSeatIndex
+            )
+            handleSeatScopeChangeProposed(profile.publicKeyHex, msg)
+            transport.broadcast(msg)
+        }
     }
 
     fun voteOnSeatScopeChange(proposalId: String, voterSeatIndex: Int, approve: Boolean) {
-        val current = requireNotNull(state) { "Match not started" }
-        val msg = PeerMessage.SeatScopeChangeVoted(
-            matchId = current.matchId,
-            proposalId = proposalId,
-            voterSeatIndex = voterSeatIndex,
-            approve = approve
-        )
-        handleSeatScopeChangeVoted(profile.publicKeyHex, msg)
-        transport.broadcast(msg)
+        serialized {
+            val current = requireNotNull(state) { "Match not started" }
+            val msg = PeerMessage.SeatScopeChangeVoted(
+                matchId = current.matchId,
+                proposalId = proposalId,
+                voterSeatIndex = voterSeatIndex,
+                approve = approve
+            )
+            handleSeatScopeChangeVoted(profile.publicKeyHex, msg)
+            transport.broadcast(msg)
+        }
     }
 
     private fun handleSeatScopeChangeProposed(fromPeerId: String, msg: PeerMessage.SeatScopeChangeProposed) {
@@ -436,6 +525,8 @@ class P2pMatchSession(
         val current = state ?: return
         val pending = current.pendingSeatChangeProposal ?: return
         if (msg.matchId != current.matchId || msg.proposalId != pending.proposalId) return
+        // A veto is final for this proposal; only a new proposal ID can collect approvals again.
+        if (pending.vetoedBySeat != null) return
         val voterSeat = current.seats.getOrNull(msg.voterSeatIndex) ?: return
         if (physicalPeerForSeat(voterSeat) != fromPeerId) return
         if (!msg.approve) {
@@ -464,45 +555,70 @@ class P2pMatchSession(
     // ---- Internal Protocol Handlers ----
 
     private fun onMessage(fromPeerId: String, message: PeerMessage) {
-        try {
-            when (message) {
-                is PeerMessage.LobbyHello -> {
-                    if (message.peerId == fromPeerId) {
-                        peerChecksums[fromPeerId] = message.lexiconChecksums
+        serialized {
+            try {
+                when (message) {
+                    is PeerMessage.LobbyHello -> {
+                        if (message.peerId == fromPeerId) {
+                            peerChecksums[fromPeerId] = message.lexiconChecksums
+                        }
+                    }
+                    is PeerMessage.RulesetSync -> handleRulesetSync(fromPeerId, message)
+                    is PeerMessage.ShuffleDeckStep -> handleSetupStep(fromPeerId, message)
+                    is PeerMessage.LockSlotsStep -> handleSetupStep(fromPeerId, message)
+                    is PeerMessage.DrawKeyShares -> handleDrawKeyShares(fromPeerId, message)
+                    is PeerMessage.SwapRemaskStep ->
+                        if (message.stepIndex == SWAP_ANNOUNCE_STEP) handleSwapAnnounce(fromPeerId, message)
+                        else handleSwapStep(fromPeerId, message)
+                    is PeerMessage.SwapShuffleStep -> handleSwapStep(fromPeerId, message)
+                    is PeerMessage.SwapLockStep -> handleSwapStep(fromPeerId, message)
+                    is PeerMessage.SignedTurnBroadcast -> {
+                        val run = activeSwap
+                        if (run != null && message.record.action is TurnAction.TileSwap &&
+                            message.record.seatIndex == run.swapperSeatIndex && fromPeerId == run.ring.last()
+                        ) {
+                            // The swapper finished its swap before this peer verified every step (the
+                            // steps come from several peers and can arrive late). Apply the turn once
+                            // the new bag is in place.
+                            deferredSwapTurn = fromPeerId to message
+                        } else {
+                            applyVerifiedSignedTurn(fromPeerId, message, isLocal = false)
+                        }
+                    }
+                    is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(fromPeerId, message)
+                    is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(fromPeerId, message)
+                    is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(fromPeerId, message)
+                    is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(fromPeerId, message)
+                    is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(fromPeerId, message)
+                    is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(fromPeerId, message)
+                    is PeerMessage.TurnStateSync -> {
+                        turnStateSyncListener?.invoke(fromPeerId, message)
+                    }
+                    is PeerMessage.ReliableEnvelope,
+                    is PeerMessage.AckFrame,
+                    is PeerMessage.FfaLobbySync,
+                    is PeerMessage.FfaSnapshotSync,
+                    is PeerMessage.FfaActionRequest,
+                    is PeerMessage.FfaActionResponse -> {
+                        // Handled by ReliablePeerTransport wrapper or real-time Free-for-All coordinator
                     }
                 }
-                is PeerMessage.RulesetSync -> handleRulesetSync(fromPeerId, message)
-                is PeerMessage.ShuffleDeckStep -> handleShuffleDeckStep(fromPeerId, message)
-                is PeerMessage.LockSlotsStep -> handleLockSlotsStep(fromPeerId, message)
-                is PeerMessage.DrawKeyShares -> handleDrawKeyShares(fromPeerId, message)
-                is PeerMessage.SwapRemaskStep -> handleSwapRemaskStep(fromPeerId, message)
-                is PeerMessage.SwapShuffleStep -> handleSwapShuffleStep(fromPeerId, message)
-                is PeerMessage.SwapLockStep -> handleSwapLockStep(fromPeerId, message)
-                is PeerMessage.SignedTurnBroadcast -> applyVerifiedSignedTurn(fromPeerId, message, isLocal = false)
-                is PeerMessage.ResignKeyRelease -> handleResignKeyRelease(fromPeerId, message)
-                is PeerMessage.WordOverrideProposed -> handleWordOverrideProposed(fromPeerId, message)
-                is PeerMessage.WordOverrideVoted -> handleWordOverrideVoted(fromPeerId, message)
-                is PeerMessage.EndGameRackReveal -> handleEndGameRackReveal(fromPeerId, message)
-                is PeerMessage.SeatScopeChangeProposed -> handleSeatScopeChangeProposed(fromPeerId, message)
-                is PeerMessage.SeatScopeChangeVoted -> handleSeatScopeChangeVoted(fromPeerId, message)
-                is PeerMessage.TurnStateSync -> {
-                    turnStateSyncListener?.invoke(fromPeerId, message)
-                }
-                is PeerMessage.ReliableEnvelope,
-                is PeerMessage.AckFrame,
-                is PeerMessage.FfaLobbySync,
-                is PeerMessage.FfaSnapshotSync,
-                is PeerMessage.FfaActionRequest,
-                is PeerMessage.FfaActionResponse -> {
-                    // Handled by ReliablePeerTransport wrapper or real-time Free-for-All coordinator
-                }
+            } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
             }
-        } catch (e: Exception) {
-            lastError = e.message ?: e.javaClass.simpleName
         }
     }
 
-    private fun onConnectionChanged(peerId: String, connected: Boolean) {
+    private val connectionLock = Any()
+
+    private fun onConnectionChanged(source: PeerTransport, peerId: String, connected: Boolean) {
+        serialized {
+            // An event the old transport captured before a rebind describes a link that's gone.
+            if (source === transport) applyConnectionChange(peerId, connected)
+        }
+    }
+
+    private fun applyConnectionChange(peerId: String, connected: Boolean) {
         val current = state ?: return
         if (peerId !in activePhysicalPeers()) return
         if (!connected) {
@@ -519,9 +635,10 @@ class P2pMatchSession(
     }
 
     private fun handleRulesetSync(fromPeerId: String, msg: PeerMessage.RulesetSync) {
-        // Prevent a remote peer from hijacking or resetting an already-active match
-        val current = state
-        if (current != null && current.status == MatchStatus.IN_PROGRESS && fromPeerId != profile.publicKeyHex) {
+        // A remote ruleset only sets up a new match during lobby setup. Once a match is installed
+        // (in progress, paused for a disconnect, or finished) a remote peer cannot replace its match
+        // ID, ruleset or keys; a new match uses a new session.
+        if (state != null && fromPeerId != profile.publicKeyHex) {
             return
         }
         val candidatePeers = extractPhysicalPeerOrder(msg.seats)
@@ -539,9 +656,17 @@ class P2pMatchSession(
         tileCatalog = expanded.associateBy { it.id }
         nextSyntheticSlotId = expanded.size
         releasedKeysBySlot.clear()
+        slotKeyHolders.clear()
+        reclaimedBlanksBySeat.clear()
         consumedSlotIds.clear()
         resignedPeerIds.clear()
         revealedEndGameRacks.clear()
+        earlyRackReveals.clear()
+        awaitingFinalRacks = false
+        revealedLocalSeats = HashSet()
+        swapDrawOutstandingSeats.clear()
+        endGameBaseScores = null
+        revealsAwaitingKeyShares.clear()
         activeOverrideProposals.clear()
         pokerPeer = MentalPokerPeer(
             peerId = profile.publicKeyHex,
@@ -549,79 +674,139 @@ class P2pMatchSession(
             totalTiles = expanded.size,
             rng = rng
         )
+        activeSwap = null
+        deferredSwapTurn = null
+        earlySwapSteps.clear()
+        setupDeck = pokerPeer?.initialPlaintextDeck()
+        setupNextStep = 0
+        setupAborted = false
+        pendingSetupSteps.clear()
+        // Steps that arrived before this RulesetSync (the two travel as separate sends, and on some
+        // transports from different peers) are replayed now instead of being lost.
+        val early = earlySetupSteps.filter { setupMatchIdOf(it.second) == msg.matchId }
+        earlySetupSteps.clear()
+        for ((from, step) in early) handleSetupStep(from, step)
+        // The creator starts the ring itself once its RulesetSync is out; anyone else whose turn is
+        // first (or comes up from the replayed steps) goes now.
+        if (fromPeerId != profile.publicKeyHex) advanceSetup()
     }
 
-    private fun handleShuffleDeckStep(fromPeerId: String, msg: PeerMessage.ShuffleDeckStep) {
-        if (state != null) return // Never allow resetting an already-initialized match
-        if (msg.matchId != matchId) return
-        val pp = pokerPeer ?: return
-        val myIndex = physicalPeerIds.indexOf(profile.publicKeyHex)
-        if (myIndex <= 0) return
-        if (msg.stepIndex != myIndex - 1 || fromPeerId != physicalPeerIds[myIndex - 1]) return
-        if (msg.encryptedDeckHex.size != tileCatalog.size) return
-
-        val incoming = msg.encryptedDeckHex.map(HexCodec::hexToBigInt)
-        val nextDeck = pp.shuffleAndEncryptDeck(incoming)
-
-        if (myIndex < physicalPeerIds.lastIndex) {
-            transport.sendToPeer(
-                physicalPeerIds[myIndex + 1],
-                PeerMessage.ShuffleDeckStep(msg.matchId, myIndex, nextDeck.map(HexCodec::bigIntToHex))
-            )
-        } else {
-            // Last peer in shuffle ring immediately starts Pass 2 (Per-Slot Locking) at peer 0
-            val slotIds = nextDeck.indices.toList()
-            val lockMsg = PeerMessage.LockSlotsStep(
-                matchId = msg.matchId,
-                stepIndex = -1,
-                slotIds = slotIds,
-                lockedDeckHex = nextDeck.map(HexCodec::bigIntToHex)
-            )
-            transport.sendToPeer(physicalPeerIds[0], lockMsg)
-        }
+    private fun setupMatchIdOf(msg: PeerMessage): String? = when (msg) {
+        is PeerMessage.ShuffleDeckStep -> msg.matchId
+        is PeerMessage.LockSlotsStep -> msg.matchId
+        else -> null
     }
 
-    private fun handleLockSlotsStep(fromPeerId: String, msg: PeerMessage.LockSlotsStep) {
+    /**
+     * Initial bag setup. Peer k (in [physicalPeerIds] order) shuffles at step k, then locks at step
+     * m + k. Each step is broadcast with a proof; every peer verifies the steps in order against its
+     * own last verified deck, so no peer can add, drop or duplicate a tile.
+     */
+    private fun handleSetupStep(fromPeerId: String, msg: PeerMessage) {
         if (state != null) return // Never allow resetting an already-initialized match
-        if (msg.matchId != matchId) return
-        val pp = pokerPeer ?: return
-        if (physicalPeerIds.isEmpty()) return
-        val myIndex = physicalPeerIds.indexOf(profile.publicKeyHex)
-        if (myIndex < 0) return
-        if (msg.lockedDeckHex.size != tileCatalog.size || msg.slotIds.size != tileCatalog.size) return
-        if (msg.slotIds.distinct().size != msg.slotIds.size) return
-
-        // If stepIndex == physicalPeerIds.lastIndex, this is the final broadcast of the locked bag!
-        if (msg.stepIndex == physicalPeerIds.lastIndex) {
-            if (fromPeerId != physicalPeerIds.last()) return
-            val incoming = msg.lockedDeckHex.map(HexCodec::hexToBigInt)
-            for (elem in incoming) com.competitivewords.core.crypto.MentalPokerGroup.requireValidGroupElement(elem)
-            finalizeInitialLockedBag(msg.slotIds, incoming)
+        val stepMatchId = setupMatchIdOf(msg) ?: return
+        if (stepMatchId != matchId || pokerPeer == null) {
+            // Possibly ahead of its RulesetSync: keep it (bounded) until that match is set up.
+            if (earlySetupSteps.size >= MAX_EARLY_STEPS) earlySetupSteps.removeAt(0)
+            earlySetupSteps.add(fromPeerId to msg)
             return
         }
-
-        val expectedSender = when {
-            msg.stepIndex == -1 && myIndex == 0 -> physicalPeerIds.last()
-            msg.stepIndex == myIndex - 1 && myIndex > 0 -> physicalPeerIds[myIndex - 1]
+        if (setupAborted) return
+        val m = physicalPeerIds.size
+        if (m < 2) return
+        val (stepIndex, global) = when (msg) {
+            is PeerMessage.ShuffleDeckStep -> msg.stepIndex to msg.stepIndex
+            is PeerMessage.LockSlotsStep -> msg.stepIndex to m + msg.stepIndex
             else -> return
         }
-        if (fromPeerId != expectedSender) return
+        if (stepIndex !in 0 until m || fromPeerId != physicalPeerIds[stepIndex]) return
+        if (fromPeerId == profile.publicKeyHex || global < setupNextStep) return
+        pendingSetupSteps.putIfAbsent(global, fromPeerId to msg)
+        advanceSetup()
+    }
 
-        val incoming = msg.lockedDeckHex.map(HexCodec::hexToBigInt)
-        val locked = pp.applyPerSlotKeys(incoming, msg.slotIds)
-        val outMsg = PeerMessage.LockSlotsStep(
-            matchId = msg.matchId,
-            stepIndex = myIndex,
-            slotIds = msg.slotIds,
-            lockedDeckHex = locked.map(HexCodec::bigIntToHex)
-        )
-        if (myIndex < physicalPeerIds.lastIndex) {
-            transport.sendToPeer(physicalPeerIds[myIndex + 1], outMsg)
-        } else {
-            // Broadcast final locked bag BEFORE dealing initial draws so synchronous peers initialize first
-            transport.broadcast(outMsg)
-            finalizeInitialLockedBag(msg.slotIds, locked)
+    private fun setupProofContext(currentMatchId: String, shuffle: Boolean, k: Int, actor: String): String =
+        "CW-MP-v1|$currentMatchId|setup|${if (shuffle) "shuffle" else "lock"}|$k|$actor"
+
+    /** Applies verified setup steps in order, taking this peer's own turn when it comes up. */
+    private fun advanceSetup() {
+        val pp = pokerPeer ?: return
+        val currentMatchId = matchId ?: return
+        val m = physicalPeerIds.size
+        val slotIds = (0 until tileCatalog.size).toList()
+        while (state == null && !setupAborted) {
+            val deck = setupDeck ?: return
+            if (setupNextStep == 2 * m) {
+                setupDeck = null
+                pendingSetupSteps.clear()
+                finalizeInitialLockedBag(slotIds, deck)
+                return
+            }
+            val shuffle = setupNextStep < m
+            val k = if (shuffle) setupNextStep else setupNextStep - m
+            val actor = physicalPeerIds[k]
+            val context = setupProofContext(currentMatchId, shuffle, k, actor)
+            if (actor == profile.publicKeyHex) {
+                val produced = if (shuffle) {
+                    pp.shuffleAndEncryptDeckProven(deck, context)
+                } else {
+                    pp.applyPerSlotKeysProven(deck, slotIds, context)
+                }
+                // Advance before sending: a synchronous transport may deliver the next step back inline.
+                setupDeck = produced.deck
+                setupNextStep++
+                val hex = produced.deck.map(HexCodec::bigIntToHex)
+                transport.broadcast(
+                    if (shuffle) {
+                        PeerMessage.ShuffleDeckStep(currentMatchId, k, hex, produced.proof)
+                    } else {
+                        PeerMessage.LockSlotsStep(currentMatchId, k, slotIds, hex, produced.proof)
+                    }
+                )
+                continue
+            }
+            val (from, msg) = pendingSetupSteps.remove(setupNextStep) ?: return
+            val output = verifyProvenStep(msg, deck, context)
+            if (output == null || (msg is PeerMessage.LockSlotsStep && msg.slotIds != slotIds)) {
+                setupAborted = true
+                setupDeck = null
+                pendingSetupSteps.clear()
+                reportTileBagViolation(from, "tile bag setup")
+                return
+            }
+            setupDeck = output
+            setupNextStep++
         }
+    }
+
+    /**
+     * Checks a broadcast deck step against [input]: a shuffle step must carry a valid shuffle proof,
+     * every other step a valid per-slot proof. Returns the step's deck, or null if it doesn't check out.
+     */
+    private fun verifyProvenStep(msg: PeerMessage, input: List<BigInteger>, context: String): List<BigInteger>? {
+        val (hex, proof, isShuffle) = when (msg) {
+            is PeerMessage.ShuffleDeckStep -> Triple(msg.encryptedDeckHex, msg.proof, true)
+            is PeerMessage.LockSlotsStep -> Triple(msg.lockedDeckHex, msg.proof, false)
+            is PeerMessage.SwapRemaskStep -> Triple(msg.remaskedHex, msg.proof, false)
+            is PeerMessage.SwapShuffleStep -> Triple(msg.shuffledHex, msg.proof, true)
+            is PeerMessage.SwapLockStep -> Triple(msg.lockedHex, msg.proof, false)
+            else -> return null
+        }
+        if (proof == null || hex.size != input.size) return null
+        val output = runCatching { hex.map(HexCodec::hexToBigInt) }.getOrNull() ?: return null
+        val valid = if (isShuffle) {
+            val decoded = MentalPokerProofs.ShuffleProof.decode(proof, input.size) ?: return null
+            MentalPokerProofs.verifyShuffle(context, input, output, decoded)
+        } else {
+            val decoded = MentalPokerProofs.SlotKeyProof.decode(proof, input.size) ?: return null
+            MentalPokerProofs.verifySlotKeys(context, input, output, decoded)
+        }
+        return if (valid) output else null
+    }
+
+    private fun reportTileBagViolation(peerId: String, phase: String) {
+        lastError = "Peer ${peerId.take(8)} sent a $phase step that failed verification"
+        tileBagViolationListener?.invoke(peerId)
     }
 
     private fun finalizeInitialLockedBag(slotIds: List<Int>, lockedDeck: List<BigInteger>) {
@@ -710,6 +895,7 @@ class P2pMatchSession(
             releasedKeysBySlot.getOrPut(slotId) { HashMap() }.putIfAbsent(fromPeerId, key)
         }
         tryDecryptPendingDraws(msg.targetSeatIndex)
+        retryRevealsAwaitingKeyShares()
     }
 
     private fun tryDecryptPendingDraws(seatIndex: Int) {
@@ -718,11 +904,11 @@ class P2pMatchSession(
         val pending = pendingDrawSlotsBySeat[seatIndex] ?: return
         if (pending.isEmpty()) return
 
-        val requiredOtherPeers = physicalPeerIds.filter { it != profile.publicKeyHex }
         val decryptedTiles = mutableListOf<Tile>()
         val resolvedSlots = mutableListOf<Int>()
 
         for (slotId in pending) {
+            val requiredOtherPeers = keyHoldersFor(slotId).filter { it != profile.publicKeyHex }
             val released = releasedKeysBySlot[slotId].orEmpty()
             if (requiredOtherPeers.all { it in released }) {
                 val otherKeys = requiredOtherPeers.map { released.getValue(it) }
@@ -784,10 +970,18 @@ class P2pMatchSession(
                     "Rejected Turn #${record.turnNumber}: drawnCount ${msg.drawnCount} does not match expected $expectedDrawCount"
                 }
 
-                // 2. Cryptographically verify Mental Poker tile ownership for every played Tile!
+                // 2. Cryptographically verify Mental Poker tile ownership for every rack Tile the turn
+                // uses: the placed tiles and any tile traded for a blank. Blanks taken back from the
+                // board are public and need no proof.
+                val heldReclaimed = reclaimedBlanksBySeat[record.seatIndex].orEmpty()
                 for (placement in action.placements) {
-                    val slotId = requireNotNull(msg.playedTileSlots[placement.tileId]) {
-                        "Missing slot mapping for played tile ${placement.tileId}"
+                    if (placement.tileId in heldReclaimed) {
+                        explicitPlayedTiles[placement.tileId] = tileCatalog.getValue(placement.tileId)
+                    }
+                }
+                for (tileId in tilesNeedingOwnershipProof(current, record.seatIndex, action)) {
+                    val slotId = requireNotNull(msg.playedTileSlots[tileId]) {
+                        "Missing slot mapping for played tile $tileId"
                     }
                     require(playedSlotsThisTurn.add(slotId)) {
                         "Rejected Turn #${record.turnNumber}: duplicate slot $slotId"
@@ -804,25 +998,30 @@ class P2pMatchSession(
                     val ownerKey = HexCodec.hexToBigInt(revealHex)
                     com.competitivewords.core.crypto.MentalPokerGroup.requireValidExponent(ownerKey)
                     val allKeys = releasedKeysBySlot.getOrPut(slotId) { HashMap() }
+                    val holders = keyHoldersFor(slotId)
                     val candidateKeys = HashMap(allKeys)
                     candidateKeys[ownerPeer] = ownerKey
-                    if (!isLocal && physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+                    if (!isLocal && holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                         candidateKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
                     }
 
                     val verified = pp.verifyPlayedTileOwnership(
                         lockedCiphertext = lockedCiphertext,
-                        allPeersRevealedKeys = physicalPeerIds.map { candidateKeys.getValue(it) },
-                        claimedTileId = placement.tileId
+                        allPeersRevealedKeys = holders.map {
+                            requireNotNull(candidateKeys[it]) {
+                                "Rejected Turn #${record.turnNumber}: missing key share for slot $slotId"
+                            }
+                        },
+                        claimedTileId = tileId
                     )
                     require(verified) {
-                        "Rejected Turn #${record.turnNumber}: cryptographic Tile ownership proof failed for tile ${placement.tileId} (slot $slotId)"
+                        "Rejected Turn #${record.turnNumber}: cryptographic Tile ownership proof failed for tile ${tileId} (slot $slotId)"
                     }
                     allKeys[ownerPeer] = ownerKey
-                    if (!isLocal && physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+                    if (!isLocal && holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                         allKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
                     }
-                    explicitPlayedTiles[placement.tileId] = tileCatalog.getValue(placement.tileId)
+                    explicitPlayedTiles[tileId] = tileCatalog.getValue(tileId)
                 }
 
                 // 3. Independently validate word legality & exact score via MatchEngine
@@ -846,6 +1045,17 @@ class P2pMatchSession(
                 if (isLocal) {
                     val seatSlots = ownSlotIdsBySeat[record.seatIndex]
                     for (p in action.placements) seatSlots?.remove(p.tileId)
+                    for (ex in action.blankExchanges) seatSlots?.remove(ex.rackTileId)
+                }
+                val reclaimedNow = reclaimedBlankIds(current, action)
+                if (reclaimedNow.isNotEmpty() || heldReclaimed.isNotEmpty()) {
+                    val placedIds = action.placements.map { it.tileId }.toSet()
+                    val stillHeld = (heldReclaimed + reclaimedNow) - placedIds
+                    if (stillHeld.isEmpty()) {
+                        reclaimedBlanksBySeat.remove(record.seatIndex)
+                    } else {
+                        reclaimedBlanksBySeat[record.seatIndex] = stillHeld.toMutableSet()
+                    }
                 }
 
                 // Apply Turn (draws happen right below via Mental Poker key sharing)
@@ -898,121 +1108,136 @@ class P2pMatchSession(
         }
     }
 
-    private fun handleSwapRemaskStep(fromPeerId: String, msg: PeerMessage.SwapRemaskStep) {
+    /**
+     * The swapper's peer announces a Tile Swap with its public starting pool. Everyone checks it,
+     * then the ring runs three passes (re-mask, shuffle, lock), each step broadcast with a proof and
+     * verified by every peer in order.
+     */
+    private fun handleSwapAnnounce(fromPeerId: String, msg: PeerMessage.SwapRemaskStep) {
         val current = state ?: return
-        val pp = pokerPeer ?: return
+        if (pokerPeer == null) return
         if (current.status != MatchStatus.IN_PROGRESS || msg.matchId != current.matchId) return
         if (msg.swapperSeatIndex != current.activeSeatIndex) return
         if (current.remainingBagCount < current.ruleset.minBagSizeForSwap) return
         val swapOrder = swapPeerOrderFor(msg.swapperSeatIndex)
-        if (msg.stepIndex !in swapOrder.indices || swapOrder[msg.stepIndex] != profile.publicKeyHex) return
-        val expectedSender = if (msg.stepIndex == 0) swapOrder.last() else swapOrder[msg.stepIndex - 1]
-        if (fromPeerId != expectedSender) return
+        if (swapOrder.size < 2 || fromPeerId != swapOrder.last()) return
         if (msg.returnedSlotIds.size !in 1..current.ruleset.rackSize) return
         if (msg.poolSlotIds.size != msg.remaskedHex.size || msg.poolSlotIds.size > tileCatalog.size) return
         if (msg.poolSlotIds != msg.returnedSlotIds + undrawnSlotQueue.toList()) return
+        if (msg.returnedSlotIds.distinct().size != msg.returnedSlotIds.size) return
         if (msg.returnedSlotIds.any { it in consumedSlotIds || it in undrawnSlotQueue || it !in slotCiphertexts }) return
 
-        val incoming = msg.remaskedHex.map(HexCodec::hexToBigInt)
-        val paired = msg.poolSlotIds.zip(incoming)
-        val remasked = pp.remaskSlotsToFreshDeckKey(paired)
-        val nextStep = msg.stepIndex + 1
+        // The ring starts from the public bag with departed players' layers removed; anything else
+        // would let the swapper inject tiles.
+        val expected = msg.poolSlotIds.map { swapPoolCiphertext(it, swapOrder) ?: return }
+        val incoming = runCatching { msg.remaskedHex.map(HexCodec::hexToBigInt) }.getOrNull() ?: return
+        if (incoming != expected) return
 
-        if (nextStep < swapOrder.size) {
-            transport.sendToPeer(
-                swapOrder[nextStep],
-                msg.copy(stepIndex = nextStep, remaskedHex = remasked.map(HexCodec::bigIntToHex))
-            )
-        } else {
-            // Pass 1 complete -> start Pass 2 (Joint Shuffle) at swapOrder[0]
-            val shuffleMsg = PeerMessage.SwapShuffleStep(
-                matchId = msg.matchId,
-                swapperSeatIndex = msg.swapperSeatIndex,
-                poolSlotIds = msg.poolSlotIds,
-                stepIndex = 0,
-                shuffledHex = remasked.map(HexCodec::bigIntToHex)
-            )
-            if (swapOrder[0] == profile.publicKeyHex) {
-                handleSwapShuffleStep(profile.publicKeyHex, shuffleMsg)
-            } else {
-                transport.sendToPeer(swapOrder[0], shuffleMsg)
-            }
-        }
+        activeSwap = SwapRun(
+            swapperSeatIndex = msg.swapperSeatIndex,
+            turnNumber = current.turnNumber,
+            returnedSlotIds = msg.returnedSlotIds,
+            poolSlotIds = msg.poolSlotIds,
+            newSlotIds = List(msg.poolSlotIds.size) { nextSyntheticSlotId + it },
+            ring = swapOrder,
+            deck = expected
+        )
+        val early = earlySwapSteps.toList()
+        earlySwapSteps.clear()
+        for ((from, step) in early) handleSwapStep(from, step)
+        advanceSwap()
     }
 
-    private fun handleSwapShuffleStep(fromPeerId: String, msg: PeerMessage.SwapShuffleStep) {
+    private fun handleSwapStep(fromPeerId: String, msg: PeerMessage) {
         val current = state ?: return
-        val pp = pokerPeer ?: return
-        if (current.status != MatchStatus.IN_PROGRESS || msg.matchId != current.matchId) return
-        if (msg.swapperSeatIndex != current.activeSeatIndex) return
-        val swapOrder = swapPeerOrderFor(msg.swapperSeatIndex)
-        if (msg.stepIndex !in swapOrder.indices || swapOrder[msg.stepIndex] != profile.publicKeyHex) return
-        val expectedSender = if (msg.stepIndex == 0) swapOrder.last() else swapOrder[msg.stepIndex - 1]
-        if (fromPeerId != expectedSender) return
-        if (msg.shuffledHex.size != msg.poolSlotIds.size || msg.shuffledHex.size > tileCatalog.size) return
-
-        val incoming = msg.shuffledHex.map(HexCodec::hexToBigInt)
-        val shuffled = pp.shuffleRemaskedDeck(incoming)
-        val nextStep = msg.stepIndex + 1
-
-        if (nextStep < swapOrder.size) {
-            transport.sendToPeer(
-                swapOrder[nextStep],
-                msg.copy(stepIndex = nextStep, shuffledHex = shuffled.map(HexCodec::bigIntToHex))
-            )
-        } else {
-            // Pass 2 complete -> start Pass 3 (Fresh Per-Slot Keys) with fresh synthetic slot IDs
-            val newSlotIds = List(shuffled.size) { nextSyntheticSlotId + it }
-            val lockMsg = PeerMessage.SwapLockStep(
-                matchId = msg.matchId,
-                swapperSeatIndex = msg.swapperSeatIndex,
-                newSlotIds = newSlotIds,
-                stepIndex = 0,
-                lockedHex = shuffled.map(HexCodec::bigIntToHex)
-            )
-            if (swapOrder[0] == profile.publicKeyHex) {
-                handleSwapLockStep(profile.publicKeyHex, lockMsg)
-            } else {
-                transport.sendToPeer(swapOrder[0], lockMsg)
-            }
+        if (current.status != MatchStatus.IN_PROGRESS) return
+        val (stepMatchId, seat, stepIndex, phase) = when (msg) {
+            is PeerMessage.SwapRemaskStep -> SwapStepKey(msg.matchId, msg.swapperSeatIndex, msg.stepIndex, 0)
+            is PeerMessage.SwapShuffleStep -> SwapStepKey(msg.matchId, msg.swapperSeatIndex, msg.stepIndex, 1)
+            is PeerMessage.SwapLockStep -> SwapStepKey(msg.matchId, msg.swapperSeatIndex, msg.stepIndex, 2)
+            else -> return
         }
-    }
-
-    private fun handleSwapLockStep(fromPeerId: String, msg: PeerMessage.SwapLockStep) {
-        val current = state ?: return
-        val pp = pokerPeer ?: return
-        if (current.status != MatchStatus.IN_PROGRESS || msg.matchId != current.matchId) return
-        if (msg.swapperSeatIndex != current.activeSeatIndex) return
-        if (current.remainingBagCount < current.ruleset.minBagSizeForSwap) return
-        val swapOrder = swapPeerOrderFor(msg.swapperSeatIndex)
-        if (msg.newSlotIds.size != msg.lockedHex.size || msg.newSlotIds.size > tileCatalog.size) return
-        if (msg.newSlotIds.distinct().size != msg.newSlotIds.size) return
-        val swapCount = msg.newSlotIds.size - current.remainingBagCount
-        if (swapCount !in 1..current.ruleset.rackSize) return
-        if (msg.newSlotIds.any { it in slotCiphertexts }) return
-
-        if (msg.stepIndex == swapOrder.size) {
-            if (fromPeerId != swapOrder.last()) return
-            val incoming = msg.lockedHex.map(HexCodec::hexToBigInt)
-            for (elem in incoming) com.competitivewords.core.crypto.MentalPokerGroup.requireValidGroupElement(elem)
-            // Final broadcast received by all peers
-            applyNewSwapBagAndDraw(msg.swapperSeatIndex, msg.newSlotIds, incoming)
+        if (stepMatchId != current.matchId || seat != current.activeSeatIndex) return
+        if (fromPeerId == profile.publicKeyHex) return
+        val run = activeSwap
+        val belongsToRun = run != null && run.swapperSeatIndex == seat && when (msg) {
+            is PeerMessage.SwapRemaskStep -> msg.returnedSlotIds == run.returnedSlotIds && msg.poolSlotIds == run.poolSlotIds
+            is PeerMessage.SwapShuffleStep -> msg.poolSlotIds == run.poolSlotIds
+            is PeerMessage.SwapLockStep -> msg.newSlotIds == run.newSlotIds
+            else -> false
+        }
+        if (run == null || !belongsToRun) {
+            // Possibly ahead of its announcement: keep it (bounded) for the next swap that starts.
+            if (earlySwapSteps.size >= MAX_EARLY_STEPS) earlySwapSteps.removeAt(0)
+            earlySwapSteps.add(fromPeerId to msg)
             return
         }
+        val m = run.ring.size
+        if (stepIndex !in 0 until m || fromPeerId != run.ring[stepIndex]) return
+        val global = phase * m + stepIndex
+        if (global < run.nextStep) return
+        run.pending.putIfAbsent(global, fromPeerId to msg)
+        advanceSwap()
+    }
 
-        if (msg.stepIndex !in swapOrder.indices || swapOrder[msg.stepIndex] != profile.publicKeyHex) return
-        val expectedSender = if (msg.stepIndex == 0) swapOrder.last() else swapOrder[msg.stepIndex - 1]
-        if (fromPeerId != expectedSender) return
+    private data class SwapStepKey(val matchId: String, val seat: Int, val stepIndex: Int, val phase: Int)
 
-        val incoming = msg.lockedHex.map(HexCodec::hexToBigInt)
-        val locked = pp.applyPerSlotKeys(incoming, msg.newSlotIds)
-        val nextStep = msg.stepIndex + 1
-        val outMsg = msg.copy(stepIndex = nextStep, lockedHex = locked.map(HexCodec::bigIntToHex))
-        if (nextStep < swapOrder.size) {
-            transport.sendToPeer(swapOrder[nextStep], outMsg)
-        } else {
-            transport.broadcast(outMsg)
-            applyNewSwapBagAndDraw(msg.swapperSeatIndex, msg.newSlotIds, locked)
+    private fun swapProofContext(currentMatchId: String, run: SwapRun, phase: Int, k: Int, actor: String): String =
+        "CW-MP-v1|$currentMatchId|swap|${run.turnNumber}|${run.swapperSeatIndex}|${SWAP_PHASES[phase]}|$k|$actor"
+
+    /** Applies verified swap steps in order, taking this peer's own steps when they come up. */
+    private fun advanceSwap() {
+        while (true) {
+            val run = activeSwap ?: return
+            val current = state ?: return
+            val pp = pokerPeer ?: return
+            val m = run.ring.size
+            if (run.nextStep == 3 * m) {
+                activeSwap = null
+                applyNewSwapBagAndDraw(run.swapperSeatIndex, run.newSlotIds, run.deck)
+                val deferred = deferredSwapTurn
+                deferredSwapTurn = null
+                if (deferred != null) {
+                    runCatching { applyVerifiedSignedTurn(deferred.first, deferred.second, isLocal = false) }
+                        .onFailure { lastError = it.message ?: it.javaClass.simpleName }
+                }
+                return
+            }
+            val phase = run.nextStep / m
+            val k = run.nextStep % m
+            val actor = run.ring[k]
+            val context = swapProofContext(current.matchId, run, phase, k, actor)
+            if (actor == profile.publicKeyHex) {
+                val produced = when (phase) {
+                    0 -> pp.remaskSlotsToFreshDeckKeyProven(run.poolSlotIds.zip(run.deck), context)
+                    1 -> pp.shuffleRemaskedDeckProven(run.deck, context)
+                    else -> pp.applyPerSlotKeysProven(run.deck, run.newSlotIds, context)
+                }
+                // Advance before sending: a synchronous transport may deliver the next step back inline.
+                run.deck = produced.deck
+                run.nextStep++
+                val hex = produced.deck.map(HexCodec::bigIntToHex)
+                transport.broadcast(
+                    when (phase) {
+                        0 -> PeerMessage.SwapRemaskStep(
+                            current.matchId, run.swapperSeatIndex, run.returnedSlotIds, run.poolSlotIds, k, hex, produced.proof
+                        )
+                        1 -> PeerMessage.SwapShuffleStep(current.matchId, run.swapperSeatIndex, run.poolSlotIds, k, hex, produced.proof)
+                        else -> PeerMessage.SwapLockStep(current.matchId, run.swapperSeatIndex, run.newSlotIds, k, hex, produced.proof)
+                    }
+                )
+                continue
+            }
+            val (from, msg) = run.pending.remove(run.nextStep) ?: return
+            val output = verifyProvenStep(msg, run.deck, context)
+            if (output == null) {
+                activeSwap = null
+                deferredSwapTurn = null
+                reportTileBagViolation(from, "tile swap")
+                return
+            }
+            run.deck = output
+            run.nextStep++
         }
     }
 
@@ -1022,6 +1247,11 @@ class P2pMatchSession(
         lockedDeck: List<BigInteger>
     ) {
         val current = state ?: return
+        pokerPeer?.commitSwapKeys()
+        val ring = swapPeerOrderFor(swapperSeatIndex)
+        if (ring.toSet() != physicalPeerIds.toSet()) {
+            for (id in newSlotIds) slotKeyHolders[id] = ring
+        }
         nextSyntheticSlotId = maxOf(nextSyntheticSlotId, (newSlotIds.maxOrNull() ?: 0) + 1)
         undrawnSlotQueue.clear()
         for (i in newSlotIds.indices) {
@@ -1057,6 +1287,8 @@ class P2pMatchSession(
             )
             val signed = MatchEngine.signTurnRecord(current.matchId, unsigned, profile.privateKeyHex)
             val turnMsg = PeerMessage.SignedTurnBroadcast(current.matchId, signed)
+            // If this swap ends the match, the rack is revealed only once its replacements are drawn.
+            swapDrawOutstandingSeats.add(swapperSeatIndex)
             applyVerifiedSignedTurn(profile.publicKeyHex, turnMsg, isLocal = true)
             transport.broadcast(turnMsg)
         } else {
@@ -1065,8 +1297,11 @@ class P2pMatchSession(
             updateState(current.copy(rackCounts = newCounts, remainingBagCount = undrawnSlotQueue.size))
         }
 
+        val waitedForDraw = swapDrawOutstandingSeats.remove(swapperSeatIndex)
         if (swapCount > 0) {
             allocateAndRequestDraws(swapperSeatIndex, swapCount)
+        } else if (waitedForDraw && awaitingFinalRacks) {
+            revealLocalRacksWhenReady()
         }
     }
 
@@ -1091,6 +1326,7 @@ class P2pMatchSession(
         }
         if (msg.releasedUndrawnKeysHex.isNotEmpty()) {
             resignedPeerIds.add(resigningPeerId)
+            retryRevealsAwaitingKeyShares()
         }
 
         val updated = MatchEngine.applyResign(
@@ -1144,6 +1380,7 @@ class P2pMatchSession(
         val proposal = activeOverrideProposals[proposalId] ?: return
         if (proposal.rejectedBy != null) {
             activeOverrideProposals.remove(proposalId)
+            updateState(current)
             return
         }
         val activeHumanIds = current.seats
@@ -1154,6 +1391,9 @@ class P2pMatchSession(
             activeOverrideProposals.remove(proposalId)
             val updated = MatchEngine.applyApprovedWordOverride(current, proposal, lexicon)
             updateState(updated)
+        } else {
+            // Publish the opened or updated proposal so listeners copy it into UI state.
+            updateState(current)
         }
     }
 
@@ -1165,6 +1405,14 @@ class P2pMatchSession(
         val ownerPeer = physicalPeerForSeat(seat)
         if (ownerPeer != fromPeerId) return
         if (msg.rackTileSlots.size > current.ruleset.rackSize) return
+        if (!awaitingFinalRacks) {
+            // The owner reached the end first (its last turn may still be on the way): keep the reveal
+            // until this peer gets there too.
+            if (current.status == MatchStatus.IN_PROGRESS || current.status == MatchStatus.PAUSED_DISCONNECTED) {
+                earlyRackReveals[msg.seatIndex] = fromPeerId to msg
+            }
+            return
+        }
 
         val verifiedTiles = mutableListOf<Tile>()
         val seenSlots = HashSet<Int>()
@@ -1177,14 +1425,121 @@ class P2pMatchSession(
             com.competitivewords.core.crypto.MentalPokerGroup.requireValidExponent(ownerKey)
             val candidateKeys = HashMap(releasedKeysBySlot[slotId].orEmpty())
             candidateKeys[ownerPeer] = ownerKey
-            if (physicalPeerIds.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
+            val holders = keyHoldersFor(slotId)
+            if (holders.contains(profile.publicKeyHex) && profile.publicKeyHex != ownerPeer) {
                 candidateKeys.putIfAbsent(profile.publicKeyHex, pp.releaseDecryptionKeyForSlot(slotId))
             }
-            val allKeys = physicalPeerIds.map { candidateKeys[it] ?: return }
+            val allKeys = holders.map {
+                candidateKeys[it] ?: run {
+                    // A key share for this slot is still on its way: keep the reveal and retry when it lands.
+                    revealsAwaitingKeyShares[msg.seatIndex] = fromPeerId to msg
+                    return
+                }
+            }
             if (!pp.verifyPlayedTileOwnership(ciphertext, allKeys, tileId)) return
             verifiedTiles.add(tileCatalog[tileId] ?: return)
         }
+        for (tileId in reclaimedBlanksBySeat[msg.seatIndex].orEmpty()) {
+            if (tileId in msg.rackTileSlots) return
+            verifiedTiles.add(tileCatalog[tileId] ?: return)
+        }
+        revealsAwaitingKeyShares.remove(msg.seatIndex)
         revealedEndGameRacks[msg.seatIndex] = verifiedTiles
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun retryRevealsAwaitingKeyShares() {
+        if (!awaitingFinalRacks || revealsAwaitingKeyShares.isEmpty()) return
+        val waiting = revealsAwaitingKeyShares.values.toList()
+        revealsAwaitingKeyShares.clear()
+        for ((from, msg) in waiting) handleEndGameRackReveal(from, msg)
+    }
+
+    /**
+     * Starts the end-game rack exchange: every peer reveals the racks of the seats it controls with
+     * ownership proofs, and the final score is computed only from verified racks, so every peer
+     * deducts the same points.
+     */
+    private fun beginEndGameRackReveal(finished: MatchState) {
+        awaitingFinalRacks = true
+        state = finished
+        val provisionalWentOut = if (finished.endCode == MatchEndCode.PLAYER_EMPTIED_RACK) {
+            finished.seats.firstOrNull {
+                it.seatIndex !in finished.resignedSeats && (finished.rackCounts[it.seatIndex] ?: 0) == 0
+            }?.seatIndex
+        } else {
+            null
+        }
+        val provisionalDeltas = MatchEngine.endGameRackScoreDeltas(finished.seats, provisionalWentOut, finished.racks)
+        endGameBaseScores = finished.scores.mapValues { (seatIndex, score) -> score - (provisionalDeltas[seatIndex] ?: 0) }
+        revealLocalRacksWhenReady()
+        val early = earlyRackReveals.values.toList()
+        earlyRackReveals.clear()
+        for ((from, msg) in early) handleEndGameRackReveal(from, msg)
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun revealLocalRacksWhenReady() {
+        val current = state ?: return
+        val pp = pokerPeer ?: return
+        for (seat in current.seats) {
+            if (seat.seatIndex in current.resignedSeats || seat.seatIndex in revealedLocalSeats) continue
+            if (physicalPeerForSeat(seat) != profile.publicKeyHex) continue
+            if (seat.seatIndex in swapDrawOutstandingSeats) continue
+            // Wait for replacement draws still being decrypted, so the reveal is the whole rack.
+            if (pendingDrawSlotsBySeat[seat.seatIndex].orEmpty().isNotEmpty()) continue
+            val rack = current.racks[seat.seatIndex].orEmpty()
+            if (rack.size != (current.rackCounts[seat.seatIndex] ?: rack.size)) continue
+            val slots = ownSlotIdsBySeat[seat.seatIndex].orEmpty()
+            val reclaimed = reclaimedBlanksBySeat[seat.seatIndex].orEmpty()
+            val tileSlots = rack.filterNot { it.id in reclaimed }.associate { tile -> tile.id to (slots[tile.id] ?: return) }
+            val revealKeys = tileSlots.values.associateWith { HexCodec.bigIntToHex(pp.releaseDecryptionKeyForSlot(it)) }
+            revealedLocalSeats.add(seat.seatIndex)
+            revealedEndGameRacks[seat.seatIndex] = rack
+            transport.broadcast(
+                PeerMessage.EndGameRackReveal(
+                    matchId = current.matchId,
+                    seatIndex = seat.seatIndex,
+                    rackSlotRevealKeysHex = revealKeys,
+                    rackTileSlots = tileSlots
+                )
+            )
+        }
+        completeEndGameIfAllRacksRevealed()
+    }
+
+    private fun completeEndGameIfAllRacksRevealed() {
+        if (!awaitingFinalRacks) return
+        val provisional = state ?: return
+        val playing = provisional.seats.filter { it.seatIndex !in provisional.resignedSeats }
+        for (seat in playing) {
+            val revealed = revealedEndGameRacks[seat.seatIndex] ?: return
+            if (revealed.size != (provisional.rackCounts[seat.seatIndex] ?: revealed.size)) return
+        }
+        awaitingFinalRacks = false
+        // Undo the deductions the engine made from this peer's partial view of the racks, then score
+        // the verified racks. A resigned seat's rack counts as empty on every peer.
+        val wentOut = if (provisional.endCode == MatchEndCode.PLAYER_EMPTIED_RACK) {
+            playing.firstOrNull { (provisional.rackCounts[it.seatIndex] ?: 0) == 0 }?.seatIndex
+        } else {
+            null
+        }
+        // Undo the deductions as they were made, from the racks held when collection began.
+        val baseScores = endGameBaseScores ?: run {
+            val localDeltas = MatchEngine.endGameRackScoreDeltas(provisional.seats, wentOut, provisional.racks)
+            provisional.scores.mapValues { (seatIndex, score) -> score - (localDeltas[seatIndex] ?: 0) }
+        }
+        endGameBaseScores = null
+        val finalRacks = playing.associate { it.seatIndex to revealedEndGameRacks.getValue(it.seatIndex) }
+        val final = MatchEngine.finalizeEndGame(
+            state = provisional.copy(scores = baseScores),
+            wentOutSeatIndex = wentOut,
+            reason = provisional.endReason ?: "",
+            revealedFinalRacks = finalRacks,
+            endCode = provisional.endCode ?: MatchEndCode.FINISHED,
+            endActorName = provisional.endActorName
+        )
+        updateState(final)
     }
 
     private fun extractPhysicalPeerOrder(seatList: List<PlayerSeat>): List<String> =
@@ -1194,8 +1549,39 @@ class P2pMatchSession(
         if (seat.kind == PlayerKind.AI) requireNotNull(seat.aiRunnerPeerId) { "AI seat requires aiRunnerPeerId" }
         else seat.playerId
 
+    /** Ids of the board blanks this play takes back with Steal the Blank. */
+    private fun reclaimedBlankIds(state: MatchState, action: TurnAction.PlayWords): Set<Int> =
+        action.blankExchanges.mapNotNull { state.board.placedTiles[it.boardCoord]?.tile?.id }.toSet()
+
+    /**
+     * The rack tiles a play must prove it owns: every placed tile except blanks taken back from the
+     * board (this turn or earlier), plus each tile traded for a blank.
+     */
+    private fun tilesNeedingOwnershipProof(state: MatchState, seatIndex: Int, action: TurnAction.PlayWords): List<Int> {
+        val publicBlanks = reclaimedBlankIds(state, action) + reclaimedBlanksBySeat[seatIndex].orEmpty()
+        return (action.placements.map { it.tileId }.filterNot { it in publicBlanks } +
+            action.blankExchanges.map { it.rackTileId }).distinct()
+    }
+
     private fun activePhysicalPeers(): List<String> =
         physicalPeerIds.filter { it !in resignedPeerIds }
+
+    private fun keyHoldersFor(slotId: Int): List<String> = slotKeyHolders[slotId] ?: physicalPeerIds
+
+    /**
+     * The ciphertext a Tile Swap ring starts from: the public locked slot with the layers of every
+     * key holder outside the ring removed, using the keys they released. Null when a needed key
+     * was never released, in which case the swap cannot run.
+     */
+    private fun swapPoolCiphertext(slotId: Int, ring: List<String>): BigInteger? {
+        var ciphertext = slotCiphertexts[slotId] ?: return null
+        for (holder in keyHoldersFor(slotId)) {
+            if (holder in ring) continue
+            val released = releasedKeysBySlot[slotId]?.get(holder) ?: return null
+            ciphertext = com.competitivewords.core.crypto.MentalPokerGroup.encrypt(ciphertext, released)
+        }
+        return ciphertext
+    }
 
     private fun swapPeerOrderFor(swapperSeatIndex: Int): List<String> {
         val current = requireNotNull(state)
@@ -1206,7 +1592,94 @@ class P2pMatchSession(
     }
 
     private fun updateState(newState: MatchState) {
+        if (awaitingFinalRacks) {
+            // Late draws and counts still land while the racks are collected; nobody hears about
+            // them until the final score is ready.
+            state = newState
+            revealLocalRacksWhenReady()
+            return
+        }
+        val previous = state
+        if (newState.status == MatchStatus.FINISHED && previous?.status != MatchStatus.FINISHED &&
+            newState.endCode in RACK_SCORED_ENDS
+        ) {
+            beginEndGameRackReveal(newState)
+            return
+        }
         state = newState
-        for (l in stateListeners) l(newState)
+        synchronized(notifyLock) { pendingNotifications.addLast(newState) }
+    }
+
+    // Transport callbacks (messages, connection changes) and local commands run one at a time under
+    // [connectionLock], so two of them can't both read the old state and overwrite each other. State
+    // listeners run after the lock is released, in the order the states were produced, so a listener
+    // that takes app locks or calls back into the session can't deadlock against a transport thread.
+    private val notifyLock = Any()
+    private val pendingNotifications = ArrayDeque<MatchState>()
+    private var notifying = false
+
+    private inline fun <T> serialized(block: () -> T): T {
+        try {
+            return synchronized(connectionLock) { block() }
+        } finally {
+            drainNotifications()
+        }
+    }
+
+    private fun drainNotifications() {
+        synchronized(notifyLock) {
+            if (notifying) return
+            notifying = true
+        }
+        var released = false
+        try {
+            while (true) {
+                val next = synchronized(notifyLock) {
+                    pendingNotifications.removeFirstOrNull().also { if (it == null) { notifying = false; released = true } }
+                } ?: return
+                // One failing listener must not starve the others or stop later updates.
+                for (l in stateListeners) {
+                    try {
+                        l(next)
+                    } catch (e: Exception) {
+                        // A failing failure handler must not stop the other listeners either.
+                        try {
+                            listenerFailureHandler(e)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        } finally {
+            if (!released) synchronized(notifyLock) { notifying = false }
+        }
+    }
+
+    /** Reports a state listener that threw; delivery continues to the other listeners. */
+    @Volatile
+    var listenerFailureHandler: (Exception) -> Unit = { e ->
+        System.err.println("P2pMatchSession: state listener failed: ${e.message}")
+    }
+
+    // Registered last: a transport may deliver buffered messages synchronously from these calls,
+    // and the handlers need every field above (locks, queues) to be initialized.
+    init {
+        transport.setMessageListener { fromPeer, msg -> onMessage(fromPeer, msg) }
+        val initialTransport = transport
+        transport.setConnectionListener { peerId, connected -> onConnectionChanged(initialTransport, peerId, connected) }
+    }
+
+    private companion object {
+        /** Ends whose final score depends on the racks left in hand. */
+        val RACK_SCORED_ENDS = setOf(MatchEndCode.PLAYER_EMPTIED_RACK, MatchEndCode.CONSECUTIVE_SCORELESS_TURNS)
+
+        /** Step index of the swapper's announcement that opens a Tile Swap. */
+        const val SWAP_ANNOUNCE_STEP = -1
+
+        /** Bag steps kept while waiting for the message that sets them up (up to 4 peers x 3 passes). */
+        const val MAX_EARLY_STEPS = 12
+
+        val SWAP_PHASES = listOf("remask", "shuffle", "lock")
     }
 }
+

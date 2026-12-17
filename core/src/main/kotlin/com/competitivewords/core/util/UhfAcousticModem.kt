@@ -20,18 +20,27 @@ import kotlin.math.sqrt
  * Frame layout:
  *  - Preamble: 8 alternating symbols `[0, 3, 0, 3, 0, 3, 0, 3]`
  *  - Sync word: 8 symbols `[1, 2, 3, 0, 2, 1, 0, 3]` (`0x6C, 0x93`)
- *  - Header (6 bytes): `[0x55, packetType, packetId, chunkIdx, totalChunks, payloadLen]`
+ *  - Header (8 bytes): `[0x55, packetType, packetId, transferTagHi, transferTagLo, chunkIdx, totalChunks, payloadLen]`
  *  - Payload: `0..MAX_CHUNK_BYTES` bytes (typically protobuf `CWJ2` invite or compressed `CWT2` turn)
  *  - Checksum: 2-byte big-endian CRC-16/CCITT-FALSE over header + payload
+ *
+ * Every chunk of one transfer carries the same random 16-bit transfer tag (kept across retries), and
+ * a payload that needs more than one chunk ends with a CRC-32 of the whole payload, so chunks from
+ * two different senders are never joined into a packet neither of them sent.
  */
 object UhfAcousticModem {
     const val SAMPLE_RATE: Int = 44_100
     const val SYMBOL_SAMPLES: Int = 735 // Exact 16.67 ms at 44100 Hz -> 60 Hz DFT bin spacing
     const val MAX_CHUNK_BYTES: Int = 48
-    const val MAX_TOTAL_CHUNKS: Int = 64
+    /** One chunk more than the 64 * 48 bytes payloads could use before the CRC trailer, so it costs no room. */
+    const val MAX_TOTAL_CHUNKS: Int = 65
 
     private const val FRAME_MAGIC: Byte = 0x55
-    private const val HEADER_BYTES: Int = 6
+    private const val HEADER_BYTES: Int = 8
+    private const val PAYLOAD_CRC_BYTES: Int = 4
+
+    /** The largest payload [modulatePacket] accepts (at least the 3,072 bytes accepted before the CRC trailer). */
+    const val MAX_PAYLOAD_BYTES: Int = MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES - PAYLOAD_CRC_BYTES
     private const val CRC_BYTES: Int = 2
     private const val TAPER_SAMPLES: Int = 64
     private const val AMPLITUDE: Double = 24_500.0
@@ -68,13 +77,15 @@ object UhfAcousticModem {
         val packetId: Int,
         val chunkIndex: Int,
         val totalChunks: Int,
-        val payload: ByteArray
+        val payload: ByteArray,
+        val transferTag: Int = 0
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is DecodedFrame) return false
             return type == other.type &&
                 packetId == other.packetId &&
+                transferTag == other.transferTag &&
                 chunkIndex == other.chunkIndex &&
                 totalChunks == other.totalChunks &&
                 payload.contentEquals(other.payload)
@@ -83,6 +94,7 @@ object UhfAcousticModem {
         override fun hashCode(): Int {
             var r = type.hashCode()
             r = 31 * r + packetId
+            r = 31 * r + transferTag
             r = 31 * r + chunkIndex
             r = 31 * r + totalChunks
             r = 31 * r + payload.contentHashCode()
@@ -117,38 +129,49 @@ object UhfAcousticModem {
         type: PacketType,
         payload: ByteArray,
         band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC,
-        packetId: Int = 1
+        packetId: Int = 1,
+        transferTag: Int = newTransferTag()
     ): List<ShortArray> {
         val id = ((packetId - 1) and 0x7F) + 1
-        if (payload.isEmpty()) {
+        if (payload.size <= MAX_CHUNK_BYTES) {
             return listOf(
                 modulateSingleFrame(
                     type = type,
                     packetId = id,
                     chunkIndex = 0,
                     totalChunks = 1,
-                    chunkPayload = ByteArray(0),
-                    band = band
+                    chunkPayload = payload,
+                    band = band,
+                    transferTag = transferTag
                 )
             )
         }
-        val totalChunks = ((payload.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES)
-            .coerceIn(1, MAX_TOTAL_CHUNKS)
-        require(payload.size <= MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES) {
-            "UHF payload too large (${payload.size} bytes, max ${MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES})"
+        require(payload.size <= MAX_PAYLOAD_BYTES) {
+            "UHF payload too large (${payload.size} bytes, max $MAX_PAYLOAD_BYTES)"
         }
+        val sealed = payload + crc32Bytes(payload, 0, payload.size)
+        val totalChunks = (sealed.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES
         return (0 until totalChunks).map { idx ->
             val start = idx * MAX_CHUNK_BYTES
-            val end = minOf(payload.size, start + MAX_CHUNK_BYTES)
+            val end = minOf(sealed.size, start + MAX_CHUNK_BYTES)
             modulateSingleFrame(
                 type = type,
                 packetId = id,
                 chunkIndex = idx,
                 totalChunks = totalChunks,
-                chunkPayload = payload.copyOfRange(start, end),
-                band = band
+                chunkPayload = sealed.copyOfRange(start, end),
+                band = band,
+                transferTag = transferTag
             )
         }
+    }
+
+    /** A fresh random tag for one transfer; resend the same bursts to retry it. */
+    fun newTransferTag(): Int = java.security.SecureRandom().nextInt(0x10000)
+
+    private fun crc32Bytes(data: ByteArray, offset: Int, length: Int): ByteArray {
+        val crc = java.util.zip.CRC32().apply { update(data, offset, length) }.value
+        return ByteArray(PAYLOAD_CRC_BYTES) { i -> (crc ushr (8 * (PAYLOAD_CRC_BYTES - 1 - i))).toByte() }
     }
 
     fun modulateAck(
@@ -169,7 +192,8 @@ object UhfAcousticModem {
         chunkIndex: Int,
         totalChunks: Int,
         chunkPayload: ByteArray,
-        band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC
+        band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC,
+        transferTag: Int = 0
     ): ShortArray {
         require(chunkPayload.size <= MAX_CHUNK_BYTES) { "Chunk payload exceeds $MAX_CHUNK_BYTES bytes" }
         require(totalChunks in 1..MAX_TOTAL_CHUNKS) { "Invalid totalChunks: $totalChunks" }
@@ -179,9 +203,11 @@ object UhfAcousticModem {
         frameBody[0] = FRAME_MAGIC
         frameBody[1] = type.code
         frameBody[2] = (packetId and 0xFF).toByte()
-        frameBody[3] = (chunkIndex and 0xFF).toByte()
-        frameBody[4] = (totalChunks and 0xFF).toByte()
-        frameBody[5] = (chunkPayload.size and 0xFF).toByte()
+        frameBody[3] = ((transferTag ushr 8) and 0xFF).toByte()
+        frameBody[4] = (transferTag and 0xFF).toByte()
+        frameBody[5] = (chunkIndex and 0xFF).toByte()
+        frameBody[6] = (totalChunks and 0xFF).toByte()
+        frameBody[7] = (chunkPayload.size and 0xFF).toByte()
         chunkPayload.copyInto(frameBody, destinationOffset = HEADER_BYTES)
 
         val crc = crc16Ccitt(frameBody, 0, HEADER_BYTES + chunkPayload.size)
@@ -247,7 +273,14 @@ object UhfAcousticModem {
     fun demodulateBuffer(samples: ShortArray, band: UhfBand = UhfBand.UHF_NEAR_ULTRASONIC): List<DecodedFrame> {
         val demod = StreamDemodulator(band)
         val frames = mutableListOf<DecodedFrame>()
-        demod.feed(samples, onFrame = { frames.add(it) })
+        // Feed bounded slices so a long recording is never trimmed before sync detection.
+        val slice = band.symbolSamples * 64
+        var offset = 0
+        while (offset < samples.size) {
+            val end = minOf(samples.size, offset + slice)
+            demod.feed(samples.copyOfRange(offset, end), onFrame = { frames.add(it) })
+            offset = end
+        }
         // Flush tail with silence guard so the final frame can finish cleanly
         demod.feed(ShortArray(band.symbolSamples * 2), onFrame = { frames.add(it) })
         return frames
@@ -305,12 +338,8 @@ object UhfAcousticModem {
             if (safeLen == 0) return
 
             totalSamplesProcessed += safeLen.toLong()
-            if (pendingPacketKey != -1L && totalSamplesProcessed - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
-                pendingPacketKey = -1L
-                pendingTotalChunks = 0
-                pendingUpdatedAtSample = 0L
-                receivedChunks.clear()
-            }
+            // Pending chunks expire relative to where each decoded frame ends (see assembleChunk),
+            // not the end of this read, so a large read cannot drop a frame that ended in time.
 
             buffer = when {
                 safeLen >= maxBufferSamples -> {
@@ -335,6 +364,7 @@ object UhfAcousticModem {
             }
 
             updateSignalLevel(chunk, safeLen)
+            val bufferStartSample = totalSamplesProcessed - buffer.size
 
             val minFrameSymbols = SYNC_SYMBOLS.size + (HEADER_BYTES + CRC_BYTES) * 4
             val minFrameSamples = minFrameSymbols * symSamples
@@ -354,9 +384,10 @@ object UhfAcousticModem {
                     val magic = header[0]
                     val pType = PacketType.fromCode(header[1])
                     val pId = header[2].toInt() and 0xFF
-                    val cIdx = header[3].toInt() and 0xFF
-                    val cTotal = header[4].toInt() and 0xFF
-                    val pLen = header[5].toInt() and 0xFF
+                    val tag = ((header[3].toInt() and 0xFF) shl 8) or (header[4].toInt() and 0xFF)
+                    val cIdx = header[5].toInt() and 0xFF
+                    val cTotal = header[6].toInt() and 0xFF
+                    val pLen = header[7].toInt() and 0xFF
 
                     if (magic == FRAME_MAGIC &&
                         pType != null &&
@@ -376,9 +407,9 @@ object UhfAcousticModem {
                             (fullBody[HEADER_BYTES + pLen + 1].toInt() and 0xFF)
                         if (expectedCrc == receivedCrc) {
                             val payload = fullBody.copyOfRange(HEADER_BYTES, HEADER_BYTES + pLen)
-                            val frame = DecodedFrame(pType, pId, cIdx, cTotal, payload)
+                            val frame = DecodedFrame(pType, pId, cIdx, cTotal, payload, tag)
                             onFrame(frame)
-                            assembleChunk(frame)?.let(onPacket)
+                            assembleChunk(frame, bufferStartSample + frameEnd)?.let(onPacket)
                             pos = frameEnd
                             continue
                         } else {
@@ -401,19 +432,35 @@ object UhfAcousticModem {
             if (buffer.size > maxBufferSamples) {
                 buffer = buffer.copyOfRange(buffer.size - maxBufferSamples / 2, buffer.size)
             }
+            // Every sample before the retained buffer has been scanned, so no frame that could still
+            // complete the pending packet starts there. Expire once that scanned point passes the window.
+            val scannedThroughSample = totalSamplesProcessed - buffer.size
+            if (pendingPacketKey != -1L && scannedThroughSample - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
+                receivedChunks.clear()
+            }
         }
 
-        private fun assembleChunk(frame: DecodedFrame): DecodedPacket? {
+        private fun assembleChunk(frame: DecodedFrame, frameEndSample: Long): DecodedPacket? {
             if (frame.totalChunks == 1) {
                 return DecodedPacket(frame.type, frame.packetId, frame.payload)
             }
-            val key = (frame.type.code.toLong() shl 16) or (frame.packetId.toLong() shl 8) or frame.totalChunks.toLong()
+            if (pendingPacketKey != -1L && frameEndSample - pendingUpdatedAtSample > pendingPacketTimeoutSamples) {
+                pendingPacketKey = -1L
+                pendingTotalChunks = 0
+                pendingUpdatedAtSample = 0L
+                receivedChunks.clear()
+            }
+            val key = (frame.type.code.toLong() shl 32) or (frame.transferTag.toLong() shl 16) or
+                (frame.packetId.toLong() shl 8) or frame.totalChunks.toLong()
             if (key != pendingPacketKey) {
                 pendingPacketKey = key
                 pendingTotalChunks = frame.totalChunks
                 receivedChunks.clear()
             }
-            pendingUpdatedAtSample = totalSamplesProcessed
+            pendingUpdatedAtSample = frameEndSample
             receivedChunks[frame.chunkIndex] = frame.payload
             if (receivedChunks.size == frame.totalChunks) {
                 val maxAssembledBytes = MAX_TOTAL_CHUNKS * MAX_CHUNK_BYTES
@@ -436,7 +483,14 @@ object UhfAcousticModem {
                 pendingTotalChunks = 0
                 pendingUpdatedAtSample = 0L
                 receivedChunks.clear()
-                return DecodedPacket(frame.type, frame.packetId, combined)
+                // The trailing CRC-32 covers the whole payload: a mix of chunks fails it.
+                if (combined.size < PAYLOAD_CRC_BYTES) return null
+                val bodyLen = combined.size - PAYLOAD_CRC_BYTES
+                if (!crc32Bytes(combined, 0, bodyLen).contentEquals(combined.copyOfRange(bodyLen, combined.size))) {
+                    crcErrorsDetected++
+                    return null
+                }
+                return DecodedPacket(frame.type, frame.packetId, combined.copyOf(bodyLen))
             }
             return null
         }

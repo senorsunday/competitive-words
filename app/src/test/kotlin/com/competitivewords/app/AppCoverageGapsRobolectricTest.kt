@@ -282,7 +282,7 @@ class AppCoverageGapsRobolectricTest {
             scoreDelta = 4,
             timestampEpochMs = 1L
         )
-        val singleRecap = buildTurnRecapInfo(singlePlay, seats)
+        val singleRecap = buildTurnRecapInfo(singlePlay, seats, context.resources)
         assertEquals("Alice played AT", singleRecap.headline)
         assertEquals("+4 pts (1 tile)", singleRecap.detail)
         assertEquals(4, singleRecap.scoreDelta)
@@ -294,28 +294,30 @@ class AppCoverageGapsRobolectricTest {
             formedWords = emptyList(),
             scoreDelta = 12
         )
-        val multiRecap = buildTurnRecapInfo(multiPlay, seats)
+        val multiRecap = buildTurnRecapInfo(multiPlay, seats, context.resources)
         assertEquals("Player 6", multiRecap.actorName)
         assertEquals("Player 6 played —", multiRecap.headline)
         assertEquals("+12 pts (2 tiles)", multiRecap.detail)
 
         val swapOne = buildTurnRecapInfo(
             singlePlay.copy(seatIndex = 1, action = TurnAction.TileSwap(listOf(1)), scoreDelta = 0),
-            seats
+            seats,
+            context.resources
         )
         assertEquals("Bob swapped 1 tile", swapOne.headline)
         assertEquals("No points scored", swapOne.detail)
 
         val swapThree = buildTurnRecapInfo(
             singlePlay.copy(seatIndex = 1, action = TurnAction.TileSwap(listOf(1, 2, 3)), scoreDelta = 0),
-            seats
+            seats,
+            context.resources
         )
         assertEquals("Bob swapped 3 tiles", swapThree.headline)
 
-        val passRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Pass, scoreDelta = 0), seats)
+        val passRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Pass, scoreDelta = 0), seats, context.resources)
         assertEquals("Alice passed", passRecap.headline)
 
-        val resignRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Resign, scoreDelta = 0), seats)
+        val resignRecap = buildTurnRecapInfo(singlePlay.copy(action = TurnAction.Resign, scoreDelta = 0), seats, context.resources)
         assertEquals("Alice resigned", resignRecap.headline)
         assertEquals("Match ended", resignRecap.detail)
     }
@@ -370,18 +372,19 @@ class AppCoverageGapsRobolectricTest {
             rawFileName = "../../my unsafe report!",
             mimeType = "text/html"
         )
-        if (htmlSave.success) {
-            assertFalse("Sanitized path must not contain traversal", htmlSave.locationLabel.contains(".."))
-            assertTrue("Fallback extension should be .html", htmlSave.locationLabel.endsWith(".html"))
-        }
+        // Robolectric's MediaStore accepts the insert and publish, so a valid save must succeed.
+        assertTrue("HTML save must succeed: $htmlSave", htmlSave.success)
+        assertFalse("Sanitized path must not contain traversal", htmlSave.locationLabel.contains(".."))
+        assertTrue("Fallback extension should be .html", htmlSave.locationLabel.endsWith(".html"))
+        assertTrue(htmlSave.locationLabel.startsWith("Downloads/"))
 
         // PNG bitmap save does not throw
         val tiny = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         try {
             val pngSave = DeviceSaveHelper.savePngToGallery(context, tiny, "  ///  ")
-            if (pngSave.success) {
-                assertTrue(pngSave.locationLabel.endsWith(".png"))
-            }
+            assertTrue("PNG save must succeed: $pngSave", pngSave.success)
+            assertTrue(pngSave.locationLabel.endsWith(".png"))
+            assertTrue(pngSave.locationLabel.startsWith("Pictures/"))
         } finally {
             tiny.recycle()
         }
@@ -448,7 +451,12 @@ class AppCoverageGapsRobolectricTest {
         // 4. MessageTurnShareHelper safely sanitizes matchId and writes board PNG to cacheDir/replays
         val unsafeMatch = AppTestFixtures.sampleMatchState(matchId = "../../evil/match!").copy(turnNumber = 3)
         MessageTurnShareHelper.sendViaMmsRcsWithBoard(context, unsafeMatch, "Your turn!")
-        val expectedPng = File(File(context.cacheDir, "replays"), "turn_______evil_match__t3.png")
-        assertTrue("Expected sanitized board snapshot PNG at ${expectedPng.path}", expectedPng.exists() && expectedPng.length() > 0L)
+        val replaysDir = File(context.cacheDir, "replays")
+        val snapshots = replaysDir.listFiles { f ->
+            f.name.startsWith("turn_______evil_match__t3_") && f.name.endsWith(".png")
+        }.orEmpty()
+        assertEquals("Expected one sanitized board snapshot PNG in ${replaysDir.path}", 1, snapshots.size)
+        assertTrue(snapshots.single().length() > 0L)
+        assertTrue(snapshots.single().canonicalPath.startsWith(replaysDir.canonicalPath))
     }
 }

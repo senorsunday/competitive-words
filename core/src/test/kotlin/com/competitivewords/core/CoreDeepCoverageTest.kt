@@ -169,16 +169,20 @@ class CoreDeepCoverageTest {
         assertTrue(MatchCoach.findTopMissedPlays(listOf(snapGood), lex, activeSymbols, maxResults = 0).isEmpty())
         assertTrue(MatchCoach.findTopMissedPlays(listOf(snapOneTile), lex, activeSymbols, minGain = 0).isEmpty())
 
+        // Ranking and filtering run with the search clock frozen, so a scheduler pause can't expire
+        // the 200 ms budget; deadline expiry is checked on its own below.
         for (mode in CoachMode.entries) {
-            val top = MatchCoach.findTopMissedPlays(
-                snapshots = listOf(snapGood, snapOneTile, snapSecond),
-                lexicon = lex,
-                activeSymbols = activeSymbols,
-                minGain = 5,
-                maxResults = 1,
-                perTurnBudgetMs = 200L,
-                coachMode = mode
-            )
+            val top = CoreTestFixtures.withUnboundedAiSearch {
+                MatchCoach.findTopMissedPlays(
+                    snapshots = listOf(snapGood, snapOneTile, snapSecond),
+                    lexicon = lex,
+                    activeSymbols = activeSymbols,
+                    minGain = 5,
+                    maxResults = 1,
+                    perTurnBudgetMs = 200L,
+                    coachMode = mode
+                )
+            }
             assertEquals("Expected 1 capped result for $mode", 1, top.size)
             val h = top.first()
             assertEquals(mode, h.coachMode)
@@ -188,13 +192,33 @@ class CoreDeepCoverageTest {
         }
 
         // High minGain filters out all turns
-        val filtered = MatchCoach.findTopMissedPlays(
-            snapshots = listOf(snapGood),
-            lexicon = lex,
-            activeSymbols = activeSymbols,
-            minGain = 500
-        )
+        val filtered = CoreTestFixtures.withUnboundedAiSearch {
+            MatchCoach.findTopMissedPlays(
+                snapshots = listOf(snapGood),
+                lexicon = lex,
+                activeSymbols = activeSymbols,
+                minGain = 500
+            )
+        }
         assertTrue(filtered.isEmpty())
+
+        // Deadline expiry: a clock that jumps a second per reading expires every search at once.
+        // The coach must skip those turns cleanly rather than report a half-searched suggestion.
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val expired = try {
+            MatchCoach.findTopMissedPlays(
+                snapshots = listOf(snapGood, snapSecond),
+                lexicon = lex,
+                activeSymbols = activeSymbols,
+                minGain = 5,
+                perTurnBudgetMs = 200L
+            )
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertTrue("Expired searches yield no suggestions, got $expired", expired.isEmpty())
     }
 
     // =========================================================================
@@ -399,7 +423,7 @@ class CoreDeepCoverageTest {
         assertEquals("2026-12-14_10", GridlockEngine.storageKeyFor("2026-12-14", GridSizePreset.MEDIUM))
         assertEquals("2026-12-14", GridlockEngine.storageKeyFor("2026-12-14", GridSizePreset.LARGE))
 
-        val smallSession = GridlockEngine.generateDailySession("2026-12-14", "en", lex, GridSizePreset.SMALL)
+        val smallSession = GridlockEngine.generateDailySession("2026-12-14", "en", lex, GridSizePreset.SMALL)!!
         assertEquals(5, smallSession.gridSize)
         assertEquals(0, smallSession.starsForScore(smallSession.oneStarThreshold - 1))
         assertEquals(1, smallSession.starsForScore(smallSession.oneStarThreshold))
@@ -418,7 +442,15 @@ class CoreDeepCoverageTest {
         assertEquals(1, after1.shiftsUsed)
         assertEquals(0, after1.shiftsRemaining)
         val blockedByLimit = GridlockEngine.applyShift(after1, ShiftAxis.ROW, 0, 1, lex)
-        assertEquals(1, blockedByLimit.shiftsUsed)
+        assertEquals("A shift past the limit must change nothing", after1, blockedByLimit)
+
+        // A submitted session with shifts left still refuses a valid shift, unchanged.
+        val submittedWithShiftsLeft = GridlockEngine.submitSession(smallSession)
+        assertTrue(submittedWithShiftsLeft.shiftsRemaining > 0)
+        assertEquals(
+            submittedWithShiftsLeft,
+            GridlockEngine.applyShift(submittedWithShiftsLeft, ShiftAxis.ROW, 0, 1, lex)
+        )
 
         val submitted = GridlockEngine.submitSession(after1)
         assertTrue(submitted.isSubmitted)
@@ -571,6 +603,19 @@ class CoreDeepCoverageTest {
         )
         assertTrue(jsonNoBoard.contains("\"ruleset\": \"Classic \\\"Pro\\\"\""))
         assertTrue(jsonNoBoard.contains("\"board\": null"))
+        assertTrue(jsonNoBoard.contains("\"turnLog\": \"complete\""))
+
+        // An entry saved with word plays only says so rather than passing for a complete log.
+        val playsOnlyCsv = MatchReplay.exportTurnLogCsv("Classic", mapOf(0 to "Alice"), records.take(1), completeLog = false)
+        assertTrue(playsOnlyCsv.lines().first().startsWith("# Word plays only"))
+        assertFalse(csv.lines().first().startsWith("#"))
+        val playsOnlyJson = MatchReplay.exportMatchJson(
+            matchId = "m-1", rulesetName = "Classic", boardSizeLabel = "7×7", topologyLabel = "Flat",
+            playerNamesBySeat = mapOf(0 to "Alice"), finalScores = mapOf(0 to 10), highestWord = "CAT",
+            highestWordScore = 10, totalTurns = 1, endReason = "Done", playRecords = records.take(1),
+            completeLog = false
+        )
+        assertTrue(playsOnlyJson.contains("\"turnLog\": \"playsOnly\""))
     }
 
     // =========================================================================
@@ -623,5 +668,32 @@ class CoreDeepCoverageTest {
         assertEquals(0x03.toByte(), multiGif[netscapeIdx + 13])
         assertEquals(0x00.toByte(), multiGif[netscapeIdx + 14])
         assertEquals(0x3B.toByte(), multiGif.last())
+        val decodedMulti = GifTestDecoder.decode(multiGif, 16, 16)
+        assertEquals(3, decodedMulti.loopCount)
+        assertEquals(listOf(80, 120), decodedMulti.delaysCs)
+        assertTrue("Frame 2 is a single board color", decodedMulti.frames[1].all { it == 0xFF143C34.toInt() })
+
+        // Known palette colors (cube entries and UI accents) must decode to exactly themselves,
+        // and off-palette colors must snap to the nearest expected entry.
+        val knownInputs = intArrayOf(
+            0x000000, 0xFFFFFF, 0x336699, 0xCC0033, 0x0E2924, 0xF59E0B, 0x1D4ED8, 0xF5EBD6,
+            0x020202, 0xFDFDFD, 0x3A6A9C
+        )
+        val expectedColors = intArrayOf(
+            0x000000, 0xFFFFFF, 0x336699, 0xCC0033, 0x0E2924, 0xF59E0B, 0x1D4ED8, 0xF5EBD6,
+            0x000000, 0xFFFFFF, 0x336699
+        )
+        val known = IntArray(4 * 4) { i -> (0xFF shl 24) or knownInputs[i % knownInputs.size] }
+        val knownGif = AnimatedGifEncoder.encode(4, 4, listOf(AnimatedGifEncoder.GifFrame(known, 50)))
+        val decodedKnown = GifTestDecoder.decode(knownGif, 4, 4).frames.single()
+        for (i in known.indices) {
+            val expected = (0xFF shl 24) or expectedColors[i % expectedColors.size]
+            assertEquals(
+                "Pixel $i (input #${Integer.toHexString(knownInputs[i % knownInputs.size])})",
+                Integer.toHexString(expected),
+                Integer.toHexString(decodedKnown[i])
+            )
+        }
+        assertTrue("Distinct inputs must not collapse to one palette entry", decodedKnown.toSet().size >= 8)
     }
 }

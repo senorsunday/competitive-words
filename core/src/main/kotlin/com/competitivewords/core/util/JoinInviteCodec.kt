@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.CRC32
 import java.util.zip.Deflater
-import java.util.zip.Inflater
 
 /**
  * Compact Protobuf-encoded game join invite (`CWJ2:` + `competitivewords://join?data=CWJ2:...`).
@@ -16,7 +15,7 @@ object JoinInviteCodec {
 
     const val PREFIX = "CWJ2:"
     const val DEEP_LINK_PREFIX = "competitivewords://join?data="
-    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/join/?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/join/#data="
     private const val MAX_ENCODED_CHARS = 32 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 64 * 1024
     private val TOKEN_REGEX = Regex("""CWJ2:[A-Za-z0-9_-]{6,32768}""")
@@ -95,8 +94,10 @@ object JoinInviteCodec {
                 5 -> lanHost = sanitizeShortText(reader.readString(), 64)
                 6 -> lanPort = reader.readUInt32().takeIf { it in 0..65535 } ?: 0
                 7 -> rulesetName = sanitizeShortText(reader.readString(), 80)
-                8 -> rulesetCode = reader.readString().trim().take(16_384)
-                9 -> turnCode = reader.readString().trim().take(32_768)
+                // These fields are bounded by MAX_DECOMPRESSED_BYTES for the whole invite. Cutting them
+                // shorter would hand the joiner a corrupt ruleset or turn code, so they are kept whole.
+                8 -> rulesetCode = reader.readString().trim()
+                9 -> turnCode = reader.readString().trim()
                 10 -> uhfBandOrdinal = reader.readUInt32().coerceIn(0, 16)
                 11 -> sessionId = sanitizeShortText(reader.readString(), 64)
                 else -> reader.skipField(wire)
@@ -217,26 +218,7 @@ object JoinInviteCodec {
         }
     }
 
-    private fun inflateRaw(input: ByteArray): ByteArray {
-        val inflater = Inflater(true)
-        return try {
-            inflater.setInput(input)
-            val out = ByteArrayOutputStream(minOf(maxOf(input.size * 2, 128), 64 * 1024))
-            val buf = ByteArray(512)
-            var total = 0
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n <= 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
-                    break
-                }
-                total += n
-                require(total <= 64 * 1024) { "Join invite exceeds size limit" }
-                out.write(buf, 0, n)
-            }
-            out.toByteArray()
-        } finally {
-            inflater.end()
-        }
-    }
+    // Strict: an unfinished stream (e.g. a cut-off legacy invite) is rejected instead of parsed as a prefix.
+    private fun inflateRaw(input: ByteArray): ByteArray =
+        CompactCompression.inflateRaw(input, maxOutputBytes = 64 * 1024)
 }

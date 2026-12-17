@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
@@ -136,10 +137,9 @@ class FirestoreMultiplayerRepository(context: Context) {
         val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         var currentPath = "users/$uid"
         return try {
-            // 1. Clean up all rooms where this user is a host or member (in bounded pages)
-            var safetyPages = 0
-            while (safetyPages < 10) {
-                safetyPages++
+            // 1. Clean up every room where this user is a host or member, page by page, until none remain.
+            //    Each page must make progress; otherwise cleanup fails so the auth account is not deleted.
+            while (true) {
                 currentPath = "rooms"
                 val roomSnaps = db.collection("rooms")
                     .whereArrayContains("memberUids", uid)
@@ -157,36 +157,41 @@ class FirestoreMultiplayerRepository(context: Context) {
                     val roomRef = doc.reference
 
                     if (room.hostUid == uid) {
-                        // Transition WAITING / IN_PROGRESS rooms to FINISHED so subcollections & room can be deleted cleanly
-                        if (room.status != RoomStatus.FINISHED) {
-                            roomRef.update(
-                                mapOf(
-                                    "status" to RoomStatus.FINISHED,
-                                    "activeTurnUid" to "",
-                                    "activeTurnName" to "",
-                                    "updatedAt" to FieldValue.serverTimestamp()
+                        // Close the room: it becomes FINISHED and the rules stop every member write to its
+                        // snapshots and messages (and any restart), so the cleanup below can't be outrun.
+                        roomRef.update(
+                            mapOf(
+                                "closing" to true,
+                                "status" to RoomStatus.FINISHED,
+                                "activeTurnUid" to "",
+                                "activeTurnName" to "",
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+
+                        // Delete the snapshots and messages subcollections. A write already in flight when the
+                        // room closed can still land, so rescan until a pass finds nothing before deleting the parent.
+                        var childPasses = 0
+                        while (true) {
+                            var deletedAny = false
+                            for (child in listOf("snapshots", "messages")) {
+                                currentPath = "rooms/$roomId/$child"
+                                val docs = roomRef.collection(child)
+                                    .whereArrayContains("memberUids", uid)
+                                    .get()
+                                    .await()
+                                for (childDoc in docs.documents) {
+                                    childDoc.reference.delete().await()
+                                    deletedAny = true
+                                }
+                            }
+                            if (!deletedAny) break
+                            childPasses++
+                            if (childPasses >= MAX_CHILD_CLEANUP_PASSES) {
+                                return Result.failure(
+                                    IllegalStateException("Room $roomId kept receiving writes during account cleanup")
                                 )
-                            ).await()
-                        }
-
-                        // Delete snapshots subcollection (query matches allow list predicate)
-                        currentPath = "rooms/$roomId/snapshots"
-                        val snaps = roomRef.collection("snapshots")
-                            .whereArrayContains("memberUids", uid)
-                            .get()
-                            .await()
-                        for (snapDoc in snaps.documents) {
-                            snapDoc.reference.delete().await()
-                        }
-
-                        // Delete messages subcollection (query matches allow list predicate)
-                        currentPath = "rooms/$roomId/messages"
-                        val msgs = roomRef.collection("messages")
-                            .whereArrayContains("memberUids", uid)
-                            .get()
-                            .await()
-                        for (msgDoc in msgs.documents) {
-                            msgDoc.reference.delete().await()
+                            }
                         }
 
                         // Delete hosted room document
@@ -197,6 +202,18 @@ class FirestoreMultiplayerRepository(context: Context) {
                         val nextMemberUids = room.memberUids.filterNot { it == uid }
                         val nextMembers = room.members.filterNot { it.uid == uid }
                         if (room.status == RoomStatus.WAITING) {
+                            // Delete own messages while still a member: the rules stop allowing it once we leave.
+                            currentPath = "rooms/$roomId/messages"
+                            val waitingMsgs = roomRef.collection("messages")
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            for (msgDoc in waitingMsgs.documents) {
+                                if (msgDoc.getString("senderUid") == uid) {
+                                    msgDoc.reference.delete().await()
+                                }
+                            }
+                            currentPath = "rooms/$roomId"
                             roomRef.update(
                                 mapOf(
                                     "memberUids" to nextMemberUids,
@@ -242,7 +259,13 @@ class FirestoreMultiplayerRepository(context: Context) {
                         madeProgress = true
                     }
                 }
-                if (!madeProgress) break
+                if (!madeProgress) {
+                    // Rooms remain that this account can't clean up: report failure so the caller keeps the
+                    // auth account and the user can retry, instead of claiming complete erasure.
+                    return Result.failure(
+                        IllegalStateException("Account cleanup could not remove ${roomSnaps.size()} room record(s)")
+                    )
+                }
             }
 
             // 2. Delete all user backup documents (including profile_sync)
@@ -294,19 +317,38 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
-    suspend fun fetchMyRoomsOnce(uid: String): Result<List<MultiplayerRoomDoc>> {
-        if (uid.isBlank()) return Result.success(emptyList())
+    /** One background poll's rooms, and where the next poll resumes (null: the next poll starts over). */
+    data class RoomPollPage(val rooms: List<MultiplayerRoomDoc>, val nextCursor: String?)
+
+    /**
+     * Reads the user's rooms, at most MAX_ROOM_POLL_PAGES pages per call to bound the reads. A user with
+     * more rooms than that is covered across polls: each call resumes after [resumeAfterRoomId], and once
+     * the list ends the next call starts again from the beginning, so no room is skipped for good.
+     */
+    suspend fun fetchMyRoomsOnce(uid: String, resumeAfterRoomId: String? = null): Result<RoomPollPage> {
+        if (uid.isBlank()) return Result.success(RoomPollPage(emptyList(), null))
         val path = "rooms"
         return try {
-            val snapshot = db.collection("rooms")
-                .whereArrayContains("memberUids", uid)
-                .limit(20)
-                .get()
-                .await()
-            val rooms = snapshot.documents.mapNotNull {
-                it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val rooms = ArrayList<MultiplayerRoomDoc>()
+            var cursor: String? = resumeAfterRoomId?.takeIf { it.isNotBlank() }
+            var reachedEnd = false
+            for (page in 0 until MAX_ROOM_POLL_PAGES) {
+                var query = db.collection("rooms")
+                    .whereArrayContains("memberUids", uid)
+                    .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                    .limit(ROOM_POLL_PAGE_SIZE.toLong())
+                cursor?.let { query = query.startAfter(it) }
+                val snapshot = query.get().await()
+                snapshot.documents.mapNotNullTo(rooms) {
+                    it.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                if (snapshot.size() < ROOM_POLL_PAGE_SIZE) {
+                    reachedEnd = true
+                    break
+                }
+                cursor = snapshot.documents.last().id
             }
-            Result.success(rooms)
+            Result.success(RoomPollPage(rooms, if (reachedEnd) null else cursor))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -337,7 +379,12 @@ class FirestoreMultiplayerRepository(context: Context) {
             }
     }
 
-    fun observeRoom(roomId: String): Flow<MultiplayerRoomDoc?> {
+    /**
+     * The room as it changes: null once it is gone or this user lost access. If the listener keeps
+     * failing for any other reason, the flow ends after [onListenerLost], which callers use to show a
+     * disconnected state and offer to reconnect, never a null that would read as "room closed".
+     */
+    fun observeRoom(roomId: String, onListenerLost: () -> Unit = {}): Flow<MultiplayerRoomDoc?> {
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)
         val path = "rooms/$roomId"
@@ -347,11 +394,21 @@ class FirestoreMultiplayerRepository(context: Context) {
                 if (!snapshot.exists()) null
                 else snapshot.toObject(MultiplayerRoomDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             }
+            // A missing document (or revoked access, e.g. removed from the room) means the room is gone
+            // for us. Any other listener failure is reattached with backoff; if it keeps failing the
+            // flow ends without a null that callers would read as "room closed".
+            .retryWhen { cause, attempt ->
+                if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(cause)) return@retryWhen false
+                val ffe = FirestoreErrorHandler.unwrapFirestoreException(cause)
+                FirestoreErrorHandler.logFirestoreError(ffe ?: cause, OperationType.GET, path)
+                val permanent = ffe?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (permanent || attempt >= ROOM_OBSERVER_MAX_RETRIES) return@retryWhen false
+                kotlinx.coroutines.delay(1_000L shl attempt.toInt().coerceAtMost(5))
+                true
+            }
             .catch { e ->
                 if (FirestoreErrorHandler.isCoroutineCancellationWithoutFirestoreError(e)) throw e
-                val ffe = FirestoreErrorHandler.unwrapFirestoreException(e)
-                FirestoreErrorHandler.logFirestoreError(ffe ?: e, OperationType.GET, path)
-                emit(null)
+                if (FirestoreErrorHandler.isPermissionDenied(e)) emit(null) else onListenerLost()
             }
     }
 
@@ -581,92 +638,63 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
-    suspend fun updateRoomTurnProgress(
-        roomId: String,
-        activeTurnUid: String,
-        activeTurnName: String,
-        turnNumber: Int,
-        scoresSummary: String,
-        finished: Boolean = false
-    ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
-        val roomRef = db.collection("rooms").document(roomId)
-        val path = "rooms/$roomId"
-        return try {
-            roomRef.update(
-                mapOf(
-                    "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
-                    "activeTurnUid" to if (finished) "" else activeTurnUid.take(128),
-                    "activeTurnName" to if (finished) "" else activeTurnName.trim().take(40),
-                    "turnNumber" to turnNumber.coerceIn(0, 5000),
-                    "scoresSummary" to scoresSummary.trim().take(200),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun markRoomFinished(
-        roomId: String,
-        turnNumber: Int? = null,
-        scoresSummary: String? = null
-    ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
-        val roomRef = db.collection("rooms").document(roomId)
-        val path = "rooms/$roomId"
-        val updates = LinkedHashMap<String, Any>().apply {
-            put("status", RoomStatus.FINISHED)
-            put("activeTurnUid", "")
-            put("activeTurnName", "")
-            if (turnNumber != null) put("turnNumber", turnNumber.coerceIn(0, 5000))
-            if (scoresSummary != null) put("scoresSummary", scoresSummary.trim().take(200))
-            put("updatedAt", FieldValue.serverTimestamp())
-        }
-        return try {
-            roomRef.update(updates).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FirestoreErrorHandler.logFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
     /**
      * One-tap Cloud Rematch: transitions a FINISHED room directly back to IN_PROGRESS
      * with a fresh matchId so all room members play again without a new room code.
+     *
+     * The room update and the new match's turn-zero snapshot commit in one batch, so a failure
+     * leaves the old match FINISHED (and the rematch retryable) instead of pointing the room at a
+     * match whose snapshot was never written.
      */
     suspend fun rematchRoom(
         roomId: String,
+        memberUids: List<String>,
         newMatchId: String,
         activeTurnUid: String,
         activeTurnName: String,
         scoresSummary: String,
-        nextRematchCount: Int
+        nextRematchCount: Int,
+        snapshotStatus: String,
+        snapshotJson: String
     ): Result<Unit> {
-        runCatching { requireUserId() }.exceptionOrNull()?.let { return Result.failure(it) }
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Match snapshot exceeds safe size limit."))
+        }
         val roomRef = db.collection("rooms").document(roomId)
+        val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
         val path = "rooms/$roomId"
+        val matchId = newMatchId.take(80)
         return try {
-            roomRef.update(
-                mapOf(
-                    "status" to RoomStatus.IN_PROGRESS,
-                    "matchId" to newMatchId.take(80),
-                    "activeTurnUid" to activeTurnUid.take(128),
-                    "activeTurnName" to activeTurnName.trim().take(40),
-                    "turnNumber" to 0,
-                    "scoresSummary" to scoresSummary.trim().take(200),
-                    "rematchCount" to nextRematchCount.coerceIn(1, 1000),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            db.runBatch { batch ->
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "status" to RoomStatus.IN_PROGRESS,
+                        "matchId" to matchId,
+                        "activeTurnUid" to activeTurnUid.take(128),
+                        "activeTurnName" to activeTurnName.trim().take(40),
+                        "turnNumber" to 0,
+                        "scoresSummary" to scoresSummary.trim().take(200),
+                        "rematchCount" to nextRematchCount.coerceIn(1, 1000),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                batch.set(
+                    snapRef,
+                    FirestorePayloadBuilders.buildRoomSnapshotMap(
+                        matchId = matchId,
+                        turnNumber = 0,
+                        activeTurnUid = activeTurnUid,
+                        activeTurnName = activeTurnName,
+                        status = snapshotStatus,
+                        scoresSummary = scoresSummary,
+                        snapshotJson = snapshotJson,
+                        memberUids = memberUids,
+                        updatedByUid = uid
+                    )
+                )
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -677,6 +705,90 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     // ---- Async Cloud Match Snapshots (/rooms/{roomId}/snapshots/latest) ----
+
+    /**
+     * Publishes one turn: the `latest` snapshot and the room's turn metadata commit in one batch, so
+     * the lobby never shows progress that the snapshot cannot resume from. The room update carries
+     * [matchId] unchanged, which fences it against a rematch that started meanwhile: a
+     * different value would change `matchId`, which the rules reject for turn progress, so a delayed
+     * publisher of an old match cannot overwrite its successor. On failure nothing is written, and the next publish sends the
+     * whole state again.
+     */
+    suspend fun publishTurnState(
+        roomId: String,
+        memberUids: List<String>,
+        matchId: String,
+        turnNumber: Int,
+        activeTurnUid: String,
+        activeTurnName: String,
+        snapshotStatus: String,
+        scoresSummary: String,
+        snapshotJson: String,
+        finished: Boolean
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        if (snapshotJson.length > FirestorePayloadBuilders.MAX_SNAPSHOT_JSON_CHARS) {
+            return Result.failure(IllegalArgumentException("Match snapshot exceeds safe size limit."))
+        }
+        val roomRef = db.collection("rooms").document(roomId)
+        val snapRef = roomRef.collection("snapshots").document(LATEST_SNAPSHOT_DOC_ID)
+        val path = "rooms/$roomId"
+        val revision = turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION)
+        // The rules let the room's counter grow by at most MAX_REVISION_STEP per write. Modes that only
+        // write the snapshot during play (Growing Board Hard) reach the room's counter first at the
+        // finish, so that write advances it by at most one step from the stored value. The snapshot
+        // keeps the full revision; its own counter moved with every turn.
+        val roomRevision = if (finished) {
+            val stored = runCatching { roomRef.get().await().getLong("turnNumber") }.getOrNull()
+            if (stored == null) {
+                revision
+            } else {
+                val storedInt = stored.coerceIn(0L, FirestorePayloadBuilders.MAX_TURN_REVISION.toLong()).toInt()
+                revision.coerceIn(storedInt, minOf(storedInt + MAX_REVISION_STEP, FirestorePayloadBuilders.MAX_TURN_REVISION))
+            }
+        } else {
+            revision
+        }
+        val turnUid = if (finished) "" else activeTurnUid.take(128)
+        val turnName = if (finished) "" else activeTurnName.trim().take(40)
+        val summary = scoresSummary.trim().take(200)
+        return try {
+            db.runBatch { batch ->
+                batch.set(
+                    snapRef,
+                    FirestorePayloadBuilders.buildRoomSnapshotMap(
+                        matchId = matchId,
+                        turnNumber = revision,
+                        activeTurnUid = turnUid,
+                        activeTurnName = turnName,
+                        status = snapshotStatus,
+                        scoresSummary = summary,
+                        snapshotJson = snapshotJson,
+                        memberUids = memberUids,
+                        updatedByUid = uid
+                    )
+                )
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "matchId" to matchId.take(80),
+                        "status" to if (finished) RoomStatus.FINISHED else RoomStatus.IN_PROGRESS,
+                        "activeTurnUid" to turnUid,
+                        "activeTurnName" to turnName,
+                        "turnNumber" to roomRevision,
+                        "scoresSummary" to summary,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun saveRoomSnapshot(
         roomId: String,
@@ -779,6 +891,11 @@ class FirestoreMultiplayerRepository(context: Context) {
                 if (uid !in room.memberUids) {
                     return@runTransaction FfaTxOutcome.Rejected("You are not a member of this room.")
                 }
+                if (room.status != RoomStatus.IN_PROGRESS || room.matchId != expectedMatchId) {
+                    // The room has finished or moved to a rematch; the stored snapshot may still be the
+                    // old match, so don't hand it back as the current one.
+                    return@runTransaction FfaTxOutcome.Rejected("This match is no longer active.")
+                }
                 if (snapDoc.matchId != expectedMatchId || snapDoc.status == RoomStatus.FINISHED) {
                     return@runTransaction FfaTxOutcome.Conflict(snapDoc.snapshotJson)
                 }
@@ -810,7 +927,7 @@ class FirestoreMultiplayerRepository(context: Context) {
                                 "status" to nextStatus,
                                 "activeTurnUid" to "",
                                 "activeTurnName" to if (result.finished) "" else "Free-for-All",
-                                "turnNumber" to nextTurn.coerceIn(0, 5000),
+                                "turnNumber" to nextTurn.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION),
                                 "scoresSummary" to result.scoresSummary.trim().take(200),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
@@ -977,6 +1094,12 @@ class FirestoreMultiplayerRepository(context: Context) {
     }
 
     companion object {
+        private const val MAX_CHILD_CLEANUP_PASSES = 5
+        private const val ROOM_POLL_PAGE_SIZE = 50
+        private const val ROOM_OBSERVER_MAX_RETRIES = 5L
+        private const val MAX_ROOM_POLL_PAGES = 20
+        /** Matches isPlausibleRevisionStep in firestore.rules: the most a room counter may grow per write. */
+        const val MAX_REVISION_STEP = 50_000
         const val PROFILE_BACKUP_DOC_ID = "profile_sync"
         const val LATEST_SNAPSHOT_DOC_ID = "latest"
         private const val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

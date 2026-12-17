@@ -2,6 +2,8 @@ package com.competitivewords.app.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -286,6 +288,7 @@ fun DuplicateModeScreen(
                     onTapSquare = { coord ->
                         if (session.board.isBlocked(coord)) return@InteractiveBoardCanvas
                         if (draftMap.containsKey(coord)) {
+                            if (uiState.duplicateLoading) return@InteractiveBoardCanvas
                             viewModel.removeDuplicateDraftAt(coord)
                             cursor = coord
                         } else if (session.board.tileAt(coord) != null) {
@@ -369,9 +372,11 @@ fun DuplicateModeScreen(
                     }
                 }
 
-                // Shared Rack Tiles
+                // Shared Rack Tiles (scrolls on narrow windows so every tile stays reachable)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
                     remainingRack.forEach { tile ->
@@ -381,7 +386,7 @@ fun DuplicateModeScreen(
                             border = BorderStroke(1.5.dp, BoardPalette.tileBorderColor(a11y.tileTheme)),
                             modifier = Modifier
                                 .size(46.dp)
-                                .clickable {
+                                .clickable(enabled = !uiState.duplicateLoading) {
                                     var target: Coord? = cursor
                                     var steps = 0
                                     while (
@@ -466,6 +471,7 @@ fun DuplicateModeScreen(
         }
         BlankTilePickerDialog(
             symbols = symbols,
+            enabled = !uiState.duplicateLoading,
             onSelect = { sym ->
                 viewModel.placeDuplicateDraft(coord, tile, sym)
                 session?.let { s ->

@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.zip.Deflater
-import java.util.zip.Inflater
 
 /**
  * Pure-Kotlin compact codec for exporting and importing shareable match replays.
@@ -22,7 +21,7 @@ object ReplayCodec {
     const val PREFIX_V1: String = "CWR1:"
     const val PREFIX: String = PREFIX_V2
     const val DEEP_LINK_PREFIX: String = "competitivewords://replay?data="
-    const val WEB_REDIRECT_PREFIX: String = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/replay/?data="
+    const val WEB_REDIRECT_PREFIX: String = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/replay/#data="
 
     private const val MAX_RAW_INPUT_BYTES = 128 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
@@ -402,7 +401,7 @@ object ReplayCodec {
                     val sub = reader.readSubMessage()
                     var axis = Axis.HORIZONTAL
                     var index = 0
-                    var dir = ShiftDirection.RIGHT
+                    var dir = ShiftDirection.LEFT
                     var afterTurn = 0
                     var kind = ShiftKind.LINE
                     var ringMinX = 0
@@ -415,7 +414,7 @@ object ReplayCodec {
                         when (sub.fieldNumber(st)) {
                             1 -> axis = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
                             2 -> index = sub.readUInt32()
-                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.LEFT }
                             4 -> afterTurn = sub.readUInt32()
                             5 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
                             6 -> ringMinX = sub.readUInt32()
@@ -451,6 +450,7 @@ object ReplayCodec {
         }
 
         val validBonuses = bonuses.filterKeys { it.x in 0 until boardWidth && it.y in 0 until boardHeight }
+        requirePlacementsOnBoard(placedTiles, boardWidth, boardHeight)
         return PortableReplay(
             rulesetName = rulesetName,
             boardWidth = boardWidth,
@@ -746,6 +746,7 @@ object ReplayCodec {
             }
         }
 
+        requirePlacementsOnBoard(placedTiles, boardWidth, boardHeight)
         return PortableReplay(
             rulesetName = rulesetName,
             boardWidth = boardWidth,
@@ -864,26 +865,14 @@ object ReplayCodec {
         }
     }
 
-    private fun inflateRaw(compressed: ByteArray): ByteArray {
-        val inflater = Inflater(true)
-        try {
-            inflater.setInput(compressed)
-            val out = ByteArrayOutputStream(minOf(maxOf(compressed.size * 2, 256), MAX_DECOMPRESSED_BYTES))
-            val buf = ByteArray(1024)
-            var total = 0
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n <= 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
-                    break
-                }
-                total += n
-                require(total <= MAX_DECOMPRESSED_BYTES) { "Replay payload exceeds safe decompressed limit" }
-                out.write(buf, 0, n)
-            }
-            return out.toByteArray()
-        } finally {
-            inflater.end()
+    /** A replay with a tile off its own board is malformed; reject it rather than save it. */
+    private fun requirePlacementsOnBoard(placed: List<PlacedTile>, width: Int, height: Int) {
+        require(placed.all { it.coord.x in 0 until width && it.coord.y in 0 until height }) {
+            "Replay has a tile outside its ${width}×$height board"
         }
     }
+
+    // Strict: a truncated stream is rejected rather than saved as a replay missing its later fields.
+    private fun inflateRaw(compressed: ByteArray): ByteArray =
+        CompactCompression.inflateRaw(compressed, maxOutputBytes = MAX_DECOMPRESSED_BYTES)
 }

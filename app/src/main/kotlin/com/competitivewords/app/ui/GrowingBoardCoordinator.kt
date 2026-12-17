@@ -33,7 +33,11 @@ internal class GrowingBoardCoordinator(
         val savedHistory: List<MatchHistoryEntry>? = null,
         val finishedEntry: MatchHistoryEntry? = null,
         val savedSlots: List<SavedGrowingBoardSummary> = emptyList(),
-        val stats: GrowingBoardStatsSummary? = null
+        val stats: GrowingBoardStatsSummary? = null,
+        /** True when the local save of this step failed; the previous save is still on disk. */
+        val saveFailed: Boolean = false,
+        /** False when this step skipped the local save, so it says nothing about the last save's result. */
+        val saveAttempted: Boolean = false
     )
 
     fun listSavedSlots(): List<SavedGrowingBoardSummary> = slotStorage.listSavedSummaries()
@@ -47,20 +51,48 @@ internal class GrowingBoardCoordinator(
 
     fun clearAllSavedSlots(): List<SavedGrowingBoardSummary> {
         slotStorage.clearAllSlots()
-        return emptyList()
-    }
-
-    fun persistSession(session: GrowingBoardSession): List<SavedGrowingBoardSummary> {
-        slotStorage.saveSession(session)
+        // Whatever couldn't be deleted is still listed, so the UI doesn't claim it's gone.
         return slotStorage.listSavedSummaries()
     }
 
+    data class PersistResult(val saved: Boolean, val savedSlots: List<SavedGrowingBoardSummary>)
+
+    fun persistSession(session: GrowingBoardSession): PersistResult {
+        val saved = slotStorage.saveSession(session)
+        return PersistResult(saved, slotStorage.listSavedSummaries())
+    }
+
+    /**
+     * Word lists the ruleset names that this device doesn't have. Play stays blocked while any are
+     * missing, so the bundled-English fallback never judges a game saved with another pack.
+     */
+    fun missingLexiconPacks(ruleset: Ruleset): List<com.competitivewords.core.model.LexiconRef> =
+        ruleset.lexiconRefs.filter { localLexiconId(it) == null }
+
+    /**
+     * The local ID for [ref]: its own ID if that pack is present with the saved content, else an installed
+     * pack with the same content and language. A different list that happens to share the ID doesn't count.
+     */
+    private fun localLexiconId(ref: com.competitivewords.core.model.LexiconRef): String? =
+        if (lexiconRepo.isLexiconAvailable(ref.id) &&
+            lexiconRepo.installedPackMatches(ref.id, ref.sha256, ref.languageCode)
+        ) {
+            ref.id
+        } else {
+            lexiconRepo.installedIdForChecksum(ref.sha256, ref.languageCode)
+        }
+
+    private fun hasAllLexicons(ruleset: Ruleset): Boolean = missingLexiconPacks(ruleset).isEmpty()
+
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
-        val key = ruleset.lexiconRefs.joinToString(",") { it.id }
+        val splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
+        // The split setting changes tokenization, so it is part of the cache key.
+        val localIds = ruleset.lexiconRefs.map { localLexiconId(it) ?: it.id }
+        val key = localIds.joinToString(",") + "|split=" + splitDigraphs
         val existing = cachedLexicon
         if (existing != null && cachedLangKey == key) return existing
         val loaded = lexiconRepo.buildCompositeLexicon(
-            lexiconIds = ruleset.lexiconRefs.map { it.id },
+            lexiconIds = localIds,
             splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1,
             overrides = WordOverrideList(id = "default", name = "Default")
         )
@@ -121,8 +153,13 @@ internal class GrowingBoardCoordinator(
             hardModeDecay = hardModeDecay,
             lexicon = lex
         )
-        slotStorage.saveSession(session)
-        return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+        val saved = slotStorage.saveSession(session)
+        return StepOutcome(
+            session = session,
+            savedSlots = slotStorage.listSavedSummaries(),
+            saveFailed = !saved,
+            saveAttempted = true
+        )
     }
 
     /** Starts a multiplayer Growing Board session using explicit [PlayerSeat] identities (Cloud, Web Host, P2P, SMS, UHF, Hard Same-Room). */
@@ -201,19 +238,25 @@ internal class GrowingBoardCoordinator(
     }
 
     /** Ticks Hard Mode decay by 1 second; drops any draft placements sitting on a newly decayed blocking square. */
+    /** A computed decay tick, not saved yet: [save] says whether [persistComputedSession] should write it. */
+    data class DecayTick(val session: GrowingBoardSession, val save: Boolean, val drafts: DraftUpdate)
+
+    /**
+     * Applies [elapsedSeconds] of Hard Mode decay. Nothing is saved here: the caller confirms [session]
+     * is still the game on screen, then saves with [persistComputedSession], so a stale result can't
+     * replace a newer game's save.
+     */
     fun tickDecaySecond(
         session: GrowingBoardSession,
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange> = emptyList(),
-        persistLocally: Boolean = true
-    ): Pair<StepOutcome, DraftUpdate> {
-        if (!session.hardModeDecay || session.isFinished) {
-            return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries()) to
-                DraftUpdate(currentDrafts, currentBlankExchanges, null)
-        }
+        persistLocally: Boolean = true,
+        elapsedSeconds: Int = 1
+    ): DecayTick? {
+        if (!session.hardModeDecay || session.isFinished || !hasAllLexicons(session.ruleset)) return null
         val prevRingsLost = session.decayRingsLost
         val lex = ensureLexicon(session.ruleset)
-        val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = 1)
+        val next = GrowingBoardEngine.tickDecayTimer(session, lex, elapsedSeconds = elapsedSeconds.coerceAtLeast(1))
         val maskedBoard = GrowingBoardEngine.boardMaskedForSeat(next, next.activeSeatIndex)
         val didDecay = next.decayRingsLost > prevRingsLost
         val adjustedExchanges = when {
@@ -252,8 +295,11 @@ internal class GrowingBoardCoordinator(
             null
         }
         val activeSec = next.decaySecondsForSeat(next.activeSeatIndex)
-        val outcome = finalizeIfNeeded(next, persistEveryTick = persistLocally && (didDecay || activeSec % 5 == 0))
-        return outcome to DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
+        return DecayTick(
+            session = next,
+            save = persistLocally && (didDecay || elapsedSeconds > 1 || activeSec % 5 == 0),
+            drafts = DraftUpdate(adjustedDrafts, adjustedExchanges, preview)
+        )
     }
 
     fun submitHumanPlay(
@@ -263,7 +309,7 @@ internal class GrowingBoardCoordinator(
         seatIndex: Int = session.activeSeatIndex,
         persistLocally: Boolean = true
     ): StepOutcome? {
-        if (session.isFinished || drafts.isEmpty()) return null
+        if (session.isFinished || drafts.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         val result = GrowingBoardEngine.applyPlay(
@@ -282,7 +328,7 @@ internal class GrowingBoardCoordinator(
         seatIndex: Int = session.activeSeatIndex,
         persistLocally: Boolean = true
     ): StepOutcome? {
-        if (session.isFinished || tileIds.isEmpty()) return null
+        if (session.isFinished || tileIds.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val result = GrowingBoardEngine.applySwap(
             session = session,
@@ -293,10 +339,29 @@ internal class GrowingBoardCoordinator(
         return finalizeIfNeeded(result.first, persistEveryTick = persistLocally)
     }
 
+    /**
+     * The active human seat can't swap and its word search ran out of time when the turn began.
+     * Searches again with a long budget and moves the turn on only once that proves there is no play.
+     * Returns null when the seat keeps the turn.
+     */
+    /**
+     * Searches again for a play by a stuck active seat. Returns the session with the turn moved on, or
+     * null if the seat keeps it. Nothing is saved: the caller saves with [persistComputedSession]
+     * once it has confirmed [session] is still the game on screen.
+     */
+    fun recheckStuckSeat(session: GrowingBoardSession): GrowingBoardSession? {
+        if (session.isFinished || !hasAllLexicons(session.ruleset)) return null
+        val lex = ensureLexicon(session.ruleset)
+        return GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lex)
+    }
+
+    fun persistComputedSession(next: GrowingBoardSession, persistLocally: Boolean = true): StepOutcome =
+        finalizeIfNeeded(next, persistEveryTick = persistLocally)
+
     fun stepAiTurn(session: GrowingBoardSession): StepOutcome {
         if (session.isFinished) return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         val activeSeat = session.seats.getOrNull(session.activeSeatIndex)
-        if (activeSeat == null || activeSeat.kind != PlayerKind.AI) {
+        if (activeSeat == null || activeSeat.kind != PlayerKind.AI || !hasAllLexicons(session.ruleset)) {
             return StepOutcome(session, savedSlots = slotStorage.listSavedSummaries())
         }
         val lex = ensureLexicon(session.ruleset)
@@ -362,6 +427,7 @@ internal class GrowingBoardCoordinator(
             finalBoard = slot.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = slot.turnHistory.filter { it.action !is TurnAction.PlayWords },
             rackSize = session.ruleset.rackSize,
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false
@@ -401,12 +467,20 @@ internal class GrowingBoardCoordinator(
 
     private fun finalizeIfNeeded(session: GrowingBoardSession, persistEveryTick: Boolean = true): StepOutcome {
         if (!session.isFinished) {
-            if (persistEveryTick) slotStorage.saveSession(session)
-            return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
+            val saved = !persistEveryTick || slotStorage.saveSession(session)
+            return StepOutcome(
+                session = session,
+                savedSlots = slotStorage.listSavedSummaries(),
+                saveFailed = !saved,
+                saveAttempted = persistEveryTick
+            )
         }
-        slotStorage.deleteSlot(session.slotKey)
         val entry = buildHistoryEntryForSlot(session)
+        // Save the replay first: if that write fails, the resume slot is still there.
         val updatedHistory = storage.saveMatchHistoryEntry(entry)
+        if (!slotStorage.deleteSlot(session.slotKey)) {
+            android.util.Log.w("GrowingBoardCoordinator", "Finished game's resume slot ${session.slotKey} could not be deleted")
+        }
         val slot = session.sharedSlot()
         val finalScore = when (session.mode) {
             GrowingBoardMode.COOPERATIVE -> session.teamScore()
@@ -437,7 +511,7 @@ internal class GrowingBoardCoordinator(
         blankExchanges: List<BlankExchange> = emptyList(),
         seatIndex: Int = session.activeSeatIndex
     ): MatchEngine.MovePreviewResult? {
-        if (drafts.isEmpty()) return null
+        if (drafts.isEmpty() || !hasAllLexicons(session.ruleset)) return null
         val lex = ensureLexicon(session.ruleset)
         val placements = drafts.map { TilePlacementInput(it.coord, it.tile.id, it.assignedBlankSymbol) }
         return GrowingBoardEngine.previewPlay(

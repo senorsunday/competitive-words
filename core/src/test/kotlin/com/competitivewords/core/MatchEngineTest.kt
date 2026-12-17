@@ -1,6 +1,7 @@
 package com.competitivewords.core
 
 import com.competitivewords.core.engine.MatchEngine
+import com.competitivewords.core.engine.MatchReplay
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
@@ -92,6 +93,27 @@ class MatchEngineTest {
         chessState = MatchEngine.tickClock(chessState, 65_000L) // 5 seconds into overtime = 1st overtime minute = -10 pts
         assertEquals(-10, chessState.scores[0])
         assertEquals(MatchStatus.IN_PROGRESS, chessState.status)
+        // The penalty is kept with its turn, so replays can show it on the right frame.
+        assertEquals(
+            listOf(ScoreAdjustmentRecord(turnNumber = chessState.turnNumber, seatIndex = 0, delta = -10)),
+            chessState.scoreAdjustments
+        )
+        // A replay frame at that turn includes the penalty; the frame before it doesn't.
+        val board = MatchEngine.createBoard(chessPenaltyRuleset)
+        val playTurn = TurnRecord(
+            turnNumber = chessState.turnNumber, seatIndex = 0, playerId = "p0",
+            action = TurnAction.PlayWords(emptyList()), formedWords = emptyList(), scoreDelta = 25, timestampEpochMs = 1L
+        )
+        val laterTurn = playTurn.copy(turnNumber = chessState.turnNumber + 1, seatIndex = 1, playerId = "p1", scoreDelta = 7)
+        val frames = MatchReplay.buildFrames(
+            finalBoard = board,
+            playRecords = listOf(playTurn, laterTurn),
+            seatIndices = listOf(0, 1),
+            scoreAdjustments = chessState.scoreAdjustments
+        )
+        assertEquals(mapOf(0 to 0, 1 to 0), frames[0].scoresBySeat)
+        assertEquals(mapOf(0 to 15, 1 to 0), frames[1].scoresBySeat)
+        assertEquals(mapOf(0 to 15, 1 to 7), frames[2].scoresBySeat)
 
         // Chess Clock forfeit policy
         val chessForfeitRuleset = chessPenaltyRuleset.copy(
@@ -460,5 +482,33 @@ class MatchEngineTest {
         assertFalse(strippedDecoded.doubleBidirectionalWords)
         assertFalse(strippedDecoded.triplePalindromeWords)
     }
-}
 
+    @Test
+    fun boardBeforeTurnLeavesOutAShiftTriggeredByALaterPass() {
+        val ruleset = Ruleset.classic()
+        val cat = listOf(
+            TilePlacementInput(Coord(7, 7), 1), TilePlacementInput(Coord(8, 7), 2), TilePlacementInput(Coord(9, 7), 3)
+        )
+        val play = TurnRecord(
+            2, 0, "p0", TurnAction.PlayWords(cat),
+            listOf(FormedWord("CAT", Axis.HORIZONTAL, cat.map { it.coord }, 5)), 5, 1L
+        )
+        // Turn 3 was a pass that triggered a row-7 shift one square right.
+        val shift = ExecutedBoardShift(Axis.HORIZONTAL, 7, ShiftDirection.RIGHT, 3, setOf(Coord(7, 7), Coord(8, 7), Coord(9, 7)))
+        val finalBoard = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(
+                PlacedTile(Coord(8, 7), Tile(1, "C", 3), 2),
+                PlacedTile(Coord(9, 7), Tile(2, "A", 1), 2),
+                PlacedTile(Coord(10, 7), Tile(3, "T", 1), 2)
+            )
+        )
+        val frames = com.competitivewords.core.engine.MatchReplay.buildFrames(finalBoard, listOf(play), listOf(0, 1), listOf(shift))
+        assertEquals("The last frame includes the trailing shift", setOf(Coord(8, 7), Coord(9, 7), Coord(10, 7)), frames.last().board.placedTiles.keys)
+        val before = com.competitivewords.core.engine.MatchReplay.boardBeforeTurn(finalBoard, listOf(play), 3, listOf(shift))
+        assertEquals(setOf(Coord(7, 7), Coord(8, 7), Coord(9, 7)), before.placedTiles.keys)
+        assertEquals("C", before.placedTiles.getValue(Coord(7, 7)).tile.symbol)
+        val afterShift = com.competitivewords.core.engine.MatchReplay.boardBeforeTurn(finalBoard, listOf(play), 4, listOf(shift))
+        assertEquals(frames.last().board.placedTiles.keys, afterShift.placedTiles.keys)
+        assertTrue(com.competitivewords.core.engine.MatchReplay.boardBeforeTurn(finalBoard, listOf(play), 2, listOf(shift)).placedTiles.isEmpty())
+    }
+}

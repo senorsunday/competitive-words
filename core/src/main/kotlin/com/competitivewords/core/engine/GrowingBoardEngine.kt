@@ -233,6 +233,8 @@ object GrowingBoardEngine {
 
     const val SHARED_SLOT_KEY: Int = 0
     const val MAX_CONSECUTIVE_SWAPS: Int = 2
+    /** An inconclusive legal-move search is retried once with this many times the budget. */
+    const val INCONCLUSIVE_SEARCH_RETRY_FACTOR: Long = 5L
     const val INITIAL_BOARD_SIZE: Int = 5
     const val MAX_BOARD_SIZE: Int = 51
     const val MIN_DECAY_BOARD_SIZE: Int = 3
@@ -1167,11 +1169,19 @@ object GrowingBoardEngine {
                 }
             )
         }
-        return if (session.mode == GrowingBoardMode.COMPETITIVE) {
+        val decayed = if (session.mode == GrowingBoardMode.COMPETITIVE) {
             decayCompetitiveSeatRing(session, activeSeat, lexicon)
         } else {
             decayOuterRing(session, lexicon)
         }
+        // Time past the ring decay still counts against the same seat's fresh timer, as one-second
+        // ticks would. Stop when the turn passes or the match ends.
+        val leftover = -remaining
+        val timerAfter = decayed.decaySecondsForSeat(activeSeat) + decayed.decayGraceSecondsForSeat(activeSeat)
+        if (leftover > 0 && !decayed.isFinished && decayed.activeSeatIndex == activeSeat && timerAfter > 0) {
+            return tickDecayTimer(decayed, lexicon, leftover)
+        }
+        return decayed
     }
 
     /**
@@ -1688,12 +1698,50 @@ object GrowingBoardEngine {
             languageCodes = session.ruleset.languageCodes,
             splitDigraphs = session.ruleset.splitDigraphsInMixedLanguage && session.ruleset.languageCodes.size > 1
         ).nonBlankSymbols
-        return AiPlayerEngine.hasAnyLegalPlay(
-            state = synthetic,
-            seatIndex = seatIndex,
-            lexicon = lexicon,
-            activeSymbols = activeSymbols,
-            budgetMs = budgetMs
+        // "No word play" can skip the seat or end the game, so it must be established: an inconclusive
+        // search is retried with a longer budget, and if that also runs out the seat stays eligible.
+        val first = AiPlayerEngine.searchLegalPlay(synthetic, seatIndex, lexicon, activeSymbols, budgetMs)
+        if (first != AiPlayerEngine.LegalPlaySearch.UNKNOWN) return first == AiPlayerEngine.LegalPlaySearch.FOUND
+        val retry = AiPlayerEngine.searchLegalPlay(
+            synthetic, seatIndex, lexicon, activeSymbols, budgetMs * INCONCLUSIVE_SEARCH_RETRY_FACTOR
+        )
+        return retry != AiPlayerEngine.LegalPlaySearch.NONE
+    }
+
+    /**
+     * The active seat was chosen because its word search ran out of time, but it can't swap either.
+     * Searches again with a long budget; if that proves there is no word play, the turn moves on as
+     * it would have. Returns null when the seat keeps the turn (it has a play, can swap, or the
+     * search is still inconclusive).
+     */
+    fun recheckActiveSeatWithoutMoves(
+        session: GrowingBoardSession,
+        lexicon: CompositeLexicon,
+        budgetMs: Long = 800L * INCONCLUSIVE_SEARCH_RETRY_FACTOR * 2
+    ): GrowingBoardSession? {
+        if (session.isFinished) return null
+        val seatIndex = session.activeSeatIndex
+        if (canSeatSwap(session, seatIndex)) return null
+        val rack = session.racks[seatIndex].orEmpty()
+        val noPlay = rack.isEmpty() || !hasOpenSquareInBoundary(session, seatIndex) || run {
+            val activeSymbols = LanguageRegistry.mergeLanguages(
+                languageCodes = session.ruleset.languageCodes,
+                splitDigraphs = session.ruleset.splitDigraphsInMixedLanguage && session.ruleset.languageCodes.size > 1
+            ).nonBlankSymbols
+            AiPlayerEngine.searchLegalPlay(
+                asSyntheticMatchState(session, seatIndex), seatIndex, lexicon, activeSymbols, budgetMs
+            ) == AiPlayerEngine.LegalPlaySearch.NONE
+        }
+        if (!noPlay) return null
+        // The long search proved this seat has no play; don't let a shorter, inconclusive search
+        // pick it again while the board is unchanged.
+        // Moving the turn on is a new state that peers must accept, so it counts as a turn: the sync
+        // revision is built from turnNumber, and an unchanged one would be rejected as stale.
+        return advanceTurnAndCheckLegalMoves(
+            session.copy(turnNumber = session.turnNumber + 1),
+            seatIndex,
+            lexicon,
+            knownNoPlaySeat = seatIndex
         )
     }
 
@@ -1894,7 +1942,11 @@ object GrowingBoardEngine {
             else -> a
         }
         val shiftedWords = record.formedWords.map { fw ->
-            fw.copy(coords = fw.coords.map { c -> Coord(c.x + dx, c.y + dy) })
+            fw.copy(
+                coords = fw.coords.map { c -> Coord(c.x + dx, c.y + dy) },
+                // Snapshots move with the word; their stored points and bonuses stay as played.
+                tileSnapshots = fw.tileSnapshots.map { t -> t.copy(coord = Coord(t.coord.x + dx, t.coord.y + dy)) }
+            )
         }
         return record.copy(action = shiftedAction, formedWords = shiftedWords)
     }
@@ -1999,7 +2051,8 @@ object GrowingBoardEngine {
     private fun advanceTurnAndCheckLegalMoves(
         session: GrowingBoardSession,
         previousSeatIndex: Int,
-        lexicon: CompositeLexicon
+        lexicon: CompositeLexicon,
+        knownNoPlaySeat: Int? = null
     ): GrowingBoardSession {
         val n = session.seats.size
 
@@ -2025,7 +2078,7 @@ object GrowingBoardEngine {
         // Step clockwise to find the next player with a legal word play inside their boundary
         for (offset in 1..n) {
             val candidate = (previousSeatIndex + offset) % n
-            if (hasAnyLegalWordPlay(session, candidate, lexicon)) {
+            if (candidate != knownNoPlaySeat && hasAnyLegalWordPlay(session, candidate, lexicon)) {
                 return selectSeat(candidate, hasWordPlay = true)
             }
         }

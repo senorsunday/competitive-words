@@ -1,5 +1,6 @@
 package com.competitivewords.app.ui
 
+import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1430,6 +1431,7 @@ fun LobbyScreen(
                                                 }
                                             }
                                         }
+                                        WebHostCertificateNote(uiState.webHostCertFingerprint)
                                         val webJoinedCount = uiState.lobbySeats.count { it.playerId.startsWith("web-") }
                                         Text(
                                             if (webJoinedCount == 0) tr(R.string.web_server_waiting)
@@ -1838,13 +1840,15 @@ fun LobbyScreen(
                             onTurnBytesReceived = { bytes ->
                                 val isItemBytes = com.competitivewords.app.firebase.ItemModeSessionCodec.decodeCompactBytes(bytes) != null
                                 val isGbBytes = com.competitivewords.app.firebase.GrowingBoardSessionCodec.decodeCompactBytes(bytes) != null
-                                if (viewModel.importUhfTurnBytes(bytes)) {
+                                val imported = viewModel.importUhfTurnBytes(bytes)
+                                if (imported) {
                                     when {
                                         isItemBytes -> onItemModeMatchStarted()
                                         isGbBytes -> onGrowingBoardMatchStarted()
                                         else -> onMatchStarted()
                                     }
                                 }
+                                imported
                             },
                             onDismiss = { showUhfJoinDialog = false }
                         )
@@ -2211,7 +2215,11 @@ fun LobbyScreen(
             savedMatches = uiState.savedMatches,
             localPlayerId = uiState.profile.publicKeyHex,
             onEvictAndContinue = { evictId ->
-                viewModel.abandonSavedMatch(evictId)
+                if (!viewModel.abandonSavedMatch(evictId)) {
+                    // Still full: keep the dialog open so the player can retry or pick another game.
+                    Toast.makeText(context, res.getString(R.string.saved_game_delete_failed), Toast.LENGTH_SHORT).show()
+                    return@SavedGamesFullDialog
+                }
                 showCapacityWarning = false
                 when (uiState.lobbyGameVariant) {
                     LobbyGameVariant.ITEM_MODE -> {
@@ -2418,5 +2426,19 @@ private enum class LobbyCategory {
     ONLINE
 }
 
-
-
+/**
+ * Explains the browser's certificate warning and shows the fingerprint guests can compare with their
+ * browser's certificate details, so they know they reached this phone.
+ */
+@Composable
+internal fun WebHostCertificateNote(fingerprint: String?) {
+    if (fingerprint.isNullOrBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr(R.string.web_host_cert_note), style = MaterialTheme.typography.bodySmall)
+        Text(
+            fingerprint,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+        )
+    }
+}

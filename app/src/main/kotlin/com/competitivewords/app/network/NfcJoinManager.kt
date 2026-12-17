@@ -28,6 +28,8 @@ object NfcJoinManager {
             NfcAdapter.FLAG_READER_NFC_V
 
     internal const val MAX_NFC_PAYLOAD_BYTES = 32_768
+    /** Share-token prefixes (CWJ2:, CWT3:, CW2:, CWR2:, …) all start with "CW" and end in a colon. */
+    private val GAME_TOKEN_REGEX = Regex("""\bCW[A-Z0-9]{0,5}:""")
     private const val MAX_HCE_READ_CHUNKS = 256
 
     fun isNfcSupported(context: Context): Boolean = NfcAdapter.getDefaultAdapter(context) != null
@@ -115,29 +117,35 @@ object NfcJoinManager {
             val payload = record.payload ?: continue
             if (payload.size > MAX_NFC_PAYLOAD_BYTES) continue
             // URI record (e.g. competitivewords://join?data=CWJ2:...)
+            // Labels and unrelated links on the same tag are skipped so a later game record is still found.
             record.toUri()?.toString()
-                ?.takeIf { it.isNotBlank() && it.length <= MAX_NFC_PAYLOAD_BYTES }
+                ?.takeIf { it.isNotBlank() && it.length <= MAX_NFC_PAYLOAD_BYTES && looksLikeGameData(it) }
                 ?.let { return it }
             // Well-known Text record
             if (record.tnf == NdefRecord.TNF_WELL_KNOWN && record.type.contentEquals(NdefRecord.RTD_TEXT)) {
                 if (payload.isNotEmpty()) {
-                    val langLen = payload[0].toInt() and 0x3F
+                    val status = payload[0].toInt() and 0xFF
+                    val langLen = status and 0x3F
+                    // Bit 7 of the status byte selects UTF-16 for the text body.
+                    val charset = if (status and 0x80 != 0) Charsets.UTF_16 else StandardCharsets.UTF_8
                     if (payload.size > 1 + langLen) {
-                        val text = String(payload, 1 + langLen, payload.size - 1 - langLen, StandardCharsets.UTF_8)
-                        if (text.isNotBlank()) return text
+                        val text = String(payload, 1 + langLen, payload.size - 1 - langLen, charset).trim()
+                        if (text.isNotBlank() && looksLikeGameData(text)) return text
                     }
                 }
             }
             // Fallback raw UTF-8 record
             val rawText = String(payload, StandardCharsets.UTF_8).trim()
-            if (rawText.contains("CWJ2:") || rawText.contains("CWT3:") || rawText.contains("CWT2:") || rawText.contains("CWT1:") ||
-                rawText.contains("CW2:") || rawText.contains("CWR2:") || rawText.startsWith("competitivewords://")
-            ) {
-                return rawText
-            }
+            if (looksLikeGameData(rawText)) return rawText
         }
         return null
     }
+
+    /** True for Competitive Words links and share tokens; other tag content is ignored. */
+    private fun looksLikeGameData(text: String): Boolean =
+        GAME_TOKEN_REGEX.containsMatchIn(text) ||
+            text.startsWith("competitivewords://") ||
+            text.startsWith(com.competitivewords.core.util.ShareLinkFormat.GITHUB_PAGES_BASE_URL)
 
     private fun readFromPeerHce(tag: Tag): String? {
         val isoDep = IsoDep.get(tag) ?: return null

@@ -21,7 +21,9 @@ sealed class PeerMessage {
     data class LobbyHello(
         val peerId: String,
         val displayName: String,
-        val lexiconChecksums: Map<String, String> // lexiconId -> sha256
+        val lexiconChecksums: Map<String, String>, // lexiconId -> sha256
+        /** Same-room lobbies: which game the sender wants to join ([SameRoomGame]); null elsewhere. */
+        val gameKind: String? = null
     ) : PeerMessage()
 
     data class RulesetSync(
@@ -34,14 +36,18 @@ sealed class PeerMessage {
     data class ShuffleDeckStep(
         val matchId: String,
         val stepIndex: Int,
-        val encryptedDeckHex: List<String>
+        val encryptedDeckHex: List<String>,
+        /** Proof the deck is the previous one shuffled under one exponent ([com.competitivewords.core.crypto.MentalPokerProofs]). */
+        val proof: String? = null
     ) : PeerMessage()
 
     data class LockSlotsStep(
         val matchId: String,
         val stepIndex: Int,
         val slotIds: List<Int>,
-        val lockedDeckHex: List<String>
+        val lockedDeckHex: List<String>,
+        /** Proof every slot was re-keyed from the same slot of the previous deck. */
+        val proof: String? = null
     ) : PeerMessage()
 
     // Private Tile draw: sender shares s_{sender, slotId}^-1 mod Q for target drawing peer
@@ -58,7 +64,8 @@ sealed class PeerMessage {
         val returnedSlotIds: List<Int>,
         val poolSlotIds: List<Int>,
         val stepIndex: Int,
-        val remaskedHex: List<String>
+        val remaskedHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     data class SwapShuffleStep(
@@ -66,7 +73,8 @@ sealed class PeerMessage {
         val swapperSeatIndex: Int,
         val poolSlotIds: List<Int>,
         val stepIndex: Int,
-        val shuffledHex: List<String>
+        val shuffledHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     data class SwapLockStep(
@@ -74,7 +82,8 @@ sealed class PeerMessage {
         val swapperSeatIndex: Int,
         val newSlotIds: List<Int>,
         val stepIndex: Int,
-        val lockedHex: List<String>
+        val lockedHex: List<String>,
+        val proof: String? = null
     ) : PeerMessage()
 
     // Signed Turn with Mental Poker ownership proof keys for played tiles
@@ -138,12 +147,20 @@ sealed class PeerMessage {
     data class ReliableEnvelope(
         val seqId: Long,
         val crc32Hex: String,
-        val payloadBase64: String
+        val payloadBase64: String,
+        /**
+         * The sending wrapper's sequence space. A new wrapper (e.g. after a transport rebind) starts
+         * a new one at seq 1, and the receiver starts a fresh window for it instead of treating the
+         * new frames as duplicates of the old ones.
+         */
+        val session: String = ""
     ) : PeerMessage()
 
     data class AckFrame(
         val seqId: Long,
-        val ok: Boolean = true
+        val ok: Boolean = true,
+        /** Echoes [ReliableEnvelope.session], so a late ACK for an old sequence space is ignored. */
+        val session: String = ""
     ) : PeerMessage()
 
     /**
@@ -167,7 +184,9 @@ sealed class PeerMessage {
         val boardSizeOverride: Int?,
         val maxPlayers: Int,
         val players: List<Pair<String, String>>, // ordered (peerId, displayName); index 0 is host
-        val started: Boolean = false
+        val started: Boolean = false,
+        /** Which game this lobby hosts ([SameRoomGame]); a guest leaves a lobby for another game. */
+        val gameKind: String = SameRoomGame.FREE_FOR_ALL
     ) : PeerMessage()
 
     /**
@@ -223,4 +242,13 @@ object HexCodec {
         }
         return BigInteger(clean, 16)
     }
+}
+
+/**
+ * Game discriminators for same-room lobbies. Free-for-All and Growing Board Hard Mode share the LAN,
+ * Nearby and USB discovery identifiers, so the join handshake says which game each side means.
+ */
+object SameRoomGame {
+    const val FREE_FOR_ALL = "ffa"
+    const val GROWING_HARD = "growing_hard"
 }

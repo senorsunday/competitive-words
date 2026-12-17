@@ -78,6 +78,9 @@ sealed interface AuthDeleteOutcome {
     data object Success : AuthDeleteOutcome
     data object Cancelled : AuthDeleteOutcome
     data class Error(val message: String) : AuthDeleteOutcome
+
+    /** Cloud data was erased but the Firebase account itself still exists; retrying deletes only the account. */
+    data class CloudDataDeletedAccountRemains(val detail: String?) : AuthDeleteOutcome
 }
 
 object GoogleAuthManager {
@@ -255,19 +258,16 @@ object GoogleAuthManager {
                         AuthDeleteOutcome.Success
                     } catch (e: Exception) {
                         Log.e(TAG, "Firebase account deletion failed after re-auth", e)
-                        AuthDeleteOutcome.Error(
-                            e.localizedMessage ?: context.getString(R.string.settings_delete_account_error_generic)
-                        )
+                        AuthDeleteOutcome.CloudDataDeletedAccountRemains(e.localizedMessage)
                     }
                 }
-                is AuthSignInOutcome.Cancelled -> AuthDeleteOutcome.Cancelled
-                is AuthSignInOutcome.Error -> AuthDeleteOutcome.Error(reauth.message)
+                // Cloud data is already gone here, so this is not an ordinary cancellation.
+                is AuthSignInOutcome.Cancelled -> AuthDeleteOutcome.CloudDataDeletedAccountRemains(null)
+                is AuthSignInOutcome.Error -> AuthDeleteOutcome.CloudDataDeletedAccountRemains(reauth.message)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Firebase account deletion failed", e)
-            AuthDeleteOutcome.Error(
-                e.localizedMessage ?: context.getString(R.string.settings_delete_account_error_generic)
-            )
+            AuthDeleteOutcome.CloudDataDeletedAccountRemains(e.localizedMessage)
         }
     }
 

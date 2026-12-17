@@ -323,6 +323,9 @@ internal fun FirebaseOnlineRoomPanel(
 
                 OutlinedButton(
                     onClick = { viewModel.leaveFirebaseRoom() },
+                    // While Start is committing, leaving could race it and the room would reappear
+                    // as started; the Start button's spinner shows why this is briefly disabled.
+                    enabled = !uiState.firebaseBusy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)

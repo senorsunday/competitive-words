@@ -24,6 +24,8 @@ import java.security.SecureRandom
  *     peers (revoking the swapper's visibility) and jointly re-shuffled with remaining undrawn slots.
  *   - Voluntary Resignation: a resigning peer publishes s_{p, j}^-1 for all undrawn slots so
  *     3-4 Player Matches continue cleanly without them.
+ *   - Verifiability: every shuffle, lock and re-mask step can carry a zero-knowledge proof
+ *     ([MentalPokerProofs]) that it kept the bag intact; every peer checks each one.
  */
 object MentalPokerGroup {
     // RFC 2409 Second Oakley Group (1024-bit safe prime p = 2q + 1)
@@ -42,7 +44,7 @@ object MentalPokerGroup {
     fun mapTileIdToGroupElement(matchId: String, tileId: Int): BigInteger {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("CW-TILE-v1:$matchId:$tileId".toByteArray(Charsets.UTF_8))
-        val h = BigInteger(1, digest).mod(P.subtract(BigInteger.TWO)).add(BigInteger.TWO)
+        val h = BigInteger(1, digest).mod(P.subtract(BigInteger.valueOf(2L))).add(BigInteger.valueOf(2L))
         // Squaring projects uniformly into the prime-order subgroup QR_p (order Q)
         return h.multiply(h).mod(P)
     }
@@ -50,17 +52,18 @@ object MentalPokerGroup {
     fun randomExponent(rng: SecureRandom = SecureRandom()): BigInteger {
         while (true) {
             val candidate = BigInteger(256, rng)
-            if (candidate >= BigInteger.TWO && candidate < Q) {
+            if (candidate >= BigInteger.valueOf(2L) && candidate < Q) {
                 return candidate
             }
         }
     }
 
     fun requireValidGroupElement(element: BigInteger) {
-        require(element >= BigInteger.TWO && element < P.subtract(BigInteger.ONE)) {
+        require(element >= BigInteger.valueOf(2L) && element < P.subtract(BigInteger.ONE)) {
             "Mental Poker group element out of range"
         }
-        require(element.modPow(Q, P) == BigInteger.ONE) {
+        // p is a safe prime, so QR_p membership is the Legendre symbol, far cheaper than x^Q.
+        require(MentalPokerProofs.isGroupElement(element)) {
             "Mental Poker element is not in prime-order subgroup QR_p"
         }
     }
@@ -93,44 +96,74 @@ class MentalPokerPeer(
     private var activeDeckExponent: BigInteger? = null
     private val perSlotExponents: MutableMap<Int, BigInteger> = HashMap()
 
+    // Old slots a Tile Swap re-masked. Their keys stay live until the new bag commits, so an
+    // interrupted swap leaves the current bag drawable.
+    private var slotsRetiredBySwap: Set<Int> = emptySet()
+
     fun initialPlaintextDeck(): List<BigInteger> = (0 until totalTiles).map { tileIdToElement.getValue(it) }
 
     /**
      * Step 1 (Joint Shuffle): encrypts every element with a fresh secret deck exponent and shuffles uniformly.
      */
-    fun shuffleAndEncryptDeck(deck: List<BigInteger>): List<BigInteger> {
+    fun shuffleAndEncryptDeck(deck: List<BigInteger>): List<BigInteger> = shuffleAndEncryptDeckProven(deck, null).deck
+
+    /**
+     * [shuffleAndEncryptDeck] that also proves, under [proofContext], that the output is the input
+     * permuted and raised to one exponent ([MentalPokerProofs.proveShuffle]). No proof when the context is null.
+     */
+    fun shuffleAndEncryptDeckProven(deck: List<BigInteger>, proofContext: String?): ProvenDeck {
         require(deck.size == totalTiles) { "Deck size mismatch: expected $totalTiles, got ${deck.size}" }
         for (elem in deck) MentalPokerGroup.requireValidGroupElement(elem)
         val d = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = d
-        val encrypted = deck.map { MentalPokerGroup.encrypt(it, d) }.toMutableList()
+        return permuteAndRaise(deck, d, proofContext)
+    }
+
+    private fun randomPermutation(size: Int): IntArray {
         // Cryptographically strong Fisher-Yates shuffle
-        for (i in encrypted.size - 1 downTo 1) {
+        val perm = IntArray(size) { it }
+        for (i in size - 1 downTo 1) {
             val j = rng.nextInt(i + 1)
-            val tmp = encrypted[i]
-            encrypted[i] = encrypted[j]
-            encrypted[j] = tmp
+            val tmp = perm[i]
+            perm[i] = perm[j]
+            perm[j] = tmp
         }
-        return encrypted
+        return perm
+    }
+
+    private fun permuteAndRaise(deck: List<BigInteger>, exponent: BigInteger, proofContext: String?): ProvenDeck {
+        val perm = randomPermutation(deck.size)
+        val output = List(deck.size) { MentalPokerGroup.encrypt(deck[perm[it]], exponent) }
+        val proof = proofContext?.let { MentalPokerProofs.proveShuffle(it, deck, output, perm, exponent, rng).encode() }
+        return ProvenDeck(output, proof)
+    }
+
+    private fun raisePerSlot(deck: List<BigInteger>, exponents: List<BigInteger>, proofContext: String?): ProvenDeck {
+        val output = List(deck.size) { MentalPokerGroup.encrypt(deck[it], exponents[it]) }
+        val proof = proofContext?.let { MentalPokerProofs.proveSlotKeys(it, deck, output, exponents, rng).encode() }
+        return ProvenDeck(output, proof)
     }
 
     /**
      * Step 2 (Per-Slot Locking): atomically strips this peer's deck exponent and applies
      * independent fresh per-slot exponents to each slot index.
      */
-    fun applyPerSlotKeys(deck: List<BigInteger>, slotIndices: List<Int> = deck.indices.toList()): List<BigInteger> {
+    fun applyPerSlotKeys(deck: List<BigInteger>, slotIndices: List<Int> = deck.indices.toList()): List<BigInteger> =
+        applyPerSlotKeysProven(deck, slotIndices, null).deck
+
+    /** [applyPerSlotKeys] with a per-slot proof ([MentalPokerProofs.proveSlotKeys]) when [proofContext] is set. */
+    fun applyPerSlotKeysProven(deck: List<BigInteger>, slotIndices: List<Int>, proofContext: String?): ProvenDeck {
         require(deck.size == slotIndices.size) { "Deck and slotIndices size mismatch" }
         for (ciphertext in deck) MentalPokerGroup.requireValidGroupElement(ciphertext)
         val d = requireNotNull(activeDeckExponent) { "Must call shuffleAndEncryptDeck before applyPerSlotKeys" }
         val dInv = MentalPokerGroup.invertExponent(d)
         activeDeckExponent = null
-        return deck.mapIndexed { idx, ciphertext ->
-            val slotId = slotIndices[idx]
+        val exponents = slotIndices.map { slotId ->
             val s = MentalPokerGroup.randomExponent(rng)
             perSlotExponents[slotId] = s
-            val combinedExp = dInv.multiply(s).mod(MentalPokerGroup.Q)
-            MentalPokerGroup.encrypt(ciphertext, combinedExp)
+            dInv.multiply(s).mod(MentalPokerGroup.Q)
         }
+        return raisePerSlot(deck, exponents, proofContext)
     }
 
     /**
@@ -197,41 +230,56 @@ class MentalPokerPeer(
      * so NO tile is ever exposed in plaintext during a Tile Swap.
      * Callers run this pass across all peers (non-swapping peers first), then run a joint
      * shuffleAndEncryptDeck + applyPerSlotKeys round on the resulting pool.
+     * The old slot keys are kept until [commitSwapKeys], so the current bag still works if the swap
+     * never finishes.
      */
-    fun remaskSlotsToFreshDeckKey(slotCiphertexts: List<Pair<Int, BigInteger>>): List<BigInteger> {
+    fun remaskSlotsToFreshDeckKey(slotCiphertexts: List<Pair<Int, BigInteger>>): List<BigInteger> =
+        remaskSlotsToFreshDeckKeyProven(slotCiphertexts, null).deck
+
+    /** [remaskSlotsToFreshDeckKey] with a per-slot proof when [proofContext] is set. */
+    fun remaskSlotsToFreshDeckKeyProven(slotCiphertexts: List<Pair<Int, BigInteger>>, proofContext: String?): ProvenDeck {
         for ((_, ciphertext) in slotCiphertexts) MentalPokerGroup.requireValidGroupElement(ciphertext)
         val dNew = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = dNew
-        return slotCiphertexts.map { (slotId, ciphertext) ->
-            val oldS = perSlotExponents.remove(slotId)
-            val exp = if (oldS != null) {
+        slotsRetiredBySwap = slotCiphertexts.map { it.first }.toSet()
+        val exponents = slotCiphertexts.map { (slotId, _) ->
+            val oldS = perSlotExponents[slotId]
+            if (oldS != null) {
                 MentalPokerGroup.invertExponent(oldS).multiply(dNew).mod(MentalPokerGroup.Q)
             } else {
                 dNew
             }
-            MentalPokerGroup.encrypt(ciphertext, exp)
         }
+        return raisePerSlot(slotCiphertexts.map { it.second }, exponents, proofContext)
+    }
+
+    /**
+     * Called once the swapped bag is in place: forgets the keys of the slots that the last
+     * re-mask replaced. Until then they stay usable, so an abandoned swap changes nothing.
+     */
+    fun commitSwapKeys() {
+        for (slotId in slotsRetiredBySwap) perSlotExponents.remove(slotId)
+        slotsRetiredBySwap = emptySet()
     }
 
     /**
      * Pass 2 of a Tile Swap re-shuffle: folds a fresh shuffle exponent into activeDeckExponent
      * and Fisher-Yates shuffles the re-masked pool so no peer can track returned Tiles.
      */
-    fun shuffleRemaskedDeck(deck: List<BigInteger>): List<BigInteger> {
+    fun shuffleRemaskedDeck(deck: List<BigInteger>): List<BigInteger> = shuffleRemaskedDeckProven(deck, null).deck
+
+    /** [shuffleRemaskedDeck] with a shuffle proof when [proofContext] is set. */
+    fun shuffleRemaskedDeckProven(deck: List<BigInteger>, proofContext: String?): ProvenDeck {
         for (elem in deck) MentalPokerGroup.requireValidGroupElement(elem)
         val prevD = requireNotNull(activeDeckExponent) { "Must call remaskSlotsToFreshDeckKey before shuffleRemaskedDeck" }
         val extra = MentalPokerGroup.randomExponent(rng)
         activeDeckExponent = prevD.multiply(extra).mod(MentalPokerGroup.Q)
-        val encrypted = deck.map { MentalPokerGroup.encrypt(it, extra) }.toMutableList()
-        for (i in encrypted.size - 1 downTo 1) {
-            val j = rng.nextInt(i + 1)
-            val tmp = encrypted[i]
-            encrypted[i] = encrypted[j]
-            encrypted[j] = tmp
-        }
-        return encrypted
+        return permuteAndRaise(deck, extra, proofContext)
     }
 }
+
+/** A deck one peer produced, with the encoded proof that it is a legal transformation of its input. */
+class ProvenDeck(val deck: List<BigInteger>, val proof: String?)
 
 /**
  * Coordinates the shared public Mental Poker ledger observed identically by every peer.

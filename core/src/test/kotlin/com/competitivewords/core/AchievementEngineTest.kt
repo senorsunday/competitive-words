@@ -201,6 +201,100 @@ class AchievementEngineTest {
     }
 
     @Test
+    fun rareTileStrikeUsesTilesAsPlayedNotTheShiftedFinalBoard() {
+        val localId = "player-local"
+        val ruleset = Ruleset.classic()
+        fun snap(c: Coord, id: Int, sym: String, pts: Int) = FormedWordTile(c, id, sym, pts)
+        val qi = listOf(TilePlacementInput(Coord(4, 7), 5), TilePlacementInput(Coord(5, 7), 6))
+        val at = listOf(TilePlacementInput(Coord(4, 8), 7), TilePlacementInput(Coord(5, 8), 8))
+        // After a shift, the Q sits elsewhere and an opponent's Z sits where the A was played.
+        val finalBoard = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(
+                PlacedTile(Coord(4, 9), Tile(5, "Q", 10), 1),
+                PlacedTile(Coord(5, 9), Tile(6, "I", 1), 1),
+                PlacedTile(Coord(4, 8), Tile(88, "Z", 10), 4),
+                PlacedTile(Coord(5, 8), Tile(8, "T", 1), 3)
+            )
+        )
+        val state = MatchState(
+            matchId = "rare-shift",
+            ruleset = ruleset,
+            board = finalBoard,
+            seats = listOf(
+                PlayerSeat(0, localId, "You", PlayerKind.HUMAN),
+                PlayerSeat(1, "opp", "Opp", PlayerKind.HUMAN)
+            ),
+            scores = mapOf(0 to 30, 1 to 20),
+            racks = emptyMap(),
+            rackCounts = mapOf(0 to 0, 1 to 0),
+            remainingBagCount = 0,
+            activeSeatIndex = 0,
+            turnNumber = 5,
+            consecutiveScorelessTurns = 0,
+            turnHistory = listOf(
+                TurnRecord(
+                    turnNumber = 1, seatIndex = 0, playerId = localId,
+                    action = TurnAction.PlayWords(qi),
+                    formedWords = listOf(
+                        FormedWord("QI", Axis.HORIZONTAL, qi.map { it.coord }, score = 22,
+                            tileSnapshots = listOf(snap(Coord(4, 7), 5, "Q", 10), snap(Coord(5, 7), 6, "I", 1)))
+                    ),
+                    scoreDelta = 22, timestampEpochMs = 1L
+                ),
+                TurnRecord(
+                    turnNumber = 3, seatIndex = 0, playerId = localId,
+                    action = TurnAction.PlayWords(at),
+                    formedWords = listOf(
+                        FormedWord("AT", Axis.HORIZONTAL, at.map { it.coord }, score = 2,
+                            tileSnapshots = listOf(snap(Coord(4, 8), 7, "A", 1), snap(Coord(5, 8), 8, "T", 1)))
+                    ),
+                    scoreDelta = 2, timestampEpochMs = 3L
+                )
+            ),
+            status = MatchStatus.FINISHED
+        )
+        val qiOnly = state.copy(turnHistory = state.turnHistory.filter { it.turnNumber == 1 })
+        val atOnly = state.copy(turnHistory = state.turnHistory.filter { it.turnNumber == 3 })
+        assertEquals("The shifted Q still counts", 1, AchievementEngine.extractMatchContribution(qiOnly, localId).highValueTileWordsPlayed)
+        assertEquals("A Z shifted onto the A's square doesn't", 0, AchievementEngine.extractMatchContribution(atOnly, localId).highValueTileWordsPlayed)
+        assertEquals(1, AchievementEngine.extractMatchContribution(state, localId).highValueTileWordsPlayed)
+    }
+
+    @Test
+    fun wordGridUsesTheLexiconForLinesInsideLongerWords() {
+        val localId = "player-local"
+        val ruleset = Ruleset.classic()
+        fun t(x: Int, y: Int, id: Int, s: String) = PlacedTile(Coord(x, y), Tile(id, s, 1), 1)
+        // CAT across, then NO under A and T: the block reads AT/NO across and AN/TO down.
+        val board = MatchEngine.createBoard(ruleset).withPlacements(
+            listOf(t(7, 7, 1, "C"), t(8, 7, 2, "A"), t(9, 7, 3, "T"), t(8, 8, 4, "N"), t(9, 8, 5, "O"))
+        )
+        val cat = listOf(TilePlacementInput(Coord(7, 7), 1), TilePlacementInput(Coord(8, 7), 2), TilePlacementInput(Coord(9, 7), 3))
+        val no = listOf(TilePlacementInput(Coord(8, 8), 4), TilePlacementInput(Coord(9, 8), 5))
+        val state = MatchState(
+            matchId = "grid-lex", ruleset = ruleset, board = board,
+            seats = listOf(PlayerSeat(0, localId, "You", PlayerKind.HUMAN), PlayerSeat(1, "opp", "Opp", PlayerKind.HUMAN)),
+            scores = mapOf(0 to 10, 1 to 0), racks = emptyMap(), rackCounts = mapOf(0 to 0, 1 to 0),
+            remainingBagCount = 0, activeSeatIndex = 0, turnNumber = 3, consecutiveScorelessTurns = 0,
+            turnHistory = listOf(
+                TurnRecord(1, 0, localId, TurnAction.PlayWords(cat),
+                    listOf(FormedWord("CAT", Axis.HORIZONTAL, cat.map { it.coord }, 5)), 5, 1L),
+                TurnRecord(2, 0, localId, TurnAction.PlayWords(no), listOf(
+                    FormedWord("NO", Axis.HORIZONTAL, no.map { it.coord }, 2),
+                    FormedWord("AN", Axis.VERTICAL, listOf(Coord(8, 7), Coord(8, 8)), 2),
+                    FormedWord("TO", Axis.VERTICAL, listOf(Coord(9, 7), Coord(9, 8)), 2)
+                ), 6, 2L)
+            ),
+            status = MatchStatus.FINISHED
+        )
+        val lexicon = setOf("CAT", "AT", "NO", "AN", "TO")
+        assertEquals("AT is only recorded inside CAT", 0, AchievementEngine.extractMatchContribution(state, localId).grid2x2Count)
+        assertEquals(1, AchievementEngine.extractMatchContribution(state, localId) { it in lexicon }.grid2x2Count)
+        // A block line that isn't a word still fails.
+        assertEquals(0, AchievementEngine.extractMatchContribution(state, localId) { it in lexicon - "AT" }.grid2x2Count)
+    }
+
+    @Test
     fun solitaireMatchDoesNotCountAsCompetitiveWin() {
         val localId = "player-local"
         val ruleset = Ruleset.classic()

@@ -29,16 +29,24 @@ class ReplayPresetWordBankTest {
         assertEquals(first.state.racks[1], second.state.racks[1])
         assertEquals(first.remainingBag, second.remainingBag)
         assertEquals(orderedBag.size - ruleset.rackSize * 2, first.remainingBag.size)
+        val rack = ruleset.rackSize
+        assertEquals(orderedBag.subList(0, rack), first.state.racks[0])
+        assertEquals(orderedBag.subList(rack, rack * 2), first.state.racks[1])
+        assertEquals(orderedBag.subList(rack * 2, orderedBag.size), first.remainingBag)
 
         // Subsequent draws in order match identically
         val (d1a, rem1a) = DeterministicBagReplay.drawNext(first.remainingBag, 4)
         val (d2a, rem2a) = DeterministicBagReplay.drawNext(second.remainingBag, 4)
         assertEquals(d1a, d2a)
         assertEquals(rem1a, rem2a)
+        assertEquals(first.remainingBag.subList(0, 4), d1a)
+        assertEquals(first.remainingBag.subList(4, first.remainingBag.size), rem1a)
 
-        val (d1b, _) = DeterministicBagReplay.drawNext(rem1a, 3)
+        val (d1b, rem1b) = DeterministicBagReplay.drawNext(rem1a, 3)
         val (d2b, _) = DeterministicBagReplay.drawNext(rem2a, 3)
         assertEquals(d1b, d2b)
+        assertEquals(rem1a.subList(0, 3), d1b)
+        assertEquals(rem1a.subList(3, rem1a.size), rem1b)
     }
 
     @Test

@@ -74,7 +74,8 @@ object CrosswordExportHelper {
 
     private fun wrapLine(text: String, paint: Paint, maxWidth: Float): List<String> {
         if (text.isBlank()) return emptyList()
-        val words = text.split(" ")
+        // A single token wider than the column is broken into pieces that fit.
+        val words = text.split(" ").flatMap { token -> splitOversizedToken(token, paint, maxWidth) }
         val lines = ArrayList<String>()
         var current = StringBuilder()
         for (w in words) {
@@ -89,6 +90,24 @@ object CrosswordExportHelper {
         if (current.isNotEmpty()) lines.add(current.toString())
         return lines
     }
+
+    private fun splitOversizedToken(token: String, paint: Paint, maxWidth: Float): List<String> {
+        if (token.isEmpty() || paint.measureText(token) <= maxWidth) return listOf(token)
+        val pieces = ArrayList<String>()
+        var start = 0
+        while (start < token.length) {
+            var end = start + 1
+            while (end < token.length && paint.measureText(token, start, end + 1) <= maxWidth) end++
+            pieces.add(token.substring(start, end))
+            start = end
+        }
+        return pieces
+    }
+
+    /** Thrown when the clues can't fit within the PNG's maximum height, even at the smallest font. */
+    class CluesDoNotFitException : IllegalStateException("Crossword clues don't fit in one image")
+
+    private const val MAX_PNG_HEIGHT = 4200
 
     fun renderCrosswordBitmap(
         puzzle: CrosswordExporter.CrosswordPuzzle,
@@ -116,23 +135,32 @@ object CrosswordExportHelper {
         }
         val colGap = 40f
         val colWidth = (PNG_WIDTH - margin * 2f - colGap) / 2f
-        val lineHeight = 31f
-
-        val acrossLines = puzzle.acrossEntries.flatMap { e ->
-            val ans = if (includeAnswerKey) " [${e.word}]" else ""
-            wrapLine("${e.number}. ${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
-        }
-        val downLines = puzzle.downEntries.flatMap { e ->
-            val ans = if (includeAnswerKey) " [${e.word}]" else ""
-            wrapLine("${e.number}. ${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
-        }
-        val clueRows = maxOf(acrossLines.size, downLines.size)
         val cluesTop = gridTop + gridH + 48f
         val cluesHeaderH = 44f
         val footerH = 64f
-        val totalHeight = (cluesTop + cluesHeaderH + clueRows * lineHeight + footerH)
-            .toInt()
-            .coerceIn(1350, 4200)
+
+        // Every clue must appear: shrink the clue text until they all fit, or refuse the export.
+        var lineHeight = 31f
+        var acrossLines: List<String> = emptyList()
+        var downLines: List<String> = emptyList()
+        var neededHeight = Float.MAX_VALUE
+        for (fontSize in listOf(23f, 20f, 17f, 15f)) {
+            cluePaint.textSize = fontSize
+            lineHeight = fontSize * 1.35f
+            acrossLines = puzzle.acrossEntries.flatMap { e ->
+                val ans = if (includeAnswerKey) " [${e.word}]" else ""
+                wrapLine("${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
+            }
+            downLines = puzzle.downEntries.flatMap { e ->
+                val ans = if (includeAnswerKey) " [${e.word}]" else ""
+                wrapLine("${e.number}. ${e.directionMarker}${e.hintFor(hintStyle, customHints)}$ans", cluePaint, colWidth)
+            }
+            val clueRows = maxOf(acrossLines.size, downLines.size)
+            neededHeight = cluesTop + cluesHeaderH + 14f + clueRows * lineHeight + footerH
+            if (neededHeight <= MAX_PNG_HEIGHT) break
+        }
+        if (neededHeight > MAX_PNG_HEIGHT) throw CluesDoNotFitException()
+        val totalHeight = neededHeight.toInt().coerceIn(1350, MAX_PNG_HEIGHT)
 
         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Bitmap.createBitmap(
@@ -254,16 +282,10 @@ object CrosswordExportHelper {
 
         val listStartY = cluesTop + cluesHeaderH + 14f
         acrossLines.forEachIndexed { idx, line ->
-            val y = listStartY + idx * lineHeight
-            if (y < totalHeight - 36f) {
-                canvas.drawText(line, margin, y, cluePaint)
-            }
+            canvas.drawText(line, margin, listStartY + idx * lineHeight, cluePaint)
         }
         downLines.forEachIndexed { idx, line ->
-            val y = listStartY + idx * lineHeight
-            if (y < totalHeight - 36f) {
-                canvas.drawText(line, margin + colWidth + colGap, y, cluePaint)
-            }
+            canvas.drawText(line, margin + colWidth + colGap, listStartY + idx * lineHeight, cluePaint)
         }
 
         return bmp
@@ -281,11 +303,20 @@ object CrosswordExportHelper {
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
         val suffix = if (includeAnswerKey) "key" else "puzzle"
-        val outFile = File(dir, "crossword_${safeName}_$suffix.png")
-        FileOutputStream(outFile).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "crossword_${safeName}_${suffix}_${ShareCacheFiles.uniqueToken()}.png")
+        val encoded = try {
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+        } finally {
+            bmp.recycle()
         }
-        bmp.recycle()
+        if (!encoded) {
+            // A partial PNG must not be shared.
+            outFile.delete()
+            error("PNG encoding failed")
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -307,7 +338,8 @@ object CrosswordExportHelper {
         val html = CrosswordExporter.exportInteractiveHtml(puzzle, hintStyle, customHints)
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
-        val outFile = File(dir, "crossword_$safeName.html")
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "crossword_${safeName}_${ShareCacheFiles.uniqueToken()}.html")
         outFile.writeText(html, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -345,7 +377,11 @@ object CrosswordExportHelper {
         customHints: Map<String, String>,
         includeAnswerKey: Boolean
     ): DeviceSaveHelper.SaveResult {
-        val bmp = renderCrosswordBitmap(puzzle, hintStyle, customHints, includeAnswerKey)
+        val bmp = try {
+            renderCrosswordBitmap(puzzle, hintStyle, customHints, includeAnswerKey)
+        } catch (_: CluesDoNotFitException) {
+            return DeviceSaveHelper.SaveResult(success = false, locationLabel = "")
+        }
         return try {
             val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifEmpty { "match" }
             val suffix = if (includeAnswerKey) "key" else "puzzle"
@@ -373,6 +409,8 @@ object CrosswordExportHelper {
     }
 }
 
+private const val CLUE_PREVIEW_COUNT = 8
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrosswordExportDialog(
@@ -386,6 +424,7 @@ fun CrosswordExportDialog(
     val onPuzzleExported = LocalOnPuzzleExported.current
     var hintStyle by remember { mutableStateOf(CrosswordExporter.HintStyle.SMART_CLUES) }
     var showAnswerKey by remember { mutableStateOf(false) }
+    var showAllClues by remember { mutableStateOf(false) }
     var customHints by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var editingEntry by remember { mutableStateOf<CrosswordExporter.CrosswordEntry?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -393,19 +432,25 @@ fun CrosswordExportDialog(
     var onlineCluesByWord by remember(entry.matchId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fetchingOnlineClues by remember(entry.matchId) { mutableStateOf(false) }
     var usedWiktionaryClues by remember(entry.matchId) { mutableStateOf(false) }
+    // Online clues send the board's words to Wiktionary, so they are fetched only when asked for.
+    var onlineLookupRequested by remember(entry.matchId) { mutableStateOf(false) }
 
     val basePuzzle = remember(entry.matchId, entry.finalBoard) {
         CrosswordExportHelper.buildPuzzleForEntry(entry)
     }
-
-    // Automatically enrich any words lacking an offline clue via Wiktionary REST API
-    LaunchedEffect(basePuzzle) {
-        if (basePuzzle == null || basePuzzle.totalWords == 0) return@LaunchedEffect
-        val wordsToLookup = basePuzzle.allEntries
+    val wordsWithoutOfflineClue = remember(basePuzzle) {
+        basePuzzle?.allEntries.orEmpty()
             .map { it.word.uppercase() }
             .distinct()
-            .filter { !CrosswordClueGenerator.hasOfflineDefinitionClue(it, basePuzzle.languageCode) }
+            .filter { !CrosswordClueGenerator.hasOfflineDefinitionClue(it, basePuzzle!!.languageCode) }
             .take(30)
+    }
+
+    // Enrich words lacking an offline clue via the Wiktionary REST API, once the player asks.
+    LaunchedEffect(basePuzzle, onlineLookupRequested) {
+        if (!onlineLookupRequested) return@LaunchedEffect
+        if (basePuzzle == null || basePuzzle.totalWords == 0) return@LaunchedEffect
+        val wordsToLookup = wordsWithoutOfflineClue
         if (wordsToLookup.isEmpty()) return@LaunchedEffect
 
         fetchingOnlineClues = true
@@ -613,6 +658,13 @@ fun CrosswordExportDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        } else if (!onlineLookupRequested && wordsWithoutOfflineClue.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onlineLookupRequested = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(tr(R.string.crossword_lookup_clues_online, wordsWithoutOfflineClue.size))
+                            }
                         }
                         if (puzzle.acrossEntries.isNotEmpty()) {
                             Text(
@@ -621,10 +673,10 @@ fun CrosswordExportDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            puzzle.acrossEntries.take(8).forEach { e ->
+                            puzzle.acrossEntries.take(if (showAllClues) Int.MAX_VALUE else CLUE_PREVIEW_COUNT).forEach { e ->
                                 CrosswordClueRow(
                                     entry = e,
-                                    hintText = e.hintFor(hintStyle, customHints),
+                                    hintText = e.directionMarker + e.hintFor(hintStyle, customHints),
                                     showAnswer = showAnswerKey,
                                     onEdit = {
                                         editDraft = e.hintFor(hintStyle, customHints)
@@ -640,15 +692,28 @@ fun CrosswordExportDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            puzzle.downEntries.take(8).forEach { e ->
+                            puzzle.downEntries.take(if (showAllClues) Int.MAX_VALUE else CLUE_PREVIEW_COUNT).forEach { e ->
                                 CrosswordClueRow(
                                     entry = e,
-                                    hintText = e.hintFor(hintStyle, customHints),
+                                    hintText = e.directionMarker + e.hintFor(hintStyle, customHints),
                                     showAnswer = showAnswerKey,
                                     onEdit = {
                                         editDraft = e.hintFor(hintStyle, customHints)
                                         editingEntry = e
                                     }
+                                )
+                            }
+                        }
+                        val hiddenClues = (puzzle.acrossEntries.size - CLUE_PREVIEW_COUNT).coerceAtLeast(0) +
+                            (puzzle.downEntries.size - CLUE_PREVIEW_COUNT).coerceAtLeast(0)
+                        if (hiddenClues > 0) {
+                            TextButton(
+                                onClick = { showAllClues = !showAllClues },
+                                modifier = Modifier.testTag("crossword_toggle_all_clues")
+                            ) {
+                                Text(
+                                    if (showAllClues) tr(R.string.crossword_show_fewer_clues)
+                                    else tr(R.string.crossword_show_all_clues, puzzle.acrossEntries.size + puzzle.downEntries.size)
                                 )
                             }
                         }
@@ -682,7 +747,10 @@ fun CrosswordExportDialog(
                                     )
                                 }
                                 renderingPng = false
-                                if (saveResult.success) {
+                                if (saveResult.awaitingPicker) {
+                                    // The document picker reports the outcome; the export counts once its file is written.
+                                    DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
+                                } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
                                         context,
@@ -718,7 +786,10 @@ fun CrosswordExportDialog(
                                     )
                                 }
                                 renderingPng = false
-                                if (saveResult.success) {
+                                if (saveResult.awaitingPicker) {
+                                    // The document picker reports the outcome; the export counts once its file is written.
+                                    DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
+                                } else if (saveResult.success) {
                                     onPuzzleExported()
                                     Toast.makeText(
                                         context,
@@ -823,14 +894,18 @@ fun CrosswordExportDialog(
                     OutlinedButton(
                         enabled = !renderingPng,
                         onClick = {
-                            CrosswordExportHelper.shareCrosswordText(
+                            val started = CrosswordExportHelper.shareCrosswordText(
                                 context = context,
                                 puzzle = puzzle,
                                 hintStyle = hintStyle,
                                 customHints = customHints,
                                 includeAnswerKey = showAnswerKey
                             )
-                            onPuzzleExported()
+                            if (started) {
+                                onPuzzleExported()
+                            } else {
+                                Toast.makeText(context, res.getString(R.string.crossword_export_error), Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier
                             .weight(1f)

@@ -28,6 +28,7 @@ import androidx.core.content.FileProvider
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
 import com.competitivewords.core.engine.MatchReplay
+import com.competitivewords.core.model.TurnAction
 import com.competitivewords.core.util.ReplayCodec
 import com.competitivewords.core.util.ReplayHtmlExporter
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +61,8 @@ object ReplayShareHelper {
             highestWordScore = entry.highestWordScore,
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
-            playTurnRecords = entry.playTurnRecords,
+            // Plays and the passes, swaps and resignations between them, each once and in order.
+            playTurnRecords = entry.exportTurnRecords(),
             completedEpochMs = entry.completedEpochMs,
             shiftHistory = entry.shiftHistory
         )
@@ -91,7 +93,8 @@ object ReplayShareHelper {
             endReason = replay.endReason.ifBlank { "Shared Replay" },
             finalBoard = finalBoard,
             turnSummaries = summaries,
-            playTurnRecords = replay.playTurnRecords,
+            playTurnRecords = replay.playTurnRecords.filter { it.action is TurnAction.PlayWords },
+            nonPlayTurnRecords = replay.playTurnRecords.filter { it.action !is TurnAction.PlayWords },
             isReplay = true,
             shiftHistory = replay.shiftHistory
         )
@@ -113,7 +116,9 @@ object ReplayShareHelper {
         totalTurns = entry.totalTurns,
         endReason = entry.endReason,
         playRecords = entry.playTurnRecords,
-        finalBoard = entry.finalBoard
+        finalBoard = entry.finalBoard,
+        rackSize = entry.rackSize,
+        fullRackBonus = entry.fullRackBonus
     )
 
     fun shareRichTextReport(context: Context, entry: MatchHistoryEntry): Boolean = runCatching {
@@ -156,7 +161,8 @@ object ReplayShareHelper {
         val csv = MatchReplay.exportTurnLogCsv(
             rulesetName = entry.rulesetName,
             playerNamesBySeat = entry.playerNamesBySeat,
-            playRecords = entry.playTurnRecords
+            playRecords = entry.exportTurnRecords(),
+            completeLog = entry.hasCompleteTurnLog
         )
         return DeviceSaveHelper.saveTextDocumentToDownloads(
             context = context,
@@ -178,8 +184,9 @@ object ReplayShareHelper {
             highestWordScore = entry.highestWordScore,
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
-            playRecords = entry.playTurnRecords,
-            finalBoard = entry.finalBoard
+            playRecords = entry.exportTurnRecords(),
+            finalBoard = entry.finalBoard,
+            completeLog = entry.hasCompleteTurnLog
         )
         return DeviceSaveHelper.saveTextDocumentToDownloads(
             context = context,
@@ -195,7 +202,8 @@ object ReplayShareHelper {
             val code = runCatching { ReplayCodec.encode(portable) }.getOrNull()
             val html = ReplayHtmlExporter.exportHtml(portable, shareCode = code)
             val dir = File(context.cacheDir, "replays").apply { mkdirs() }
-            val outFile = File(dir, "replay_${safeId(entry)}.html")
+            ShareCacheFiles.pruneStale(dir)
+            val outFile = File(dir, "replay_${safeId(entry)}_${ShareCacheFiles.uniqueToken()}.html")
             outFile.writeText(html, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -253,13 +261,19 @@ fun ReplayExportDialog(
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
     var busyWork by remember { mutableStateOf(false) }
+    // A failed export keeps this dialog open so the player can retry or pick another option.
+    val showExportFailed: () -> Unit = {
+        Toast.makeText(context, res.getString(R.string.replay_export_failed), Toast.LENGTH_SHORT).show()
+    }
     var showWordSearchDialog by remember { mutableStateOf(false) }
     var showCrosswordDialog by remember { mutableStateOf(false) }
     var showGifOptionsDialog by remember { mutableStateOf(false) }
     val canExportReplay = entry.finalBoard != null
 
     fun showSaveFeedback(result: DeviceSaveHelper.SaveResult) {
-        if (result.success) {
+        if (result.awaitingPicker) {
+            // The document picker reports the outcome when the user finishes.
+        } else if (result.success) {
             Toast.makeText(
                 context,
                 res.getString(R.string.export_saved_to_phone_toast, result.locationLabel),
@@ -526,11 +540,11 @@ fun ReplayExportDialog(
                         onClick = {
                             busyWork = true
                             scope.launch {
-                                withContext(Dispatchers.IO) {
+                                val started = withContext(Dispatchers.IO) {
                                     ReplayShareHelper.shareInteractiveHtml(context, entry)
                                 }
                                 busyWork = false
-                                onDismiss()
+                                if (started) onDismiss() else showExportFailed()
                             }
                         },
                         modifier = Modifier
@@ -548,11 +562,13 @@ fun ReplayExportDialog(
                 OutlinedButton(
                     enabled = !busyWork,
                     onClick = {
-                        onDismiss()
                         if (onShareImageCard != null) {
+                            onDismiss()
                             onShareImageCard()
+                        } else if (ShareCardRenderer.shareMatchHistoryCard(context, entry)) {
+                            onDismiss()
                         } else {
-                            ShareCardRenderer.shareMatchHistoryCard(context, entry)
+                            showExportFailed()
                         }
                     },
                     modifier = Modifier
@@ -573,11 +589,13 @@ fun ReplayExportDialog(
                     OutlinedButton(
                         enabled = !busyWork,
                         onClick = {
-                            onDismiss()
                             if (onShareTextSummary != null) {
+                                onDismiss()
                                 onShareTextSummary()
+                            } else if (ReplayShareHelper.shareRichTextReport(context, entry)) {
+                                onDismiss()
                             } else {
-                                ReplayShareHelper.shareRichTextReport(context, entry)
+                                showExportFailed()
                             }
                         },
                         modifier = Modifier
@@ -624,12 +642,12 @@ fun ReplayExportDialog(
                         OutlinedButton(
                             enabled = !busyWork,
                             onClick = {
-                                ReplayShareHelper.shareReplayCodeAndLink(
+                                val started = ReplayShareHelper.shareReplayCodeAndLink(
                                     context = context,
                                     entry = entry,
                                     linkFormat = currentShareLinkFormat(useWebRedirect)
                                 )
-                                onDismiss()
+                                if (started) onDismiss() else showExportFailed()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -651,8 +669,10 @@ fun ReplayExportDialog(
                                         res.getString(R.string.replay_code_copied_toast),
                                         Toast.LENGTH_SHORT
                                     ).show()
+                                    onDismiss()
+                                } else {
+                                    showExportFailed()
                                 }
-                                onDismiss()
                             },
                             modifier = Modifier
                                 .weight(1f)

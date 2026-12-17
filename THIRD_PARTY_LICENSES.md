@@ -28,6 +28,7 @@ Complete verbatim license texts and mandatory redistribution notices are also pa
 ### Multilingual Starter Lexicons & Built-in Offline Glossary
 - **Assets:** `app/src/main/assets/lexicons/*-starter.lex` (15 languages) and `core/src/main/kotlin/com/competitivewords/core/lexicon/WordGlossary.kt`
 - **License:** Original authored vocabulary starter lists and short educational glosses dedicated under Creative Commons Zero 1.0 Universal (CC0 1.0 Public Domain) — `https://creativecommons.org/publicdomain/zero/1.0/`.
+- **Word checks:** The Dutch, Polish, Swedish, Russian and Greek lists were checked against each language's Hunspell spelling dictionary to remove entries that are not words. The dictionaries were used only as a reference while authoring; none of their files or word lists are bundled.
 
 ### Live Online Word Definitions — Wiktionary (CC BY-SA 4.0)
 - **Source:** Wikimedia REST API (`https://<lang>.wiktionary.org/api/rest_v1/page/definition/<word>`)

@@ -9,6 +9,7 @@ import com.competitivewords.core.engine.ItemUnlockProgress
 import com.competitivewords.core.engine.MatchEngine
 import com.competitivewords.core.engine.ScoreBreakdownBuilder
 import com.competitivewords.core.engine.ScoreEntryKind
+import com.competitivewords.core.engine.ScoreBreakdownEntry
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import org.junit.Assert.*
@@ -53,7 +54,13 @@ class ItemModeEngineTest {
         var s = ItemModeEngine.startSession("it-rot", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(1))
         val origCoord = Coord(5, 3)
         val tile = Tile(id = 700, symbol = "A", points = 1)
-        s = s.copy(board = s.board.copy(placedTiles = mapOf(origCoord to PlacedTile(origCoord, tile, 1))))
+        val bonusCoord = Coord(2, 1)
+        s = s.copy(
+            board = s.board.copy(
+                placedTiles = mapOf(origCoord to PlacedTile(origCoord, tile, 1)),
+                bonusSquares = mapOf(bonusCoord to BonusSquareType.QUADRUPLE_LETTER)
+            )
+        )
         s = withItem(s, 0, ItemType.ROTATE_90, instanceId = 501)
 
         val beforeCount = s.heldItems(0).size
@@ -69,6 +76,11 @@ class ItemModeEngineTest {
         val expected = Coord(11 - 1 - 3, 5)
         assertNull(after.board.tileAt(origCoord))
         assertEquals("A", after.board.tileAt(expected)?.tile?.symbol)
+
+        // The off-center bonus (2, 1) must move to (H-1-1, 2) = (9, 2) and leave its old square.
+        assertEquals(BonusSquareType.QUADRUPLE_LETTER, after.board.bonusAt(Coord(9, 2)))
+        assertEquals(BonusSquareType.NONE, after.board.bonusAt(bonusCoord))
+        assertEquals(1, after.board.bonusSquares.count { it.value != BonusSquareType.NONE })
     }
 
     @Test
@@ -435,6 +447,14 @@ class ItemModeEngineTest {
             lex
         )
         assertTrue("Re-stacking a locked stacked square must fail", restackPreview is MatchEngine.MovePreviewResult.Invalid)
+        // The same replacement on an unstacked square succeeds, so the rejection is about stacking.
+        val unstackedPreview = ItemModeEngine.previewPlay(
+            stackedSession.copy(stackedCoords = emptySet()),
+            0,
+            listOf(TilePlacementInput(Coord(4, 5), 983)),
+            lex
+        )
+        assertTrue("Overwriting an unstacked square must be valid, got $unstackedPreview", unstackedPreview is MatchEngine.MovePreviewResult.Valid)
     }
 
     @Test
@@ -982,22 +1002,26 @@ class ItemModeEngineTest {
     fun goingOutInItemModeAwardsCappedGoOutBonus() {
         val lex = testLexicon()
         val ruleset = Ruleset.classic(emptyList())
-        var s = ItemModeEngine.startSession("it-go-out", ruleset, "You", botCount = 1, boardSize = 11, rng = Random(40))
-        // Empty bag; seat 0 plays its last 2 tiles "AT", seat 1 holds 14 pts of unplayed tiles
+        var s = ItemModeEngine.startSession("it-go-out", ruleset, "You", botCount = 2, boardSize = 11, rng = Random(40))
+        // Empty bag; seat 0 plays its last 2 tiles "AT". Seat 1 holds 28 pts (per-rack cap 20) and
+        // seat 2 holds 4 pts, so the uncapped bonus 20 + 4 = 24 also exceeds the total-bonus cap of 20.
         val humanLastTiles = listOf(Tile(2600, "A", 1), Tile(2601, "T", 1))
-        val botLeftover = listOf(Tile(2610, "Q", 10), Tile(2611, "V", 4))
+        val botLeftover = listOf(Tile(2610, "Q", 10), Tile(2611, "Z", 10), Tile(2612, "X", 8))
+        val bot2Leftover = listOf(Tile(2620, "V", 4))
         s = s.copy(
             tileBag = emptyList(),
             itemDropCoords = emptySet(),
-            racks = mapOf(0 to humanLastTiles, 1 to botLeftover),
-            scores = mapOf(0 to 50, 1 to 50)
+            racks = mapOf(0 to humanLastTiles, 1 to botLeftover, 2 to bot2Leftover),
+            scores = mapOf(0 to 50, 1 to 50, 2 to 50)
         )
         val placements = listOf(TilePlacementInput(Coord(5, 5), 2600), TilePlacementInput(Coord(6, 5), 2601))
         val wordPts = (ItemModeEngine.previewPlay(s, 0, placements, lex) as MatchEngine.MovePreviewResult.Valid).totalScore
         val finished = ItemModeEngine.applyPlay(s, 0, placements, lex, rng = Random(41))!!
         assertTrue(finished.isFinished)
-        assertEquals(50 + wordPts + 14, finished.scores[0])
-        assertEquals(50 - 14, finished.scores[1])
+        assertEquals(20, ItemModeEngine.ENDGAME_RACK_PENALTY_CAP)
+        assertEquals("Per-rack deduction capped at 20", 50 - 20, finished.scores[1])
+        assertEquals("Second opponent loses its full 4 pts", 50 - 4, finished.scores[2])
+        assertEquals("Total go-out bonus capped at 20, not 24", 50 + wordPts + 20, finished.scores[0])
     }
 
     @Test
@@ -1070,9 +1094,16 @@ class ItemModeEngineTest {
         assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.CAGE_BREAKER))
         val noCageProbs = ItemModeEngine.computeNormalizedDropProbabilities(
             pool = listOf(ItemType.CAGE_BREAKER, ItemType.PEEK_RACK),
-            playerItemUsageCounts = emptyMap()
+            playerItemUsageCounts = emptyMap(),
+            hasCagedTiles = false
         )
-        assertTrue(noCageProbs.containsKey(ItemType.PEEK_RACK))
+        assertEquals("Only Peek Rack is eligible with no cages", setOf(ItemType.PEEK_RACK), noCageProbs.filterValues { it > 0.0 }.keys)
+        val withCageProbs = ItemModeEngine.computeNormalizedDropProbabilities(
+            pool = listOf(ItemType.CAGE_BREAKER, ItemType.PEEK_RACK),
+            playerItemUsageCounts = emptyMap(),
+            hasCagedTiles = true
+        )
+        assertTrue((withCageProbs[ItemType.CAGE_BREAKER] ?: 0.0) > 0.0)
 
         val center = Coord(5, 5)
         val adjacent = Coord(6, 6) // Chebyshev distance 1 -> shattered
@@ -1279,12 +1310,24 @@ class ItemModeEngineTest {
         assertFalse(ItemModeEngine.canUseItem(s, 0, ItemType.MIRROR_CHARM))
         assertNull(ItemModeEngine.useItem(s, 0, 4000, ItemTarget.None))
 
+        // A history holding only the user's own activation must not be mirrorable.
+        val selfOnly = s.copy(recentActivatedItems = listOf(0 to ItemType.DOUBLE_WORD_BLESSING))
+        assertNull(selfOnly.lastMirrorableItemForSeat(0))
+        assertFalse(ItemModeEngine.canUseItem(selfOnly, 0, ItemType.MIRROR_CHARM))
+        assertNull(ItemModeEngine.useItem(selfOnly, 0, 4000, ItemTarget.None))
+
         // Seat 1 activates DOUBLE_WORD_BLESSING -> Seat 0 can now mirror it
         val seat1Turn = withItem(s.copy(activeSeatIndex = 1, itemsUsedThisTurn = 0), 1, ItemType.DOUBLE_WORD_BLESSING, 4001)
         val afterOpp = ItemModeEngine.useItem(seat1Turn, 1, 4001, ItemTarget.None)!!
         assertEquals(ItemType.DOUBLE_WORD_BLESSING, afterOpp.lastMirrorableItemForSeat(0))
 
-        val backToSeat0 = afterOpp.copy(activeSeatIndex = 0, itemsUsedThisTurn = 0)
+        // The user's own later activation (a different effect) must be skipped in favor of the opponent's.
+        val backToSeat0 = afterOpp.copy(
+            activeSeatIndex = 0,
+            itemsUsedThisTurn = 0,
+            recentActivatedItems = afterOpp.recentActivatedItems + (0 to ItemType.GILD_TILE)
+        )
+        assertEquals(ItemType.DOUBLE_WORD_BLESSING, backToSeat0.lastMirrorableItemForSeat(0))
         assertTrue(ItemModeEngine.canUseItem(backToSeat0, 0, ItemType.MIRROR_CHARM))
         val mirrored = ItemModeEngine.useItem(backToSeat0, 0, 4000, ItemTarget.None)!!
         assertEquals(0, mirrored.doubleWordArmedSeat)
@@ -1437,7 +1480,11 @@ class ItemModeEngineTest {
                 ),
                 1 to emptyList()
             ),
-            scores = mapOf(0 to 0, 1 to 20)
+            scores = mapOf(0 to 0, 1 to 20),
+            // Seat 1's opening 20 points come with their own entry, so nothing needs an adjustment.
+            scoreEntries = listOf(
+                ScoreBreakdownEntry(turnNumber = 0, seatIndex = 1, kind = ScoreEntryKind.WORD_PLAY, title = "Opening", totalDelta = 20)
+            )
         )
 
         // 1. UNBAN_LETTER (+5)
@@ -1480,11 +1527,20 @@ class ItemModeEngineTest {
             finished.scores[1],
             seat1Breakdown.sumOf { it.totalDelta }
         )
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ITEM_BONUS })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.WORD_PLAY })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.DROP_BONUS })
-        assertTrue(seat0Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_GO_OUT_BONUS })
-        assertTrue(seat1Breakdown.any { it.kind == ScoreEntryKind.ENDGAME_RACK_PENALTY })
+        // Every point is attributed to its event, with the right amount: no unexplained remainder.
+        fun amounts(entries: List<ScoreBreakdownEntry>, kind: ScoreEntryKind) =
+            entries.filter { it.kind == kind }.map { it.totalDelta }
+        assertTrue(seat0Breakdown.none { it.kind == ScoreEntryKind.ADJUSTMENT })
+        assertTrue(seat1Breakdown.none { it.kind == ScoreEntryKind.ADJUSTMENT })
+        assertEquals("Letter amnesty +5, then cage breaking +4", listOf(5, 4), amounts(seat0Breakdown, ScoreEntryKind.ITEM_BONUS))
+        val wordPlay = seat0Breakdown.single { it.kind == ScoreEntryKind.WORD_PLAY }
+        assertEquals("AT scores 2, doubled by the blessing", 4, wordPlay.totalDelta)
+        assertEquals(listOf(2, 2), wordPlay.parts.map { it.points })
+        assertEquals("Full-inventory drop bonus", listOf(6), amounts(seat0Breakdown, ScoreEntryKind.DROP_BONUS))
+        assertEquals("Go-out bonus is the opponent's KK rack", listOf(10), amounts(seat0Breakdown, ScoreEntryKind.ENDGAME_GO_OUT_BONUS))
+        assertEquals(listOf(-10), amounts(seat1Breakdown, ScoreEntryKind.ENDGAME_RACK_PENALTY))
+        assertEquals(29, finished.scores[0])
+        assertEquals(10, finished.scores[1])
     }
 
     @Test
@@ -1506,8 +1562,14 @@ class ItemModeEngineTest {
             }
         }
         board = board.withPlacements(twoByTwo)
-        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2))
-        assertFalse(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 3))
+        val gridWords = setOf("AA", "AAE", "EEE")
+        val isGridWord: (String) -> Boolean = { it in gridWords }
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2, isGridWord))
+        assertFalse(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 3, isGridWord))
+        assertFalse(
+            "A filled block whose lines are not words is not a word square",
+            ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(3, 3)), 2) { false }
+        )
 
         // Expand into a filled 3x3 block at (2..4, 2..4)
         val threeByThreeExtras = mutableListOf<PlacedTile>()
@@ -1519,7 +1581,7 @@ class ItemModeEngineTest {
             }
         }
         board = board.withPlacements(threeByThreeExtras)
-        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(4, 4)), 3))
+        assertTrue(ItemUnlockFeatDetector.hasValidGridContaining(board, setOf(Coord(4, 4)), 3, isGridWord))
 
         // 3. Target words, 8+ letter words, palindromes, 2x2/3x3 grids all unlock their bound items
         val (p1, u1) = ItemUnlockProgress().withRecordedActivity(

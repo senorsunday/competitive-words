@@ -30,7 +30,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -115,16 +124,64 @@ fun InteractiveMiniBoardCanvas(
         }
     }
 
+    // The gesture coroutine outlives recompositions; read the latest callback when a tap lands.
+    val currentOnTapCell by rememberUpdatedState(onTapCell)
+
+    // Keyboard and screen-reader access: a cursor square that arrow keys or accessibility actions
+    // move, and Enter, Space or the activate action taps, exactly as a pointer tap would.
+    var cursor by remember(board.width, board.height) {
+        mutableStateOf(board.startZone.squares().firstOrNull() ?: Coord(board.width / 2, board.height / 2))
+    }
+    var hasFocus by remember { mutableStateOf(false) }
+    fun moveCursor(dx: Int, dy: Int): Boolean {
+        val next = Coord((cursor.x + dx).coerceIn(0, board.width - 1), (cursor.y + dy).coerceIn(0, board.height - 1))
+        if (next == cursor) return false
+        cursor = next
+        return true
+    }
+    val cursorContent = draftMap[cursor]?.let { (it.assignedBlankSymbol ?: it.tile.effectiveSymbol).ifEmpty { "?" } }
+        ?: board.placedTiles[cursor]?.tile?.effectiveSymbol
+        ?: tr(R.string.a11y_tts_empty_square)
+    val cursorDescription = tr(R.string.inspect_row_col, cursor.y + 1, cursor.x + 1) + ": " + cursorContent
+    val moveLeftLabel = tr(R.string.a11y_nav_move_left)
+    val moveRightLabel = tr(R.string.a11y_nav_move_right)
+    val moveUpLabel = tr(R.string.a11y_nav_move_up)
+    val moveDownLabel = tr(R.string.a11y_nav_move_down)
+    val activateLabel = tr(R.string.mini_board_a11y_activate)
+    val cursorOutline = MaterialTheme.colorScheme.primary
     Canvas(
         modifier = modifier
             .aspectRatio(board.width.toFloat() / board.height.coerceAtLeast(1).toFloat())
+            .semantics {
+                contentDescription = cursorDescription
+                customActions = listOf(
+                    CustomAccessibilityAction(activateLabel) { currentOnTapCell(cursor); true },
+                    CustomAccessibilityAction(moveLeftLabel) { moveCursor(-1, 0) },
+                    CustomAccessibilityAction(moveRightLabel) { moveCursor(1, 0) },
+                    CustomAccessibilityAction(moveUpLabel) { moveCursor(0, -1) },
+                    CustomAccessibilityAction(moveDownLabel) { moveCursor(0, 1) }
+                )
+            }
+            .onFocusChanged { hasFocus = it.isFocused }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.DirectionLeft -> moveCursor(-1, 0)
+                    Key.DirectionRight -> moveCursor(1, 0)
+                    Key.DirectionUp -> moveCursor(0, -1)
+                    Key.DirectionDown -> moveCursor(0, 1)
+                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> { currentOnTapCell(cursor); true }
+                    else -> false
+                }
+            }
+            .focusable()
             .pointerInput(board.width, board.height) {
                 detectTapGestures { offset ->
                     val cellW = size.width.toFloat() / board.width
                     val cellH = size.height.toFloat() / board.height
                     val x = (offset.x / cellW).toInt().coerceIn(0, board.width - 1)
                     val y = (offset.y / cellH).toInt().coerceIn(0, board.height - 1)
-                    onTapCell(Coord(x, y))
+                    currentOnTapCell(Coord(x, y))
                 }
             }
     ) {
@@ -307,6 +364,14 @@ fun InteractiveMiniBoardCanvas(
                     bonusPaint
                 )
             }
+        }
+        if (hasFocus) {
+            drawRect(
+                color = cursorOutline,
+                topLeft = Offset(ox + cursor.x * cell + 1.5f, oy + cursor.y * cell + 1.5f),
+                size = Size(cell - 3f, cell - 3f),
+                style = Stroke(width = 3f)
+            )
         }
     }
 }
@@ -813,8 +878,10 @@ fun DailyBoardClearScreen(
                 onBack = onBack,
                 actions = {
                     if (session != null && session.moveHistory.isNotEmpty()) {
-                        IconButton(onClick = { selectedCoords = emptySet(); viewModel.undoBoardClear() }, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Undo, tr(R.string.gridlock_undo))
+                        if (!session.isSubmitted) {
+                            IconButton(onClick = { selectedCoords = emptySet(); viewModel.undoBoardClear() }, modifier = Modifier.size(48.dp)) {
+                                Icon(AppIcons.Undo, tr(R.string.gridlock_undo))
+                            }
                         }
                         IconButton(onClick = { selectedCoords = emptySet(); viewModel.resetBoardClear() }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Refresh, tr(R.string.gridlock_reset))
@@ -1258,9 +1325,14 @@ fun SpeedBlitzScreen(
     // Live 250ms countdown ticker
     LaunchedEffect(session?.seed, session?.isPaused, session?.isFinished) {
         if (session != null && !session.isPaused && !session.isFinished) {
+            // Deduct the measured time, so a late wakeup still counts in full. The baseline restarts
+            // with this effect, which keeps paused time out.
+            var last = android.os.SystemClock.elapsedRealtime()
             while (true) {
                 delay(250L)
-                viewModel.tickSpeedBlitz(250L)
+                val now = android.os.SystemClock.elapsedRealtime()
+                viewModel.tickSpeedBlitz((now - last).coerceIn(0L, 5_000L))
+                last = now
             }
         }
     }

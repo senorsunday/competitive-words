@@ -15,6 +15,20 @@ import java.util.zip.GZIPInputStream
  * gzip decompressions, parses, and trie builds across test classes.
  */
 object CoreTestFixtures {
+    /**
+     * Runs [block] with the AI's search deadlines frozen, so every search completes and the moves
+     * chosen depend only on the inputs and seeds, not on how busy the test machine is.
+     */
+    fun <T> withUnboundedAiSearch(block: () -> T): T {
+        val previous = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { 0L }
+        try {
+            return block()
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previous
+        }
+    }
+
 
     val DEFAULT_LEXICON_REF = LexiconRef("test-en", "en", "Test EN", "sha")
 

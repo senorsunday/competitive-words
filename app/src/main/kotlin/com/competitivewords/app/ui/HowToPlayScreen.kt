@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -213,9 +215,17 @@ private fun WrapTopologyMiniDiagram(modifier: Modifier = Modifier) {
         val startX = (size.width - totalW) / 2f
         val topY = (size.height - cell) / 2f
 
-        val letters = listOf("T", "A", "", "", "", "C", "A")
-        val isGhost = listOf(true, false, false, false, false, false, true)
+        // "CAT" wraps across the seam: C and A sit at the right edge of the live row and T at
+        // the left. Each faded ghost column mirrors the live column on the opposite edge.
+        val liveLetters = listOf("T", "", "", "C", "A")
+        val letters = listOf(liveLetters.last()) + liveLetters + listOf(liveLetters.first())
+        val isGhost = List(cols) { it == 0 || it == cols - 1 }
         val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+        val letterPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            textSize = cell * 0.5f
+        }
 
         for (i in 0 until cols) {
             val x = startX + i * cell
@@ -228,6 +238,9 @@ private fun WrapTopologyMiniDiagram(modifier: Modifier = Modifier) {
                     Offset(x + 4f, topY + 4f),
                     Size(cell - 8f, cell - 8f)
                 )
+                letterPaint.color = BoardPalette.TileText.copy(alpha = alpha).toArgb()
+                val baseline = topY + cell / 2f - (letterPaint.descent() + letterPaint.ascent()) / 2f
+                drawContext.canvas.nativeCanvas.drawText(letters[i], x + cell / 2f, baseline, letterPaint)
             }
         }
         // Green wrap seams between ghost cols and live board

@@ -60,11 +60,15 @@ class LexiconPackRepository(private val context: Context) {
         const val BUNDLED_ZH_HANZI_ID = "zh-hanzi-starter-bundled"
         const val BUNDLED_YUE_JYUTPING_ID = "yue-jyutping-starter-bundled"
         const val BUNDLED_YUE_HANZI_ID = "yue-hanzi-starter-bundled"
+        /** Every pack shipped inside the app uses an ID ending in "-bundled". */
+        fun isBundledId(id: String): Boolean = id.endsWith("-bundled")
+
         const val DEFAULT_MANIFEST_URL =
             "https://senorsunday.github.io/competitive-words/lexicons/manifest.json"
 
         private const val MAX_MANIFEST_BYTES = 512 * 1024L
         private const val MAX_LEXICON_STREAM_BYTES = 16 * 1024 * 1024L
+        private const val MAX_INSTALLED_INDEX_ENTRIES = 256
         private val PACK_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
         private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
         private val ALLOWED_PACK_HOSTS = setOf(
@@ -127,7 +131,8 @@ class LexiconPackRepository(private val context: Context) {
             chain.proceed(req)
         }
         .build()
-    private val memoryCache = HashMap<String, SingleLexicon>()
+    private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, SingleLexicon>()
+    private val indexLock = Any()
     private val bundledRefCache = java.util.concurrent.ConcurrentHashMap<String, LexiconRef>()
 
     private fun safePackFile(packId: String): File {
@@ -242,6 +247,49 @@ class LexiconPackRepository(private val context: Context) {
         return runCatching { loadLexicon(ref.id).ref }.getOrDefault(ref)
     }
 
+    /**
+     * True when [id] names a bundled list or an installed pack whose file is present, i.e. when
+     * [loadLexicon] would return that list rather than its bundled-English fallback.
+     */
+    /** ID of an installed pack with this content checksum, if any (imports get device-local IDs). */
+    /**
+     * An installed pack with the same content and language. The checksum covers only the word text,
+     * so the same words imported as another language (with different tiles and digraphs) don't match.
+     */
+    fun installedIdForChecksum(sha256: String, languageCode: String): String? {
+        if (sha256.isBlank()) return null
+        return readInstalledIndex().firstOrNull {
+            it.sha256.equals(sha256, ignoreCase = true) &&
+                it.languageCode.equals(languageCode, ignoreCase = true) &&
+                isLexiconAvailable(it.id)
+        }?.id
+    }
+
+    /**
+     * True when the pack installed as [id] has the content [sha256] names, in [languageCode]. Bundled
+     * packs ship with the app and always match; a blank checksum on either side can't be compared.
+     */
+    fun installedPackMatches(id: String, sha256: String, languageCode: String): Boolean {
+        if (BUNDLED_BY_ID.containsKey(id)) return true
+        if (sha256.isBlank()) return true
+        val ref = readInstalledIndex().firstOrNull { it.id == id } ?: return false
+        if (!ref.languageCode.equals(languageCode, ignoreCase = true)) return false
+        return ref.sha256.isBlank() || ref.sha256.equals(sha256, ignoreCase = true)
+    }
+
+    fun isLexiconAvailable(id: String): Boolean {
+        if (BUNDLED_BY_ID.containsKey(id)) return true
+        if (!isValidPackId(id)) return false
+        if (memoryCache.containsKey(id)) return true
+        if (readInstalledIndex().none { it.id == id }) return false
+        // The same checks loadLexicon applies before reading: a pack it would refuse (and replace with
+        // bundled English) is not available.
+        return runCatching {
+            val file = safePackFile(id)
+            file.isFile && file.length() in 1..MAX_LEXICON_STREAM_BYTES
+        }.getOrDefault(false)
+    }
+
     @Synchronized
     fun loadLexicon(id: String): SingleLexicon {
         BUNDLED_BY_ID[id]?.let { spec ->
@@ -291,10 +339,7 @@ class LexiconPackRepository(private val context: Context) {
                 LexiconLoader.loadFromStream(id, safeLang, displayName.take(64), bounded, isUserImported = true)
             }
         }
-        val outFile = safePackFile(id)
-        outFile.writeBytes(LexiconLoader.exportBinary(parsed))
-        memoryCache[id] = parsed
-        saveToInstalledIndex(parsed.ref)
+        commitPack(id, parsed)
         return parsed.ref
     }
 
@@ -348,7 +393,7 @@ class LexiconPackRepository(private val context: Context) {
         require(isValidSha256Hex(expectedSha)) {
             "Lexicon pack is missing a valid SHA-256 checksum"
         }
-        val outFile = safePackFile(pack.id)
+        safePackFile(pack.id)
         val req = Request.Builder().url(pack.downloadUrl).build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Download failed: HTTP ${resp.code}")
@@ -374,9 +419,7 @@ class LexiconPackRepository(private val context: Context) {
             if (!loaded.ref.sha256.equals(expectedSha, ignoreCase = true)) {
                 error("Downloaded Lexicon Pack SHA-256 mismatch (expected $expectedSha, got ${loaded.ref.sha256})")
             }
-            outFile.writeBytes(LexiconLoader.exportBinary(loaded))
-            memoryCache[pack.id] = loaded
-            saveToInstalledIndex(loaded.ref)
+            commitPack(pack.id, loaded)
             return loaded.ref
         }
     }
@@ -385,7 +428,7 @@ class LexiconPackRepository(private val context: Context) {
         if (!indexFile.exists() || indexFile.length() > MAX_MANIFEST_BYTES) return emptyList()
         return runCatching {
             val arr = JSONArray(indexFile.readText())
-            (0 until arr.length().coerceAtMost(256)).mapNotNull { i ->
+            (0 until arr.length().coerceAtMost(MAX_INSTALLED_INDEX_ENTRIES)).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
                 val id = o.getString("id")
                 if (!isValidPackId(id)) return@mapNotNull null
@@ -400,8 +443,45 @@ class LexiconPackRepository(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun saveToInstalledIndex(ref: LexiconRef) {
-        val updated = readInstalledIndex().filterNot { it.id == ref.id } + ref
+    /**
+     * Stores a parsed pack and records it in the installed index. The binary must fit the size that
+     * [loadLexicon] will read back, and the index must have room, before anything is reported as installed.
+     */
+    private fun commitPack(id: String, lexicon: SingleLexicon) {
+        val bytes = LexiconLoader.exportBinary(lexicon)
+        require(bytes.size <= MAX_LEXICON_STREAM_BYTES) {
+            "This word list is too large to store (${bytes.size / (1024 * 1024)} MiB after conversion)"
+        }
+        synchronized(indexLock) {
+            val current = readInstalledIndex()
+            require(current.any { it.id == id } || current.size < MAX_INSTALLED_INDEX_ENTRIES) {
+                "This device already has the most word lists it can hold ($MAX_INSTALLED_INDEX_ENTRIES), so no more can be added"
+            }
+            writeAtomically(safePackFile(id), bytes)
+            memoryCache[id] = lexicon
+            saveToInstalledIndexLocked(current, lexicon.ref)
+        }
+    }
+
+    private fun writeAtomically(target: java.io.File, bytes: ByteArray) {
+        val tmp = java.io.File(target.parentFile, target.name + ".tmp")
+        tmp.writeBytes(bytes)
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+    }
+
+    /** Must hold [indexLock]: read, update and replace happen as one step so concurrent installs don't drop entries. */
+    private fun saveToInstalledIndexLocked(current: List<LexiconRef>, ref: LexiconRef) {
+        val updated = current.filterNot { it.id == ref.id } + ref
         val arr = JSONArray().apply {
             updated.forEach { r ->
                 put(JSONObject().apply {
@@ -410,6 +490,6 @@ class LexiconPackRepository(private val context: Context) {
                 })
             }
         }
-        indexFile.writeText(arr.toString(2))
+        writeAtomically(indexFile, arr.toString(2).toByteArray(Charsets.UTF_8))
     }
 }

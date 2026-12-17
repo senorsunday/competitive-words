@@ -25,8 +25,17 @@ class CloudTurnNotificationManager(private val context: Context) {
         const val CHANNEL_ID = "cloud_turn_reminders"
         private const val PREFS_NAME = "cloud_turn_notif_watermarks"
         private const val TURN_KEY_PREFIX = "turn_"
-        private const val MEMBERS_KEY_PREFIX = "members_"
+        /** Lobby member UIDs seen per room; a new UID means someone joined, whatever the room size. */
+        private const val MEMBER_UIDS_KEY_PREFIX = "member_uids_"
         private const val TURN_NOTIF_BASE_ID = 41000
+        /**
+         * Foreground observers and the background worker each create a manager; one process-wide lock
+         * serializes read, decide and record so neither overwrites the other's newer watermark.
+         */
+        private val watermarkLock = Any()
+
+        /** Turn watermarks are per match, so a rematch in the same room starts eligible again. */
+        private fun turnKey(room: MultiplayerRoomDoc) = TURN_KEY_PREFIX + room.id + ":" + room.matchId
         private const val JOIN_NOTIF_BASE_ID = 42000
 
         fun hasNotificationPermission(context: Context): Boolean {
@@ -45,15 +54,13 @@ class CloudTurnNotificationManager(private val context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
     private var channelCreated = false
-    private val lastTurnNotifiedKey = mutableMapOf<String, Int>()
-    private val lastMemberCountSeen = mutableMapOf<String, Int>()
     private var initialSnapshotProcessed = false
 
     fun reset() {
-        lastTurnNotifiedKey.clear()
-        lastMemberCountSeen.clear()
         initialSnapshotProcessed = false
-        try { prefs.edit().clear().apply() } catch (_: Throwable) {}
+        synchronized(watermarkLock) {
+            try { prefs.edit().clear().commit() } catch (_: Throwable) {}
+        }
     }
 
     fun onMyRoomsUpdated(
@@ -108,71 +115,72 @@ class CloudTurnNotificationManager(private val context: Context) {
         activeViewingMatchId: String?
     ) {
         ensureChannel()
-        val editor = prefs.edit()
-        rooms.forEach { room ->
-            val turnKey = TURN_KEY_PREFIX + room.id
-            val membersKey = MEMBERS_KEY_PREFIX + room.id
-            val prevTurn = lastTurnNotifiedKey[room.id]
-                ?: if (prefs.contains(turnKey)) prefs.getInt(turnKey, -1) else null
-            val prevMembers = lastMemberCountSeen[room.id]
-                ?: if (prefs.contains(membersKey)) prefs.getInt(membersKey, -1) else null
+        synchronized(watermarkLock) {
+            val editor = prefs.edit()
+            rooms.forEach { room ->
+                val turnKey = turnKey(room)
+                val membersKey = MEMBER_UIDS_KEY_PREFIX + room.id
+                val prevTurn = if (prefs.contains(turnKey)) prefs.getInt(turnKey, -1) else null
+                val prevMemberUids = prefs.getStringSet(membersKey, null)?.toSet()
+                val currentMemberUids = room.members.map { it.uid }.toSet()
 
-            // 1. Notify when it becomes the local player's turn in an active Cloud Game not currently open
-            val safeRoomCode = sanitizeNotificationText(room.roomCode, 16)
-            if (room.status == RoomStatus.IN_PROGRESS &&
-                room.activeTurnUid == myUid &&
-                room.matchId != activeViewingMatchId &&
-                (prevTurn == null || room.turnNumber > prevTurn)
-            ) {
-                val opponentNames = room.members
-                    .filter { it.uid != myUid }
-                    .map { sanitizeNotificationText(it.displayName, 40) }
-                    .filter { it.isNotBlank() }
-                    .joinToString(", ")
-                    .ifBlank { sanitizeNotificationText(room.rulesetName, 60) }
-                    .take(100)
-                postNotification(
-                    notificationId = TURN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
-                    title = context.getString(R.string.notif_cloud_turn_title),
-                    body = context.getString(R.string.notif_cloud_turn_body, opponentNames, safeRoomCode)
-                )
-            }
-
-            // 2. Notify host when a new player joins an open WAITING Cloud Room
-            if (room.status == RoomStatus.WAITING &&
-                room.hostUid == myUid &&
-                prevMembers != null &&
-                prevMembers >= 0 &&
-                room.members.size > prevMembers
-            ) {
-                val newestMember = room.members.lastOrNull { it.uid != myUid }?.displayName
-                    ?.let { sanitizeNotificationText(it, 40) }
-                if (!newestMember.isNullOrBlank()) {
+                // 1. Notify when it becomes the local player's turn in an active Cloud Game not currently open
+                val safeRoomCode = sanitizeNotificationText(room.roomCode, 16)
+                if (room.status == RoomStatus.IN_PROGRESS &&
+                    room.activeTurnUid == myUid &&
+                    room.matchId != activeViewingMatchId &&
+                    (prevTurn == null || room.turnNumber > prevTurn)
+                ) {
+                    val opponentNames = room.members
+                        .filter { it.uid != myUid }
+                        .map { sanitizeNotificationText(it.displayName, 40) }
+                        .filter { it.isNotBlank() }
+                        .joinToString(", ")
+                        .ifBlank { sanitizeNotificationText(room.rulesetName, 60) }
+                        .take(100)
                     postNotification(
-                        notificationId = JOIN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
-                        title = context.getString(R.string.notif_cloud_join_title),
-                        body = context.getString(R.string.notif_cloud_join_body, newestMember, safeRoomCode)
+                        notificationId = TURN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
+                        title = context.getString(R.string.notif_cloud_turn_title),
+                        body = context.getString(R.string.notif_cloud_turn_body, opponentNames, safeRoomCode)
                     )
                 }
-            }
 
-            lastTurnNotifiedKey[room.id] = room.turnNumber
-            lastMemberCountSeen[room.id] = room.members.size
-            editor.putInt(turnKey, room.turnNumber)
-            editor.putInt(membersKey, room.members.size)
+                // 2. Notify host when a new player joins an open WAITING Cloud Room
+                val joinedUids = if (prevMemberUids == null) emptySet() else currentMemberUids - prevMemberUids - myUid
+                if (room.status == RoomStatus.WAITING &&
+                    room.hostUid == myUid &&
+                    joinedUids.isNotEmpty()
+                ) {
+                    val newestMember = room.members.lastOrNull { it.uid in joinedUids }?.displayName
+                        ?.let { sanitizeNotificationText(it, 40) }
+                    if (!newestMember.isNullOrBlank()) {
+                        postNotification(
+                            notificationId = JOIN_NOTIF_BASE_ID + (room.id.hashCode() and 0x0FFF),
+                            title = context.getString(R.string.notif_cloud_join_title),
+                            body = context.getString(R.string.notif_cloud_join_body, newestMember, safeRoomCode)
+                        )
+                    }
+                }
+
+                // Never move a watermark backwards (another observer may already have recorded a later turn).
+                editor.putInt(turnKey, maxOf(room.turnNumber, prevTurn ?: Int.MIN_VALUE))
+                editor.putStringSet(membersKey, currentMemberUids)
+            }
+            editor.commit()
         }
-        editor.apply()
     }
 
     private fun recordWatermarks(rooms: List<MultiplayerRoomDoc>) {
-        val editor = prefs.edit()
-        rooms.forEach { room ->
-            lastTurnNotifiedKey[room.id] = room.turnNumber
-            lastMemberCountSeen[room.id] = room.members.size
-            editor.putInt(TURN_KEY_PREFIX + room.id, room.turnNumber)
-            editor.putInt(MEMBERS_KEY_PREFIX + room.id, room.members.size)
+        synchronized(watermarkLock) {
+            val editor = prefs.edit()
+            rooms.forEach { room ->
+                val key = turnKey(room)
+                val prev = if (prefs.contains(key)) prefs.getInt(key, -1) else Int.MIN_VALUE
+                editor.putInt(key, maxOf(room.turnNumber, prev))
+                editor.putStringSet(MEMBER_UIDS_KEY_PREFIX + room.id, room.members.map { it.uid }.toSet())
+            }
+            editor.commit()
         }
-        editor.apply()
     }
 
     private fun ensureChannel() {

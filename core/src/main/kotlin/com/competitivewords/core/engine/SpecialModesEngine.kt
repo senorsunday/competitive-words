@@ -323,9 +323,7 @@ object SpecialModesEngine {
             else -> 0
         }
         if (lengthBonus > 0) {
-            val updatedScores = nextState.scores.toMutableMap()
-            updatedScores[seat] = (updatedScores[seat] ?: 0) + lengthBonus
-            nextState = nextState.copy(scores = updatedScores)
+            nextState = withModeScoreAdjustment(nextState, seat, lengthBonus)
         }
 
         val eventMsg = if (lengthBonus > 0 && longestWord != null) {
@@ -455,12 +453,13 @@ object SpecialModesEngine {
         val doneDrafting = remainingDraft == 0 || nextMarket.isEmpty()
 
         val nextActiveSeat = if (doneDrafting) nextActiveSeatIndex(session.matchState, seat) else seat
-        val nextState = session.matchState.copy(
+        var nextState = session.matchState.copy(
             racks = updatedRacks,
             rackCounts = updatedCounts,
             remainingBagCount = nextBag.size + nextMarket.size,
             activeSeatIndex = nextActiveSeat
         )
+        if (doneDrafting) nextState = endIfScorelessLimitReached(nextState)
         return session.copy(
             matchState = nextState,
             remainingBag = nextBag,
@@ -468,6 +467,20 @@ object SpecialModesEngine {
             pendingDraftSeatIndex = if (doneDrafting) null else seat,
             pendingDraftCount = if (doneDrafting) 0 else remainingDraft,
             lastEventMessage = if (doneDrafting) null else "Draft $remainingDraft more tile${if (remainingDraft == 1) "" else "s"}"
+        )
+    }
+
+    /** A completed Draft swap may be the scoreless turn that ends the match (as MatchEngine's swap does). */
+    private fun endIfScorelessLimitReached(state: MatchState): MatchState {
+        if (state.status != MatchStatus.IN_PROGRESS) return state
+        val activePlayerCount = state.seats.size - state.resignedSeats.size
+        val threshold = state.ruleset.scorelessTurnsMultiplier * activePlayerCount
+        if (state.consecutiveScorelessTurns < threshold) return state
+        return MatchEngine.finalizeEndGame(
+            state = state,
+            wentOutSeatIndex = null,
+            reason = "Ended after ${state.consecutiveScorelessTurns} consecutive scoreless Turns",
+            endCode = MatchEndCode.CONSECUTIVE_SCORELESS_TURNS
         )
     }
 
@@ -519,27 +532,27 @@ object SpecialModesEngine {
             }
         }
 
-        val scores = nextState.scores.toMutableMap()
         if (defusedNow > 0) {
-            scores[seat] = (scores[seat] ?: 0) + defusedNow * BOMB_DEFUSE_BONUS
+            nextState = withModeScoreAdjustment(nextState, seat, defusedNow * BOMB_DEFUSE_BONUS)
         }
         val defusedCounts = session.bombsDefusedBySeat.toMutableMap()
         defusedCounts[seat] = (defusedCounts[seat] ?: 0) + defusedNow
 
-        val (afterBoard, afterBombs, blastedCoords, detonatedCount) = tickAndDetonateBombs(
+        val tick = tickAndDetonateBombs(
             board = nextState.board,
             bombs = bombs,
             turnNumber = nextState.turnNumber,
             seed = session.seed
         )
+        val (afterBoard, afterBombs, blastedCoords, detonatedCount, removedTileCount) = tick
         if (detonatedCount > 0) {
-            scores[seat] = ((scores[seat] ?: 0) - detonatedCount * BOMB_BLAST_PENALTY).coerceAtLeast(0)
+            nextState = withModeScoreAdjustment(nextState, seat, -detonatedCount * BOMB_BLAST_PENALTY)
         }
-        nextState = nextState.copy(board = afterBoard, scores = scores)
+        nextState = nextState.copy(board = afterBoard, removedTiles = withRemovals(nextState, tick.removedTiles))
 
         val msg = buildList {
             if (defusedNow > 0) add("Defused $defusedNow bomb${if (defusedNow > 1) "s" else ""}! (+${defusedNow * BOMB_DEFUSE_BONUS} pts)")
-            if (detonatedCount > 0) add("BOOM! $detonatedCount bomb${if (detonatedCount > 1) "s" else ""} blasted ${blastedCoords.size} tiles (-${detonatedCount * BOMB_BLAST_PENALTY} pts)")
+            if (detonatedCount > 0) add("BOOM! $detonatedCount bomb${if (detonatedCount > 1) "s" else ""} blasted $removedTileCount tile${if (removedTileCount == 1) "" else "s"} (-${detonatedCount * BOMB_BLAST_PENALTY} pts)")
         }.joinToString(" • ").ifBlank { null }
 
         return session.copy(
@@ -552,11 +565,35 @@ object SpecialModesEngine {
         )
     }
 
+    /**
+     * Applies a mode bonus or penalty to [seat]'s score (never below zero) and adds the applied
+     * amount to that seat's latest turn record, so replays rebuild the same running score.
+     */
+    private fun withModeScoreAdjustment(state: MatchState, seat: Int, delta: Int): MatchState {
+        val before = state.scores[seat] ?: 0
+        val after = (before + delta).coerceAtLeast(0)
+        val applied = after - before
+        if (applied == 0) return state
+        val history = state.turnHistory
+        val last = history.lastOrNull()
+        val nextHistory = if (last != null && last.seatIndex == seat) {
+            history.dropLast(1) + last.copy(scoreDelta = last.scoreDelta + applied)
+        } else history
+        return state.copy(scores = state.scores + (seat to after), turnHistory = nextHistory)
+    }
+
+    /** Records tiles a blast removed at the end of the turn that just finished (state.turnNumber - 1). */
+    private fun withRemovals(state: MatchState, removed: List<PlacedTile>): List<RemovedTileRecord> =
+        if (removed.isEmpty()) state.removedTiles
+        else state.removedTiles + removed.map { RemovedTileRecord(state.turnNumber - 1, it) }
+
     private data class BombTickOutcome(
         val board: Board,
         val remainingBombs: Map<Coord, Int>,
         val blastedCoords: Set<Coord>,
-        val detonatedCount: Int
+        val detonatedCount: Int,
+        val removedTileCount: Int = 0,
+        val removedTiles: List<PlacedTile> = emptyList()
     )
 
     private fun tickAndDetonateBombs(
@@ -576,7 +613,7 @@ object SpecialModesEngine {
             }
         }
 
-        val blastedTiles = HashSet<Coord>()
+        val blastedTiles = LinkedHashSet<Coord>()
         val blastAreaCoords = HashSet<Coord>()
         var updatedBoard = board
         if (explodedCenters.isNotEmpty()) {
@@ -609,7 +646,10 @@ object SpecialModesEngine {
             }
         }
 
-        return BombTickOutcome(updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size)
+        return BombTickOutcome(
+            updatedBoard, updatedBombs, blastAreaCoords, explodedCenters.size, blastedTiles.size,
+            removedTiles = blastedTiles.mapNotNull { board.placedTiles[it] }
+        )
     }
 
     private fun spawnInitialBombs(board: Board, rng: Random): Map<Coord, Int> {
@@ -753,9 +793,7 @@ object SpecialModesEngine {
         val tilesInCrown = action.placements.count { it.coord in crownCoords }
         val crownBonus = tilesInCrown * CROWN_TILE_BONUS
         if (crownBonus > 0) {
-            val updatedScores = nextState.scores.toMutableMap()
-            updatedScores[seat] = (updatedScores[seat] ?: 0) + crownBonus
-            nextState = nextState.copy(scores = updatedScores)
+            nextState = withModeScoreAdjustment(nextState, seat, crownBonus)
         }
 
         var nextTurnsUntil = session.turnsUntilCrownMoves - 1
@@ -826,24 +864,30 @@ object SpecialModesEngine {
             ?: Coord(rng.nextInt(2, BOARD_SIZE - 2), rng.nextInt(2, BOARD_SIZE - 2))
     }
 
-    fun applyPass(session: SpecialModeSession): SpecialModeSession {
-        if (session.isFinished || session.awaitingDraftPick) return session
-        val seat = session.activeSeatIndex
-        var nextState = MatchEngine.applyPass(session.matchState, seat)
-        var updated = session.copy(matchState = nextState, giftedThisTurn = false, lastEventMessage = null)
+    /**
+     * Bomb and crown timers tick once per completed turn. Plays handle this in their own mode
+     * handlers; passes and swaps share this path.
+     */
+    private fun advanceModeTimersAfterNonPlay(
+        session: SpecialModeSession,
+        seat: Int,
+        afterTurn: SpecialModeSession
+    ): SpecialModeSession {
+        var updated = afterTurn
+        val turnState = afterTurn.matchState
         if (session.modeKind == SpecialModeKind.BOMB_SQUARES && !updated.isFinished) {
-            val (boardAfter, bombsAfter, blasted, detonated) = tickAndDetonateBombs(
-                board = nextState.board,
+            val tick = tickAndDetonateBombs(
+                board = turnState.board,
                 bombs = session.bombsByCoord.toMutableMap(),
-                turnNumber = nextState.turnNumber,
+                turnNumber = turnState.turnNumber,
                 seed = session.seed
             )
-            val scores = nextState.scores.toMutableMap()
-            if (detonated > 0) {
-                scores[seat] = ((scores[seat] ?: 0) - detonated * BOMB_BLAST_PENALTY).coerceAtLeast(0)
-            }
+            val (boardAfter, bombsAfter, blasted, detonated) = tick
+            val penalized = if (detonated > 0) {
+                withModeScoreAdjustment(turnState, seat, -detonated * BOMB_BLAST_PENALTY)
+            } else turnState
             updated = updated.copy(
-                matchState = nextState.copy(board = boardAfter, scores = scores),
+                matchState = penalized.copy(board = boardAfter, removedTiles = withRemovals(penalized, tick.removedTiles)),
                 bombsByCoord = bombsAfter,
                 lastBlastCoords = blasted,
                 lastEventMessage = if (detonated > 0) "BOOM! $detonated bomb detonated (-${detonated * BOMB_BLAST_PENALTY} pts)" else null
@@ -855,7 +899,7 @@ object SpecialModesEngine {
             var nextBoard = updated.matchState.board
             var movedMsg: String? = null
             if (nextTurnsUntil <= 0) {
-                val rng = Random(session.seed + nextState.turnNumber * 131L)
+                val rng = Random(session.seed + turnState.turnNumber * 131L)
                 nextCrown = pickNextCrownCenter(nextBoard, session.crownCenter, rng)
                 nextBoard = nextBoard.copy(bonusSquares = buildCrownBonuses(nextCrown))
                 nextTurnsUntil = CROWN_MOVE_INTERVAL
@@ -868,6 +912,15 @@ object SpecialModesEngine {
                 lastEventMessage = movedMsg
             )
         }
+        return updated
+    }
+
+    fun applyPass(session: SpecialModeSession): SpecialModeSession {
+        if (session.isFinished || session.awaitingDraftPick) return session
+        val seat = session.activeSeatIndex
+        var nextState = MatchEngine.applyPass(session.matchState, seat)
+        var updated = session.copy(matchState = nextState, giftedThisTurn = false, lastEventMessage = null)
+        updated = advanceModeTimersAfterNonPlay(session, seat, updated)
         if (session.modeKind == SpecialModeKind.TERRITORY && updated.isFinished) {
             updated = finalizeTerritoryBonuses(updated)
         }
@@ -889,12 +942,25 @@ object SpecialModesEngine {
             val nextRack = rack.filterNot { it.id in swapSet }
             val updatedRacks = session.matchState.racks.toMutableMap().apply { put(seat, nextRack) }
             val updatedCounts = session.matchState.rackCounts.toMutableMap().apply { put(seat, nextRack.size) }
+            // The swap is a scoreless turn: record it once and count it now. The end-of-match check
+            // waits until the replacement picks settle (pickDraftTile), so rack penalties use full racks.
+            val swapRecord = TurnRecord(
+                turnNumber = session.matchState.turnNumber,
+                seatIndex = seat,
+                playerId = session.matchState.seats[seat].playerId,
+                action = TurnAction.TileSwap(toReturn.map { it.id }),
+                formedWords = emptyList(),
+                scoreDelta = 0,
+                timestampEpochMs = System.currentTimeMillis()
+            )
             return session.copy(
                 matchState = session.matchState.copy(
                     racks = updatedRacks,
                     rackCounts = updatedCounts,
                     remainingBagCount = nextBag.size + session.marketTiles.size,
-                    turnNumber = session.matchState.turnNumber + 1
+                    turnNumber = session.matchState.turnNumber + 1,
+                    consecutiveScorelessTurns = session.matchState.consecutiveScorelessTurns + 1,
+                    turnHistory = session.matchState.turnHistory + swapRecord
                 ),
                 remainingBag = nextBag,
                 pendingDraftSeatIndex = seat,
@@ -913,17 +979,19 @@ object SpecialModesEngine {
             swappedTileIds = toReturn.map { it.id },
             replacementTiles = drawn
         )
-        return session.copy(
+        val swapped = session.copy(
             matchState = nextState,
             remainingBag = nextBag,
             giftedThisTurn = false,
             lastEventMessage = null
         )
+        return advanceModeTimersAfterNonPlay(session, seat, swapped)
     }
 
     fun applyAiTurn(
         session: SpecialModeSession,
-        lexicon: CompositeLexicon
+        lexicon: CompositeLexicon,
+        rng: Random = Random.Default
     ): SpecialModeSession {
         if (session.isFinished) return session
         if (session.awaitingDraftPick) {
@@ -952,6 +1020,7 @@ object SpecialModesEngine {
             tier = active.aiTier ?: 5,
             activeSymbols = symbols,
             budgetMs = if (session.modeKind == SpecialModeKind.THEME_MODE) 1100L else 900L,
+            rng = rng,
             style = active.aiStyle
         )
         var afterAction = when (action) {

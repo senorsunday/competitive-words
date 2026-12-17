@@ -123,11 +123,11 @@
         },
         "boardWidth": {
           "type": "integer",
-          "description": "Board column count (5 to 31)."
+          "description": "Board column count (4 to 100)."
         },
         "boardHeight": {
           "type": "integer",
-          "description": "Board row count (5 to 31)."
+          "description": "Board row count (4 to 100)."
         },
         "languageCode": {
           "type": "string",
@@ -299,7 +299,9 @@
             "ov_prop",
             "ov_vote",
             "end_reveal",
-            "reaction"
+            "reaction",
+            "rel",
+            "ack"
           ],
           "description": "Wire protocol message type or safe sportsmanship reaction."
         },

@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -130,33 +131,53 @@ class CoreSecurityHardeningTest {
         assertEquals("match-sec-1", originalMatchId)
         assertNotNull(sBob.state)
 
-        // 1. Mid-match RulesetSync from Mallory must be ignored and not reset the active match
+        // Each check is isolated: every rejected message fails exactly one condition, and a control
+        // that passes all of them is accepted.
+
+        // 1a. Mid-match RulesetSync from Alice, a seated member: only the active-match guard applies.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.RulesetSync(matchId = "reset-by-member", ruleset = ruleset, seats = seats)
+        )
+        assertEquals("A member can't reset an active match", originalMatchId, sBob.matchId)
+        // 1b. Same from Mallory, who also isn't a member: still ignored.
         tBob.inject(
             fromPeer = mallory.publicKeyHex,
-            msg = PeerMessage.RulesetSync(
-                matchId = "forged-match-id",
-                ruleset = ruleset,
-                seats = seats
-            )
+            msg = PeerMessage.RulesetSync(matchId = "forged-match-id", ruleset = ruleset, seats = seats)
         )
         assertEquals(originalMatchId, sBob.matchId)
 
-        // 2. Spoofed WordOverrideProposed claiming Alice as proposer but sent by Mallory must be rejected
+        // 2a. Sent by Alice but claiming Bob (also seated) as proposer: only the identity check fails.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.WordOverrideProposed(
+                matchId = originalMatchId!!, proposalId = "claims-bob", word = "ZZZZ", isBan = false,
+                proposedByPlayerId = bob.publicKeyHex
+            )
+        )
+        assertFalse("Proposer must be the sender", "claims-bob" in sBob.activeOverrideProposals)
+        // 2b. Mallory proposing as herself: identity matches, but she holds no seat.
         tBob.inject(
             fromPeer = mallory.publicKeyHex,
             msg = PeerMessage.WordOverrideProposed(
-                matchId = originalMatchId!!,
-                proposalId = "spoof-prop-1",
-                word = "ZZZZ",
-                isBan = false,
+                matchId = originalMatchId, proposalId = "unseated", word = "ZZZZ", isBan = false,
+                proposedByPlayerId = mallory.publicKeyHex
+            )
+        )
+        assertFalse("Proposer must hold a seat", "unseated" in sBob.activeOverrideProposals)
+        // 2c. Control: Alice proposing as herself is accepted.
+        tBob.inject(
+            fromPeer = alice.publicKeyHex,
+            msg = PeerMessage.WordOverrideProposed(
+                matchId = originalMatchId, proposalId = "genuine", word = "ZZZZ", isBan = false,
                 proposedByPlayerId = alice.publicKeyHex
             )
         )
-        assertTrue("Spoofed override proposal must be rejected", sBob.activeOverrideProposals.isEmpty())
+        assertTrue("A seated sender proposing as herself is accepted", "genuine" in sBob.activeOverrideProposals)
 
-        // 3. Spoofed ResignKeyRelease claiming Alice resigned but sent by Mallory with invalid signature must be rejected
-        val forgedRecord = TurnRecord(
-            turnNumber = 1,
+        // 3. Resignations: sender and signature are checked separately.
+        val unsignedRecord = TurnRecord(
+            turnNumber = sBob.state!!.turnNumber,
             seatIndex = 0,
             playerId = alice.publicKeyHex,
             action = TurnAction.Resign,
@@ -165,16 +186,22 @@ class CoreSecurityHardeningTest {
             timestampEpochMs = 1_700_000_000_000L,
             signatureHex = "00".repeat(64)
         )
-        tBob.inject(
-            fromPeer = mallory.publicKeyHex,
+        val signedRecord = com.competitivewords.core.engine.MatchEngine.signTurnRecord(originalMatchId, unsignedRecord, alice.privateKeyHex)
+        fun resign(from: String, record: TurnRecord) = tBob.inject(
+            fromPeer = from,
             msg = PeerMessage.ResignKeyRelease(
-                matchId = originalMatchId,
-                seatIndex = 0,
-                record = forgedRecord,
-                releasedUndrawnKeysHex = emptyMap()
+                matchId = originalMatchId, seatIndex = 0, record = record, releasedUndrawnKeysHex = emptyMap()
             )
         )
-        assertFalse("Spoofed resignation must not mark Alice resigned", 0 in sBob.state!!.resignedSeats)
+        // 3a. Validly signed by Alice but relayed by Mallory: only the sender check fails.
+        resign(mallory.publicKeyHex, signedRecord)
+        assertFalse("Only Alice's peer may deliver her resignation", 0 in sBob.state!!.resignedSeats)
+        // 3b. From Alice's peer with a bad signature: only the signature check fails.
+        resign(alice.publicKeyHex, unsignedRecord)
+        assertFalse("An unsigned resignation must be rejected", 0 in sBob.state!!.resignedSeats)
+        // 3c. Control: Alice's peer with her valid signature is accepted.
+        resign(alice.publicKeyHex, signedRecord)
+        assertTrue("A signed resignation from Alice's peer is accepted", 0 in sBob.state!!.resignedSeats)
     }
 
     @Test
@@ -197,6 +224,11 @@ class CoreSecurityHardeningTest {
             // Reject non-positive seqId
             rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(0L, crc, b64))
             assertEquals(0, delivered.size)
+            assertTrue("seq=0 must be reported as invalid: $integrityErrors", integrityErrors.any { it == "Invalid seq=0" })
+            assertTrue(
+                "seq=0 must not receive any ACK: ${rawTransport.sent}",
+                rawTransport.sent.none { (_, m) -> m is PeerMessage.AckFrame && m.seqId == 0L }
+            )
 
             // Deliver 514 distinct envelopes to advance the monotonic replay floor past seq=1
             for (seq in 1L..514L) {
@@ -209,10 +241,36 @@ class CoreSecurityHardeningTest {
             assertEquals(514, delivered.size)
 
             // Oversized base64 envelope must be rejected before decode
-            val hugeB64 = "A".repeat(3 * 1024 * 1024)
+            val hugeB64 = "A".repeat(5 * 1024 * 1024)
             rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(600L, crc, hugeB64))
             assertEquals(514, delivered.size)
             assertTrue(integrityErrors.any { it.contains("Oversized") })
+        } finally {
+            reliable.shutdown()
+        }
+    }
+
+    @Test
+    fun reliablePeerTransportKeepsAckedMessagesUntilUpstreamListenerIsSet() {
+        val rawTransport = TestPeerTransport("local-peer", emptyMap())
+        val reliable = ReliablePeerTransport(
+            delegate = rawTransport,
+            encodePayload = { "ok".toByteArray(Charsets.UTF_8) },
+            decodePayload = { PeerMessage.AckFrame(seqId = 99L, ok = true) }
+        )
+        try {
+            val payload = "hello".toByteArray(Charsets.UTF_8)
+            val crc = ReliablePeerTransport.computeCrc32Hex(payload)
+            val b64 = Base64.getEncoder().encodeToString(payload)
+            // Arrives (and is ACKed) before anyone listens upstream.
+            rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(1L, crc, b64))
+            val delivered = mutableListOf<Pair<String, PeerMessage>>()
+            reliable.setMessageListener { from, msg -> delivered.add(from to msg) }
+            assertEquals(1, delivered.size)
+            assertEquals("remote-a", delivered[0].first)
+            // Later messages go straight through, and the backlog is not replayed twice.
+            rawTransport.inject("remote-a", PeerMessage.ReliableEnvelope(2L, crc, b64))
+            assertEquals(2, delivered.size)
         } finally {
             reliable.shutdown()
         }
@@ -373,6 +431,8 @@ class CoreSecurityHardeningTest {
         val validElemHex = com.competitivewords.core.protocol.HexCodec.bigIntToHex(
             com.competitivewords.core.crypto.MentalPokerGroup.mapTileIdToGroupElement("match-p3-1", 0)
         )
+        val bobSentBeforeLock = tBob.sent.size
+        val aliceSentBeforeLock = tAlice.sent.size
         tBob.inject(
             fromPeer = bob.publicKeyHex,
             msg = PeerMessage.LockSlotsStep(
@@ -384,8 +444,12 @@ class CoreSecurityHardeningTest {
         )
         assertEquals("Mid-match LockSlotsStep must not reset turnNumber", 3, sBob.state!!.turnNumber)
         assertEquals("Mid-match LockSlotsStep must not reset bag count", bagBefore, sBob.state!!.remainingBagCount)
+        assertEquals("Rejected LockSlotsStep must not trigger a follow-up step", bobSentBeforeLock, tBob.sent.size)
+        assertEquals(aliceSentBeforeLock, tAlice.sent.size)
 
         // 3. Out-of-turn SwapLockStep hijack attempt by Bob (seat 1) while it is Alice's turn (seat 0) MUST be ignored
+        val aliceSentBeforeSwap = tAlice.sent.size
+        val aliceTurnBeforeSwap = sAlice.state!!.turnNumber
         tAlice.inject(
             fromPeer = bob.publicKeyHex,
             msg = PeerMessage.SwapLockStep(
@@ -397,6 +461,8 @@ class CoreSecurityHardeningTest {
             )
         )
         assertEquals("Out-of-turn SwapLockStep must not alter bag count", bagBefore, sAlice.state!!.remainingBagCount)
+        assertEquals("Out-of-turn SwapLockStep must not be re-locked or forwarded", aliceSentBeforeSwap, tAlice.sent.size)
+        assertEquals(aliceTurnBeforeSwap, sAlice.state!!.turnNumber)
 
         // 4. Inflated drawnCount bag-drain attempt on PlayWords MUST be rejected
         val aliceRackTile = sAlice.state!!.racks[0]!!.first()
@@ -433,6 +499,10 @@ class CoreSecurityHardeningTest {
         )
         assertEquals("Bag-drain PlayWords with inflated drawnCount must be rejected", 3, sBob.state!!.turnNumber)
         assertEquals("Bag count must remain untouched", bagBefore, sBob.state!!.remainingBagCount)
+        assertTrue(
+            "Rejection must come from the draw-count check, got: ${sBob.lastError}",
+            sBob.lastError?.contains("drawnCount 25 does not match expected 1") == true
+        )
     }
 
     @Test
@@ -500,12 +570,11 @@ class CoreSecurityHardeningTest {
             // varint for 10_000_000 (0x989680 -> 0x80 0xAD 0xE2 0x04)
             write(0x80); write(0xAD); write(0xE2); write(0x04)
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val overrideFloodError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(overrideFlood))
-            fail("Expected unbounded CWT3 override count to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(overrideFloodError.message.orEmpty(), overrideFloodError.message.orEmpty().contains("Invalid CWT3 added override count"))
 
         // 2. Crafted CWT3 claiming 50_000 turns (exceeds MAX_TURNS = 2_000)
         val turnFlood = ByteArrayOutputStream().apply {
@@ -524,12 +593,11 @@ class CoreSecurityHardeningTest {
             write(0xD0); write(0x86); write(0x03)
             write(ByteArray(16))
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val turnFloodError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(turnFlood))
-            fail("Expected excessive CWT3 turnCount to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(turnFloodError.message.orEmpty(), turnFloodError.message.orEmpty().contains("Invalid CWT3 turn count"))
 
         // 3. Crafted CWT3 with custom ruleset length = Int.MAX_VALUE (integer overflow guard)
         val rulesetOverflow = ByteArrayOutputStream().apply {
@@ -540,12 +608,11 @@ class CoreSecurityHardeningTest {
             // varint for Int.MAX_VALUE (0x7FFFFFFF -> 0xFF 0xFF 0xFF 0xFF 0x07)
             write(0xFF); write(0xFF); write(0xFF); write(0xFF); write(0x07)
         }.toByteArray()
-        try {
+        // Assert the specific limit, so a later bounds error cannot satisfy the check.
+        val rulesetOverflowError = assertThrows(IllegalArgumentException::class.java) {
             SeededTurnCodec.decodeCompressedBytes(wrapRaw(rulesetOverflow))
-            fail("Expected Int.MAX_VALUE ruleset length to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected
         }
+        assertTrue(rulesetOverflowError.message.orEmpty(), rulesetOverflowError.message.orEmpty().contains("Invalid CWT3 ruleset size"))
     }
 
     @Test
@@ -664,7 +731,11 @@ class CoreSecurityHardeningTest {
         private var messageListener: ((String, PeerMessage) -> Unit)? = null
         private var connectionListener: ((String, Boolean) -> Unit)? = null
 
+        /** Every outbound message, in order, for asserting ACK behavior. */
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Pair<String, PeerMessage>>()
+
         override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
+            sent.add(targetPeerId to message)
             registry[targetPeerId]?.messageListener?.invoke(localPeerId, message)
         }
 

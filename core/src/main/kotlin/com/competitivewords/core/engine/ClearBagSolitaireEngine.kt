@@ -204,7 +204,11 @@ object ClearBagSolitaireEngine {
             turnNumber = 1,
             consecutiveScorelessTurns = 0,
             turnHistory = emptyList(),
-            status = MatchStatus.IN_PROGRESS
+            status = MatchStatus.IN_PROGRESS,
+            // A finished attempt left its end metadata behind; a retry starts clean.
+            endReason = null,
+            endCode = null,
+            endActorName = null
         )
         return session.copy(
             matchState = resetState,

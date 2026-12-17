@@ -108,7 +108,9 @@ object FreeForAllEngine {
         val newlyOccupiedCoords: Set<Coord> = emptySet(),
         val boardExpandedByOneRing: Boolean = false,
         val botsCommittedPlay: List<Int> = emptyList(),
-        val botsForcedToReconsider: List<Int> = emptyList()
+        val botsForcedToReconsider: List<Int> = emptyList(),
+        /** Rings added during this step; several bot plays in one tick can each grow the board. */
+        val ringsAdded: Int = if (boardExpandedByOneRing) 1 else 0
     )
 
     // ---- Tunable Real-Time AI Balance Constants ----
@@ -633,6 +635,7 @@ object FreeForAllEngine {
         var current = session.copy(elapsedMillis = session.elapsedMillis + deltaMs)
         val allNewCoords = LinkedHashSet<Coord>()
         var expanded = false
+        var rings = 0
         val committedBots = mutableListOf<Int>()
         val reconsideredBots = mutableListOf<Int>()
 
@@ -678,8 +681,15 @@ object FreeForAllEngine {
                         )
                         if (res != null) {
                             current = res.session
+                            if (res.ringsAdded > 0) {
+                                // Earlier coordinates from this tick move with the board.
+                                val shifted = allNewCoords.map { Coord(it.x + res.ringsAdded, it.y + res.ringsAdded) }
+                                allNewCoords.clear()
+                                allNewCoords.addAll(shifted)
+                                rings += res.ringsAdded
+                                expanded = true
+                            }
                             allNewCoords.addAll(res.newlyOccupiedCoords)
-                            if (res.boardExpandedByOneRing) expanded = true
                             committedBots.add(seatIdx)
                             reconsideredBots.addAll(res.botsForcedToReconsider)
                         } else {
@@ -737,7 +747,7 @@ object FreeForAllEngine {
             val humanSeats = current.seats.filter { it.kind == PlayerKind.HUMAN }
             val anyHumanCanPlay = humanSeats.any { seat ->
                 val syn = asSyntheticMatchState(current, seat.seatIndex)
-                AiPlayerEngine.hasAnyLegalPlay(syn, seat.seatIndex, lexicon, symbols, budgetMs = 250L)
+                AiPlayerEngine.hasAnyLegalPlay(syn, seat.seatIndex, lexicon, symbols, budgetMs = 250L, timeoutMeansPlayable = true)
             }
             if (!anyHumanCanPlay) {
                 current = finalizeSession(current, "No legal moves remaining")
@@ -748,6 +758,7 @@ object FreeForAllEngine {
             session = current,
             newlyOccupiedCoords = allNewCoords,
             boardExpandedByOneRing = expanded,
+            ringsAdded = rings,
             botsCommittedPlay = committedBots,
             botsForcedToReconsider = reconsideredBots
         )
@@ -938,7 +949,7 @@ object FreeForAllEngine {
         val newRack = remainingRack + drawn
 
         var updatedBoard = boardAfterSteals.copy(placedTiles = updatedTiles.toMap())
-        val updatedRacks = session.racks + (seatIndex to newRack)
+        var updatedRacks = session.racks + (seatIndex to newRack)
         val newScore = (session.scores[seatIndex] ?: 0) + preview.totalScore
         val updatedScores = session.scores + (seatIndex to newScore)
         val actorSeat = session.seats.firstOrNull { it.seatIndex == seatIndex }
@@ -1050,6 +1061,12 @@ object FreeForAllEngine {
             }
         }
 
+        // A milestone refill can add tiles after the rack was topped up from an empty bag: draw them now.
+        val shortfall = session.ruleset.rackSize - newRack.size
+        if (shortfall > 0 && bagMutable.isNotEmpty()) {
+            updatedRacks = updatedRacks + (seatIndex to newRack + drawFromBag(bagMutable, shortfall))
+        }
+
         val nextVersion = session.boardVersion + 1
         var nextSession = session.copy(
             ruleset = session.ruleset.copy(boardWidth = updatedBoard.width, boardHeight = updatedBoard.height),
@@ -1067,7 +1084,7 @@ object FreeForAllEngine {
         )
 
         // Check if the player emptied their rack with an empty bag -> instant out-of-tiles finish!
-        if (newRack.isEmpty() && bagMutable.isEmpty()) {
+        if (updatedRacks[seatIndex].isNullOrEmpty() && bagMutable.isEmpty()) {
             nextSession = finalizeSession(nextSession, "$actorName went out!", wentOutSeatIndex = seatIndex)
             return TickResult(
                 session = nextSession,

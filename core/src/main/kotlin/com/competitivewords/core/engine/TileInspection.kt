@@ -57,8 +57,9 @@ data class WordScoreBreakdown(
         val multTokens = buildList {
             for (m in wordMultipliersApplied) add("${m}W")
             when (bidirectionalBonus) {
-                BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> add("×2 ↔")
-                BidirectionalWordBonus.PALINDROME_TRIPLE -> add("×3 ↔")
+                // The joiner supplies the "×"; a factor that carries its own renders as "× ×2".
+                BidirectionalWordBonus.BIDIRECTIONAL_DOUBLE -> add("2 ↔")
+                BidirectionalWordBonus.PALINDROME_TRIPLE -> add("3 ↔")
                 BidirectionalWordBonus.NONE -> Unit
             }
         }
@@ -167,7 +168,16 @@ object TileInspector {
                 rec.action.placements.any { it.tileId == tappedTileId }
         }
 
-        val placingRecord = placingRecordById ?: turnHistory.firstOrNull { rec ->
+        // A tile swapped in for a blank was never "placed" in PlayWords.placements; it arrived through
+        // that turn's blank exchange, so credit the exchanging player and turn.
+        val exchangeRecord = if (placingRecordById == null) {
+            turnHistory.lastOrNull { rec ->
+                val action = rec.action
+                action is TurnAction.PlayWords && action.blankExchanges.any { it.rackTileId == tappedTileId }
+            }
+        } else null
+
+        val placingRecord = placingRecordById ?: exchangeRecord ?: turnHistory.firstOrNull { rec ->
             rec.turnNumber == placed.placedOnTurn &&
                 rec.action is TurnAction.PlayWords &&
                 rec.action.placements.any { it.coord == coord }
@@ -229,7 +239,7 @@ object TileInspector {
             symbol = placed.tile.effectiveSymbol,
             points = placed.tile.points,
             isBlank = placed.tile.isBlank,
-            placedOnTurn = placed.placedOnTurn,
+            placedOnTurn = exchangeRecord?.turnNumber ?: placed.placedOnTurn,
             placedBySeatIndex = placedBySeat,
             placedByName = placedByName,
             words = matchingBreakdowns.sortedBy { it.turnNumber },

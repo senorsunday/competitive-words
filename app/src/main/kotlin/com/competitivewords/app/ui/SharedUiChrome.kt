@@ -242,7 +242,8 @@ internal fun PassAndPlayHandoffOverlay(
 internal fun BlankTilePickerDialog(
     symbols: List<String>,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    enabled: Boolean = true
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -264,6 +265,7 @@ internal fun BlankTilePickerDialog(
                 items(symbols) { sym ->
                     FilledTonalButton(
                         onClick = { onSelect(sym) },
+                        enabled = enabled,
                         contentPadding = PaddingValues(4.dp),
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {

@@ -29,7 +29,14 @@ class NearbyConnectionsTransport(
         const val SERVICE_ID = "com.competitivewords.app.NEARBY_P2P"
         private const val MAX_PEERS = 8
         private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
+        private const val TAG = "NearbyTransport"
         private const val AUTH_FRAME_PREFIX = "CW-NAUTH:"
+        /** A connected endpoint that hasn't proven its identity by then is dropped, freeing its peer slot. */
+        private const val IDENTITY_PROOF_DEADLINE_MS = 15_000L
+        /** At most one STREAM payload is read per endpoint at a time, and this many in total. */
+        private const val MAX_CONCURRENT_STREAM_READERS = 4
+        /** A stream that hasn't finished by then is closed, which ends its reader thread. */
+        private const val STREAM_READ_DEADLINE_MS = 30_000L
 
         internal fun buildAuthSignPayload(peerId: String, authDigits: String): ByteArray =
             "CW-NEARBY-AUTH:$SERVICE_ID:$peerId:$authDigits".toByteArray(Charsets.UTF_8)
@@ -80,23 +87,124 @@ class NearbyConnectionsTransport(
         client.sendPayload(endpointId, Payload.fromBytes(frame))
     }
 
-    private fun bindVerifiedEndpointPeerId(endpointId: String, claimedPeerId: String, signatureHex: String): Boolean {
+    /**
+     * Binds a verified peer ID to [endpointId]. Returns the normalized ID only when this creates a new
+     * binding; a repeated valid proof is a no-op (null), so "connected" is reported once.
+     */
+    private fun bindVerifiedEndpointPeerId(endpointId: String, claimedPeerId: String, signatureHex: String): String? {
         val clean = claimedPeerId.trim()
-        if (clean.isEmpty() || clean == localPeerId) return false
-        val authDigits = endpointAuthDigits[endpointId] ?: return false
-        if (!verifyAuthDigits(clean, authDigits, signatureHex)) return false
-        val alreadyBound = endpointToPeerId[endpointId]
-        if (alreadyBound != null) return alreadyBound == clean
+        if (clean.isEmpty() || clean == localPeerId) return null
+        val authDigits = endpointAuthDigits[endpointId] ?: return null
+        if (!verifyAuthDigits(clean, authDigits, signatureHex)) return null
+        if (endpointToPeerId[endpointId] != null) return null
         val existingOwner = peerIdToEndpoint.putIfAbsent(clean, endpointId)
-        if (existingOwner != null && existingOwner != endpointId) return false
+        if (existingOwner != null && existingOwner != endpointId) return null
         endpointToPeerId[endpointId] = clean
-        return true
+        return clean
+    }
+
+    private val proofDeadlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val proofDeadlines = ConcurrentHashMap<String, Runnable>()
+
+    private fun scheduleProofDeadline(endpointId: String) {
+        cancelProofDeadline(endpointId)
+        val task = Runnable {
+            proofDeadlines.remove(endpointId)
+            if (endpointId in connectedEndpoints && endpointToPeerId[endpointId] == null) {
+                client.disconnectFromEndpoint(endpointId)
+                closeStreamReader(endpointId)
+                // A local disconnect doesn't report onDisconnected, so release the slot here.
+                connectedEndpoints.remove(endpointId)
+                pendingEndpoints.remove(endpointId)
+                endpointAuthDigits.remove(endpointId)
+            }
+        }
+        proofDeadlines[endpointId] = task
+        proofDeadlineHandler.postDelayed(task, IDENTITY_PROOF_DEADLINE_MS)
+    }
+
+    private fun cancelProofDeadline(endpointId: String) {
+        proofDeadlines.remove(endpointId)?.let { proofDeadlineHandler.removeCallbacks(it) }
     }
 
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (endpointId !in connectedEndpoints) return
+            if (payload.type == Payload.Type.STREAM) {
+                // Large frames (e.g. long Growing Board snapshots) arrive as a stream; read it off the
+                // main thread with the same size cap, then handle it like a BYTES payload.
+                val stream = payload.asStream()?.asInputStream() ?: return
+                // Identity proofs are small BYTES frames, so an endpoint that hasn't proven itself has no
+                // reason to stream. Each endpoint gets one reader at a time, with a global cap and a deadline.
+                val unproven = requiresCryptographicAuth() && endpointToPeerId[endpointId] == null
+                val admitted = !unproven && synchronized(activeStreamReaders) {
+                    if (endpointId in activeStreamReaders || activeStreamReaders.size >= MAX_CONCURRENT_STREAM_READERS) {
+                        false
+                    } else {
+                        activeStreamReaders[endpointId] = stream
+                        true
+                    }
+                }
+                if (!admitted) {
+                    runCatching { stream.close() }
+                    client.cancelPayload(payload.id)
+                    return
+                }
+                val deadline = Runnable { closeStreamReader(endpointId, stream) }
+                proofDeadlineHandler.postDelayed(deadline, STREAM_READ_DEADLINE_MS)
+                Thread {
+                    val bytes = try {
+                        runCatching { stream.use { readBounded(it, MAX_PAYLOAD_BYTES) } }.getOrNull()
+                    } finally {
+                        proofDeadlineHandler.removeCallbacks(deadline)
+                        synchronized(activeStreamReaders) { activeStreamReaders.remove(endpointId, stream) }
+                    }
+                    if (bytes != null) proofDeadlineHandler.post { handleIncomingBytes(endpointId, bytes) }
+                }.apply { isDaemon = true }.start()
+                return
+            }
             val bytes = payload.asBytes() ?: return
+            handleIncomingBytes(endpointId, bytes)
+        }
+
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    /** Open STREAM payload readers, by endpoint; closed on disconnect, stop, or deadline. */
+    private val activeStreamReaders = HashMap<String, java.io.InputStream>()
+
+    private fun closeStreamReader(endpointId: String, stream: java.io.InputStream? = null) {
+        val open = synchronized(activeStreamReaders) {
+            val current = activeStreamReaders[endpointId]
+            if (current != null && (stream == null || current === stream)) activeStreamReaders.remove(endpointId) else null
+        }
+        open?.let { runCatching { it.close() } }
+    }
+
+    private fun closeAllStreamReaders() {
+        val open = synchronized(activeStreamReaders) {
+            val all = activeStreamReaders.values.toList()
+            activeStreamReaders.clear()
+            all
+        }
+        open.forEach { runCatching { it.close() } }
+    }
+
+    private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            if (out.size() + n > limit) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun handleIncomingBytes(endpointId: String, bytes: ByteArray) {
+        run {
+            if (endpointId !in connectedEndpoints) return
             if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return
 
             // Intercept Ed25519 identity proof frame bound to Nearby UKEY2 authDigits before decoding PeerMessage
@@ -110,8 +218,10 @@ class NearbyConnectionsTransport(
                     if (sep > 0) {
                         val claimedPeerId = body.substring(0, sep)
                         val sigHex = body.substring(sep + 1)
-                        if (bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)) {
-                            connListener?.invoke(claimedPeerId, true)
+                        val boundPeerId = bindVerifiedEndpointPeerId(endpointId, claimedPeerId, sigHex)
+                        if (boundPeerId != null) {
+                            cancelProofDeadline(endpointId)
+                            connListener?.invoke(boundPeerId, true)
                         }
                     }
                     return
@@ -141,9 +251,15 @@ class NearbyConnectionsTransport(
             val peerId = endpointToPeerId[endpointId] ?: endpointId
             msgListener?.invoke(peerId, message)
         }
-
-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
     }
+
+    /** BYTES payloads are capped by Nearby; anything larger goes as a STREAM payload. */
+    private fun payloadFor(frame: ByteArray): Payload =
+        if (frame.size > ConnectionsClient.MAX_BYTES_DATA_SIZE) {
+            Payload.fromStream(java.io.ByteArrayInputStream(frame))
+        } else {
+            Payload.fromBytes(frame)
+        }
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
@@ -169,6 +285,7 @@ class NearbyConnectionsTransport(
                 }
                 connectedEndpoints.add(endpointId)
                 sendIdentityProof(endpointId)
+                if (requiresCryptographicAuth()) scheduleProofDeadline(endpointId)
                 if (!requiresCryptographicAuth()) {
                     val peerId = endpointToPeerId[endpointId] ?: endpointId
                     connListener?.invoke(peerId, true)
@@ -184,6 +301,8 @@ class NearbyConnectionsTransport(
         }
 
         override fun onDisconnected(endpointId: String) {
+            cancelProofDeadline(endpointId)
+            closeStreamReader(endpointId)
             pendingEndpoints.remove(endpointId)
             connectedEndpoints.remove(endpointId)
             endpointAuthDigits.remove(endpointId)
@@ -224,6 +343,9 @@ class NearbyConnectionsTransport(
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
+        proofDeadlines.values.forEach { proofDeadlineHandler.removeCallbacks(it) }
+        proofDeadlines.clear()
+        closeAllStreamReaders()
         pendingEndpoints.clear()
         connectedEndpoints.clear()
         endpointAuthDigits.clear()
@@ -233,13 +355,15 @@ class NearbyConnectionsTransport(
 
     override fun sendToPeer(targetPeerId: String, message: PeerMessage) {
         val endpoint = peerIdToEndpoint[targetPeerId] ?: return
-        client.sendPayload(endpoint, Payload.fromBytes(WireCodec.encode(message)))
+        client.sendPayload(endpoint, payloadFor(WireCodec.encode(message)))
+            .addOnFailureListener { android.util.Log.w(TAG, "Nearby send to $targetPeerId failed", it) }
     }
 
     override fun broadcast(message: PeerMessage) {
         val endpoints = peerIdToEndpoint.values.toList()
         if (endpoints.isEmpty()) return
-        client.sendPayload(endpoints, Payload.fromBytes(WireCodec.encode(message)))
+        client.sendPayload(endpoints, payloadFor(WireCodec.encode(message)))
+            .addOnFailureListener { android.util.Log.w(TAG, "Nearby broadcast failed", it) }
     }
 
     override fun setMessageListener(listener: (String, PeerMessage) -> Unit) {

@@ -188,7 +188,7 @@ internal fun BoardControlsBar(
                     ) {
                         Icon(
                             AppIcons.MyLocation,
-                            contentDescription = tr(R.string.match_a11y_reset_zoom),
+                            contentDescription = tr(R.string.match_a11y_focus_last_play),
                             modifier = Modifier.size(iconGlyphSize)
                         )
                     }
@@ -332,7 +332,7 @@ internal fun SeatScoreCard(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = AppLocalization.formatClockMillis(clockMs),
+                            text = AppLocalization.formatClockMillis(clockMs, LocalAppResources.current.configuration.locales[0]),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = when {
@@ -402,7 +402,7 @@ internal fun SeatScoreCard(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = AppLocalization.formatClockMillis(clockMs),
+                                    text = AppLocalization.formatClockMillis(clockMs, LocalAppResources.current.configuration.locales[0]),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = when {
@@ -1516,9 +1516,9 @@ internal fun InteractiveBoardCanvas(
                     val inGrace = decayGraceSecondsRemaining > 0
                     val pillH = maxOf(18f, minOf(cell * 0.42f, 28f))
                     val pillText = when {
-                        inGrace -> "⏸ GRACE ${decayGraceSecondsRemaining}s"
-                        urgent -> "⚠ DECAY ${decaySecondsRemaining}s"
-                        else -> "DECAY ${decaySecondsRemaining}s"
+                        inGrace -> res.getString(R.string.decay_badge_grace, decayGraceSecondsRemaining)
+                        urgent -> res.getString(R.string.decay_badge_urgent, decaySecondsRemaining)
+                        else -> res.getString(R.string.decay_badge_regular, decaySecondsRemaining)
                     }
                     textPaint.textSize = pillH * 0.64f
                     textPaint.isFakeBoldText = true
@@ -1743,11 +1743,22 @@ internal fun InteractiveBoardCanvas(
                 )
                 for (r in startRow..endRow) {
                     val cy = boardTop + (r + 0.5f) * cell
-                    if (cy in (rowBandTop + labelSize * 0.4f)..(rowBandBottom - 2f)) {
+                    // A row whose center sits under the column ruler but whose lower part is
+                    // still visible keeps its label, nudged down into the row band, as long as
+                    // that leaves room before the next row's label.
+                    val minLabelY = rowBandTop + labelSize * 0.5f
+                    val rowBottom = boardTop + (r + 1) * cell
+                    val labelY = when {
+                        cy >= minLabelY -> cy
+                        rowBottom >= minLabelY + labelSize * 0.35f &&
+                            (cy + cell) - minLabelY >= labelSize * 1.1f -> minLabelY
+                        else -> Float.NaN
+                    }
+                    if (!labelY.isNaN() && labelY <= rowBandBottom - 2f) {
                         drawContext.canvas.nativeCanvas.drawText(
                             (r + 1).toString(),
                             leftX + rulerThickness * 0.5f,
-                            cy + labelSize * 0.35f,
+                            labelY + labelSize * 0.35f,
                             textPaint
                         )
                     }

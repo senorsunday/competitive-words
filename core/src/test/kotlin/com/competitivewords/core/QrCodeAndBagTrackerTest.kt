@@ -70,6 +70,12 @@ class QrCodeAndBagTrackerTest {
             val maskBits = (unmaskedFmt ushr 10) and 0x7
             assertEquals("ECC level must be M (00)", 0, eccBits)
             assertEquals("Mask bits must match chosen mask", qr.mask, maskBits)
+            // Full 15-bit word, including the 10 BCH parity bits, from ISO/IEC 18004 Table C.1 (ECC level M).
+            val expectedEccMFormatWords = intArrayOf(
+                0b101010000010010, 0b101000100100101, 0b101111001111100, 0b101101101001011,
+                0b100010111111001, 0b100000011001110, 0b100111110010111, 0b100101010100000
+            )
+            assertEquals("Format word (with BCH parity) for mask ${qr.mask}", expectedEccMFormatWords[qr.mask], fmt1)
 
             // 4. Unmask data modules, deinterleave blocks, verify RS syndromes == 0, and decode UTF-8 payload!
             val decoded = decodeByteModeEccM(qr)

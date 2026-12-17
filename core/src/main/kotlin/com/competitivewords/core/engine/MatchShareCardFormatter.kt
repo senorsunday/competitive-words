@@ -60,7 +60,8 @@ object MatchShareCardFormatter {
         val longestWord = wordPlays.maxByOrNull { it.first.word.length }?.first?.word
         val bingoCount = state.turnHistory.count { rec ->
             val a = rec.action as? com.competitivewords.core.model.TurnAction.PlayWords
-            a != null && a.placements.size >= state.ruleset.rackSize
+            // Same rule as the live match and analytics: no bonus, no bingo.
+            a != null && state.ruleset.fullRackBonus > 0 && a.placements.size >= state.ruleset.rackSize
         }
         val topPlays = wordPlays
             .sortedByDescending { it.first.score }
@@ -177,19 +178,35 @@ object MatchShareCardFormatter {
         val maxX = placed.keys.maxOf { it.x }
         val minY = placed.keys.minOf { it.y }
         val maxY = placed.keys.maxOf { it.y }
+        // Spreadsheet-style labels (A..Z, AA, AB, ...) stay distinct on boards wider than 26, and whole
+        // tile symbols (e.g. digraph tiles) are kept; cells widen only when something needs it.
+        fun columnLabel(index: Int): String {
+            var n = index + 1
+            val sb = StringBuilder()
+            while (n > 0) {
+                val r = (n - 1) % 26
+                sb.append('A' + r)
+                n = (n - 1) / 26
+            }
+            return sb.reverse().toString()
+        }
+        val cells = HashMap<com.competitivewords.core.model.Coord, String>()
+        for ((coord, p) in placed) cells[coord] = p.tile.effectiveSymbol.uppercase().ifEmpty { "·" }
+        val cellWidth = maxOf(
+            (minX..maxX).maxOf { columnLabel(it).length },
+            cells.values.maxOfOrNull { it.length } ?: 1
+        )
         return buildString {
             append("    ")
             for (x in minX..maxX) {
-                val colChar = ('A'.code + (x % 26)).toChar()
-                append(colChar).append(' ')
+                append(columnLabel(x).padEnd(cellWidth)).append(' ')
             }
             appendLine()
             for (y in minY..maxY) {
                 append((y + 1).toString().padStart(2, ' ')).append("  ")
                 for (x in minX..maxX) {
-                    val sym = placed[com.competitivewords.core.model.Coord(x, y)]?.tile?.effectiveSymbol
-                    val ch = sym?.firstOrNull()?.uppercaseChar() ?: '·'
-                    append(ch).append(' ')
+                    val sym = cells[com.competitivewords.core.model.Coord(x, y)] ?: "·"
+                    append(sym.padEnd(cellWidth)).append(' ')
                 }
                 if (y < maxY) appendLine()
             }

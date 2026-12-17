@@ -50,6 +50,40 @@ class NewModesAndCrosswordTest {
     // ==================== 1. Crossword Exporter with Hints ====================
 
     @Test
+    fun crosswordReversedEntriesAreNumberedAndSolvedFromTheirFarEnd() {
+        // The board reads T-A-C across and C-O-D down; the plays were reversed CAT and DOC.
+        val placed = mutableMapOf<Coord, PlacedTile>()
+        fun put(x: Int, y: Int, id: Int, sym: String) { placed[Coord(x, y)] = PlacedTile(Coord(x, y), Tile(id, sym, 1), 1) }
+        put(5, 7, 1, "T"); put(6, 7, 2, "A"); put(7, 7, 3, "C"); put(7, 8, 4, "O"); put(7, 9, 5, "D")
+        val records = listOf(
+            TurnRecord(1, 0, "p1", TurnAction.PlayWords(emptyList()),
+                listOf(FormedWord("CAT", Axis.HORIZONTAL, emptyList(), score = 5, isReversed = true)), 5, 1L),
+            TurnRecord(2, 1, "p2", TurnAction.PlayWords(emptyList()),
+                listOf(FormedWord("DOC", Axis.VERTICAL, emptyList(), score = 4, isReversed = true)), 4, 2L)
+        )
+        val puzzle = CrosswordExporter.buildFromBoard("Rev", makeBoard(15, placed), records)
+        val across = puzzle.acrossEntries.single()
+        val down = puzzle.downEntries.single()
+        assertEquals("CAT", across.word)
+        assertTrue(across.reversed)
+        assertEquals(listOf(Coord(2, 0), Coord(1, 0), Coord(0, 0)), across.coords)
+        assertEquals(Coord(2, 0), across.start)
+        assertEquals("DOC", down.word)
+        assertEquals(listOf(Coord(2, 2), Coord(2, 1), Coord(2, 0)), down.coords)
+        assertEquals(mapOf(Coord(2, 0) to 1, Coord(2, 2) to 2), puzzle.cellNumbers)
+        assertEquals(1, across.number)
+        assertEquals(2, down.number)
+        // Each answer's first letter sits on its first solving square.
+        assertEquals("C", puzzle.cellLetters[across.coords.first()])
+        assertEquals("D", puzzle.cellLetters[down.coords.first()])
+        val html = CrosswordExporter.exportInteractiveHtml(puzzle)
+        assertTrue(html.contains("\"c\":[[2,0],[1,0],[0,0]]"))
+        val text = CrosswordExporter.formatPlainText(puzzle)
+        assertTrue(text.contains("1. ← "))
+        assertTrue(text.contains("2. ↑ "))
+    }
+
+    @Test
     fun crosswordExporter_extractsNumberedEntriesHintsAndHtml() {
         val placed = mutableMapOf<Coord, PlacedTile>()
         "STAR".forEachIndexed { idx, ch ->
@@ -166,12 +200,19 @@ class NewModesAndCrosswordTest {
         assertTrue(s1.northAnchorCoords.isNotEmpty())
         assertTrue(s1.southAnchorCoords.isNotEmpty())
 
-        val swapped = DailyBridgeEngine.swapTiles(s1, listOf(s1.rack.first().id))
+        val selectedId = s1.rack.first().id
+        val firstPoolId = s1.remainingPool.first().id
+        val swapped = DailyBridgeEngine.swapTiles(s1, listOf(selectedId))
         assertEquals(s1.swapsRemaining - 1, swapped.swapsRemaining)
+        // The selected tile goes to the pool and the first pool tile comes to the rack (by ID).
+        assertFalse(swapped.rack.any { it.id == selectedId })
+        assertTrue(swapped.rack.any { it.id == firstPoolId })
+        assertTrue(swapped.remainingPool.any { it.id == selectedId })
 
         val reset = DailyBridgeEngine.resetSession(swapped)
         assertEquals(DailyBridgeEngine.INITIAL_SWAPS, reset.swapsRemaining)
-        assertEquals(s1.rack.map { it.symbol }, reset.rack.map { it.symbol })
+        assertEquals(s1.rack.map { it.id }, reset.rack.map { it.id })
+        assertEquals(s1.remainingPool.map { it.id }, reset.remainingPool.map { it.id })
     }
 
     @Test
@@ -222,10 +263,18 @@ class NewModesAndCrosswordTest {
         val afterPeel = DailyBoardClearEngine.applyRemoval(controlled, setOf(Coord(5, 6)), lex)
         assertEquals(3, afterPeel.remainingTiles)
         assertEquals(1, afterPeel.movesUsed)
+        // The peel removes the selected tile and awards the previewed score.
+        assertNull(afterPeel.board.tileAt(Coord(5, 6)))
+        assertEquals(
+            controlled.score + (okEval as DailyBoardClearEngine.PeelPreview.Valid).scoreDelta,
+            afterPeel.score
+        )
 
         val undone = DailyBoardClearEngine.undoLastRemoval(afterPeel)
         assertEquals(4, undone.remainingTiles)
         assertEquals(0, undone.movesUsed)
+        assertEquals(controlled.board.placedTiles, undone.board.placedTiles)
+        assertEquals(controlled.score, undone.score)
 
         // Removing (6,5) 'T' from CATS leaves "CA" which is NOT in testLexicon
         val badTiles = mapOf(
@@ -250,14 +299,19 @@ class NewModesAndCrosswordTest {
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, session.swapsRemaining)
         assertFalse(session.isFinished)
 
-        val swapped = ClearBagSolitaireEngine.swapTiles(session, listOf(session.rack.first().id))
+        val swappedId = session.rack.first().id
+        val swapped = ClearBagSolitaireEngine.swapTiles(session, listOf(swappedId))
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS - 1, swapped.swapsRemaining)
         assertEquals(50, swapped.tilesRemaining)
+        assertFalse("The swapped tile leaves the rack", swapped.rack.any { it.id == swappedId })
+        assertTrue("The swapped tile returns to the bag", swapped.remainingBag.any { it.id == swappedId })
 
         val retried = ClearBagSolitaireEngine.retrySameBag(swapped)
         assertEquals(session.seed, retried.seed)
         assertEquals(ClearBagSolitaireEngine.INITIAL_SWAPS, retried.swapsRemaining)
-        assertEquals(session.rack.map { it.symbol }, retried.rack.map { it.symbol })
+        assertEquals(session.rack.map { it.id }, retried.rack.map { it.id })
+        // The next draws must be the same too, in order.
+        assertEquals(session.remainingBag.map { it.id }, retried.remainingBag.map { it.id })
 
         val ended = ClearBagSolitaireEngine.finishEarly(retried)
         assertTrue(ended.isFinished)
@@ -282,6 +336,12 @@ class NewModesAndCrosswordTest {
         val unpaused = SpeedBlitzEngine.togglePause(tickedWhilePaused)
         val dumped = SpeedBlitzEngine.dumpRack(unpaused)
         assertEquals(unpaused.remainingMillis - SpeedBlitzEngine.DUMP_RACK_PENALTY_MS, dumped.remainingMillis)
+        // The new rack is the next draw from the queue, and those tiles are consumed from it.
+        val dumpedRack = dumped.matchState.racks[0].orEmpty()
+        assertTrue(dumpedRack.isNotEmpty())
+        assertEquals(unpaused.tileQueue.take(dumpedRack.size).map { it.id }, dumpedRack.map { it.id })
+        val remainingOld = unpaused.tileQueue.drop(dumpedRack.size).map { it.id }
+        assertEquals(remainingOld, dumped.tileQueue.take(remainingOld.size).map { it.id })
 
         val expired = SpeedBlitzEngine.tick(dumped, 500_000L)
         assertEquals(0L, expired.remainingMillis)
@@ -404,6 +464,40 @@ class NewModesAndCrosswordTest {
     }
 
     @Test
+    fun draftModeSwapsAreRecordedScorelessTurnsThatCanEndTheMatch() {
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.DRAFT,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 12L
+        )
+        val state = session.matchState
+        val threshold = state.ruleset.scorelessTurnsMultiplier * state.seats.size
+        var swaps = 0
+        var scoreless = 0
+        while (!session.isFinished && scoreless < threshold) {
+            if (scoreless % 2 == 0) {
+                session = SpecialModesEngine.applyPass(session)
+            } else {
+                val seat = session.activeSeatIndex
+                val rackBefore = session.matchState.racks[seat].orEmpty()
+                session = SpecialModesEngine.applySwap(session, rackBefore.take(2).map { it.id })
+                assertTrue(session.awaitingDraftPick)
+                if (scoreless + 1 >= threshold) assertFalse("Ends only after the picks settle", session.isFinished)
+                session = SpecialModesEngine.autoPickRemainingDraft(session)
+                assertEquals(rackBefore.size, session.matchState.racks[seat]?.size)
+                swaps++
+            }
+            scoreless++
+        }
+        assertTrue(swaps >= 1)
+        assertTrue("Draft swaps count toward the scoreless-turn limit", session.isFinished)
+        assertEquals(MatchEndCode.CONSECUTIVE_SCORELESS_TURNS, session.matchState.endCode)
+        assertEquals(swaps, session.matchState.turnHistory.count { it.action is TurnAction.TileSwap })
+    }
+
+    @Test
     fun bombSquaresMode_defusesForBonusAndDetonatesOnZero() {
         val lex = testLexicon()
         var session = SpecialModesEngine.createSession(
@@ -436,6 +530,112 @@ class NewModesAndCrosswordTest {
         assertFalse("Bomb at (8,7) should be defused", Coord(8, 7) in afterPlay.bombsByCoord)
         assertEquals(1, afterPlay.bombsDefusedBySeat[0])
         assertTrue("Bomb at (2,2) with fuse 1 should detonate", Coord(2, 2) in afterPlay.lastBlastCoords)
+
+        val catPlacements = listOf(
+            TilePlacementInput(Coord(7, 7), 1001),
+            TilePlacementInput(Coord(8, 7), 1002),
+            TilePlacementInput(Coord(9, 7), 1003)
+        )
+        val baseScore = (SpecialModesEngine.previewPlay(session, catPlacements, lex) as com.competitivewords.core.engine.MatchEngine.MovePreviewResult.Valid).totalScore
+        val startScore = session.matchState.scores[0] ?: 0
+        // A 50-point cushion keeps the blast-only case clear of the zero floor.
+        val cushioned = session.copy(matchState = session.matchState.copy(scores = session.matchState.scores + (0 to 50)))
+        assertEquals(
+            "Defuse + detonation in one play",
+            startScore + baseScore + SpecialModesEngine.BOMB_DEFUSE_BONUS - SpecialModesEngine.BOMB_BLAST_PENALTY,
+            afterPlay.matchState.scores[0]
+        )
+
+        // Defuse only: the far bomb has a long fuse, so nothing detonates this turn.
+        val defuseOnly = SpecialModesEngine.applyPlay(
+            cushioned.copy(bombsByCoord = mapOf(Coord(8, 7) to 2, Coord(2, 2) to 5)), catPlacements, lex
+        )
+        assertTrue(defuseOnly.lastBlastCoords.isEmpty())
+        assertEquals(50 + baseScore + SpecialModesEngine.BOMB_DEFUSE_BONUS, defuseOnly.matchState.scores[0])
+
+        // Detonation only: no bomb under the play, the far bomb's fuse runs out.
+        val blastOnly = SpecialModesEngine.applyPlay(
+            cushioned.copy(bombsByCoord = mapOf(Coord(2, 2) to 1)), catPlacements, lex
+        )
+        assertEquals(0, blastOnly.bombsDefusedBySeat[0])
+        assertTrue(Coord(2, 2) in blastOnly.lastBlastCoords)
+        assertEquals(50 + baseScore - SpecialModesEngine.BOMB_BLAST_PENALTY, blastOnly.matchState.scores[0])
+    }
+
+    @Test
+    fun bombBlastOnPassKeepsBlastedTilesInEarlierReplayFrames() {
+        val lex = testLexicon()
+        var session = SpecialModesEngine.createSession(
+            modeKind = SpecialModeKind.BOMB_SQUARES,
+            seats = twoHumanSeats(),
+            languageCode = "en",
+            lexiconRefs = listOf(testRef),
+            seed = 21L
+        )
+        val aliceRack = listOf(
+            Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1),
+            Tile(1004, "S", 1), Tile(1005, "R", 1), Tile(1006, "E", 1), Tile(1007, "N", 1)
+        )
+        // The bomb under A's south neighbour ticks to 1 after the play and detonates on Bob's pass.
+        session = session.copy(
+            bombsByCoord = mapOf(Coord(8, 8) to 2),
+            matchState = session.matchState.copy(racks = session.matchState.racks + (0 to aliceRack))
+        )
+        val afterPlay = SpecialModesEngine.applyPlay(
+            session,
+            listOf(
+                TilePlacementInput(Coord(7, 7), 1001),
+                TilePlacementInput(Coord(8, 7), 1002),
+                TilePlacementInput(Coord(9, 7), 1003)
+            ),
+            lex
+        )
+        assertEquals(3, afterPlay.matchState.board.placedTiles.size)
+        assertTrue(afterPlay.matchState.removedTiles.isEmpty())
+        val playTurn = afterPlay.matchState.turnHistory.last().turnNumber
+
+        val afterPass = SpecialModesEngine.applyPass(afterPlay)
+        val passTurn = afterPass.matchState.turnHistory.last().turnNumber
+        assertTrue("CAT should be blasted off the board", afterPass.matchState.board.placedTiles.isEmpty())
+        val removed = afterPass.matchState.removedTiles
+        assertEquals(setOf(Coord(7, 7), Coord(8, 7), Coord(9, 7)), removed.map { it.placed.coord }.toSet())
+        assertTrue(removed.all { it.removedOnTurn == passTurn && it.placed.placedOnTurn == playTurn })
+
+        val plays = afterPass.matchState.turnHistory.filter { it.action is TurnAction.PlayWords }
+        val frames = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1),
+            removedTiles = removed
+        )
+        assertEquals(
+            "The opening frame still shows CAT",
+            mapOf(Coord(7, 7) to "C", Coord(8, 7) to "A", Coord(9, 7) to "T"),
+            frames[1].board.placedTiles.mapValues { it.value.tile.symbol }
+        )
+        assertEquals("The blast on the pass gets a final frame", 3, frames.size)
+        assertTrue("The final frame shows the empty board after the blast", frames.last().board.placedTiles.isEmpty())
+        assertEquals(passTurn, frames.last().turnNumber)
+        val withoutRemovals = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1)
+        )
+        assertTrue(withoutRemovals[1].board.placedTiles.isEmpty())
+        // A score change on the pass (the blast) counts in the frame the pass ends on.
+        val nonPlays = afterPass.matchState.turnHistory.filter { it.action !is TurnAction.PlayWords }
+        val withNonPlays = com.competitivewords.core.engine.MatchReplay.buildFrames(
+            finalBoard = afterPass.matchState.board,
+            playRecords = plays,
+            seatIndices = listOf(0, 1),
+            removedTiles = removed,
+            nonPlayRecords = nonPlays
+        )
+        val expected = listOf(0, 1).associateWith { seat ->
+            afterPass.matchState.turnHistory.filter { it.seatIndex == seat }.sumOf { it.scoreDelta }
+        }
+        assertEquals(expected, withNonPlays.last().scoresBySeat)
+        assertEquals("Play frames are unchanged", frames.size, withNonPlays.size)
     }
 
     @Test
@@ -455,6 +655,15 @@ class NewModesAndCrosswordTest {
         val afterGift = SpecialModesEngine.giftTileToPartner(session, tileToGift.id)
         assertEquals(SpecialModesEngine.COOP_INITIAL_GIFTS - 1, afterGift.giftsRemainingBySeat[0])
         assertTrue(afterGift.matchState.racks[1].orEmpty().any { it.id == tileToGift.id })
+        assertFalse(
+            "Gifted tile must leave the giver's rack",
+            afterGift.matchState.racks[0].orEmpty().any { it.id == tileToGift.id }
+        )
+        // The giver draws a replacement from the bag, so rack size holds and the bag shrinks by one.
+        assertEquals(session.matchState.racks[0]!!.size, afterGift.matchState.racks[0]!!.size)
+        assertEquals(session.remainingBag.first().id, afterGift.matchState.racks[0]!!.last().id)
+        assertEquals(session.remainingBag.size - 1, afterGift.remainingBag.size)
+        assertEquals(session.matchState.racks[1]!!.size + 1, afterGift.matchState.racks[1]!!.size)
 
         val aliceRack = listOf(Tile(1001, "C", 3), Tile(1002, "A", 1), Tile(1003, "T", 1))
         val ready = afterGift.copy(

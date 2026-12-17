@@ -34,7 +34,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +83,8 @@ fun GridlockScreen(
     }
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    val returnToMenuOnBack = session != null && !loading
+    // Back while a puzzle is loading cancels that load and returns to the menu.
+    val returnToMenuOnBack = session != null || loading
     BackHandler(enabled = returnToMenuOnBack) {
         highlightedWord = null
         viewModel.openDailyGridlockMenu()
@@ -102,7 +114,8 @@ fun GridlockScreen(
                 },
                 backTestTag = "gridlock_back_btn",
                 actions = {
-                    if (session != null && session.moveHistory.isNotEmpty()) {
+                    // A locked-in result is final; Try Again starts a new attempt.
+                    if (session != null && session.moveHistory.isNotEmpty() && !session.isSubmitted) {
                         IconButton(
                             onClick = { viewModel.undoGridlockShift() },
                             modifier = Modifier.size(48.dp).testTag("gridlock_undo_btn")
@@ -168,17 +181,30 @@ fun GridlockScreen(
         }
 
         if (session == null) {
-            GridlockSizePickerMenu(
-                uiState = uiState,
-                highContrast = highContrast,
-                onSelectSize = { preset ->
-                    highlightedWord = null
-                    viewModel.loadDailyGridlock(sizePreset = preset)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(pad)
-            )
+            Column(modifier = Modifier.fillMaxSize().padding(pad)) {
+                uiState.gridlockUnavailableSize?.let { size ->
+                    Text(
+                        text = tr(R.string.gridlock_unavailable, size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("gridlock_unavailable")
+                    )
+                }
+                GridlockSizePickerMenu(
+                    uiState = uiState,
+                    highContrast = highContrast,
+                    onSelectSize = { preset ->
+                        highlightedWord = null
+                        viewModel.loadDailyGridlock(sizePreset = preset)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
             return@Scaffold
         }
 
@@ -282,7 +308,8 @@ fun GridlockScreen(
                             },
                             onShift = { axis, index, delta ->
                                 val n = session.gridSize
-                                selectedCoord = when (axis) {
+                                val accepted = viewModel.shiftGridlock(axis, index, delta)
+                                if (accepted) selectedCoord = when (axis) {
                                     GridlockEngine.ShiftAxis.ROW -> if (selectedCoord.y == index) {
                                         val nx = ((selectedCoord.x + delta) % n + n) % n
                                         Coord(nx, index)
@@ -292,7 +319,7 @@ fun GridlockScreen(
                                         Coord(index, ny)
                                     } else Coord(index, selectedCoord.y.coerceIn(0, n - 1))
                                 }
-                                viewModel.shiftGridlock(axis, index, delta)
+                                accepted
                             },
                             modifier = Modifier
                                 .size(boardSide)
@@ -324,26 +351,22 @@ fun GridlockScreen(
                             onShiftRowLeft = {
                                 val r = clampedSel.y
                                 val nx = (clampedSel.x - 1 + n) % n
-                                selectedCoord = Coord(nx, r)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, -1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, -1)) selectedCoord = Coord(nx, r)
                             },
                             onShiftRowRight = {
                                 val r = clampedSel.y
                                 val nx = (clampedSel.x + 1) % n
-                                selectedCoord = Coord(nx, r)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, +1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.ROW, r, +1)) selectedCoord = Coord(nx, r)
                             },
                             onShiftColUp = {
                                 val c = clampedSel.x
                                 val ny = (clampedSel.y - 1 + n) % n
-                                selectedCoord = Coord(c, ny)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, -1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, -1)) selectedCoord = Coord(c, ny)
                             },
                             onShiftColDown = {
                                 val c = clampedSel.x
                                 val ny = (clampedSel.y + 1) % n
-                                selectedCoord = Coord(c, ny)
-                                viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, +1)
+                                if (viewModel.shiftGridlock(GridlockEngine.ShiftAxis.COLUMN, c, +1)) selectedCoord = Coord(c, ny)
                             },
                             onSubmit = { viewModel.submitGridlock() }
                         )
@@ -609,12 +632,31 @@ private fun GridlockBoardCanvas(
     isDark: Boolean,
     highContrast: Boolean,
     onSelectCoord: (Coord) -> Unit,
-    onShift: (GridlockEngine.ShiftAxis, Int, Int) -> Unit,
+    /** Returns true when the shift was applied. */
+    onShift: (GridlockEngine.ShiftAxis, Int, Int) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val latestSession by rememberUpdatedState(session)
     val latestOnSelect by rememberUpdatedState(onSelectCoord)
     val latestOnShift by rememberUpdatedState(onShift)
+    val latestSelected by rememberUpdatedState(selectedCoord)
+
+    // Keyboard and screen-reader lane selection: moves the selected row or column without
+    // shifting the board, like a tap does.
+    fun moveSelection(dx: Int, dy: Int): Boolean {
+        val n = latestSession.gridSize
+        if (n <= 0) return false
+        val cur = latestSelected
+        val next = Coord((cur.x + dx).coerceIn(0, n - 1), (cur.y + dy).coerceIn(0, n - 1))
+        if (next == cur) return false
+        latestOnSelect(next)
+        return true
+    }
+    val laneDescription = stringResource(R.string.gridlock_a11y_lane_selected, selectedCoord.y + 1, selectedCoord.x + 1)
+    val previousRowLabel = stringResource(R.string.gridlock_a11y_previous_row)
+    val nextRowLabel = stringResource(R.string.gridlock_a11y_next_row)
+    val previousColumnLabel = stringResource(R.string.gridlock_a11y_previous_column)
+    val nextColumnLabel = stringResource(R.string.gridlock_a11y_next_column)
 
     // Live drag gesture state for smooth row/column sliding preview
     var activeDragAxis by remember { mutableStateOf<GridlockEngine.ShiftAxis?>(null) }
@@ -666,6 +708,26 @@ private fun GridlockBoardCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .semantics {
+                    contentDescription = laneDescription
+                    customActions = listOf(
+                        CustomAccessibilityAction(previousRowLabel) { moveSelection(0, -1) },
+                        CustomAccessibilityAction(nextRowLabel) { moveSelection(0, 1) },
+                        CustomAccessibilityAction(previousColumnLabel) { moveSelection(-1, 0) },
+                        CustomAccessibilityAction(nextColumnLabel) { moveSelection(1, 0) }
+                    )
+                }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionUp -> moveSelection(0, -1)
+                        Key.DirectionDown -> moveSelection(0, 1)
+                        Key.DirectionLeft -> moveSelection(-1, 0)
+                        Key.DirectionRight -> moveSelection(1, 0)
+                        else -> false
+                    }
+                }
+                .focusable()
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val n = latestSession.gridSize
@@ -735,22 +797,26 @@ private fun GridlockBoardCanvas(
                             when (activeDragAxis) {
                                 GridlockEngine.ShiftAxis.ROW -> {
                                     while (accumX >= cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, +1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, +1)) break
                                         accumX -= cellPx
                                     }
                                     while (accumX <= -cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, -1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.ROW, activeDragIndex, -1)) break
                                         accumX += cellPx
                                     }
                                     activeDragOffsetPx = accumX.coerceIn(-cellPx * 0.95f, cellPx * 0.95f)
                                 }
                                 GridlockEngine.ShiftAxis.COLUMN -> {
                                     while (accumY >= cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, +1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, +1)) break
                                         accumY -= cellPx
                                     }
                                     while (accumY <= -cellPx && (!latestSession.hasShiftLimit || latestSession.shiftsRemaining > 0)) {
-                                        latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, -1)
+                                        // A rejected shift stops consuming the drag.
+                                        if (!latestOnShift(GridlockEngine.ShiftAxis.COLUMN, activeDragIndex, -1)) break
                                         accumY += cellPx
                                     }
                                     activeDragOffsetPx = accumY.coerceIn(-cellPx * 0.95f, cellPx * 0.95f)
@@ -1137,7 +1203,14 @@ private fun GridlockSizePickerMenu(
 
         ModeSetupSectionCard(title = tr(R.string.gridlock_pick_size_heading)) {
             sizeItems.forEachIndexed { idx, (preset, titleRes, descRes) ->
-                val storageKey = GridlockEngine.storageKeyFor(todayIso, preset)
+                val storageKey = GridlockEngine.storageKeyFor(
+                    todayIso,
+                    preset,
+                    resolveGridlockLanguage(
+                        uiState.installedLexicons,
+                        uiState.activeRuleset.languageCodes.firstOrNull() ?: "en"
+                    )
+                )
                 val stars = uiState.dailyProgress.gridlockStarsFor(storageKey)
                 val bestScore = uiState.dailyProgress.gridlockBestScoreFor(storageKey)
                 val bestWords = uiState.dailyProgress.gridlockBestWordsFor(storageKey)
@@ -1241,3 +1314,14 @@ private fun GridlockSizePickerMenu(
     }
 }
 
+
+/**
+ * Language the Daily Gridlock puzzle is generated in: the ruleset's first language when a matching
+ * dictionary is installed, otherwise the first installed dictionary's language.
+ */
+internal fun resolveGridlockLanguage(
+    installed: List<com.competitivewords.core.model.LexiconRef>,
+    preferredLanguageCode: String
+): String =
+    (installed.firstOrNull { it.languageCode.equals(preferredLanguageCode, ignoreCase = true) }
+        ?: installed.firstOrNull())?.languageCode ?: "en"

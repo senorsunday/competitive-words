@@ -37,6 +37,13 @@ object RackPracticeEngine {
     ) {
         val mirrorOrPalindromeCount: Int
             get() = validWords.count { it.isPalindrome || it.reverseWord != null }
+
+        /**
+         * True when no word can be made from [tiles] in the chosen dictionary (or no rack could be
+         * dealt at all). Callers should offer another dictionary or mode instead of a dead rack.
+         */
+        val isUnavailable: Boolean
+            get() = validWords.isEmpty()
     }
 
     enum class GuessRejectReason {
@@ -258,8 +265,8 @@ object RackPracticeEngine {
             }
             // Deterministic seed from lexicon so Bingo Hunter ALWAYS guarantees a full-rack bingo!
             val seedWord = findSeedWordOfLength(lexicon, targetLen = clampedSize, rng = rng)
-            if (seedWord != null) {
-                val seededTiles = buildRackFromWord(seedWord, pool, clampedSize, includeBlank, blankTile, rng)
+            val seededTiles = seedWord?.let { buildRackFromWord(it, pool, clampedSize, includeBlank, blankTile, rng) }
+            if (seededTiles != null) {
                 val words = findAllRackWords(seededTiles, lexicon)
                 return PracticeChallenge(
                     tiles = seededTiles,
@@ -273,6 +280,7 @@ object RackPracticeEngine {
         }
 
         if (mode == PracticeMode.HIGH_VALUE_DUMP) {
+            if (pool.isEmpty()) return PracticeChallenge(drawRack(pool), emptyList(), 0, false, mode)
             val heavyPool = pool.filter { it.points >= 5 }.ifEmpty { pool.sortedByDescending { it.points }.take(12) }
             val heavySymbols = heavyPool.map { it.symbol }.toSet()
             var bestHeavy: PracticeChallenge? = null
@@ -336,8 +344,8 @@ object RackPracticeEngine {
             }
             // Deterministic lexicon fallback so Mirror & Palindrome mode always deals a mirror/palindrome rack
             val seedWord = findSeedMirrorOrPalindromeWord(lexicon, maxLen = clampedSize, rng = rng)
-            if (seedWord != null) {
-                val seededTiles = buildRackFromWord(seedWord, pool, clampedSize, includeBlank, blankTile, rng)
+            val seededTiles = seedWord?.let { buildRackFromWord(it, pool, clampedSize, includeBlank, blankTile, rng) }
+            if (seededTiles != null) {
                 val words = findAllRackWords(seededTiles, lexicon)
                 return PracticeChallenge(
                     tiles = seededTiles,
@@ -379,7 +387,7 @@ object RackPracticeEngine {
         includeBlank: Boolean,
         blankTile: Tile,
         rng: Random
-    ): List<Tile> {
+    ): List<Tile>? {
         val remainingPool = pool.toMutableList()
         val seededTiles = mutableListOf<Tile>()
         val letters = seedWord.map { it.toString() }.toMutableList()
@@ -393,7 +401,8 @@ object RackPracticeEngine {
             if (idx >= 0) {
                 seededTiles += remainingPool.removeAt(idx)
             } else {
-                seededTiles += Tile(id = 10_000 + seededTiles.size, symbol = sym, points = 1)
+                // The selected distribution cannot supply this letter; don't invent a tile outside it.
+                return null
             }
         }
         remainingPool.shuffle(rng)
@@ -862,6 +871,8 @@ object RackPracticeEngine {
             val bestIdx = shuffled.indices.maxByOrNull { shuffled[it].totalEquity } ?: 0
             val secondBestEq = shuffled.filterIndexed { i, _ -> i != bestIdx }.maxOf { it.totalEquity }
             val spread = shuffled[bestIdx].totalEquity - secondBestEq
+            // A tie would mark an equally good answer wrong, so only keep quizzes with one best option.
+            if (spread <= 1e-9) return@repeat
             val hasTradeoff = bestEquityOpt.word != bestRawOpt.word
 
             val quiz = LeaveCoachQuiz(rack = rack, options = shuffled, bestOptionIndex = bestIdx)

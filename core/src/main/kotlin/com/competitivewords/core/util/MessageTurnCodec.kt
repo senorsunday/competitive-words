@@ -24,7 +24,7 @@ object MessageTurnCodec {
     const val PREFIX_V1 = "CWT1:"
     const val PREFIX = PREFIX_V3
     const val DEEP_LINK_PREFIX = "competitivewords://turn?data="
-    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/?data="
+    const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/#data="
 
     private val TOKEN_REGEX = Regex("""CWT[123]:[A-Za-z0-9_-]{8,}""")
 
@@ -172,7 +172,7 @@ object MessageTurnCodec {
         val raw = CompactCompression.decompress(compressed)
         require(raw.isNotEmpty()) { "Empty CWT3 payload" }
         return when (raw[0].toInt() and 0xFF) {
-            3, 6 -> SeededTurnCodec.decodeCompressedBytes(compressed)
+            3, 6, 7 -> SeededTurnCodec.decodeDecompressedBytes(raw)
             4, 5 -> decodeProtoBytes(raw.copyOfRange(1, raw.size))
             else -> throw IllegalArgumentException("Unsupported CWT3 inner version: ${raw[0].toInt() and 0xFF}")
         }
@@ -412,6 +412,43 @@ object MessageTurnCodec {
                     }
                 }
                 writeSInt32(16, pc.shiftHistorySizeBeforePlay ?: -1, omitIfDefault = false)
+                pc.handicapGrantSeatIndex?.let { writeUInt32(17, it, omitIfDefault = false) }
+                pc.handicapGrantTileId?.let { writeUInt32(18, it, omitIfDefault = false) }
+                pc.handicapPrevTriggeredTurn?.let { writeUInt32(19, it, omitIfDefault = false) }
+            }
+        }
+        // Word overrides and handicap state (fields 40-45). Older packets omit them and decode to the defaults.
+        for (w in state.activeOverrides.addedWords.sorted()) writeString(40, w)
+        for (w in state.activeOverrides.bannedWords.sorted()) writeString(41, w)
+        writeString(42, state.activeOverrides.id)
+        writeUInt32(43, r.handicapBlankDeficit)
+        for ((seat, turn) in state.handicapLastTriggeredTurnBySeat.entries.sortedBy { it.key }) {
+            writeMessage(44) {
+                writeUInt32(1, seat)
+                writeUInt32(2, turn)
+            }
+        }
+        writeUInt32(45, state.nextHandicapTileId)
+        // Match clock (fields 46-51). Untimed matches omit them and decode as untimed.
+        val clock = r.matchClock
+        if (clock.mode != MatchClockMode.NONE) {
+            writeUInt32(46, clock.mode.ordinal, omitIfDefault = false)
+            writeUInt32(47, clock.perTurnSeconds, omitIfDefault = false)
+            writeUInt32(48, clock.chessTotalSeconds, omitIfDefault = false)
+            writeUInt32(49, clock.overtimePolicy.ordinal, omitIfDefault = false)
+            writeUInt32(50, clock.overtimePenaltyPerMinute, omitIfDefault = false)
+            for ((seat, millis) in state.remainingClockMillis.entries.sortedBy { it.key }) {
+                writeMessage(51) {
+                    writeUInt32(1, seat, omitIfDefault = false)
+                    writeSInt64(2, millis, omitIfDefault = false)
+                }
+            }
+        }
+        for (adj in state.scoreAdjustments) {
+            writeMessage(52) {
+                writeUInt32(1, adj.turnNumber, omitIfDefault = false)
+                writeUInt32(2, adj.seatIndex, omitIfDefault = false)
+                writeSInt32(3, adj.delta, omitIfDefault = false)
             }
         }
     }
@@ -450,6 +487,19 @@ object MessageTurnCodec {
         val shiftHistory = ArrayList<ExecutedBoardShift>()
         var rawPendingChallenge: PendingChallenge? = null
         var rawPendingChallengeBoardTiles: Map<Coord, PlacedTile>? = null
+        val addedWords = LinkedHashSet<String>()
+        val bannedWords = LinkedHashSet<String>()
+        var overrideListId = ""
+        var handicapBlankDeficit = 0
+        val handicapLastTriggered = LinkedHashMap<Int, Int>()
+        var nextHandicapTileId = 100_000
+        var clockMode = MatchClockMode.NONE
+        var clockPerTurnSeconds = MatchClockConfig().perTurnSeconds
+        var clockChessTotalSeconds = MatchClockConfig().chessTotalSeconds
+        var clockOvertimePolicy = MatchClockConfig().overtimePolicy
+        var clockPenaltyPerMinute = MatchClockConfig().overtimePenaltyPerMinute
+        val clockMillis = LinkedHashMap<Int, Long>()
+        val scoreAdjustments = ArrayList<ScoreAdjustmentRecord>()
 
         val bonusTypes = BonusSquareType.entries
         val axes = Axis.entries
@@ -479,6 +529,60 @@ object MessageTurnCodec {
                 16 -> status = MatchStatus.entries.getOrElse(reader.readUInt32()) { MatchStatus.IN_PROGRESS }
                 17 -> endCodeOrd = reader.readSInt32()
                 18 -> endReason = reader.readString().ifBlank { null }
+                40 -> reader.readString().takeIf { it.isNotBlank() }?.let { addedWords += it }
+                41 -> reader.readString().takeIf { it.isNotBlank() }?.let { bannedWords += it }
+                42 -> overrideListId = reader.readString()
+                43 -> handicapBlankDeficit = reader.readUInt32()
+                44 -> {
+                    val sub = reader.readSubMessage()
+                    var seat = 0
+                    var turn = 0
+                    while (sub.hasRemaining()) {
+                        val t = sub.readTag()
+                        when (sub.fieldNumber(t)) {
+                            1 -> seat = sub.readUInt32()
+                            2 -> turn = sub.readUInt32()
+                            else -> sub.skipField(sub.wireType(t))
+                        }
+                    }
+                    handicapLastTriggered[seat] = turn
+                }
+                45 -> nextHandicapTileId = reader.readUInt32()
+                46 -> clockMode = MatchClockMode.entries.getOrElse(reader.readUInt32()) { MatchClockMode.NONE }
+                47 -> clockPerTurnSeconds = reader.readUInt32().coerceIn(15, 300)
+                48 -> clockChessTotalSeconds = reader.readUInt32().coerceIn(60, 7200)
+                49 -> clockOvertimePolicy = ChessOvertimePolicy.entries.getOrElse(reader.readUInt32()) { clockOvertimePolicy }
+                50 -> clockPenaltyPerMinute = reader.readUInt32().coerceIn(0, 1_000)
+                51 -> {
+                    val sub = reader.readSubMessage()
+                    var seat = -1
+                    var millis = 0L
+                    while (sub.hasRemaining()) {
+                        val t = sub.readTag()
+                        when (sub.fieldNumber(t)) {
+                            1 -> seat = sub.readUInt32()
+                            2 -> millis = sub.readSInt64()
+                            else -> sub.skipField(sub.wireType(t))
+                        }
+                    }
+                    if (seat in 0 until 16) clockMillis[seat] = millis
+                }
+                52 -> {
+                    val sub = reader.readSubMessage()
+                    var turn = 0
+                    var seat = 0
+                    var delta = 0
+                    while (sub.hasRemaining()) {
+                        val t = sub.readTag()
+                        when (sub.fieldNumber(t)) {
+                            1 -> turn = sub.readUInt32()
+                            2 -> seat = sub.readUInt32()
+                            3 -> delta = sub.readSInt32()
+                            else -> sub.skipField(sub.wireType(t))
+                        }
+                    }
+                    scoreAdjustments += ScoreAdjustmentRecord(turn, seat, delta)
+                }
                 19 -> {
                     val tmp = ArrayList<Int>()
                     if (wire == ProtoWire.WIRE_LENGTH_DELIMITED) reader.readPackedUInt32(tmp)
@@ -660,7 +764,7 @@ object MessageTurnCodec {
                     val sub = reader.readSubMessage()
                     var ax = Axis.HORIZONTAL
                     var idx = 0
-                    var dir = ShiftDirection.RIGHT
+                    var dir = ShiftDirection.LEFT
                     var trig = 3
                     var kind = ShiftKind.LINE
                     var rx = 0
@@ -672,7 +776,7 @@ object MessageTurnCodec {
                         when (sub.fieldNumber(st)) {
                             1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
                             2 -> idx = sub.readUInt32()
-                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.LEFT }
                             4 -> trig = sub.readUInt32()
                             6 -> kind = shiftKinds.getOrElse(sub.readUInt32()) { ShiftKind.LINE }
                             7 -> rx = sub.readUInt32()
@@ -687,7 +791,7 @@ object MessageTurnCodec {
                     val sub = reader.readSubMessage()
                     var ax = Axis.HORIZONTAL
                     var idx = 0
-                    var dir = ShiftDirection.RIGHT
+                    var dir = ShiftDirection.LEFT
                     var execTurn = 0
                     val moved = LinkedHashSet<Coord>()
                     var kind = ShiftKind.LINE
@@ -700,7 +804,7 @@ object MessageTurnCodec {
                         when (sub.fieldNumber(st)) {
                             1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
                             2 -> idx = sub.readUInt32()
-                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.LEFT }
                             4 -> execTurn = sub.readUInt32()
                             5 -> {
                                 val packedList = ArrayList<Int>()
@@ -722,7 +826,7 @@ object MessageTurnCodec {
                     val sub = reader.readSubMessage()
                     var ax = Axis.HORIZONTAL
                     var idx = 0
-                    var dir = ShiftDirection.RIGHT
+                    var dir = ShiftDirection.LEFT
                     var execTurn = 0
                     val moved = LinkedHashSet<Coord>()
                     var kind = ShiftKind.LINE
@@ -735,7 +839,7 @@ object MessageTurnCodec {
                         when (sub.fieldNumber(st)) {
                             1 -> ax = axes.getOrElse(sub.readUInt32()) { Axis.HORIZONTAL }
                             2 -> idx = sub.readUInt32()
-                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.RIGHT }
+                            3 -> dir = shiftDirs.getOrElse(sub.readUInt32()) { ShiftDirection.LEFT }
                             4 -> execTurn = sub.readUInt32()
                             5 -> {
                                 val packedList = ArrayList<Int>()
@@ -771,6 +875,9 @@ object MessageTurnCodec {
                     var pendingShiftBefore: ScheduledBoardShift? = null
                     var lastShiftBefore: ExecutedBoardShift? = null
                     var shiftHistSizeBefore: Int? = null
+                    var handicapGrantSeat: Int? = null
+                    var handicapGrantTile: Int? = null
+                    var handicapPrevTriggered: Int? = null
                     val shiftKinds = ShiftKind.entries
                     while (sub.hasRemaining()) {
                         val st = sub.readTag()
@@ -817,7 +924,7 @@ object MessageTurnCodec {
                                 val ps = sub.readSubMessage()
                                 var ax = Axis.HORIZONTAL
                                 var idx = 0
-                                var dir = ShiftDirection.RIGHT
+                                var dir = ShiftDirection.LEFT
                                 var trig = 3
                                 var kind = ShiftKind.LINE
                                 var rx = 0
@@ -828,7 +935,7 @@ object MessageTurnCodec {
                                     when (ps.fieldNumber(pt)) {
                                         1 -> ax = axes.getOrElse(ps.readUInt32()) { Axis.HORIZONTAL }
                                         2 -> idx = ps.readUInt32()
-                                        3 -> dir = shiftDirs.getOrElse(ps.readUInt32()) { ShiftDirection.RIGHT }
+                                        3 -> dir = shiftDirs.getOrElse(ps.readUInt32()) { ShiftDirection.LEFT }
                                         4 -> trig = ps.readUInt32()
                                         6 -> kind = shiftKinds.getOrElse(ps.readUInt32()) { ShiftKind.LINE }
                                         7 -> rx = ps.readUInt32()
@@ -843,7 +950,7 @@ object MessageTurnCodec {
                                 val ls = sub.readSubMessage()
                                 var ax = Axis.HORIZONTAL
                                 var idx = 0
-                                var dir = ShiftDirection.RIGHT
+                                var dir = ShiftDirection.LEFT
                                 var execTurn = 0
                                 val moved = LinkedHashSet<Coord>()
                                 var kind = ShiftKind.LINE
@@ -855,7 +962,7 @@ object MessageTurnCodec {
                                     when (ls.fieldNumber(lt)) {
                                         1 -> ax = axes.getOrElse(ls.readUInt32()) { Axis.HORIZONTAL }
                                         2 -> idx = ls.readUInt32()
-                                        3 -> dir = shiftDirs.getOrElse(ls.readUInt32()) { ShiftDirection.RIGHT }
+                                        3 -> dir = shiftDirs.getOrElse(ls.readUInt32()) { ShiftDirection.LEFT }
                                         4 -> execTurn = ls.readUInt32()
                                         5 -> {
                                             val packedList = ArrayList<Int>()
@@ -877,6 +984,9 @@ object MessageTurnCodec {
                                 val v = sub.readSInt32()
                                 shiftHistSizeBefore = if (v >= 0) v else null
                             }
+                            17 -> handicapGrantSeat = sub.readUInt32()
+                            18 -> handicapGrantTile = sub.readUInt32()
+                            19 -> handicapPrevTriggered = sub.readUInt32()
                             else -> sub.skipField(sw)
                         }
                     }
@@ -899,7 +1009,10 @@ object MessageTurnCodec {
                         moverRackCountBeforePlay = rackCountBefore,
                         pendingBoardShiftBeforePlay = pendingShiftBefore,
                         lastBoardShiftBeforePlay = lastShiftBefore,
-                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore,
+                        handicapGrantSeatIndex = handicapGrantSeat,
+                        handicapGrantTileId = handicapGrantTile,
+                        handicapPrevTriggeredTurn = handicapPrevTriggered
                     )
                     rawPendingChallengeBoardTiles = if (hasBoardBefore) boardBeforePlaced else null
                 }
@@ -909,6 +1022,8 @@ object MessageTurnCodec {
 
         val sortedSeats = seats.sortedBy { it.seatIndex }
         require(sortedSeats.isNotEmpty()) { "Turn packet has no players" }
+        requireContiguousSeats(sortedSeats)
+        require(activeSeatIndex in sortedSeats.indices) { "Turn packet has an invalid active seat" }
         val seatIdByIndex = sortedSeats.associate { it.seatIndex to it.playerId }
         val fixedHistory = turnHistory.map { rec ->
             rec.copy(playerId = seatIdByIndex[rec.seatIndex] ?: rec.playerId)
@@ -943,7 +1058,21 @@ object MessageTurnCodec {
             shiftyIntervalTurns = shiftyIntervalTurns,
             shiftyLineShiftsEnabled = (flags and FLAG_SHIFTY_NO_LINES) == 0,
             shiftyRingRotationEnabled = (flags and FLAG_SHIFTY_RING) != 0,
-            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0
+            shiftyRingCenterOnly = (flags and FLAG_SHIFTY_RING_CENTER) != 0,
+            wordOverrides = WordOverrideList(
+                id = overrideListId.ifBlank { "default" },
+                name = "Default",
+                addedWords = addedWords,
+                bannedWords = bannedWords
+            ),
+            handicapBlankDeficit = handicapBlankDeficit,
+            matchClock = MatchClockConfig(
+                mode = clockMode,
+                perTurnSeconds = clockPerTurnSeconds,
+                chessTotalSeconds = clockChessTotalSeconds,
+                overtimePolicy = clockOvertimePolicy,
+                overtimePenaltyPerMinute = clockPenaltyPerMinute
+            )
         )
         val board = Board(
             width = width,
@@ -978,7 +1107,11 @@ object MessageTurnCodec {
             pendingChallenge = pendingChallenge,
             pendingBoardShift = pendingBoardShift,
             lastBoardShift = lastBoardShift,
-            shiftHistory = if (shiftHistory.isNotEmpty()) shiftHistory else listOfNotNull(lastBoardShift)
+            shiftHistory = if (shiftHistory.isNotEmpty()) shiftHistory else listOfNotNull(lastBoardShift),
+            handicapLastTriggeredTurnBySeat = handicapLastTriggered,
+            nextHandicapTileId = nextHandicapTileId,
+            remainingClockMillis = if (clockMode != MatchClockMode.NONE) clockMillis else emptyMap(),
+            scoreAdjustments = scoreAdjustments
         )
         return DecodedTurn(state = state, remainingBagTiles = remainingBag)
     }
@@ -1292,6 +1425,7 @@ object MessageTurnCodec {
             placedTiles = placedTiles
         )
 
+        requireContiguousSeats(seats)
         val state = MatchState(
             matchId = matchId,
             ruleset = ruleset,
@@ -1472,6 +1606,13 @@ object MessageTurnCodec {
             out.toByteArray()
         } finally {
             inflater.end()
+        }
+    }
+
+    /** Seat IDs must equal their list positions: racks and scores use the ID, turn order uses the position. */
+    private fun requireContiguousSeats(seats: List<PlayerSeat>) {
+        require(seats.withIndex().all { (i, seat) -> seat.seatIndex == i }) {
+            "Turn packet seat indexes must be contiguous from 0"
         }
     }
 }

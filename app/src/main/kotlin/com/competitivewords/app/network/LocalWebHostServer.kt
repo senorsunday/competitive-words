@@ -100,8 +100,15 @@ data class WebActionResult(
  */
 class LocalWebHostServer(
     private val indexHtmlProvider: () -> ByteArray,
-    private val bridge: WebHostBridge
+    private val bridge: WebHostBridge,
+    /**
+     * Serves HTTPS with this context when set, so the join PIN, seat tokens and racks are encrypted
+     * on the network. Null serves plain HTTP (tests).
+     */
+    private val tls: javax.net.ssl.SSLContext? = null
 ) {
+    /** "https" when [tls] is set, else "http". */
+    val scheme: String get() = if (tls != null) "https" else "http"
     private data class PinFailureState(
         var attempts: Int = 0,
         var lockedUntilMs: Long = 0L,
@@ -109,7 +116,16 @@ class LocalWebHostServer(
     )
 
     private val acceptExecutor = Executors.newSingleThreadExecutor()
-    private val clientExecutor = Executors.newFixedThreadPool(32)
+    // Bounded admission: when every worker is busy and the queue is full, new sockets are closed
+    // (RejectedExecutionException in the accept loop) instead of piling up without limit.
+    private val clientExecutor = java.util.concurrent.ThreadPoolExecutor(
+        CLIENT_WORKERS,
+        CLIENT_WORKERS,
+        30L,
+        TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue(CLIENT_QUEUE_CAPACITY),
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
+    )
     private val versionLock = ReentrantLock()
     private val versionChanged = versionLock.newCondition()
     private val joinGateLock = Any()
@@ -124,6 +140,13 @@ class LocalWebHostServer(
     val port: Int get() = serverSocket?.localPort ?: -1
 
     /** Wakes all long-polling `/api/state?waitMs=...` clients immediately when state changes (Issue #14). */
+    /**
+     * Test hook: runs while a long poll holds the version lock and is about to wait for
+     * [notifyStateChanged]. A signal sent after this runs is guaranteed to wake that poll.
+     * Must not block.
+     */
+    @Volatile internal var onLongPollWaiting: (() -> Unit)? = null
+
     fun notifyStateChanged() {
         versionLock.withLock {
             versionChanged.signalAll()
@@ -141,7 +164,7 @@ class LocalWebHostServer(
         onError: (String) -> Unit = {}
     ) {
         if (isRunning) {
-            onStarted(port, buildReachableUrls(port))
+            onStarted(port, buildReachableUrls(port, scheme))
             return
         }
         val gen = startGeneration.incrementAndGet()
@@ -158,9 +181,9 @@ class LocalWebHostServer(
                 serverSocket = ss
                 val boundPort = ss.localPort
                 val urls = when {
-                    bindAddress != null && bindAddress.isLoopbackAddress -> listOf("http://127.0.0.1:$boundPort")
-                    bindAddress != null && !bindAddress.isAnyLocalAddress -> listOf("http://${bindAddress.hostAddress}:$boundPort")
-                    else -> buildReachableUrls(boundPort)
+                    bindAddress != null && bindAddress.isLoopbackAddress -> listOf("$scheme://127.0.0.1:$boundPort")
+                    bindAddress != null && !bindAddress.isAnyLocalAddress -> listOf("$scheme://${bindAddress.hostAddress}:$boundPort")
+                    else -> buildReachableUrls(boundPort, scheme)
                 }
                 onStarted(boundPort, urls)
                 while (running && startGeneration.get() == gen && !ss.isClosed) {
@@ -169,11 +192,29 @@ class LocalWebHostServer(
                     } catch (_: Exception) {
                         break
                     }
+                    // Track from acceptance so stop() also closes sockets still waiting in the queue.
+                    // Admission is serialized with stop()'s snapshot: a socket accepted after a stop
+                    // (stale generation) is closed here instead of being queued without an owner.
+                    val admitted = synchronized(socketAdmissionLock) {
+                        if (startGeneration.get() == gen) {
+                            activeClientSockets.add(client)
+                            true
+                        } else false
+                    }
+                    if (!admitted) {
+                        try { client.close() } catch (_: Throwable) {}
+                        break
+                    }
                     try {
                         clientExecutor.execute { handleClient(client) }
                     } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        activeClientSockets.remove(client)
                         try { client.close() } catch (_: Throwable) {}
                     }
+                }
+                // Stopped or superseded while this loop owned the socket: don't leave it listening.
+                if (startGeneration.get() != gen) {
+                    try { ss.close() } catch (_: Throwable) {}
                 }
             } catch (e: Exception) {
                 try { ss?.close() } catch (_: Throwable) {}
@@ -185,8 +226,10 @@ class LocalWebHostServer(
         }
     }
 
+    private val socketAdmissionLock = Any()
+
     fun stop() {
-        startGeneration.incrementAndGet()
+        synchronized(socketAdmissionLock) { startGeneration.incrementAndGet() }
         // Synchronize with /api/join admission so no in-flight join can issue a token after stop() returns.
         synchronized(joinGateLock) {
             running = false
@@ -194,26 +237,45 @@ class LocalWebHostServer(
         notifyStateChanged()
         try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
-        val clients = activeClientSockets.toList()
-        activeClientSockets.clear()
+        val clients = synchronized(socketAdmissionLock) {
+            activeClientSockets.toList().also { activeClientSockets.clear() }
+        }
         for (c in clients) {
             try { c.close() } catch (_: Throwable) {}
         }
         pinFailuresByIp.clear()
     }
 
+    /**
+     * Stops the server and retires its thread pools. Call when this instance is discarded (including
+     * after a failed start); it can't be started again afterwards.
+     */
+    fun close() {
+        stop()
+        acceptExecutor.shutdownNow()
+        // Handlers still queued never run; close their sockets (stop() already closed tracked ones).
+        clientExecutor.shutdownNow()
+    }
+
     private fun openServerSocket(preferredPort: Int, bindAddress: java.net.InetAddress?): ServerSocket {
+        val factory = tls?.serverSocketFactory ?: javax.net.ServerSocketFactory.getDefault()
+        fun open(port: Int): ServerSocket {
+            val ss = if (bindAddress != null) factory.createServerSocket(port, 50, bindAddress)
+            else factory.createServerSocket(port, 50)
+            // The TLS handshake runs on the client worker at its first read, not in the accept loop.
+            if (ss is javax.net.ssl.SSLServerSocket) ss.needClientAuth = false
+            return ss
+        }
         if (preferredPort > 0) {
             for (candidate in preferredPort..(preferredPort + 10)) {
                 try {
-                    return if (bindAddress != null) ServerSocket(candidate, 50, bindAddress)
-                    else ServerSocket(candidate, 50)
+                    return open(candidate)
                 } catch (_: Exception) {
                     // Try next port
                 }
             }
         }
-        return if (bindAddress != null) ServerSocket(0, 50, bindAddress) else ServerSocket(0, 50)
+        return open(0)
     }
 
     private fun handleClient(socket: Socket) {
@@ -224,8 +286,28 @@ class LocalWebHostServer(
                 val remoteIp = s.inetAddress?.hostAddress ?: return
                 // Defense-in-depth: refuse any client outside loopback / private LAN ranges
                 if (!isStrictLocalIpOrLoopback(remoteIp)) return
-                val input = BufferedInputStream(s.getInputStream())
-                val parsed = readHttpRequest(input, remoteIp)
+                if (s is javax.net.ssl.SSLSocket) {
+                    // Finish the TLS handshake under its own short timeout before reading the request.
+                    // A plain-HTTP request to this port, or a browser that refuses the certificate,
+                    // fails here and frees the worker.
+                    s.soTimeout = TLS_HANDSHAKE_TIMEOUT_MS
+                    try {
+                        s.startHandshake()
+                    } catch (_: java.io.IOException) {
+                        return
+                    }
+                    s.soTimeout = 25_000
+                }
+                // Absolute deadline for the whole request (headers + body), independent of per-read activity.
+                // Long-poll waiting happens after parsing and is bounded separately.
+                val input = BufferedInputStream(
+                    DeadlineInputStream(s.getInputStream(), REQUEST_READ_DEADLINE_MS, s)
+                )
+                val parsed = try {
+                    readHttpRequest(input, remoteIp)
+                } catch (_: java.io.IOException) {
+                    return // read timed out or the client went away; free the worker
+                }
             val response = when (parsed) {
                 is ParsedHttpRequest.Eof -> return
                 is ParsedHttpRequest.Error -> jsonResponse(
@@ -245,7 +327,8 @@ class LocalWebHostServer(
                             jsonResponse(403, JSONObject().put("ok", false).put("error", "Cross-site API request rejected"))
                         }
                         req.path.startsWith("/api/") && !originHeader.isNullOrBlank() &&
-                            !isSameOriginAsHost(originHeader, hostHeader.orEmpty()) -> {
+                            (!isSameOriginAsHost(originHeader, hostHeader.orEmpty()) ||
+                                !originHeader.trim().lowercase().startsWith("$scheme://")) -> {
                             jsonResponse(403, JSONObject().put("ok", false).put("error", "Cross-origin API request rejected"))
                         }
                         else -> try {
@@ -534,8 +617,8 @@ class LocalWebHostServer(
             }
             req.method == "GET" && req.path == "/api/state" -> {
                 val token = req.headerToken() ?: req.query["token"].orEmpty()
-                val seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
-                val isAuthed = requiredPin == null || seatInfo != null
+                var seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
+                var isAuthed = requiredPin == null || seatInfo != null
                 val clientVer = req.query["version"]?.toLongOrNull()
                 // Disallow unauthenticated long-polling when a join PIN is active to prevent worker starvation
                 val waitMs = if (isAuthed) {
@@ -555,6 +638,7 @@ class LocalWebHostServer(
                                     val remaining = deadline - System.currentTimeMillis()
                                     if (remaining <= 0L) break
                                     try {
+                                        onLongPollWaiting?.invoke()
                                         versionChanged.await(remaining, TimeUnit.MILLISECONDS)
                                     } catch (_: InterruptedException) {
                                         break
@@ -571,6 +655,13 @@ class LocalWebHostServer(
                 }
                 if (clientVer != null && clientVer == serverVer) {
                     return jsonResponse(200, JSONObject().put("ok", true).put("unchanged", true).put("version", serverVer))
+                }
+                // The token may have been revoked, or the PIN turned on, while this poll waited: authorize
+                // against the current token and PIN policy, for anonymous polls too.
+                if (waitMs > 0L) {
+                    seatInfo = if (token.isNotBlank()) bridge.resolveSeatForToken(token) else null
+                    val currentPin = bridge.requiredJoinPin()?.trim()?.takeIf { it.isNotEmpty() }
+                    isAuthed = currentPin == null || seatInfo != null
                 }
                 val lobby = bridge.currentLobbySnapshot()
                 val match = if (isAuthed) bridge.currentMatchState() else null
@@ -1076,6 +1167,10 @@ class LocalWebHostServer(
         private const val PIN_LOCKOUT_MS = 60_000L
         private const val MAX_TRACKED_PIN_IPS = 256
         private const val MAX_CONCURRENT_LONG_POLLS = 16
+        private const val CLIENT_WORKERS = 32
+        private const val CLIENT_QUEUE_CAPACITY = 64
+        private const val REQUEST_READ_DEADLINE_MS = 10_000L
+        private const val TLS_HANDSHAKE_TIMEOUT_MS = 10_000
         private const val CSP_HEADER =
             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
@@ -1205,7 +1300,7 @@ class LocalWebHostServer(
          * Discovers all non-loopback local IPv4 addresses (prioritizing Wi-Fi / private LAN interfaces)
          * and formats them as reachable `http://<ip>:<port>` URLs.
          */
-        fun buildReachableUrls(port: Int): List<String> {
+        fun buildReachableUrls(port: Int, scheme: String = "http"): List<String> {
             val ranked = mutableListOf<Pair<Int, String>>()
             try {
                 val ifaces = NetworkInterface.getNetworkInterfaces()
@@ -1225,7 +1320,7 @@ class LocalWebHostServer(
                             if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
                                 val ip = addr.hostAddress ?: continue
                                 if (isStrictLocalIpOrLoopback(ip)) {
-                                    ranked.add(priority to "http://$ip:$port")
+                                    ranked.add(priority to "$scheme://$ip:$port")
                                 }
                             }
                         }
@@ -1233,7 +1328,43 @@ class LocalWebHostServer(
                 }
             } catch (_: Throwable) {}
             val unique = ranked.sortedBy { it.first }.map { it.second }.distinct()
-            return if (unique.isNotEmpty()) unique else listOf("http://127.0.0.1:$port")
+            return if (unique.isNotEmpty()) unique else listOf("$scheme://127.0.0.1:$port")
         }
     }
+}
+
+/**
+ * Fails reads once [budgetMs] has elapsed since it was created, so a slow client can't hold a worker
+ * indefinitely. Elapsed time is measured on the monotonic clock, so a wall-clock change can't stretch it.
+ */
+private class DeadlineInputStream(
+    private val delegate: java.io.InputStream,
+    private val budgetMs: Long,
+    private val socket: Socket? = null
+) : java.io.InputStream() {
+    private val startNs = System.nanoTime()
+
+    /** Fails once the budget is spent; otherwise caps the next blocking read at the time left. */
+    private fun check() {
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        val remaining = budgetMs - elapsedMs
+        if (remaining <= 0) {
+            throw java.net.SocketTimeoutException("Request read deadline exceeded")
+        }
+        socket?.let { runCatching { it.soTimeout = remaining.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt() } }
+    }
+
+    override fun read(): Int {
+        check()
+        return delegate.read()
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        check()
+        return delegate.read(b, off, len)
+    }
+
+    override fun available(): Int = delegate.available()
+
+    override fun close() = delegate.close()
 }

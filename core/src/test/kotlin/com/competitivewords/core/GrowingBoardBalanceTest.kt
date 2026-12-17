@@ -72,7 +72,9 @@ class GrowingBoardBalanceTest {
             val rng = Random(seed)
             var step = 0
             while (!session.isFinished && step < maxTurns) {
-                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 140L)
+                // A budget far above the search's real cost (a few ms a turn here), so results depend on
+                // the seed, not on how fast the machine running the test is.
+                session = GrowingBoardEngine.applyAiTurn(session, 0, lexicon, rng = rng, budgetMs = 60_000L)
                 step++
             }
             return session
@@ -128,6 +130,10 @@ class GrowingBoardBalanceTest {
         assertTrue(
             "AI below level 9 should lose most of the time (<50% win rate), got $sub9Wins/$sub9Total ($summary)",
             sub9Wins * 2 < sub9Total
+        )
+        assertTrue(
+            "Strong AI (Lv10) should clear the challenge in at least half the trials, got $lv10Wins/${seeds.size} ($summary)",
+            lv10Wins * 2 >= seeds.size
         )
         assertTrue(
             "Strong AI (Lv10) should clear the challenge more often than sub-9 AI ($summary)",
@@ -300,6 +306,20 @@ class GrowingBoardBalanceTest {
         val slot = session.sharedSlot()
         val frames = MatchReplay.buildFrames(slot.board, slot.turnHistory, listOf(0, 1))
         assertEquals(slot.turnHistory.size + 1, frames.size)
+        assertTrue(frames[0].board.placedTiles.isEmpty())
+        assertEquals("Final replay frame must match the shared board", slot.board.placedTiles, frames.last().board.placedTiles)
+        val playFrames = frames.drop(1)
+        for ((k, frame) in playFrames.withIndex()) {
+            val turn = frame.turnNumber
+            assertEquals(
+                "Frame ${k + 1} must hold exactly the tiles placed by turn $turn",
+                slot.board.placedTiles.filterValues { it.placedOnTurn <= turn }.keys,
+                frame.board.placedTiles.keys
+            )
+            if (k > 0) assertTrue(frame.board.placedTiles.keys.containsAll(playFrames[k - 1].board.placedTiles.keys))
+        }
+        // Replay frames are drawn on the final (expanded) board, so early tiles appear at their shifted coordinates.
+        assertEquals(slot.board.width, frames[1].board.width)
     }
 
     @Test
@@ -333,21 +353,24 @@ class GrowingBoardBalanceTest {
                 sawDivergentBoundaries = true
                 val smallerSeat = if (s0 < s1) 0 else 1
                 val masked = GrowingBoardEngine.boardMaskedForSeat(session, smallerSeat)
-                if (!masked.placedTiles.containsKey(Coord(0, 0))) {
+                val largerSeat = 1 - smallerSeat
+                val largerView = GrowingBoardEngine.boardMaskedForSeat(session, largerSeat)
+                if (!masked.placedTiles.containsKey(Coord(0, 0)) && session.unlockedSizeForSeat(largerSeat) >= largerView.width) {
                     assertEquals(BonusSquareType.BLOCKED, masked.bonusAt(Coord(0, 0)))
+                    assertNotEquals(
+                        "The same outer square stays open for the seat that expanded",
+                        BonusSquareType.BLOCKED,
+                        largerView.bonusAt(Coord(0, 0))
+                    )
                     verifiedOuterRingBlockedForSmallerPlayer = true
                 }
             }
             steps++
         }
 
-        assertTrue(
-            "Competitive players share one board while boundaries expand individually",
-            sawDivergentBoundaries || session.unlockedSizeForSeat(0) > 5 || session.unlockedSizeForSeat(1) > 5
-        )
-        if (sawDivergentBoundaries) {
-            assertTrue("Outer ring must be blocked for trailing player", verifiedOuterRingBlockedForSmallerPlayer)
-        }
+        // Seed 314 (Pro vs Novice) deterministically makes one seat expand while the other stays behind.
+        assertTrue("Competitive boundaries must diverge for this seed", sawDivergentBoundaries)
+        assertTrue("Outer ring must be blocked for trailing player", verifiedOuterRingBlockedForSmallerPlayer)
     }
 
     @Test
@@ -772,30 +795,45 @@ class GrowingBoardBalanceTest {
 
         // 4. Smart refill vowel/consonant pity nudges skewed bags back toward ~40% vowels
         val dist = com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(listOf("en"), false)
+        val vowelsSet = setOf("A", "E", "I", "O", "U")
+        fun vowels(tiles: List<Tile>) = tiles.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+
+        // Guaranteed-blank refills are checked on their own.
+        val (blankRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
+            distribution = dist,
+            count = 20,
+            startTileId = 50,
+            existingBag = emptyList(),
+            guaranteeBlank = true,
+            rng = Random(2026)
+        )
+        assertEquals(20, blankRefill.size)
+        assertTrue("Guaranteed blank must be present", blankRefill.any { it.isBlank })
+
+        // Only the existing bag differs between these two refills: same seed, count and blank setting.
         val consonantHeavyBag = (1..20).map { Tile(id = it, symbol = "T", points = 1) }
         val (vowelRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
             distribution = dist,
             count = 20,
             startTileId = 100,
             existingBag = consonantHeavyBag,
-            guaranteeBlank = true,
+            guaranteeBlank = false,
             rng = Random(2026)
         )
         assertEquals(20, vowelRefill.size)
-        assertTrue("Guaranteed blank must be present", vowelRefill.any { it.isBlank })
-        val vowelsSet = setOf("A", "E", "I", "O", "U")
-        val vowelsInConsonantPity = vowelRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+        val vowelsInConsonantPity = vowels(vowelRefill)
 
         val vowelHeavyBag = (1..20).map { Tile(id = it, symbol = "A", points = 1) }
         val (consonantRefill, _) = GrowingBoardEngine.generateBalancedRefillBatch(
             distribution = dist,
             count = 20,
-            startTileId = 200,
+            startTileId = 100,
             existingBag = vowelHeavyBag,
             guaranteeBlank = false,
             rng = Random(2026)
         )
-        val vowelsInVowelPity = consonantRefill.count { !it.isBlank && it.symbol.uppercase() in vowelsSet }
+        assertEquals(20, consonantRefill.size)
+        val vowelsInVowelPity = vowels(consonantRefill)
         assertTrue(
             "Consonant-heavy bag refill ($vowelsInConsonantPity vowels) should add more vowels than vowel-heavy bag refill ($vowelsInVowelPity vowels)",
             vowelsInConsonantPity > vowelsInVowelPity
@@ -1049,5 +1087,119 @@ class GrowingBoardBalanceTest {
         assertEquals(blankA.id, after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.id)
         assertEquals("O", after.sharedSlot().board.tileAt(Coord(2, 1))?.tile?.assignedBlankSymbol)
     }
-}
 
+    @Test
+    fun aSeatStaysEligibleWhenTheLegalMoveSearchCannotFinish() {
+        // No word in this lexicon can be formed, so a finished search proves there is no play.
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val session = GrowingBoardEngine.startSession(
+            sessionId = "gb-inconclusive",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        val finished = CoreTestFixtures.withUnboundedAiSearch {
+            GrowingBoardEngine.hasAnyLegalWordPlay(session, 0, lexicon)
+        }
+        assertFalse("A completed search with no word proves there is no play", finished)
+
+        // A clock that jumps a second per reading stops every search before it can conclude.
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val inconclusive = try {
+            GrowingBoardEngine.hasAnyLegalWordPlay(session, 0, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertTrue("An unfinished search must not skip the seat or end the game", inconclusive)
+    }
+
+    @Test
+    fun aStuckSeatThatCannotSwapIsPassedOnceALongerSearchFindsNoPlay() {
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val started = GrowingBoardEngine.startSession(
+            sessionId = "gb-stuck",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        // An empty bag means the seat cannot swap, so only a word play could keep it on turn.
+        val session = started.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to started.sharedSlot().copy(tileBag = emptyList()))
+        )
+        assertFalse(GrowingBoardEngine.canSeatSwap(session, 0))
+
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val stillUnknown = try {
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertNull("An inconclusive recheck keeps the seat on turn", stillUnknown)
+
+        val advanced = CoreTestFixtures.withUnboundedAiSearch {
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        }
+        assertNotNull("A finished search with no play must move the game on", advanced)
+        assertTrue("The only seat has no play or swap, so the game ends", advanced!!.isFinished || advanced.sharedSlot().isFinished)
+        assertTrue("Moving the turn on advances the turn number, so peers accept it", advanced.turnNumber > session.turnNumber)
+    }
+
+    @Test
+    fun aSeatProvenStuckIsNotPickedAgainByALaterInconclusiveSearch() {
+        val single = LexiconLoader.loadFromStream("none", "en", "None", "QQQQQQQQQQ".byteInputStream())
+        val lexicon = CompositeLexicon(listOf(single), splitDigraphs = false)
+        val started = GrowingBoardEngine.startSession(
+            sessionId = "gb-stuck-proven",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = listOf(PlayerSeat(0, "p1", "Tester", PlayerKind.HUMAN)),
+            lexicon = CoreTestFixtures.bundledEnglishLexicon,
+            rng = Random(7)
+        )
+        val session = started.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to started.sharedSlot().copy(tileBag = emptyList()))
+        )
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        // Count how many clock reads the conclusive recheck search itself makes.
+        val reads = java.util.concurrent.atomic.AtomicLong()
+        val recheckReads = try {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { reads.incrementAndGet(); 0L }
+            com.competitivewords.core.ai.AiPlayerEngine.searchLegalPlay(
+                GrowingBoardEngine.asSyntheticMatchState(session, 0), 0, lexicon,
+                com.competitivewords.core.tiles.LanguageRegistry.mergeLanguages(
+                    languageCodes = session.ruleset.languageCodes, splitDigraphs = false
+                ).nonBlankSymbols,
+                60_000L
+            )
+            reads.get()
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        // The recheck finishes normally; every later search runs out of time at once.
+        val calls = java.util.concurrent.atomic.AtomicLong()
+        val result = try {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = {
+                val n = calls.incrementAndGet()
+                if (n <= recheckReads) 0L else n * 1_000_000_000_000L
+            }
+            GrowingBoardEngine.recheckActiveSeatWithoutMoves(session, lexicon)
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertNotNull("A proven no-play recheck must move the game on", result)
+        assertTrue(
+            "The proven-stuck seat must not be chosen again by an inconclusive search",
+            result!!.isFinished || result.sharedSlot().isFinished
+        )
+    }
+}

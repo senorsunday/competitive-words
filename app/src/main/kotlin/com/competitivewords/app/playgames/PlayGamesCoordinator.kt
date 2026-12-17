@@ -8,6 +8,7 @@ import com.google.android.gms.games.PlayGames
 import com.google.android.gms.games.SnapshotsClient
 import com.google.android.gms.games.snapshot.SnapshotMetadataChange
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +25,8 @@ class PlayGamesCoordinator(
     private val onStatusChanged: (PlayGamesStatus) -> Unit
 ) {
     private var activityRef: WeakReference<Activity> = WeakReference(null)
+    // Bumped by each sign-in request, so a probe started earlier can't overwrite its result.
+    private var authRequestSeq = 0L
     private var currentStatus: PlayGamesStatus = PlayGamesStatus(
         isConfigured = PlayGamesConfig.isConfigured(appContext)
     )
@@ -51,9 +54,11 @@ class PlayGamesCoordinator(
 
     fun checkAuthentication(activity: Activity, onAuthenticated: () -> Unit = {}) {
         if (!PlayGamesConfig.isConfigured(appContext)) return
+        val probeSeq = authRequestSeq
         try {
             PlayGames.getGamesSignInClient(activity).isAuthenticated
                 .addOnCompleteListener { task ->
+                    if (probeSeq != authRequestSeq) return@addOnCompleteListener
                     val authed = task.isSuccessful && (task.result?.isAuthenticated == true)
                     if (authed) {
                         fetchPlayerProfile(activity, onAuthenticated)
@@ -77,6 +82,7 @@ class PlayGamesCoordinator(
             onResult(false, null)
             return
         }
+        authRequestSeq += 1
         runCatching {
             PlayGames.getGamesSignInClient(activity).signIn()
                 .addOnCompleteListener { task ->
@@ -191,6 +197,7 @@ class PlayGamesCoordinator(
         }
     }
 
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class) // CoroutineStart.ATOMIC, to always close the snapshot
     fun saveCloudBackup(
         jsonPayload: String,
         description: String,
@@ -215,18 +222,25 @@ class PlayGamesCoordinator(
                     onResult(false, openTask.exception?.localizedMessage)
                     return@addOnCompleteListener
                 }
-                scope.launch {
+                // ATOMIC: the body always starts, so the finally below closes the snapshot
+                // even if the scope was canceled before the coroutine ran.
+                scope.launch(start = CoroutineStart.ATOMIC) {
+                  var handedOff = false
+                  try {
                     val writeResult = withContext(Dispatchers.IO) {
                         runCatching {
                             snapshot.snapshotContents.writeBytes(jsonPayload.toByteArray(Charsets.UTF_8))
                         }
                     }
-                    if (writeResult.isFailure) {
+                    // writeBytes reports a disk failure by returning false, not only by throwing.
+                    if (writeResult.getOrNull() != true) {
+                        handedOff = true
                         try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                         updateStatus(currentStatus.copy(cloudSyncInProgress = false))
                         onResult(false, writeResult.exceptionOrNull()?.localizedMessage)
                         return@launch
                     }
+                    handedOff = true
                     val metadataChange = SnapshotMetadataChange.Builder()
                         .setDescription(description)
                         .build()
@@ -241,6 +255,12 @@ class PlayGamesCoordinator(
                             )
                             onResult(ok, if (ok) null else commitTask.exception?.localizedMessage)
                         }
+                  } finally {
+                    if (!handedOff) {
+                        try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
+                        updateStatus(currentStatus.copy(cloudSyncInProgress = false))
+                    }
+                  }
                 }
             }
         }.onFailure { err ->
@@ -249,6 +269,7 @@ class PlayGamesCoordinator(
         }
     }
 
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class) // CoroutineStart.ATOMIC, to always close the snapshot
     fun loadCloudBackup(
         onLoaded: (String?) -> Unit,
         onError: (String?) -> Unit
@@ -276,14 +297,17 @@ class PlayGamesCoordinator(
                     }
                     return@addOnCompleteListener
                 }
-                scope.launch {
-                    val readResult = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val bytes = snapshot.snapshotContents.readFully()
-                            String(bytes, Charsets.UTF_8)
+                scope.launch(start = CoroutineStart.ATOMIC) {
+                    val readResult = try {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bytes = snapshot.snapshotContents.readFully()
+                                String(bytes, Charsets.UTF_8)
+                            }
                         }
+                    } finally {
+                        try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                     }
-                    try { client.discardAndClose(snapshot) } catch (_: Throwable) {}
                     updateStatus(currentStatus.copy(cloudSyncInProgress = false))
                     readResult.onSuccess { text ->
                         onLoaded(text.takeIf { it.isNotBlank() })

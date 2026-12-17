@@ -49,6 +49,11 @@ class FirebaseSessionCoordinator(
     private var firebaseTransport: FirebasePeerTransport? = null
     private var lastMemberCount: Int = 0
     private var cloudBackupUploadJob: Job? = null
+    /**
+     * The sign-in restore and each upload share one sync status. Each takes a new operation number, and
+     * only the newest one may report, so a slow restore can't overwrite the status of a later upload.
+     */
+    private val cloudSyncOperation = java.util.concurrent.atomic.AtomicLong(0L)
 
     val isEnabled: Boolean
         get() = repo != null && authenticatedUid.isNotBlank()
@@ -63,6 +68,10 @@ class FirebaseSessionCoordinator(
         val activeRepo = repo ?: return
         if (authenticatedUid.isBlank()) return
 
+        val restoreOp = cloudSyncOperation.incrementAndGet()
+        val reportRestore: (Boolean, Long?, String?) -> Unit = { syncing, ts, error ->
+            if (cloudSyncOperation.get() == restoreOp) onCloudSyncStatusChanged(syncing, ts, error)
+        }
         scope.launch {
             activeRepo.syncUserProfile(
                 displayName = profile.displayName,
@@ -70,7 +79,7 @@ class FirebaseSessionCoordinator(
                 avatarColorHex = profile.avatarColorHex
             )
             // Automatically merge any existing cloud backup on sign-in, then upload latest state
-            onCloudSyncStatusChanged(true, null, null)
+            reportRestore(true, null, null)
             val loadResult = activeRepo.loadUserCloudBackup()
             loadResult.onSuccess { backupDoc ->
                 if (backupDoc != null && backupDoc.payloadJson.isNotBlank()) {
@@ -82,14 +91,22 @@ class FirebaseSessionCoordinator(
                             overwriteSettings = localHistoryEmpty
                         )
                     }
-                    merged.onSuccess { sections ->
+                    val mergeError = merged.exceptionOrNull()
+                    if (mergeError != null) {
+                        // The backup was found but couldn't be applied: report it and keep the old sync time.
+                        reportRestore(false, null, mergeError.localizedMessage ?: mergeError.javaClass.simpleName)
+                        return@onSuccess
+                    }
+                    merged.getOrNull()?.let { sections ->
                         if (sections > 0) onCloudBackupRestored(sections)
                     }
                 }
-                val ts = backupDoc?.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
-                onCloudSyncStatusChanged(false, ts, null)
+                // No backup in the cloud is not a sync: report no timestamp so the UI doesn't
+                // show a confirmed backup. A real upload records its own time.
+                val ts = backupDoc?.let { it.updatedAt?.toDate()?.time ?: System.currentTimeMillis() }
+                reportRestore(false, ts, null)
             }.onFailure { err ->
-                onCloudSyncStatusChanged(false, null, err.localizedMessage)
+                reportRestore(false, null, err.localizedMessage)
             }
         }
 
@@ -130,8 +147,12 @@ class FirebaseSessionCoordinator(
         val activeRepo = repo ?: return
         if (authenticatedUid.isBlank()) return
         cloudBackupUploadJob?.cancel()
+        val uploadOp = cloudSyncOperation.incrementAndGet()
+        val reportUpload: (Boolean, Long?, String?) -> Unit = { syncing, ts, error ->
+            if (cloudSyncOperation.get() == uploadOp) onSyncStatusChanged(syncing, ts, error)
+        }
         cloudBackupUploadJob = scope.launch {
-            onSyncStatusChanged(true, null, null)
+            reportUpload(true, null, null)
             val json = withContext(Dispatchers.IO) { storage.exportCompactCloudBackupJson() }
             val summary = "${profile.displayName.take(24)} • ${wins}W/${matchesPlayed}G • $customRulesetCount rulesets"
             val result = activeRepo.saveUserCloudBackup(
@@ -142,9 +163,9 @@ class FirebaseSessionCoordinator(
                 customRulesetCount = customRulesetCount
             )
             result.onSuccess {
-                onSyncStatusChanged(false, System.currentTimeMillis(), null)
+                reportUpload(false, System.currentTimeMillis(), null)
             }.onFailure { err ->
-                onSyncStatusChanged(false, null, err.localizedMessage ?: "Cloud backup failed")
+                reportUpload(false, null, err.localizedMessage ?: "Cloud backup failed")
             }
         }
     }
@@ -264,12 +285,14 @@ class FirebaseSessionCoordinator(
         roomId: String,
         onRoomChanged: (MultiplayerRoomDoc?) -> Unit,
         onSnapshotReceived: (RoomMatchSnapshotDoc) -> Unit,
-        onReactionReceived: (RoomReactionEvent) -> Unit = {}
+        onReactionReceived: (RoomReactionEvent) -> Unit = {},
+        /** The room listener kept failing and stopped; the match is disconnected until reattached. */
+        onRoomListenerLost: () -> Unit = {}
     ) {
         val activeRepo = repo ?: return
         detachRoomObserversOnly()
         asyncRoomObserverJob = scope.launch {
-            activeRepo.observeRoom(roomId).collect { updated ->
+            activeRepo.observeRoom(roomId, onListenerLost = onRoomListenerLost).collect { updated ->
                 onRoomChanged(updated)
             }
         }
@@ -360,33 +383,18 @@ class FirebaseSessionCoordinator(
         val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
 
         scope.launch {
-            activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = session.sessionId,
                 turnNumber = rev,
-                activeTurnUid = if (session.isFinished) "" else activeUid,
-                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
-                status = statusStr,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = statusStr,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = session.isFinished
             )
-            if (session.isFinished) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 
@@ -408,33 +416,18 @@ class FirebaseSessionCoordinator(
         val statusStr = if (session.isFinished) MatchStatus.FINISHED.name else MatchStatus.IN_PROGRESS.name
 
         scope.launch {
-            activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = session.sessionId,
                 turnNumber = rev,
-                activeTurnUid = if (session.isFinished) "" else activeUid,
-                activeTurnName = if (session.isFinished) "" else activeSeat.displayName,
-                status = statusStr,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = statusStr,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = session.isFinished
             )
-            if (session.isFinished) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = rev,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 
@@ -469,33 +462,18 @@ class FirebaseSessionCoordinator(
         val json = LocalStorageRepository.encodeActiveMatchSnapshot(snapshot).toString()
 
         scope.launch {
-            activeRepo.saveRoomSnapshot(
+            activeRepo.publishTurnState(
                 roomId = room.id,
                 memberUids = room.memberUids,
                 matchId = state.matchId,
                 turnNumber = state.turnNumber,
-                activeTurnUid = if (state.status == MatchStatus.FINISHED) "" else activeUid,
-                activeTurnName = if (state.status == MatchStatus.FINISHED) "" else activeSeat.displayName,
-                status = state.status.name,
+                activeTurnUid = activeUid,
+                activeTurnName = activeSeat.displayName,
+                snapshotStatus = state.status.name,
                 scoresSummary = scoresSummary,
-                snapshotJson = json
+                snapshotJson = json,
+                finished = state.status == MatchStatus.FINISHED
             )
-            if (state.status == MatchStatus.FINISHED) {
-                activeRepo.markRoomFinished(
-                    roomId = room.id,
-                    turnNumber = state.turnNumber,
-                    scoresSummary = scoresSummary
-                )
-            } else {
-                activeRepo.updateRoomTurnProgress(
-                    roomId = room.id,
-                    activeTurnUid = activeUid,
-                    activeTurnName = activeSeat.displayName,
-                    turnNumber = state.turnNumber,
-                    scoresSummary = scoresSummary,
-                    finished = false
-                )
-            }
         }
     }
 
@@ -544,16 +522,6 @@ class FirebaseSessionCoordinator(
         )
         val firstMember = room.members.first()
         val scoresSummary = formatScoresSummary(initialState)
-        val rematchRes = activeRepo.rematchRoom(
-            roomId = room.id,
-            newMatchId = newMatchId,
-            activeTurnUid = firstMember.uid,
-            activeTurnName = firstMember.displayName,
-            scoresSummary = scoresSummary,
-            nextRematchCount = (room.rematchCount + 1).coerceAtLeast(1)
-        )
-        rematchRes.onFailure { return Result.failure(it) }
-
         val snapshot = ActiveMatchSnapshot(
             state = initialState,
             remainingBagTiles = remainingBag,
@@ -563,18 +531,18 @@ class FirebaseSessionCoordinator(
             connectionModeName = ConnectionMode.FIREBASE_CLOUD.name,
             dailyIsoDate = null
         )
-        val snapRes = activeRepo.saveRoomSnapshot(
+        val rematchRes = activeRepo.rematchRoom(
             roomId = room.id,
             memberUids = room.memberUids,
-            matchId = newMatchId,
-            turnNumber = 0,
+            newMatchId = newMatchId,
             activeTurnUid = firstMember.uid,
             activeTurnName = firstMember.displayName,
-            status = MatchStatus.IN_PROGRESS.name,
             scoresSummary = scoresSummary,
+            nextRematchCount = (room.rematchCount + 1).coerceAtLeast(1),
+            snapshotStatus = MatchStatus.IN_PROGRESS.name,
             snapshotJson = LocalStorageRepository.encodeActiveMatchSnapshot(snapshot).toString()
         )
-        snapRes.onFailure { return Result.failure(it) }
+        rematchRes.onFailure { return Result.failure(it) }
 
         return Result.success(Triple(initialState, remainingBag, initialBag))
     }

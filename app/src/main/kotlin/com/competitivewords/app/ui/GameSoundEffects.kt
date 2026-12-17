@@ -3,7 +3,9 @@ package com.competitivewords.app.ui
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -18,9 +20,14 @@ import kotlin.math.sin
 object GameSoundEffects {
 
     private const val SAMPLE_RATE = 22_050
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "cw-sfx").apply { isDaemon = true }
-    }
+    // One player thread with room for a single waiting cue: when taps come faster than clips
+    // play, the oldest waiting cue is dropped so the newest action is heard without delay.
+    private val executor = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(1),
+        { r -> Thread(r, "cw-sfx").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    )
 
     private val tileClackPcm: ShortArray by lazy { synthesizeWoodClack() }
     private val invalidThudPcm: ShortArray by lazy { synthesizeSoftThud() }
@@ -68,12 +75,15 @@ object GameSoundEffects {
                     .setBufferSizeInBytes(byteCount)
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
-                track.write(samples, 0, samples.size)
-                track.play()
-                val durationMs = (samples.size * 1000L / SAMPLE_RATE) + 35L
-                Thread.sleep(durationMs)
-                track.stop()
-                track.release()
+                try {
+                    track.write(samples, 0, samples.size)
+                    track.play()
+                    val durationMs = (samples.size * 1000L / SAMPLE_RATE) + 35L
+                    Thread.sleep(durationMs)
+                    track.stop()
+                } finally {
+                    track.release()
+                }
             } catch (_: Throwable) {}
         }
     }

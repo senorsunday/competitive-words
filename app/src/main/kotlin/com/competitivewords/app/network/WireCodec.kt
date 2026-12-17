@@ -2,6 +2,7 @@ package com.competitivewords.app.network
 
 import com.competitivewords.core.model.*
 import com.competitivewords.core.protocol.PeerMessage
+import com.competitivewords.core.protocol.SameRoomGame
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,7 +12,8 @@ import org.json.JSONObject
  */
 object WireCodec {
 
-    internal const val MAX_WIRE_BYTES = 2 * 1024 * 1024
+    /** Largest frame any transport may hand to [decode]; sized for a reliable-wrapped 10,000-tile shuffle. */
+    internal const val MAX_WIRE_BYTES = 4608 * 1024 - 4096 // leaves room for relay encryption overhead
     internal const val MAX_SEATS = 8
     internal const val MAX_DECK_SLOTS = 10_000
     internal const val MAX_PLACEMENTS_PER_TURN = 64
@@ -29,6 +31,7 @@ object WireCodec {
                 root.put("peerId", msg.peerId)
                 root.put("name", msg.displayName)
                 root.put("checksums", JSONObject(msg.lexiconChecksums))
+                msg.gameKind?.let { root.put("game", it) }
             }
             is PeerMessage.RulesetSync -> {
                 root.put("t", "ruleset")
@@ -41,6 +44,7 @@ object WireCodec {
                 root.put("matchId", msg.matchId)
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.encryptedDeckHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.LockSlotsStep -> {
                 root.put("t", "mp_lock")
@@ -48,6 +52,7 @@ object WireCodec {
                 root.put("step", msg.stepIndex)
                 root.put("slots", JSONArray(msg.slotIds))
                 root.put("deck", JSONArray(msg.lockedDeckHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.DrawKeyShares -> {
                 root.put("t", "mp_draw")
@@ -63,6 +68,7 @@ object WireCodec {
                 root.put("pool", JSONArray(msg.poolSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.remaskedHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SwapShuffleStep -> {
                 root.put("t", "mp_swap_sh")
@@ -71,6 +77,7 @@ object WireCodec {
                 root.put("pool", JSONArray(msg.poolSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.shuffledHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SwapLockStep -> {
                 root.put("t", "mp_swap_lk")
@@ -79,6 +86,7 @@ object WireCodec {
                 root.put("slots", JSONArray(msg.newSlotIds))
                 root.put("step", msg.stepIndex)
                 root.put("deck", JSONArray(msg.lockedHex))
+                msg.proof?.let { root.put("pf", it) }
             }
             is PeerMessage.SignedTurnBroadcast -> {
                 root.put("t", "turn")
@@ -137,11 +145,13 @@ object WireCodec {
                 root.put("seq", msg.seqId)
                 root.put("crc", msg.crc32Hex)
                 root.put("p", msg.payloadBase64)
+                if (msg.session.isNotEmpty()) root.put("ss", msg.session)
             }
             is PeerMessage.AckFrame -> {
                 root.put("t", "ack")
                 root.put("seq", msg.seqId)
                 root.put("ok", msg.ok)
+                if (msg.session.isNotEmpty()) root.put("ss", msg.session)
             }
             is PeerMessage.TurnStateSync -> {
                 root.put("t", "turn_sync")
@@ -158,6 +168,7 @@ object WireCodec {
                 if (msg.boardSizeOverride != null) root.put("bSize", msg.boardSizeOverride)
                 root.put("maxP", msg.maxPlayers)
                 root.put("started", msg.started)
+                root.put("game", msg.gameKind)
                 root.put("players", JSONArray().apply {
                     msg.players.forEach { (pid, name) ->
                         put(JSONObject().put("id", pid).put("n", name))
@@ -219,7 +230,8 @@ object WireCodec {
             "hello" -> PeerMessage.LobbyHello(
                 peerId = root.getString("peerId").take(128),
                 displayName = Ruleset.sanitizeName(root.getString("name")).take(64).ifBlank { "Player" },
-                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS)
+                lexiconChecksums = decodeStringMap(root.getJSONObject("checksums"), maxEntries = MAX_LEX_REFS),
+                gameKind = root.optString("game", "").take(32).ifBlank { null }
             )
             "ruleset" -> PeerMessage.RulesetSync(
                 matchId = root.getString("matchId"),
@@ -229,13 +241,15 @@ object WireCodec {
             "mp_shuffle" -> PeerMessage.ShuffleDeckStep(
                 matchId = root.getString("matchId"),
                 stepIndex = root.getInt("step"),
-                encryptedDeckHex = decodeStringList(root.getJSONArray("deck"))
+                encryptedDeckHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_lock" -> PeerMessage.LockSlotsStep(
                 matchId = root.getString("matchId"),
                 stepIndex = root.getInt("step"),
                 slotIds = decodeIntList(root.getJSONArray("slots")),
-                lockedDeckHex = decodeStringList(root.getJSONArray("deck"))
+                lockedDeckHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_draw" -> PeerMessage.DrawKeyShares(
                 matchId = root.getString("matchId"),
@@ -248,21 +262,24 @@ object WireCodec {
                 returnedSlotIds = decodeIntList(root.getJSONArray("ret")),
                 poolSlotIds = decodeIntList(root.getJSONArray("pool")),
                 stepIndex = root.getInt("step"),
-                remaskedHex = decodeStringList(root.getJSONArray("deck"))
+                remaskedHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_swap_sh" -> PeerMessage.SwapShuffleStep(
                 matchId = root.getString("matchId"),
                 swapperSeatIndex = root.getInt("seat"),
                 poolSlotIds = decodeIntList(root.getJSONArray("pool")),
                 stepIndex = root.getInt("step"),
-                shuffledHex = decodeStringList(root.getJSONArray("deck"))
+                shuffledHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "mp_swap_lk" -> PeerMessage.SwapLockStep(
                 matchId = root.getString("matchId"),
                 swapperSeatIndex = root.getInt("seat"),
                 newSlotIds = decodeIntList(root.getJSONArray("slots")),
                 stepIndex = root.getInt("step"),
-                lockedHex = decodeStringList(root.getJSONArray("deck"))
+                lockedHex = decodeStringList(root.getJSONArray("deck")),
+                proof = optProof(root)
             )
             "turn" -> PeerMessage.SignedTurnBroadcast(
                 matchId = root.getString("matchId"),
@@ -313,11 +330,13 @@ object WireCodec {
             "rel" -> PeerMessage.ReliableEnvelope(
                 seqId = root.getLong("seq"),
                 crc32Hex = root.getString("crc"),
-                payloadBase64 = root.getString("p")
+                payloadBase64 = root.getString("p"),
+                session = root.optString("ss", "").take(64)
             )
             "ack" -> PeerMessage.AckFrame(
                 seqId = root.getLong("seq"),
-                ok = root.optBoolean("ok", true)
+                ok = root.optBoolean("ok", true),
+                session = root.optString("ss", "").take(64)
             )
             "turn_sync" -> PeerMessage.TurnStateSync(
                 matchId = root.getString("matchId"),
@@ -336,10 +355,15 @@ object WireCodec {
                     hostPeerId = root.getString("hostId").take(128),
                     hostName = Ruleset.sanitizeName(root.optString("hostName", "Host")).take(40).ifBlank { "Host" },
                     growingBoard = root.optBoolean("growing", false),
-                    boardSizeOverride = if (root.has("bSize")) root.getInt("bSize").coerceIn(5, 51) else null,
+                    // Growing Board Hard lobbies reuse bSize as a mode code (0 = Competitive, 1 = Co-op);
+                    // keep those as sent. Real board sizes stay within 5..51.
+                    boardSizeOverride = if (root.has("bSize")) {
+                        root.getInt("bSize").let { if (it == 0 || it == 1) it else it.coerceIn(5, 51) }
+                    } else null,
                     maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),
                     players = players,
-                    started = root.optBoolean("started", false)
+                    started = root.optBoolean("started", false),
+                    gameKind = root.optString("game", SameRoomGame.FREE_FOR_ALL).take(32)
                 )
             }
             "ffa_snap" -> PeerMessage.FfaSnapshotSync(
@@ -780,6 +804,12 @@ object WireCodec {
             signatureHex = o.optString("sig", "").take(256)
         )
     }
+
+    /** A Mental Poker step's proof; bounded by the frame size, so it is only checked for shape here. */
+    private fun optProof(root: JSONObject): String? =
+        root.optString("pf", "").ifBlank { null }?.also {
+            require(it.length <= MAX_WIRE_BYTES) { "Wire proof exceeds safe size limit" }
+        }
 
     private fun decodeStringList(a: JSONArray, maxItems: Int = MAX_DECK_SLOTS): List<String> {
         require(a.length() <= maxItems) { "Wire list exceeds safe size limit ($maxItems)" }

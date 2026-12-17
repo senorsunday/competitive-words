@@ -55,7 +55,11 @@ object DeterministicTileBag {
 object SeededTurnCodec {
 
     private const val FORMAT_VERSION_V3: Int = 3
-    private const val FORMAT_VERSION: Int = 6
+    private const val MAX_CLOCK_MILLIS: Long = 86_400_000L * 30L
+    /** Version 6 stored clocks in whole seconds. */
+    private const val FORMAT_VERSION_V6: Int = 6
+    /** Version 7 stores clocks as zigzag-encoded signed milliseconds. */
+    private const val FORMAT_VERSION: Int = 7
     private const val FLAG_PRESET_RULESET: Int = 1 shl 0
     private const val FLAG_HAS_CLOCK: Int = 1 shl 1
     private const val FLAG_HAS_OVERRIDES: Int = 1 shl 2
@@ -71,6 +75,8 @@ object SeededTurnCodec {
     private const val MAX_OVERRIDE_WORDS = 500
     private const val MAX_TURNS = 2_000
     private const val MAX_SHORT_STRING_BYTES = 256
+    private const val MAX_MATCH_ID_CHARS = 64
+    private const val MAX_PLAYER_ID_CHARS = 64
 
     /**
      * Attempts to encode [state] into ultra-compact bit-packed shared-seed bytes + Zstd-22.
@@ -91,7 +97,22 @@ object SeededTurnCodec {
             check.state.scores != state.scores ||
             check.remainingBagTiles.size != remainingBagTiles.size ||
             check.state.pendingBoardShift != state.pendingBoardShift ||
-            check.state.lastBoardShift != state.lastBoardShift
+            check.state.lastBoardShift != state.lastBoardShift ||
+            check.state.matchId != state.matchId ||
+            // Rule values the codec clamps must survive unchanged, or the full-state format is needed.
+            check.state.ruleset.fullRackBonus != state.ruleset.fullRackBonus ||
+            check.state.ruleset.rackSize != state.ruleset.rackSize ||
+            // Player IDs must survive too, or the importer's seat identity check rejects an honest turn.
+            check.state.seats.map { it.playerId } != state.seats.map { it.playerId } ||
+            // A replay can match the scores and bag size but still deal different tiles (e.g. a swap replayed
+            // in a different rack order), so the racks and the ordered bag must match too.
+            state.seats.any { seat -> rackKey(check.state.racks[seat.seatIndex]) != rackKey(state.racks[seat.seatIndex]) } ||
+            check.remainingBagTiles.map { tileKey(it) } != remainingBagTiles.map { tileKey(it) } ||
+            // Clocks are part of the transfer: a lossy round trip would change when a turn times out.
+            (state.ruleset.matchClock.mode != MatchClockMode.NONE && state.remainingClockMillis.isNotEmpty() &&
+                state.seats.any { seat ->
+                    check.state.remainingClockMillis[seat.seatIndex] != (state.remainingClockMillis[seat.seatIndex] ?: 0L)
+                })
         ) {
             return null
         }
@@ -100,6 +121,12 @@ object SeededTurnCodec {
 
     fun decodeCompressedBytes(compressed: ByteArray): MessageTurnCodec.DecodedTurn {
         val raw = CompactCompression.decompress(compressed, maxOutputBytes = MAX_DECOMPRESSED_BYTES)
+        return decodeBitPackedRaw(raw)
+    }
+
+    /** Decodes an already-decompressed body, for callers that inflated it to read the version byte. */
+    internal fun decodeDecompressedBytes(raw: ByteArray): MessageTurnCodec.DecodedTurn {
+        require(raw.size <= MAX_DECOMPRESSED_BYTES) { "CWT3 payload exceeds limit" }
         return decodeBitPackedRaw(raw)
     }
 
@@ -124,6 +151,7 @@ object SeededTurnCodec {
                 ruleset.customTileDistribution == base.customTileDistribution &&
                 ruleset.rackSize == base.rackSize &&
                 ruleset.fullRackBonus == base.fullRackBonus &&
+                ruleset.scorelessTurnsMultiplier == base.scorelessTurnsMultiplier &&
                 ruleset.minBagSizeForSwap == base.minBagSizeForSwap &&
                 ruleset.matchClock == base.matchClock &&
                 ruleset.wordOverrides.addedWords == base.wordOverrides.addedWords &&
@@ -176,7 +204,8 @@ object SeededTurnCodec {
             headerOut.write(rulesetBytes)
         }
 
-        // Compact seats (count + per-seat flags, compact 8-char playerId tag in v4, short displayName)
+        // Compact seats (count + per-seat flags, full playerId up to MAX_PLAYER_ID_CHARS, short displayName).
+        // Full IDs let importers run their same-match seat identity check against the full match ID.
         headerOut.write(state.seats.size)
         for (seat in state.seats) {
             val isAi = seat.kind == PlayerKind.AI
@@ -184,7 +213,7 @@ object SeededTurnCodec {
             val styleOrd = seat.aiStyle.ordinal.coerceIn(0, 3)
             val seatByte = (if (isAi) 0x80 else 0) or ((styleOrd and 0x03) shl 4) or (tier and 0x0F)
             headerOut.write(seatByte)
-            writeShortString(headerOut, seat.playerId.take(8))
+            writeShortString(headerOut, seat.playerId.take(MAX_PLAYER_ID_CHARS))
             writeShortString(headerOut, seat.displayName.take(18))
         }
 
@@ -197,8 +226,8 @@ object SeededTurnCodec {
 
         if (hasClock) {
             for (seat in state.seats) {
-                val sec = ((state.remainingClockMillis[seat.seatIndex] ?: 0L) / 1000L).coerceAtLeast(0L)
-                writeVarLong(headerOut, sec)
+                val ms = state.remainingClockMillis[seat.seatIndex] ?: 0L
+                writeVarLong(headerOut, (ms shl 1) xor (ms shr 63))
             }
         }
 
@@ -330,7 +359,7 @@ object SeededTurnCodec {
     private fun decodeBitPackedRaw(raw: ByteArray): MessageTurnCodec.DecodedTurn {
         val inp = ByteReader(raw)
         val version = inp.readByte()
-        require(version == FORMAT_VERSION || version == FORMAT_VERSION_V3) {
+        require(version == FORMAT_VERSION || version == FORMAT_VERSION_V6 || version == FORMAT_VERSION_V3) {
             "Unsupported CWT3 format version: $version"
         }
         val flags = inp.readByte()
@@ -355,7 +384,7 @@ object SeededTurnCodec {
             val isAi = (seatByte and 0x80) != 0
             val styleOrd = (seatByte ushr 4) and 0x03
             val tier = (seatByte and 0x0F).coerceIn(1, 12)
-            val playerId = inp.readShortString().ifBlank { "seat-$idx" }.take(64)
+            val playerId = inp.readShortString().ifBlank { "seat-$idx" }.take(MAX_PLAYER_ID_CHARS)
             val name = inp.readShortString().ifBlank { "Player ${idx + 1}" }.take(40)
             PlayerSeat(
                 seatIndex = idx,
@@ -384,7 +413,12 @@ object SeededTurnCodec {
         val clockMillis = LinkedHashMap<Int, Long>()
         if ((flags and FLAG_HAS_CLOCK) != 0) {
             for (s in seats) {
-                clockMillis[s.seatIndex] = inp.readVarLong().coerceIn(0L, 86_400L * 30L) * 1000L
+                clockMillis[s.seatIndex] = if (version >= FORMAT_VERSION) {
+                    val zz = inp.readVarLong()
+                    ((zz ushr 1) xor -(zz and 1L)).coerceIn(-MAX_CLOCK_MILLIS, MAX_CLOCK_MILLIS)
+                } else {
+                    inp.readVarLong().coerceIn(0L, 86_400L * 30L) * 1000L
+                }
             }
         }
 
@@ -588,13 +622,18 @@ object SeededTurnCodec {
         return out
     }
 
-    private fun compactMatchId(id: String): String {
-        val clean = id.replace("-", "").trim()
-        return clean.take(8).ifBlank { "cwmatch1" }
-    }
+    /**
+     * The full match ID is kept so importers can run their same-match stale-turn checks. IDs longer than
+     * the field allows can't round-trip, and [tryEncodeCompressedBytes] then falls back to the full-state format.
+     */
+    private fun compactMatchId(id: String): String = id.trim().take(MAX_MATCH_ID_CHARS).ifBlank { "cwmatch1" }
+
+    private fun tileKey(t: Tile): String = (if (t.isBlank) "?" else "") + t.symbol + ":" + t.points
+
+    private fun rackKey(rack: List<Tile>?): List<String> = rack.orEmpty().map { tileKey(it) }.sorted()
 
     private fun normalizeSeats(seats: List<PlayerSeat>): List<PlayerSeat> =
-        seats.map { it.copy(playerId = it.playerId.take(16), displayName = it.displayName.take(20)) }
+        seats.map { it.copy(playerId = it.playerId.take(MAX_PLAYER_ID_CHARS), displayName = it.displayName.take(20)) }
 
     private fun bitWidth(maxVal: Int): Int {
         var bits = 1

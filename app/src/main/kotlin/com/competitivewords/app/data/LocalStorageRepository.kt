@@ -1,6 +1,7 @@
 package com.competitivewords.app.data
 
 import android.content.Context
+import com.competitivewords.core.crypto.BackupKeyCipher
 import com.competitivewords.app.network.NetworkSettings
 import com.competitivewords.app.network.WireCodec
 import com.competitivewords.app.ui.theme.AccessibilitySettings
@@ -53,10 +54,27 @@ data class MatchHistoryEntry(
     val isFavorite: Boolean = false,
     val cloudRoomId: String? = null,
     val eloFrozen: Boolean = false,
-    val shiftHistory: List<ExecutedBoardShift> = emptyList()
+    val shiftHistory: List<ExecutedBoardShift> = emptyList(),
+    /**
+     * Passes, swaps and resignations, kept for exports that promise a complete turn log.
+     * Null for entries saved before these were kept: their exports are labelled plays-only.
+     */
+    val nonPlayTurnRecords: List<TurnRecord>? = null,
+    /** Clock penalties and other score changes with no turn record, so replay frames show them. */
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+    /** Tiles removed mid-match (bomb blasts), so earlier replay frames still show them. */
+    val removedTiles: List<RemovedTileRecord> = emptyList()
 ) {
+    /** True when [exportTurnRecords] is the complete turn log, not just the word plays. */
+    val hasCompleteTurnLog: Boolean
+        get() = nonPlayTurnRecords != null
+
+    /** Every saved turn in order: plays plus passes, swaps and resignations when they were kept. */
+    fun exportTurnRecords(): List<TurnRecord> =
+        (playTurnRecords + nonPlayTurnRecords.orEmpty()).sortedBy { it.turnNumber }
+
     val canReplaySameTiles: Boolean
-        get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.size >= rackSize * seatsSnapshot.size
+        get() = rulesetSnapshot != null && seatsSnapshot.isNotEmpty() && initialBagTiles.isNotEmpty()
 }
 
 data class ActiveMatchSnapshot(
@@ -150,6 +168,9 @@ data class GrowingBoardStatsSummary(
         get() = gamesPlayed > 0 || bestBoardSize > 0 || bestSoloScore > 0 ||
             bestCoopScore > 0 || bestCompetitiveScore > 0 || bestHardDecayBoardSize > 0
 }
+
+/** The backup's private key is passphrase-protected and no passphrase was given. */
+class BackupPassphraseRequiredException : IllegalStateException("This backup needs its passphrase")
 
 /**
  * Atomic file-backed local persistence for Player Profile (Ed25519 keypair),
@@ -315,7 +336,13 @@ class LocalStorageRepository(
         return created
     }
 
-    fun saveProfile(profile: PlayerProfile) {
+    /**
+     * Serializes the writers of the encrypted secrets and the files that go with them (profile, network
+     * settings) with a backup restore, so a restore's rollback can't undo a save made while it ran.
+     */
+    private val settingsWriteLock = Any()
+
+    fun saveProfile(profile: PlayerProfile): Unit = synchronized(settingsWriteLock) {
         val authoritativePub = deriveAuthoritativePublicKeyHex(profile.privateKeyHex, profile.publicKeyHex)
         val normalized = if (authoritativePub == profile.publicKeyHex) profile else profile.copy(publicKeyHex = authoritativePub)
         val secretsRes = loadSecretsResult()
@@ -703,27 +730,30 @@ class LocalStorageRepository(
         return synced to newlyUnlocked
     }
 
-    fun clearLocalStatsAndHistory() {
-        historyFile.delete()
-        legacyActiveMatchFile.delete()
-        activeMatchesDir.listFiles()?.forEach { it.delete() }
-        dailyProgressFile.delete()
-        achievementsFile.delete()
-        wordBankFile.delete()
-        duplicateStatsFile.delete()
-        growingBoardStatsFile.delete()
-        itemModeProgressFile.delete()
+    /** Deletes local stats and history. Returns the names of files that are still there afterwards. */
+    fun clearLocalStatsAndHistory(): List<String> {
+        val files = listOf(
+            historyFile, legacyActiveMatchFile, dailyProgressFile, achievementsFile, wordBankFile,
+            duplicateStatsFile, growingBoardStatsFile, itemModeProgressFile
+        ) + activeMatchesDir.listFiles().orEmpty()
+        return deleteAndListLeftovers(files)
     }
 
-    fun clearAllLocalData(includeCustomRulesets: Boolean) {
-        clearLocalStatsAndHistory()
-        if (includeCustomRulesets) {
-            rulesetsFile.delete()
-            overridesFile.delete()
-            pinnedRulesetsFile.delete()
-            quickPlayFile.delete()
-            customThemesFile.delete()
-        }
+    /**
+     * Deletes local data (and the custom rulesets when asked). Returns the names of files that could
+     * not be deleted, so the caller can report a partial clear instead of claiming success.
+     */
+    fun clearAllLocalData(includeCustomRulesets: Boolean): List<String> {
+        val leftovers = clearLocalStatsAndHistory()
+        if (!includeCustomRulesets) return leftovers
+        return leftovers + deleteAndListLeftovers(
+            listOf(rulesetsFile, overridesFile, pinnedRulesetsFile, quickPlayFile, customThemesFile)
+        )
+    }
+
+    private fun deleteAndListLeftovers(files: List<File>): List<String> = files.mapNotNull { file ->
+        file.delete()
+        file.name.takeIf { file.exists() }
     }
 
     fun loadOverrideLists(): List<WordOverrideList> {
@@ -806,6 +836,7 @@ class LocalStorageRepository(
                     initialBagTiles = initialBag,
                     rulesetSnapshot = rulesetSnap,
                     seatsSnapshot = seatsSnap,
+                    nonPlayTurnRecords = o.optJSONArray("nonPlayRecords")?.let { decodeNonPlayTurnRecords(it) },
                     isReplay = o.optBoolean("isReplay", false),
                     usedHints = o.optBoolean("usedHints", false),
                     missedPlays = o.optJSONArray("missedPlays")?.let { mpArr ->
@@ -863,7 +894,9 @@ class LocalStorageRepository(
                         (0 until arr.length()).mapNotNull { idx ->
                             arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                         }
-                    }.orEmpty()
+                    }.orEmpty(),
+                    scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
+                    removedTiles = decodeRemovedTiles(o.optJSONArray("removed"))
                 )
             }
         }.getOrDefault(emptyList())
@@ -909,6 +942,9 @@ class LocalStorageRepository(
             finalBoard = state.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = state.turnHistory.filter { it.action !is TurnAction.PlayWords },
+            scoreAdjustments = state.scoreAdjustments,
+            removedTiles = state.removedTiles,
             rackSize = state.ruleset.rackSize,
             fullRackBonus = state.ruleset.fullRackBonus,
             initialBagTiles = initialBagTiles,
@@ -986,6 +1022,9 @@ class LocalStorageRepository(
                     if (e.isFavorite) put("isFavorite", true)
                     e.cloudRoomId?.let { put("cloudRoomId", it) }
                     if (e.eloFrozen) put("eloFrozen", true)
+                    e.nonPlayTurnRecords?.let { put("nonPlayRecords", encodeNonPlayTurnRecords(it)) }
+                    if (e.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(e.scoreAdjustments))
+                    if (e.removedTiles.isNotEmpty()) put("removed", encodeRemovedTiles(e.removedTiles))
                     if (e.shiftHistory.isNotEmpty()) {
                         put("shiftHistory", JSONArray().apply {
                             e.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
@@ -1026,6 +1065,49 @@ class LocalStorageRepository(
                 }
             })
         }
+    }
+
+    private fun encodeNonPlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
+        for (rec in records) {
+            val kind = when (rec.action) {
+                is TurnAction.TileSwap -> "SWAP"
+                is TurnAction.Pass -> "PASS"
+                is TurnAction.Resign -> "RESIGN"
+                is TurnAction.PlayWords -> continue
+            }
+            put(JSONObject().apply {
+                put("turn", rec.turnNumber)
+                put("seat", rec.seatIndex)
+                put("pid", rec.playerId)
+                put("kind", kind)
+                put("delta", rec.scoreDelta)
+                put("ts", rec.timestampEpochMs)
+                (rec.action as? TurnAction.TileSwap)?.let { swap ->
+                    put("ids", JSONArray().apply { swap.tileIds.forEach { put(it) } })
+                }
+            })
+        }
+    }
+
+    private fun decodeNonPlayTurnRecords(arr: JSONArray): List<TurnRecord> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val action = when (o.optString("kind")) {
+            "SWAP" -> TurnAction.TileSwap(
+                o.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map { ids.optInt(it) } }.orEmpty()
+            )
+            "PASS" -> TurnAction.Pass
+            "RESIGN" -> TurnAction.Resign
+            else -> return@mapNotNull null
+        }
+        TurnRecord(
+            turnNumber = o.optInt("turn"),
+            seatIndex = o.optInt("seat"),
+            playerId = o.optString("pid"),
+            action = action,
+            formedWords = emptyList(),
+            scoreDelta = o.optInt("delta"),
+            timestampEpochMs = o.optLong("ts")
+        )
     }
 
     private fun encodePlayTurnRecords(records: List<TurnRecord>): JSONArray = JSONArray().apply {
@@ -1313,7 +1395,7 @@ class LocalStorageRepository(
         }.getOrDefault(NetworkSettings())
     }
 
-    fun saveNetworkSettings(settings: NetworkSettings) {
+    fun saveNetworkSettings(settings: NetworkSettings): Unit = synchronized(settingsWriteLock) {
         val secretsRes = loadSecretsResult()
         if (secretsRes is SecretsLoadResult.Failed) {
             throw IllegalStateException("Refusing to overwrite unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
@@ -1351,7 +1433,8 @@ class LocalStorageRepository(
                     PlayerAnalyticsEngine.OpponentSummary(
                         peerId = pid,
                         displayName = entry.playerNamesBySeat[seat] ?: "Opponent",
-                        aiTier = tier
+                        aiTier = tier,
+                        score = entry.finalScores[seat]
                     )
                 }
             val topOppScore = entry.finalScores
@@ -1644,18 +1727,23 @@ class LocalStorageRepository(
         return loadInProgressMatches().firstOrNull { it.state.matchId == matchId }
     }
 
-    fun deleteInProgressMatch(matchId: String) {
+    /** Returns true when no saved copy of [matchId] remains on disk. */
+    fun deleteInProgressMatch(matchId: String): Boolean {
         migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             try { direct.delete() } catch (_: Throwable) {}
         }
+        var legacyStillHoldsMatch = false
         if (legacyActiveMatchFile.exists()) {
             try {
                 val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
-                if (snap == null || snap.state.matchId == matchId) legacyActiveMatchFile.delete()
+                if (snap == null || snap.state.matchId == matchId) {
+                    legacyStillHoldsMatch = !legacyActiveMatchFile.delete() && snap != null
+                }
             } catch (_: Throwable) {}
         }
+        return !direct.exists() && !legacyStillHoldsMatch
     }
 
     fun isAtSavedMatchCapacity(excludingMatchId: String? = null): Boolean {
@@ -2014,7 +2102,9 @@ class LocalStorageRepository(
     private data class StoredAchievementsRecord(
         val stats: AchievementStatsSnapshot = AchievementStatsSnapshot(),
         val unlockedAtById: Map<AchievementId, Long> = emptyMap(),
-        val processedMatchIds: Set<String> = emptySet()
+        val processedMatchIds: Set<String> = emptySet(),
+        /** Keys of recent per-turn updates already counted, so a retried one isn't counted twice. */
+        val appliedUpdateKeys: List<String> = emptyList()
     )
 
     private fun loadOrBackfillAchievementRecord(localPlayerId: String): StoredAchievementsRecord {
@@ -2163,7 +2253,8 @@ class LocalStorageRepository(
         state: MatchState,
         localPlayerId: String,
         dailyProgress: DailyChallengeProgress,
-        customRulesetCount: Int
+        customRulesetCount: Int,
+        isWord: ((String) -> Boolean)? = null
     ): AchievementEngine.EvaluationResult {
         val record = loadOrBackfillAchievementRecord(localPlayerId)
         val alreadyProcessed = state.matchId in record.processedMatchIds
@@ -2175,7 +2266,7 @@ class LocalStorageRepository(
                 customRulesetsCreated = maxOf(record.stats.customRulesetsCreated, customRulesetCount)
             )
         } else {
-            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId)
+            val contribution = AchievementEngine.extractMatchContribution(state, localPlayerId, isWord)
             AchievementEngine.applyMatchContribution(
                 current = record.stats,
                 contribution = contribution,
@@ -2208,9 +2299,17 @@ class LocalStorageRepository(
         stackedTilesPlayedDelta: Int = 0,
         matchesPlayedDelta: Int = 0,
         matchesWonDelta: Int = 0,
-        highestAiTierBeaten: Int = 0
+        highestAiTierBeaten: Int = 0,
+        /**
+         * Identifies this update. One that was already written (say, a retry after a write that committed
+         * but then reported a failure) is not counted again.
+         */
+        updateKey: String? = null
     ): AchievementEngine.EvaluationResult {
         val record = loadOrBackfillAchievementRecord(localPlayerId)
+        if (updateKey != null && updateKey in record.appliedUpdateKeys) {
+            return AchievementEngine.evaluate(record.stats, record.unlockedAtById)
+        }
         val updatedStats = AchievementEngine.applyPlayObservation(
             current = record.stats,
             observation = observation,
@@ -2224,9 +2323,17 @@ class LocalStorageRepository(
             highestAiTierBeaten = highestAiTierBeaten
         )
         val eval = AchievementEngine.evaluate(updatedStats, record.unlockedAtById)
-        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById) {
+        if (updatedStats != record.stats || eval.updatedUnlockMap != record.unlockedAtById || updateKey != null) {
             saveAchievementsRecord(
-                record.copy(stats = updatedStats, unlockedAtById = eval.updatedUnlockMap)
+                record.copy(
+                    stats = updatedStats,
+                    unlockedAtById = eval.updatedUnlockMap,
+                    appliedUpdateKeys = if (updateKey != null) {
+                        (record.appliedUpdateKeys + updateKey).takeLast(MAX_APPLIED_ACHIEVEMENT_UPDATES)
+                    } else {
+                        record.appliedUpdateKeys
+                    }
+                )
             )
         }
         return eval
@@ -2312,6 +2419,7 @@ class LocalStorageRepository(
                 record.unlockedAtById.forEach { (id, ts) -> put(id.name, ts) }
             })
             put("processedMatches", JSONArray(record.processedMatchIds.toList().takeLast(500)))
+            put("appliedUpdates", JSONArray(record.appliedUpdateKeys.takeLast(MAX_APPLIED_ACHIEVEMENT_UPDATES)))
         }
         writeAtomic(achievementsFile, o.toString(2))
     }
@@ -2409,10 +2517,15 @@ class LocalStorageRepository(
             bestSpeedBlitzScore = o.optInt("bestSpeedBlitzScore", 0),
             dailyPuzzleThreeStars = o.optInt("dailyPuzzleThreeStars", 0)
         )
+        val appliedUpdates = buildList {
+            val arr = o.optJSONArray("appliedUpdates") ?: JSONArray()
+            for (i in 0 until arr.length()) arr.optString(i, "").takeIf { it.isNotBlank() }?.let { add(it) }
+        }
         return StoredAchievementsRecord(
             stats = stats,
             unlockedAtById = unlocks,
-            processedMatchIds = processed
+            processedMatchIds = processed,
+            appliedUpdateKeys = appliedUpdates
         )
     }
 
@@ -2423,8 +2536,11 @@ class LocalStorageRepository(
      *
      * Pass [includeDeviceSecrets] = false for any cloud-synced snapshot (e.g. Play Games Cloud)
      * so device-only Ed25519 signing keys and TURN credentials never leave the device.
+     *
+     * When [keyPassphrase] is non-empty, the private key is stored sealed with that passphrase
+     * ([BackupKeyCipher]) instead of in plain hex. Restore then asks for the passphrase.
      */
-    fun exportBackupJson(includeDeviceSecrets: Boolean = true): String {
+    fun exportBackupJson(includeDeviceSecrets: Boolean = true, keyPassphrase: CharArray? = null): String {
         val accessibilityFile = File(rootDir, "accessibility_settings.json")
         val bundle = JSONObject().apply {
             put("format", "competitive-words-backup")
@@ -2433,17 +2549,37 @@ class LocalStorageRepository(
                 put("deviceSecretsOmitted", true)
             }
             put("exportedAtEpochMs", System.currentTimeMillis())
-            if (profileFile.exists()) try {
-                val p = loadOrCreateProfile()
-                put("profile", JSONObject().apply {
-                    put("displayName", p.displayName)
-                    put("avatarColorHex", p.avatarColorHex)
-                    if (includeDeviceSecrets) {
-                        put("publicKeyHex", p.publicKeyHex)
-                        put("privateKeyHex", p.privateKeyHex)
-                    }
-                })
-            } catch (_: Throwable) {}
+            if (profileFile.exists() || includeDeviceSecrets) {
+                // With no profile file and unreadable secrets, loadOrCreateProfile would hand back a
+                // new, unsaved identity: exporting that key would report success with the wrong key.
+                if (includeDeviceSecrets && !profileFile.exists() && loadSecretsResult() is SecretsLoadResult.Failed) {
+                    throw IllegalStateException("Couldn't read the profile's identity key")
+                }
+                val p = try { loadOrCreateProfile() } catch (_: Throwable) { null }
+                // A backup that promises the identity key must contain it; fail rather than report success.
+                if (p == null && includeDeviceSecrets) {
+                    throw IllegalStateException("Couldn't read the profile's identity key")
+                }
+                if (p != null) {
+                    // Sealing runs outside any catch: if encryption fails the export must fail,
+                    // never silently drop (or worse, fall back to a plaintext) identity key.
+                    val sealedKey = if (includeDeviceSecrets && keyPassphrase != null && keyPassphrase.isNotEmpty()) {
+                        BackupKeyCipher.seal(p.privateKeyHex, p.publicKeyHex, keyPassphrase)
+                    } else null
+                    put("profile", JSONObject().apply {
+                        put("displayName", p.displayName)
+                        put("avatarColorHex", p.avatarColorHex)
+                        if (includeDeviceSecrets) {
+                            put("publicKeyHex", p.publicKeyHex)
+                            if (sealedKey != null) {
+                                put("encryptedPrivateKey", sealedKey)
+                            } else {
+                                put("privateKeyHex", p.privateKeyHex)
+                            }
+                        }
+                    })
+                }
+            }
             if (rulesetsFile.exists()) try { put("rulesets", JSONArray(rulesetsFile.readText())) } catch (_: Throwable) {}
             if (overridesFile.exists()) try { put("overrides", JSONArray(overridesFile.readText())) } catch (_: Throwable) {}
             if (historyFile.exists()) try { put("history", JSONArray(historyFile.readText())) } catch (_: Throwable) {}
@@ -2477,8 +2613,12 @@ class LocalStorageRepository(
 
     /**
      * Validates and atomically restores a single-file JSON backup exported by [exportBackupJson].
+     *
+     * A backup whose private key is passphrase-protected fails with [BackupPassphraseRequiredException]
+     * when [keyPassphrase] is missing, and with [BackupKeyCipher.WrongPassphraseException] when it is wrong.
+     * Nothing is restored in either case.
      */
-    fun importBackupJson(rawJson: String): Result<Int> = runCatching {
+    fun importBackupJson(rawJson: String, keyPassphrase: CharArray? = null): Result<Int> = runCatching {
         require(rawJson.length <= MAX_IMPORT_BACKUP_CHARS) {
             "Backup file exceeds maximum allowed size"
         }
@@ -2488,11 +2628,24 @@ class LocalStorageRepository(
         }
         val secretsOmitted = o.optBoolean("deviceSecretsOmitted", false)
         var sections = 0
+        // Every section is validated before anything is written: files are staged here and the
+        // profile and network settings are saved only after all of them are in place.
+        val stagedFiles = LinkedHashMap<File, String>()
+        val afterFiles = mutableListOf<() -> Unit>()
+        // Files the profile and network writes in [afterFiles] change; only these are rolled back.
+        val afterFileTargets = LinkedHashSet<File>()
+        fun stage(target: File, content: String) { stagedFiles[target] = content }
         o.optJSONObject("profile")?.let { prof ->
             require(prof.has("displayName")) { "Invalid profile section" }
             val safeName = Ruleset.sanitizeName(prof.getString("displayName")).take(32).ifBlank { "Player" }
-            val importedPriv = prof.optString("privateKeyHex", "").trim()
             val importedPub = prof.optString("publicKeyHex", "").trim()
+            val sealedPriv = prof.optString("encryptedPrivateKey", "").trim()
+            val importedPriv = if (sealedPriv.isNotEmpty()) {
+                if (keyPassphrase == null || keyPassphrase.isEmpty()) throw BackupPassphraseRequiredException()
+                BackupKeyCipher.open(sealedPriv, importedPub, keyPassphrase).trim()
+            } else {
+                prof.optString("privateKeyHex", "").trim()
+            }
             if (importedPriv.isNotEmpty() || importedPub.isNotEmpty()) {
                 val seed = hexToBytesOrNull(importedPriv)
                 val pubBytes = hexToBytesOrNull(importedPub)
@@ -2507,48 +2660,52 @@ class LocalStorageRepository(
                 require(derivedPub.equals(importedPub, ignoreCase = true)) {
                     "Mismatched Ed25519 public/private keypair in backup profile"
                 }
-                saveProfile(
-                    PlayerProfile(
-                        displayName = safeName,
-                        avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
-                        publicKeyHex = derivedPub,
-                        privateKeyHex = importedPriv.lowercase()
-                    )
+                val restoredProfile = PlayerProfile(
+                    displayName = safeName,
+                    avatarColorHex = prof.optLong("avatarColorHex", 0xFF1A73E8L),
+                    publicKeyHex = derivedPub,
+                    privateKeyHex = importedPriv.lowercase()
                 )
+                afterFiles += { saveProfile(restoredProfile) }
+                afterFileTargets += listOf(secretsFile, profileFile)
             } else {
                 require(secretsOmitted) { "Invalid profile section" }
                 // Secret-free cloud snapshot: preserve this device's Ed25519 keypair
-                val existing = loadOrCreateProfile()
-                saveProfile(
-                    existing.copy(
-                        displayName = safeName,
-                        avatarColorHex = prof.optLong("avatarColorHex", existing.avatarColorHex)
+                val avatarColor = if (prof.has("avatarColorHex")) prof.optLong("avatarColorHex") else null
+                afterFileTargets += listOf(secretsFile, profileFile)
+                afterFiles += {
+                    val existing = loadOrCreateProfile()
+                    saveProfile(
+                        existing.copy(
+                            displayName = safeName,
+                            avatarColorHex = avatarColor ?: existing.avatarColorHex
+                        )
                     )
-                )
+                }
             }
             sections++
         }
         o.optJSONArray("rulesets")?.let { arr ->
             require(arr.length() <= 200) { "Backup contains too many rulesets" }
-            writeAtomic(rulesetsFile, arr.toString(2))
+            stage(rulesetsFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("overrides")?.let { arr ->
             require(arr.length() <= 200) { "Backup contains too many override lists" }
-            writeAtomic(overridesFile, arr.toString(2))
+            stage(overridesFile, arr.toString(2))
             sections++
         }
         o.optJSONArray("history")?.let { arr ->
             require(arr.length() <= 1000) { "Backup contains too many history entries" }
-            writeAtomic(historyFile, arr.toString(2))
+            stage(historyFile, arr.toString(2))
             sections++
         }
         o.optJSONObject("dailyProgress")?.let { dp ->
-            writeAtomic(dailyProgressFile, dp.toString(2))
+            stage(dailyProgressFile, dp.toString(2))
             sections++
         }
         o.optJSONObject("achievements")?.let { ach ->
-            writeAtomic(achievementsFile, ach.toString(2))
+            stage(achievementsFile, ach.toString(2))
             sections++
         }
         o.optJSONObject("network")?.let { net ->
@@ -2562,54 +2719,122 @@ class LocalStorageRepository(
                     .filter { it.lowercase().startsWith("stun:") && !it.contains('@') && !it.contains('/') && it.length <= 256 }
             }?.ifEmpty { NetworkSettings().stunUrls } ?: NetworkSettings().stunUrls
             val existingCred = if (net.has("turnCred")) net.optString("turnCred", "") else loadNetworkSettings().turnCredential
-            saveNetworkSettings(
-                NetworkSettings(
-                    signalingServerUrl = rawSignalingUrl,
-                    stunUrls = stuns,
-                    turnUrl = net.optString("turnUrl", "").trim().take(256),
-                    turnUsername = net.optString("turnUser", "").trim().take(128),
-                    turnCredential = existingCred.take(256),
-                    autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
-                    useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
-                )
+            val restoredNetwork = NetworkSettings(
+                signalingServerUrl = rawSignalingUrl,
+                stunUrls = stuns,
+                turnUrl = net.optString("turnUrl", "").trim().take(256),
+                turnUsername = net.optString("turnUser", "").trim().take(128),
+                turnCredential = existingCred.take(256),
+                autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
+                useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
             )
+            afterFiles += { saveNetworkSettings(restoredNetwork) }
+            afterFileTargets += listOf(secretsFile, networkFile)
             sections++
         }
         o.optJSONObject("accessibility")?.let { acc ->
-            writeAtomic(File(rootDir, "accessibility_settings.json"), acc.toString(2))
+            stage(File(rootDir, "accessibility_settings.json"), acc.toString(2))
             sections++
         }
         o.optJSONObject("quickPlay")?.let { qp ->
-            writeAtomic(quickPlayFile, qp.toString(2))
+            stage(quickPlayFile, qp.toString(2))
             sections++
         }
         o.optJSONArray("wordBank")?.let { wb ->
-            writeAtomic(wordBankFile, wb.toString(2))
+            stage(wordBankFile, wb.toString(2))
             sections++
         }
         o.optJSONObject("duplicateStats")?.let { ds ->
-            writeAtomic(duplicateStatsFile, ds.toString(2))
+            stage(duplicateStatsFile, ds.toString(2))
             sections++
         }
         o.optJSONArray("pinnedRulesets")?.let { pr ->
-            writeAtomic(pinnedRulesetsFile, pr.toString(2))
+            stage(pinnedRulesetsFile, pr.toString(2))
             sections++
         }
         o.optJSONObject("growingBoardStats")?.let { gb ->
-            writeAtomic(growingBoardStatsFile, gb.toString(2))
+            stage(growingBoardStatsFile, gb.toString(2))
             sections++
         }
         o.optJSONObject("itemModeProgress")?.let { imp ->
-            writeAtomic(itemModeProgressFile, imp.toString(2))
+            stage(itemModeProgressFile, imp.toString(2))
             sections++
         }
         o.optJSONArray("customThemes")?.let { ct ->
             val decoded = decodeCustomThemeDictionaries(ct)
-            writeAtomic(customThemesFile, encodeCustomThemeDictionaries(decoded).toString(2))
+            stage(customThemesFile, encodeCustomThemeDictionaries(decoded).toString(2))
             sections++
         }
         require(sections > 0) { "Backup file contained no restorable sections" }
+        if (afterFiles.isNotEmpty()) {
+            // Profile and network writes go through the encrypted secrets; check they can be updated
+            // before any file is replaced.
+            val secretsRes = loadSecretsResult()
+            if (secretsRes is SecretsLoadResult.Failed) {
+                throw IllegalStateException("Refusing to restore over unreadable encrypted secrets: ${secretsRes.reason}", secretsRes.cause)
+            }
+        }
+        // Everything the restore writes is snapshotted first. If a later step fails (a profile or
+        // network write after the files were moved in), it is all put back, so a restore reported as
+        // failed leaves nothing half-applied. Files the restore doesn't write are left alone.
+        synchronized(settingsWriteLock) {
+            val touched = (stagedFiles.keys + afterFileTargets).distinct()
+            val originals = touched.associateWith { f -> if (f.isFile) f.readBytes() else null }
+            try {
+                commitStagedRestore(stagedFiles)
+                afterFiles.forEach { it() }
+            } catch (e: Throwable) {
+                for ((file, bytes) in originals) {
+                    // A staged file someone else rewrote since the restore moved it in keeps their write.
+                    val stagedText = stagedFiles[file]
+                    if (stagedText != null && file.isFile &&
+                        runCatching { file.readText() }.getOrNull() != stagedText
+                    ) {
+                        continue
+                    }
+                    runCatching {
+                        if (bytes == null) {
+                            file.delete()
+                        } else {
+                            file.parentFile?.mkdirs()
+                            val tmp = File(file.parentFile, "${file.name}.rollback")
+                            tmp.writeBytes(bytes)
+                            if (!tmp.renameTo(file)) {
+                                file.writeBytes(bytes)
+                                tmp.delete()
+                            }
+                        }
+                    }
+                }
+                throw e
+            }
+        }
         sections
+    }
+
+    /**
+     * Writes every staged file to a temporary copy first, so a write failure leaves all originals
+     * untouched; only then are the copies moved over the originals.
+     */
+    private fun commitStagedRestore(staged: Map<File, String>) {
+        val temps = LinkedHashMap<File, File>()
+        try {
+            for ((target, content) in staged) {
+                target.parentFile?.mkdirs()
+                val tmp = File(target.parentFile, "${target.name}.restore")
+                tmp.writeText(content)
+                temps[target] = tmp
+            }
+        } catch (e: Exception) {
+            temps.values.forEach { try { it.delete() } catch (_: Throwable) {} }
+            throw e
+        }
+        for ((target, tmp) in temps) {
+            if (!tmp.renameTo(target)) {
+                target.writeText(tmp.readText())
+                try { tmp.delete() } catch (_: Throwable) {}
+            }
+        }
     }
 
     /**
@@ -2868,7 +3093,8 @@ class LocalStorageRepository(
                 StoredAchievementsRecord(
                     stats = mergedStats,
                     unlockedAtById = eval.updatedUnlockMap,
-                    processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds
+                    processedMatchIds = localRec.processedMatchIds + cloudRec.processedMatchIds,
+                    appliedUpdateKeys = (cloudRec.appliedUpdateKeys + localRec.appliedUpdateKeys).distinct()
                 )
             )
             mergedSections++
@@ -3012,6 +3238,7 @@ class LocalStorageRepository(
 
     companion object {
         const val MAX_SAVED_IN_PROGRESS_MATCHES = 8
+        private const val MAX_APPLIED_ACHIEVEMENT_UPDATES = 64
         private const val MAX_JSON_FILE_BYTES = 16L * 1024L * 1024L
         private const val MAX_IMPORT_BACKUP_CHARS = 10 * 1024 * 1024
         private const val MAX_SMALL_FILE_BYTES = 256L * 1024L
@@ -3042,6 +3269,43 @@ class LocalStorageRepository(
                 SeatControlScope.valueOf(so.optString("scope", SeatControlScope.THIS_DEVICE.name))
             }.getOrDefault(SeatControlScope.THIS_DEVICE)
         )
+
+        private fun encodeScoreAdjustments(list: List<ScoreAdjustmentRecord>): JSONArray = JSONArray().apply {
+            for (a in list) put(JSONObject().put("turn", a.turnNumber).put("seat", a.seatIndex).put("delta", a.delta))
+        }
+
+        private fun decodeScoreAdjustments(arr: JSONArray?): List<ScoreAdjustmentRecord> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ScoreAdjustmentRecord(o.optInt("turn"), o.optInt("seat"), o.optInt("delta"))
+            }
+        }
+
+        private fun encodeRemovedTiles(list: List<RemovedTileRecord>): JSONArray = JSONArray().apply {
+            for (r in list) {
+                put(
+                    JSONObject()
+                        .put("turn", r.removedOnTurn)
+                        .put("x", r.placed.coord.x)
+                        .put("y", r.placed.coord.y)
+                        .put("placedOn", r.placed.placedOnTurn)
+                        .put("tile", encodeTile(r.placed.tile))
+                )
+            }
+        }
+
+        private fun decodeRemovedTiles(arr: JSONArray?): List<RemovedTileRecord> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val tile = o.optJSONObject("tile")?.let { runCatching { decodeTile(it) }.getOrNull() } ?: return@mapNotNull null
+                RemovedTileRecord(
+                    removedOnTurn = o.optInt("turn"),
+                    placed = PlacedTile(Coord(o.optInt("x"), o.optInt("y")), tile, o.optInt("placedOn"))
+                )
+            }
+        }
 
         private fun encodeTile(tile: Tile): JSONObject = JSONObject().apply {
             put("id", tile.id)
@@ -3373,6 +3637,7 @@ class LocalStorageRepository(
                         s.shiftHistory.forEach { put(encodeExecutedBoardShift(it)) }
                     })
                 }
+                if (s.scoreAdjustments.isNotEmpty()) put("scoreAdj", encodeScoreAdjustments(s.scoreAdjustments))
                 s.pendingChallenge?.let { pc ->
                     put("pendingChallenge", JSONObject().apply {
                         put("turn", pc.turnNumber)
@@ -3406,6 +3671,9 @@ class LocalStorageRepository(
                         }
                         pc.lastBoardShiftBeforePlay?.let { put("lastShiftBefore", encodeExecutedBoardShift(it)) }
                         pc.shiftHistorySizeBeforePlay?.let { put("shiftHistSizeBefore", it) }
+                        pc.handicapGrantSeatIndex?.let { put("hcSeat", it) }
+                        pc.handicapGrantTileId?.let { put("hcTile", it) }
+                        pc.handicapPrevTriggeredTurn?.let { put("hcPrevTurn", it) }
                     })
                 }
             }
@@ -3564,6 +3832,7 @@ class LocalStorageRepository(
                         arr.optJSONObject(idx)?.let { decodeExecutedBoardShift(it) }
                     }
                 }.orEmpty(),
+                scoreAdjustments = decodeScoreAdjustments(o.optJSONArray("scoreAdj")),
                 pendingChallenge = o.optJSONObject("pendingChallenge")?.let { pc ->
                     val coords = buildList {
                         pc.optJSONArray("coords")?.let { arr ->
@@ -3631,7 +3900,10 @@ class LocalStorageRepository(
                         moverRackCountBeforePlay = rackCountBefore,
                         pendingBoardShiftBeforePlay = pendingShiftBefore,
                         lastBoardShiftBeforePlay = lastShiftBefore,
-                        shiftHistorySizeBeforePlay = shiftHistSizeBefore
+                        shiftHistorySizeBeforePlay = shiftHistSizeBefore,
+                        handicapGrantSeatIndex = if (pc.has("hcSeat")) pc.getInt("hcSeat") else null,
+                        handicapGrantTileId = if (pc.has("hcTile")) pc.getInt("hcTile") else null,
+                        handicapPrevTriggeredTurn = if (pc.has("hcPrevTurn")) pc.getInt("hcPrevTurn") else null
                     )
                 }
             )

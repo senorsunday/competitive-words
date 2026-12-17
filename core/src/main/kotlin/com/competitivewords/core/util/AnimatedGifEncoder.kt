@@ -1,6 +1,7 @@
 package com.competitivewords.core.util
 
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 /**
  * Pure-Kotlin GIF89a animated image encoder (no native or third-party dependencies).
@@ -32,52 +33,76 @@ object AnimatedGifEncoder {
         frames: List<GifFrame>,
         loopCount: Int = 0
     ): ByteArray {
-        require(width in 1..65535 && height in 1..65535) { "Invalid GIF dimensions: ${width}x$height" }
         require(frames.isNotEmpty()) { "At least one frame is required" }
+        // Size the initial buffer from a Long estimate so large frames cannot overflow Int,
+        // and cap it; the stream grows as needed.
+        val estimate = width.toLong() * height.toLong() / 2L * frames.size.toLong()
+        val out = ByteArrayOutputStream(estimate.coerceIn(1024L, 4L * 1024L * 1024L).toInt())
+        val writer = StreamWriter(out, width, height, loopCount, animated = frames.size > 1)
+        for (frame in frames) writer.addFrame(frame.argbPixels, frame.delayCentiseconds)
+        writer.finish()
+        return out.toByteArray()
+    }
 
-        val out = ByteArrayOutputStream(width * height / 2 * frames.size.coerceAtLeast(1))
+    /**
+     * Writes a GIF to [out] one frame at a time, so a caller can render a frame, add it, and reuse
+     * its pixel buffer for the next one instead of holding every frame in memory.
+     *
+     * @param animated Whether more than one frame will be added (decides the looping extension).
+     * @param loopCount Number of repeats (`0` = loop forever, negative = play once).
+     */
+    class StreamWriter(
+        private val out: OutputStream,
+        private val width: Int,
+        private val height: Int,
+        loopCount: Int = 0,
+        animated: Boolean = true
+    ) {
+        private val indices: ByteArray
+        private val lzwEncoder = LzwEncoder()
+        private var frameCount = 0
+        private var finished = false
 
-        // 1. Header: GIF89a
-        out.write('G'.code)
-        out.write('I'.code)
-        out.write('F'.code)
-        out.write('8'.code)
-        out.write('9'.code)
-        out.write('a'.code)
+        init {
+            require(width in 1..65535 && height in 1..65535) { "Invalid GIF dimensions: ${width}x$height" }
+            indices = ByteArray(width * height)
 
-        // 2. Logical Screen Descriptor
-        writeLe16(out, width)
-        writeLe16(out, height)
-        // Packed: Global Color Table flag (1) | Color res (7 -> 8-bit) | Sort (0) | GCT size (7 -> 2^(7+1)=256)
-        out.write(0xF7)
-        out.write(0x00) // Background color index
-        out.write(0x00) // Pixel aspect ratio
+            // 1. Header: GIF89a
+            out.write("GIF89a".toByteArray(Charsets.US_ASCII))
 
-        // 3. Global Color Table (256 * 3 = 768 bytes)
-        for (rgb in palette) {
-            out.write((rgb ushr 16) and 0xFF)
-            out.write((rgb ushr 8) and 0xFF)
-            out.write(rgb and 0xFF)
+            // 2. Logical Screen Descriptor
+            writeLe16(out, width)
+            writeLe16(out, height)
+            // Packed: Global Color Table flag (1) | Color res (7 -> 8-bit) | Sort (0) | GCT size (7 -> 2^(7+1)=256)
+            out.write(0xF7)
+            out.write(0x00) // Background color index
+            out.write(0x00) // Pixel aspect ratio
+
+            // 3. Global Color Table (256 * 3 = 768 bytes)
+            for (rgb in palette) {
+                out.write((rgb ushr 16) and 0xFF)
+                out.write((rgb ushr 8) and 0xFF)
+                out.write(rgb and 0xFF)
+            }
+
+            // 4. NETSCAPE2.0 Application Extension for looping (negative loopCount = play once, omit extension)
+            if (animated && loopCount >= 0) {
+                out.write(0x21) // Extension Introducer
+                out.write(0xFF) // Application Extension Label
+                out.write(0x0B) // Block size = 11
+                out.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
+                out.write(0x03) // Sub-block size = 3
+                out.write(0x01) // Sub-block ID
+                writeLe16(out, loopCount.coerceIn(0, 65535))
+                out.write(0x00) // Block terminator
+            }
         }
 
-        // 4. NETSCAPE2.0 Application Extension for looping (negative loopCount = play once, omit extension)
-        if (frames.size > 1 && loopCount >= 0) {
-            out.write(0x21) // Extension Introducer
-            out.write(0xFF) // Application Extension Label
-            out.write(0x0B) // Block size = 11
-            out.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
-            out.write(0x03) // Sub-block size = 3
-            out.write(0x01) // Sub-block ID
-            writeLe16(out, loopCount.coerceIn(0, 65535))
-            out.write(0x00) // Block terminator
-        }
-
-        val indices = ByteArray(width * height)
-        val lzwEncoder = LzwEncoder()
-
-        for (frame in frames) {
-            require(frame.argbPixels.size == width * height) {
-                "Frame pixel count ${frame.argbPixels.size} != ${width * height}"
+        /** Encodes one frame; [argbPixels] can be reused by the caller once this returns. */
+        fun addFrame(argbPixels: IntArray, delayCentiseconds: Int = 100) {
+            check(!finished) { "GIF already finished" }
+            require(argbPixels.size == width * height) {
+                "Frame pixel count ${argbPixels.size} != ${width * height}"
             }
 
             // 5. Graphic Control Extension
@@ -85,7 +110,7 @@ object AnimatedGifEncoder {
             out.write(0xF9) // Graphic Control Label
             out.write(0x04) // Block size
             out.write(0x04) // Packed: disposal = 1 (leave in place), no user input, no transparency
-            writeLe16(out, frame.delayCentiseconds.coerceIn(2, 65535))
+            writeLe16(out, delayCentiseconds.coerceIn(2, 65535))
             out.write(0x00) // Transparent color index (unused)
             out.write(0x00) // Block terminator
 
@@ -98,9 +123,8 @@ object AnimatedGifEncoder {
             out.write(0x00) // Packed: no local color table, not interlaced
 
             // Quantize ARGB -> 8-bit palette index via fast RGB555 LUT
-            val pixels = frame.argbPixels
-            for (i in pixels.indices) {
-                val c = pixels[i]
+            for (i in argbPixels.indices) {
+                val c = argbPixels[i]
                 val r5 = (c ushr 19) and 0x1F
                 val g5 = (c ushr 11) and 0x1F
                 val b5 = (c ushr 3) and 0x1F
@@ -109,14 +133,21 @@ object AnimatedGifEncoder {
 
             // 7. Image Data (LZW min code size = 8)
             lzwEncoder.encode(indices, out)
+            frameCount++
         }
 
-        // 8. GIF Trailer
-        out.write(0x3B)
-        return out.toByteArray()
+        /** Writes the trailer. At least one frame must have been added. */
+        fun finish() {
+            check(!finished) { "GIF already finished" }
+            require(frameCount > 0) { "At least one frame is required" }
+            // 8. GIF Trailer
+            out.write(0x3B)
+            out.flush()
+            finished = true
+        }
     }
 
-    private fun writeLe16(out: ByteArrayOutputStream, value: Int) {
+    private fun writeLe16(out: OutputStream, value: Int) {
         out.write(value and 0xFF)
         out.write((value ushr 8) and 0xFF)
     }
@@ -198,7 +229,7 @@ object AnimatedGifEncoder {
         private val hashCodes = IntArray(hashSize)
         private val subBlock = ByteArray(256)
 
-        fun encode(pixels: ByteArray, out: ByteArrayOutputStream) {
+        fun encode(pixels: ByteArray, out: OutputStream) {
             val minCodeSize = 8
             val clearCode = 1 shl minCodeSize // 256
             val eoiCode = clearCode + 1       // 257

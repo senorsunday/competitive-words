@@ -103,18 +103,23 @@ class ThemeAndUpgradesTest {
         val swapped = SpecialModesEngine.applySwap(session, listOf(firstTileId))
         assertNotSame("Swap should advance session state", session, swapped)
         assertEquals(1, swapped.activeSeatIndex)
+        val swappedRack = swapped.matchState.racks[0].orEmpty()
+        assertFalse("Swapped tile must leave seat 0's rack", swappedRack.any { it.id == firstTileId })
+        assertEquals("Swap must draw a replacement", session.matchState.racks[0]!!.size, swappedRack.size)
 
         // Simulate 10 AI turns to verify real crossword formation and zero stalling
+        // Seeded AI with its search clock frozen: the play count depends on Theme rules, not machine speed.
         var wordsPlayed = 0
-        repeat(10) {
+        val aiRng = Random(4242)
+        CoreTestFixtures.withUnboundedAiSearch { repeat(10) {
             if (!session.isFinished) {
                 val prevPlaced = session.matchState.board.placedTiles.size
-                session = SpecialModesEngine.applyAiTurn(session, lex)
+                session = SpecialModesEngine.applyAiTurn(session, lex, aiRng)
                 if (session.matchState.board.placedTiles.size > prevPlaced) {
                     wordsPlayed++
                 }
             }
-        }
+        } }
         assertTrue("AI vs AI Theme Mode should play multiple real words (played $wordsPlayed)", wordsPlayed >= 5)
         assertTrue(
             "All formed words on board must belong to the FOODS theme dictionary",
@@ -198,11 +203,14 @@ class ThemeAndUpgradesTest {
         assertEquals(ThemeModeEngine.MAX_RACK_SIZE, session.matchState.racks[0]?.size)
 
         var plays = 0
-        repeat(8) {
-            if (!session.isFinished) {
-                val before = session.matchState.board.placedTiles.size
-                session = SpecialModesEngine.applyAiTurn(session, lex)
-                if (session.matchState.board.placedTiles.size > before) plays++
+        val aiRng = Random(5151)
+        CoreTestFixtures.withUnboundedAiSearch {
+            repeat(8) {
+                if (!session.isFinished) {
+                    val before = session.matchState.board.placedTiles.size
+                    session = SpecialModesEngine.applyAiTurn(session, lex, aiRng)
+                    if (session.matchState.board.placedTiles.size > before) plays++
+                }
             }
         }
         assertTrue("AI vs AI custom theme match should play multiple words (played $plays)", plays >= 4)
@@ -219,8 +227,8 @@ class ThemeAndUpgradesTest {
         )
         val keys = mutableSetOf<String>()
         for (preset in GridlockEngine.GridSizePreset.entries) {
-            val s1 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)
-            val s2 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)
+            val s1 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)!!
+            val s2 = GridlockEngine.generateDailySession("2026-12-14", "en", lex, sizePreset = preset)!!
 
             assertEquals(preset.size, s1.gridSize)
             assertEquals(preset.size, s1.currentGrid.size)
@@ -229,10 +237,26 @@ class ThemeAndUpgradesTest {
             assertEquals("Starting grid must contain zero valid words for ${preset.name}", 0, s1.currentEvaluation.wordCount)
             assertTrue("Storage key must be unique per size", keys.add(s1.storageKey()))
 
-            // Shifting a row and column keeps grid dimensions intact
+            // Shifting a row then a column wraps exactly that line and keeps grid dimensions intact.
+            val n = preset.size
+            val g0 = s1.currentGrid
             val shifted = GridlockEngine.applyShift(s1, GridlockEngine.ShiftAxis.ROW, index = 0, delta = 1, lexicon = lex)
             assertEquals(1, shifted.shiftsUsed)
-            assertEquals(preset.size, shifted.currentGrid.size)
+            val expectedRow = g0.mapIndexed { y, row -> if (y == 0) List(n) { x -> row[(x - 1 + n) % n] } else row }
+            assertEquals(expectedRow, shifted.currentGrid)
+            assertEquals(g0[0].last(), shifted.currentGrid[0][0])
+            assertEquals(n, shifted.currentGrid.size)
+            assertTrue(shifted.currentGrid.all { it.size == n })
+
+            val col = n - 1
+            val colShifted = GridlockEngine.applyShift(shifted, GridlockEngine.ShiftAxis.COLUMN, index = col, delta = -1, lexicon = lex)
+            assertEquals(2, colShifted.shiftsUsed)
+            val g1 = shifted.currentGrid
+            val expectedCol = List(n) { y -> List(n) { x -> if (x == col) g1[(y + 1) % n][col] else g1[y][x] } }
+            assertEquals(expectedCol, colShifted.currentGrid)
+            assertEquals(g1[0][col], colShifted.currentGrid[n - 1][col])
+            assertEquals(n, colShifted.currentGrid.size)
+            assertTrue(colShifted.currentGrid.all { it.size == n })
         }
         assertEquals(3, keys.size)
     }
@@ -246,7 +270,9 @@ class ThemeAndUpgradesTest {
             "CAT", "CATS", "SCAT", "CAR", "CARS", "SCAR", "CART", "CARD", "CARE", "EAR", "EARS",
             "TEAR", "BEAR", "PEAR", "WEAR", "FEAR", "NEAR", "HEAR", "GEAR", "DEAR", "SEAR",
             "ATE", "RATE", "LATE", "MATE", "DATE", "GATE", "FATE", "HATE", "TALE", "SALE", "PALE",
-            "QUIZ", "JAZZ", "FIZZ", "BUZZ", "QUARTZ", "JACKET", "ZEBRA"
+            "QUIZ", "JAZZ", "FIZZ", "BUZZ", "QUARTZ", "JACKET", "ZEBRA",
+            // Eight-letter words, so Bingo Hunter can seed an eight-tile rack
+            "STAINERS", "RETRAINS", "TRAINERS", "STRAINER"
         )
         val lex = testLexicon(sampleWords)
         val dist = LanguageRegistry.ENGLISH.distribution
@@ -256,10 +282,30 @@ class ThemeAndUpgradesTest {
             val deck = RackPracticeEngine.buildCuratedDeck(lex, deckKind, maxResults = 50)
             assertNotNull(deck)
         }
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.THREE_LETTER_POWER).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.VOWEL_DUMPS).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.CONSONANT_DUMPS).isNotEmpty())
-        assertTrue(RackPracticeEngine.buildCuratedDeck(lex, RackPracticeEngine.CuratedDeckKind.BINGO_STEMS).isNotEmpty())
+        fun deck(kind: RackPracticeEngine.CuratedDeckKind) = RackPracticeEngine.buildCuratedDeck(lex, kind)
+        // Each deck picks its own kind of word: check what goes in and what stays out.
+        val twos = deck(RackPracticeEngine.CuratedDeckKind.TWO_LETTER)
+        assertTrue(twos.containsAll(listOf("AA", "QI", "ZA")))
+        assertTrue(twos.all { it.length == 2 })
+        val qNoU = deck(RackPracticeEngine.CuratedDeckKind.Q_WITHOUT_U)
+        assertTrue(qNoU.containsAll(listOf("QI", "QAT", "QIS")))
+        assertTrue(qNoU.all { 'Q' in it && 'U' !in it })
+        assertFalse(qNoU.contains("QUIZ"))
+        val threes = deck(RackPracticeEngine.CuratedDeckKind.THREE_LETTER_POWER)
+        assertTrue(threes.isNotEmpty() && threes.all { it.length == 3 })
+        assertTrue(threes.containsAll(listOf("ZAX", "JAZ")))
+        assertFalse("A plain three-letter word isn't a power word", threes.contains("CAT"))
+        val vowelDumps = deck(RackPracticeEngine.CuratedDeckKind.VOWEL_DUMPS)
+        assertTrue(vowelDumps.contains("AEIOU"))
+        assertFalse(vowelDumps.contains("RHYTHM"))
+        val consonantDumps = deck(RackPracticeEngine.CuratedDeckKind.CONSONANT_DUMPS)
+        assertTrue(consonantDumps.contains("CRWTH"))
+        assertFalse(consonantDumps.contains("AEIOU"))
+        val stems = deck(RackPracticeEngine.CuratedDeckKind.BINGO_STEMS)
+        assertTrue(stems.containsAll(listOf("RETAINS", "SATIRES")))
+        assertTrue(stems.all { it.length == 7 })
+        assertFalse(stems.contains("JACKETS"))
+        assertNotEquals(twos, threes)
 
         // Bingo Hunter & High-Value Dump practice challenges with configurable rack size + blank
         val bingoChallenge = RackPracticeEngine.generateChallenge(
@@ -272,6 +318,8 @@ class ThemeAndUpgradesTest {
         )
         assertEquals(8, bingoChallenge.tiles.size)
         assertTrue("includeBlank = true should include a blank tile", bingoChallenge.tiles.any { it.isBlank })
+        assertTrue("Bingo Hunter must deal a rack with an eight-tile play", bingoChallenge.hasBingo)
+        assertTrue(bingoChallenge.validWords.any { it.isBingo && it.word.length == 8 })
 
         val dumpChallenge = RackPracticeEngine.generateChallenge(
             distribution = dist,
@@ -282,6 +330,12 @@ class ThemeAndUpgradesTest {
             rng = Random(88)
         )
         assertTrue(dumpChallenge.validWords.isNotEmpty())
+        val heavySymbols = dist.specs.filter { !it.isBlank && it.points >= 5 }.map { it.symbol }.toSet()
+        assertTrue("High-Value Dump must deal a high-value tile", dumpChallenge.tiles.any { it.symbol in heavySymbols })
+        assertTrue(
+            "High-Value Dump must offer a word that plays a high-value tile",
+            dumpChallenge.validWords.any { w -> w.word.any { it.toString() in heavySymbols } }
+        )
 
         // Hook Master Drill
         val hookDrill = RackPracticeEngine.generateHookDrill(lex, rng = Random(99))

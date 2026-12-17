@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,7 +42,11 @@ class FirebasePeerTransport(
     private val sendChannel = Channel<OutgoingPacket>(capacity = Channel.UNLIMITED)
     private val deliveryMutex = Mutex()
     private val seqCounter = AtomicLong(0L)
-    private val seenMessageIds: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+    // Every snapshot replays the room's full message history, so the seen set must cover all of it;
+    // evicting old IDs would redeliver them on the next snapshot.
+    private val seenMessageIds: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    // Messages that arrive before setMessageListener is called; delivered once a listener exists.
+    private val pendingMessages = ArrayList<Pair<String, PeerMessage>>()
 
     @Volatile private var currentMemberUids: List<String> = initialMemberUids.distinct()
     @Volatile private var currentPeerIds: Set<String> = emptySet()
@@ -80,7 +83,20 @@ class FirebasePeerTransport(
 
     private fun startRoomObserver() {
         scope.launch {
-            repo.observeRoom(roomId).collectLatest { room ->
+            // collect (not collectLatest): a newer snapshot must not cancel the join/leave callbacks
+            // for a membership change that has already been committed to currentPeerIds.
+            val lost = {
+                // The room listener gave up: report it, and treat the peers as gone until reconnect.
+                onTransportError(ROOM_LISTENER_LOST_MESSAGE)
+                val listener = connectionListener
+                val peers = currentPeerIds
+                currentPeerIds = emptySet()
+                if (listener != null) {
+                    scope.launch { for (peer in peers) deliveryMutex.withLock { listener(peer, false) } }
+                }
+                Unit
+            }
+            repo.observeRoom(roomId, onListenerLost = lost).collect { room ->
                 if (room != null) {
                     val prevPeers = currentPeerIds
                     currentMemberUids = room.memberUids.distinct()
@@ -128,7 +144,16 @@ class FirebasePeerTransport(
                     }.getOrNull() ?: continue
 
                     deliveryMutex.withLock {
-                        messageListener?.invoke(authoritativePeerId, decoded)
+                        val listener = messageListener
+                        if (listener == null) {
+                            if (pendingMessages.size < MAX_PENDING_MESSAGES) {
+                                pendingMessages += authoritativePeerId to decoded
+                            } else {
+                                Log.w(TAG, "Dropping room message ${doc.id}: no listener yet and buffer full")
+                            }
+                        } else {
+                            listener(authoritativePeerId, decoded)
+                        }
                     }
                 }
             }
@@ -137,14 +162,7 @@ class FirebasePeerTransport(
 
     private fun markSeenMessageId(id: String): Boolean {
         synchronized(seenMessageIds) {
-            if (!seenMessageIds.add(id)) return false
-            while (seenMessageIds.size > MAX_SEEN_MESSAGE_IDS) {
-                val it = seenMessageIds.iterator()
-                if (it.hasNext()) {
-                    it.next().let { _ -> it.remove() }
-                } else break
-            }
-            return true
+            return seenMessageIds.add(id)
         }
     }
 
@@ -161,7 +179,14 @@ class FirebasePeerTransport(
     }
 
     override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
-        messageListener = listener
+        scope.launch {
+            deliveryMutex.withLock {
+                messageListener = listener
+                val backlog = pendingMessages.toList()
+                pendingMessages.clear()
+                backlog.forEach { (from, msg) -> listener(from, msg) }
+            }
+        }
     }
 
     override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
@@ -174,7 +199,8 @@ class FirebasePeerTransport(
     }
 
     companion object {
+        private const val ROOM_LISTENER_LOST_MESSAGE = "Lost the connection to the online room. Reopen the game to reconnect."
         private const val TAG = "FirebasePeerTransport"
-        private const val MAX_SEEN_MESSAGE_IDS = 2048
+        private const val MAX_PENDING_MESSAGES = 512
     }
 }

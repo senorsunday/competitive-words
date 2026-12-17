@@ -238,6 +238,8 @@ object FirestorePayloadBuilders {
 
     const val MAX_BACKUP_JSON_CHARS = 340_000
     const val MAX_SNAPSHOT_JSON_CHARS = 290_000
+    /** Upper bound for room and snapshot `turnNumber`, which stores mode-specific sync revisions (see firestore.rules). */
+    const val MAX_TURN_REVISION = 100_000_000
 
     fun buildUserCreateMap(
         uid: String,
@@ -335,7 +337,7 @@ object FirestorePayloadBuilders {
         }
         return mapOf<String, Any?>(
             "matchId" to matchId.take(80),
-            "turnNumber" to turnNumber.coerceIn(0, 5000),
+            "turnNumber" to turnNumber.coerceIn(0, FirestorePayloadBuilders.MAX_TURN_REVISION),
             "activeTurnUid" to activeTurnUid.take(128),
             "activeTurnName" to activeTurnName.trim().take(40),
             "status" to safeStatus,

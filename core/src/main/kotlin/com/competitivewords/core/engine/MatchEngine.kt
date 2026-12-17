@@ -15,6 +15,9 @@ import com.competitivewords.core.model.*
  * End-Game rack scoring, and Ed25519 Turn signing/verification.
  */
 object MatchEngine {
+    /** Upper bound for one play's score; keeps cumulative Int scores far from overflow. */
+    const val MAX_SINGLE_PLAY_SCORE = 1_000_000
+
 
     enum class InvalidMoveCode {
         MATCH_NOT_IN_PROGRESS,
@@ -45,7 +48,12 @@ object MatchEngine {
             val formedWords: List<FormedWord>,
             val fullRackBonusAwarded: Int,
             val totalScore: Int,
-            val unverifiedWords: List<String> = emptyList()
+            val unverifiedWords: List<String> = emptyList(),
+            /**
+             * Points removed by the single-play cap after the whole rack bonus was dropped (zero, or
+             * negative when the word points alone exceed the cap). Word scores + awarded bonus + this = total.
+             */
+            val scoreCapAdjustment: Int = 0
         ) : MovePreviewResult()
 
         data class AmbiguousCyclicLoop(
@@ -372,7 +380,8 @@ object MatchEngine {
         val validGeom = geom as BoardGeometry.PlacementGeometryResult.Valid
 
         val freePlay = state.ruleset.freePlayHonorRules
-        val challengeMode = !freePlay && state.ruleset.challengePolicy != ChallengePolicy.NONE
+        // Same predicate as applyPlayWords: challenge mode only relaxes validation when someone can challenge.
+        val challengeMode = !freePlay && state.ruleset.challengePolicy != ChallengePolicy.NONE && state.seats.size >= 2
         fun acceptsWord(word: String): Boolean = when {
             freePlay || challengeMode -> word.length >= 2 && !lexicon.isBannedWord(word)
             else -> lexicon.isValidWord(word)
@@ -492,12 +501,21 @@ object MatchEngine {
         } else {
             0
         }
-        val total = formedWords.sumOf { it.score } + fullRackBonus
+        // Summed as Long and capped, so an extreme imported bonus can't wrap to a negative score.
+        val wordTotal = formedWords.sumOf { it.score.toLong() }
+        val total = (wordTotal + fullRackBonus)
+            .coerceIn(-MAX_SINGLE_PLAY_SCORE.toLong(), MAX_SINGLE_PLAY_SCORE.toLong()).toInt()
+        // If the cap bit, report only the part of the bonus that was actually awarded.
+        val awardedBonus = (total.toLong() - wordTotal).coerceIn(0L, fullRackBonus.toLong()).toInt()
+        // When the word points alone pass the cap, say how much the cap took off so the breakdown adds up.
+        val capAdjustment = (total.toLong() - wordTotal - awardedBonus)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         return MovePreviewResult.Valid(
             formedWords = formedWords,
-            fullRackBonusAwarded = fullRackBonus,
+            fullRackBonusAwarded = awardedBonus,
             totalScore = total,
-            unverifiedWords = unverifiedWords
+            unverifiedWords = unverifiedWords,
+            scoreCapAdjustment = capAdjustment
         )
     }
 
@@ -536,6 +554,9 @@ object MatchEngine {
         timestampEpochMs: Long = System.currentTimeMillis(),
         signatureHex: String = ""
     ): MatchState {
+        // The previous player went out on a play that may still be challenged: any move instead of a
+        // challenge accepts it, and the match ends as it would have.
+        if (isGoingOutChallengePending(state) && seatIndex == state.activeSeatIndex) return acceptGoingOutPlay(state)
         val preview = previewPlay(state, seatIndex, action, lexicon, explicitPlayedTiles)
         require(preview is MovePreviewResult.Valid) {
             "Cannot apply invalid PlayWords turn: $preview"
@@ -629,17 +650,86 @@ object MatchEngine {
 
         // Check End-Game: Tile Bag empty AND acting Player emptied their Rack
         if (newBagCount == 0 && (newRackCounts[seatIndex] ?: 0) == 0) {
-            val actor = state.seats[seatIndex].displayName
-            return finalizeEndGame(
-                state = updated.copy(pendingChallenge = null),
-                wentOutSeatIndex = seatIndex,
-                reason = "$actor emptied their Rack with an empty Tile Bag",
-                endCode = MatchEndCode.PLAYER_EMPTIED_RACK,
-                endActorName = actor
-            )
+            // In challenge mode the play that decides the result stays open to a challenge; the match
+            // ends when the next player accepts it (any move) or the challenge fails.
+            // The challenger gets a fresh per-turn clock to answer, as after any other play.
+            if (nextPendingChallenge != null) return resetPerTurnClockIfNeeded(updated)
+            return finishGoingOut(updated, seatIndex)
         }
         val shifted = ShiftyBoardEngine.advanceShiftIfDue(updated, completedTurnNumber = state.turnNumber)
-        return applyHandicapBlankIfEligible(resetPerTurnClockIfNeeded(shifted))
+        val beforeHandicap = resetPerTurnClockIfNeeded(shifted)
+        val afterHandicap = applyHandicapBlankIfEligible(beforeHandicap)
+        val pendingAfter = afterHandicap.pendingChallenge
+        if (pendingAfter == null || afterHandicap.nextHandicapTileId == beforeHandicap.nextHandicapTileId) {
+            return afterHandicap
+        }
+        // The grant was decided on a provisional score. Remember it so an upheld challenge can take it back.
+        val grantedSeat = afterHandicap.activeSeatIndex
+        return afterHandicap.copy(
+            pendingChallenge = pendingAfter.copy(
+                handicapGrantSeatIndex = grantedSeat,
+                handicapGrantTileId = beforeHandicap.nextHandicapTileId,
+                handicapPrevTriggeredTurn = beforeHandicap.handicapLastTriggeredTurnBySeat[grantedSeat]
+            )
+        )
+    }
+
+    /**
+     * True when the last play emptied its mover's rack with the bag empty and is still open to a
+     * challenge. The next player then challenges it or accepts it (any other move).
+     */
+    fun isGoingOutChallengePending(state: MatchState): Boolean {
+        if (state.status != MatchStatus.IN_PROGRESS) return false
+        val pending = state.pendingChallenge ?: return false
+        if (state.remainingBagCount != 0) return false
+        val moverCount = state.rackCounts[pending.moverSeatIndex] ?: state.racks[pending.moverSeatIndex]?.size ?: return false
+        return moverCount == 0
+    }
+
+    /** Accepts a pending going-out play and ends the match with it, as an unchallenged play would. */
+    fun acceptGoingOutPlay(state: MatchState): MatchState {
+        require(isGoingOutChallengePending(state)) { "No going-out play is waiting for a challenge" }
+        return finishGoingOut(state, state.pendingChallenge!!.moverSeatIndex)
+    }
+
+    private fun finishGoingOut(state: MatchState, wentOutSeatIndex: Int): MatchState {
+        val actor = state.seats[wentOutSeatIndex].displayName
+        return finalizeEndGame(
+            state = state.copy(pendingChallenge = null),
+            wentOutSeatIndex = wentOutSeatIndex,
+            reason = "$actor emptied their Rack with an empty Tile Bag",
+            endCode = MatchEndCode.PLAYER_EMPTIED_RACK,
+            endActorName = actor
+        )
+    }
+
+    /** Takes back a handicap blank granted on the provisional score of a play that was then voided. */
+    private fun revokeProvisionalHandicapGrant(state: MatchState, pending: PendingChallenge): MatchState {
+        val seat = pending.handicapGrantSeatIndex ?: return state
+        val tileId = pending.handicapGrantTileId ?: return state
+        val rack = state.racks[seat]
+        val rackHadTile = rack?.any { it.id == tileId } == true
+        val racks = if (rackHadTile) state.racks + (seat to rack!!.filterNot { it.id == tileId }) else state.racks
+        val counts = if (rackHadTile) {
+            state.rackCounts + (seat to ((state.rackCounts[seat] ?: rack!!.size) - 1).coerceAtLeast(0))
+        } else {
+            state.rackCounts
+        }
+        val prev = pending.handicapPrevTriggeredTurn
+        val triggered = if (prev == null) {
+            state.handicapLastTriggeredTurnBySeat - seat
+        } else {
+            state.handicapLastTriggeredTurnBySeat + (seat to prev)
+        }
+        // Hand the id back when this was the latest grant, so the tile tracker (which counts grants from
+        // the allocation counter) no longer reports the revoked blank as part of the inventory.
+        val nextId = if (state.nextHandicapTileId == tileId + 1) tileId else state.nextHandicapTileId
+        return state.copy(
+            racks = racks,
+            rackCounts = counts,
+            handicapLastTriggeredTurnBySeat = triggered,
+            nextHandicapTileId = nextId
+        )
     }
 
     /**
@@ -663,7 +753,9 @@ object MatchEngine {
         require(challengerSeatIndex == state.activeSeatIndex) { "Only the active player may challenge" }
         require(challengerSeatIndex != pending.moverSeatIndex) { "A player cannot challenge their own play" }
 
-        val invalidWords = pending.formedWords.filter { !lexicon.isValidWord(it) }
+        // Judge against the dictionary as it was when the play was made (recorded in unverifiedWords).
+        // Overrides approved since then only apply to future turns.
+        val invalidWords = pending.unverifiedWords.distinct()
         if (invalidWords.isNotEmpty()) {
             // Challenge upheld: retract tiles (and any post-turn Shifty shift / Steal-the-Blank swap),
             // restore mover rack, revert score, and drop the voided play.
@@ -723,10 +815,12 @@ object MatchEngine {
                 lastBoardShift = revertedLastShift,
                 shiftHistory = revertedShiftHistory
             )
-            val nextState = ShiftyBoardEngine.advanceShiftIfDue(
-                state = rawRevertedState,
+            val shiftedReverted = ShiftyBoardEngine.advanceShiftIfDue(
+                state = revokeProvisionalHandicapGrant(rawRevertedState, pending),
                 completedTurnNumber = (pending.turnNumber - 1).coerceAtLeast(0)
             )
+            // Re-check eligibility against the settled scores.
+            val nextState = applyHandicapBlankIfEligible(shiftedReverted)
             return ChallengeOutcome(
                 newState = nextState,
                 upheld = true,
@@ -736,10 +830,19 @@ object MatchEngine {
         }
 
         // Challenge unsuccessful: all words are valid in the dictionary!
+        val wentOut = isGoingOutChallengePending(state)
         return when (state.ruleset.challengePolicy) {
             ChallengePolicy.FIVE_POINT_PENALTY -> {
                 val updatedScores = state.scores.toMutableMap().apply {
                     put(pending.moverSeatIndex, (get(pending.moverSeatIndex) ?: 0) + 5)
+                }
+                if (wentOut) {
+                    return ChallengeOutcome(
+                        newState = finishGoingOut(state.copy(scores = updatedScores), pending.moverSeatIndex),
+                        upheld = false,
+                        invalidWords = emptyList(),
+                        returnedDrawnTilesToBag = emptyList()
+                    )
                 }
                 val postChallenge = ShiftyBoardEngine.advanceShiftIfDue(
                     state.copy(scores = updatedScores, pendingChallenge = null),
@@ -753,6 +856,14 @@ object MatchEngine {
                 )
             }
             else -> {
+                if (wentOut) {
+                    return ChallengeOutcome(
+                        newState = finishGoingOut(state, pending.moverSeatIndex),
+                        upheld = false,
+                        invalidWords = emptyList(),
+                        returnedDrawnTilesToBag = emptyList()
+                    )
+                }
                 // DOUBLE_CHALLENGE: challenger forfeits their turn
                 val passed = applyPass(
                     state = state.copy(pendingChallenge = null),
@@ -777,6 +888,8 @@ object MatchEngine {
     ): MatchState {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
         require(seatIndex == state.activeSeatIndex) { "Not seat $seatIndex's turn" }
+        // Passing instead of challenging a going-out play accepts it.
+        if (isGoingOutChallengePending(state)) return acceptGoingOutPlay(state)
 
         val record = TurnRecord(
             turnNumber = state.turnNumber,
@@ -921,12 +1034,14 @@ object MatchEngine {
         } else {
             state.activeSeatIndex
         }
-        return state.copy(
+        val next = state.copy(
             resignedSeats = newResigned,
             activeSeatIndex = nextSeat,
             turnHistory = state.turnHistory + record,
             turnNumber = state.turnNumber + 1
         )
+        // The next player gets a fresh per-turn clock; an off-turn resignation leaves the active clock alone.
+        return if (nextSeat != state.activeSeatIndex) resetPerTurnClockIfNeeded(next) else next
     }
 
     /**
@@ -960,10 +1075,16 @@ object MatchEngine {
                     val newOvertimeMins = ((-newRemaining + 59_999L) / 60_000L).toInt()
                     val deltaMins = (newOvertimeMins - prevOvertimeMins).coerceAtLeast(0)
                     val newScores = state.scores.toMutableMap()
-                    if (deltaMins > 0) {
-                        newScores[seat] = (newScores[seat] ?: 0) - deltaMins * clockCfg.overtimePenaltyPerMinute
+                    val penalty = deltaMins * clockCfg.overtimePenaltyPerMinute
+                    if (penalty > 0) {
+                        newScores[seat] = (newScores[seat] ?: 0) - penalty
                     }
-                    state.copy(remainingClockMillis = updatedClocks, scores = newScores)
+                    val adjustments = if (penalty > 0) {
+                        state.scoreAdjustments + ScoreAdjustmentRecord(state.turnNumber, seat, -penalty)
+                    } else {
+                        state.scoreAdjustments
+                    }
+                    state.copy(remainingClockMillis = updatedClocks, scores = newScores, scoreAdjustments = adjustments)
                 } else {
                     state.copy(remainingClockMillis = updatedClocks)
                 }
@@ -1005,6 +1126,27 @@ object MatchEngine {
     }
 
     /**
+     * The score change end-game rack scoring gives each seat: minus its rack's points, and the
+     * player who went out (if any) gains everyone else's rack points.
+     */
+    fun endGameRackScoreDeltas(
+        seats: List<PlayerSeat>,
+        wentOutSeatIndex: Int?,
+        finalRacks: Map<Int, List<Tile>>
+    ): Map<Int, Int> {
+        val deltas = LinkedHashMap<Int, Int>()
+        var totalRemainingPoints = 0
+        for (seat in seats) {
+            if (seat.seatIndex == wentOutSeatIndex) continue
+            val rackSum = finalRacks[seat.seatIndex].orEmpty().sumOf { it.points }
+            deltas[seat.seatIndex] = -rackSum
+            totalRemainingPoints += rackSum
+        }
+        if (wentOutSeatIndex != null) deltas[wentOutSeatIndex] = totalRemainingPoints
+        return deltas
+    }
+
+    /**
      * Applies classic end-game remaining-rack scoring:
      * Each Player with tiles left loses the sum of their Rack points;
      * if a Player went out, they gain the sum of all opponents' remaining Rack points.
@@ -1018,16 +1160,8 @@ object MatchEngine {
         endActorName: String? = null
     ): MatchState {
         val finalScores = state.scores.toMutableMap()
-        var totalRemainingPoints = 0
-        for (seat in state.seats) {
-            if (seat.seatIndex == wentOutSeatIndex) continue
-            val rack = revealedFinalRacks[seat.seatIndex].orEmpty()
-            val rackSum = rack.sumOf { it.points }
-            finalScores[seat.seatIndex] = (finalScores[seat.seatIndex] ?: 0) - rackSum
-            totalRemainingPoints += rackSum
-        }
-        if (wentOutSeatIndex != null) {
-            finalScores[wentOutSeatIndex] = (finalScores[wentOutSeatIndex] ?: 0) + totalRemainingPoints
+        for ((seatIndex, delta) in endGameRackScoreDeltas(state.seats, wentOutSeatIndex, revealedFinalRacks)) {
+            finalScores[seatIndex] = (finalScores[seatIndex] ?: 0) + delta
         }
         return state.copy(
             scores = finalScores,
@@ -1048,7 +1182,11 @@ object MatchEngine {
                     .joinToString(";") { "${it.coord.x},${it.coord.y}:${it.tileId}:${it.assignedBlankSymbol ?: ""}" }
                 val loops = a.chosenLoopStarts.entries.sortedBy { it.key }
                     .joinToString(",") { "${it.key}=${it.value}" }
-                "PLAY|$sortedPlacements|$loops"
+                // Steal the Blank trades are signed too; ordinary plays keep the original payload.
+                val exchanges = if (a.blankExchanges.isEmpty()) "" else "|EX:" + a.blankExchanges
+                    .sortedWith(compareBy({ it.boardCoord.y }, { it.boardCoord.x }))
+                    .joinToString(";") { "${it.boardCoord.x},${it.boardCoord.y}:${it.rackTileId}" }
+                "PLAY|$sortedPlacements|$loops$exchanges"
             }
             is TurnAction.TileSwap -> "SWAP|${a.tileIds.sorted().joinToString(",")}"
             is TurnAction.Pass -> "PASS"
@@ -1066,11 +1204,16 @@ object MatchEngine {
 
     fun verifyTurnSignature(matchId: String, record: TurnRecord): Boolean {
         if (record.signatureHex.length != 128 || record.playerId.length != 64) return false
-        return Ed25519.verify(
-            message = canonicalTurnPayload(matchId, record),
-            signature = record.signatureHex.hexToBytes(),
-            publicKey = record.playerId.hexToBytes()
-        )
+        val isHex = { s: String -> s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
+        // Malformed hex is an invalid signature, not an exception for the caller to handle.
+        if (!isHex(record.signatureHex) || !isHex(record.playerId)) return false
+        return runCatching {
+            Ed25519.verify(
+                message = canonicalTurnPayload(matchId, record),
+                signature = record.signatureHex.hexToBytes(),
+                publicKey = record.playerId.hexToBytes()
+            )
+        }.getOrDefault(false)
     }
 
     private fun nextActiveSeat(state: MatchState, fromSeat: Int): Int {

@@ -38,10 +38,16 @@ class CloudTurnCheckWorker(
         val repo = runCatching { FirestoreMultiplayerRepository(applicationContext) }.getOrNull()
             ?: return Result.success()
 
-        return repo.fetchMyRoomsOnce(uid).fold(
-            onSuccess = { rooms ->
+        // Users with many rooms are read in slices; the cursor carries the next slice to the next poll.
+        val prefs = applicationContext.getSharedPreferences(POLL_PREFS, Context.MODE_PRIVATE)
+        val cursorKey = "cursor_$uid"
+        return repo.fetchMyRoomsOnce(uid, prefs.getString(cursorKey, null)).fold(
+            onSuccess = { page ->
+                prefs.edit().apply {
+                    if (page.nextCursor == null) remove(cursorKey) else putString(cursorKey, page.nextCursor)
+                }.apply()
                 CloudTurnNotificationManager(applicationContext).onBackgroundRoomsFetched(
-                    rooms = rooms,
+                    rooms = page.rooms,
                     myUid = uid,
                     notificationsEnabled = true
                 )
@@ -53,6 +59,8 @@ class CloudTurnCheckWorker(
         )
     }
 }
+
+private const val POLL_PREFS = "cloud_turn_poll"
 
 object CloudTurnCheckScheduler {
     const val UNIQUE_WORK_NAME = "competitive_words_cloud_turn_poll"

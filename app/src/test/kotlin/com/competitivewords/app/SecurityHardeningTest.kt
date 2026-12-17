@@ -76,6 +76,26 @@ class SecurityHardeningTest {
     }
 
     @Test
+    fun keystoreRecordFormatRejectsModifiedCiphertextThroughGcmAuthentication() {
+        // A software AES key stands in for the Keystore key: the record format and GCM checks are the same.
+        val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val secret = "super-secret-ed25519-key-material"
+        val record = SecretStorageCipher.encryptWithKeystoreKey(key, secret)
+        assertTrue(record.startsWith("ks1:"))
+        assertEquals("An unmodified record decrypts", secret, SecretStorageCipher.decryptWithKeystoreKey(key, record))
+
+        val bytes = java.util.Base64.getDecoder().decode(record.removePrefix("ks1:"))
+        for (index in listOf(0, 12, bytes.size - 1)) { // IV, first ciphertext byte, last tag byte
+            val modified = bytes.copyOf().also { it[index] = (it[index].toInt() xor 0x01).toByte() }
+            val tampered = "ks1:" + java.util.Base64.getEncoder().encodeToString(modified)
+            assertEquals(record.length, tampered.length)
+            assertNull("Byte $index modified must fail authentication", SecretStorageCipher.decryptWithKeystoreKey(key, tampered))
+        }
+        val otherKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        assertNull("A different key must fail authentication", SecretStorageCipher.decryptWithKeystoreKey(otherKey, record))
+    }
+
+    @Test
     fun localStorageRepositoryEncryptsSecretsAndMigratesLegacyPlaintext() {
         val tempRoot = Files.createTempDirectory("cw-sec-repo").toFile()
         val secretsDir = File(tempRoot, "cw_secrets")
@@ -230,6 +250,21 @@ class SecurityHardeningTest {
             File(dataDir, "player_profile.json").writeText(tamperedJson.toString(2))
             val reloaded = repo.loadOrCreateProfile()
             assertEquals(realProfile.publicKeyHex, reloaded.publicKeyHex)
+
+            // Legacy profile with no encrypted store: only the private key is trustworthy, and the stored
+            // public key disagrees. The reload must derive the key rather than return the stored one.
+            File(secretsDir, "device_secrets.enc").delete()
+            val legacyProfile = Ed25519.createProfile("Legacy")
+            File(dataDir, "player_profile.json").writeText(
+                JSONObject().apply {
+                    put("displayName", "Legacy")
+                    put("privateKeyHex", legacyProfile.privateKeyHex)
+                    put("publicKeyHex", "11".repeat(32))
+                }.toString(2)
+            )
+            val legacyReloaded = LocalStorageRepository(dataDir, secretsDir).loadOrCreateProfile()
+            assertEquals(legacyProfile.privateKeyHex, legacyReloaded.privateKeyHex)
+            assertEquals(legacyProfile.publicKeyHex, legacyReloaded.publicKeyHex)
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -391,7 +426,7 @@ class SecurityHardeningTest {
             assertEquals(0, NfcHcePayloadStore.activePayload.size)
         } finally {
             NfcHcePayloadStore.clear()
-            NfcHcePayloadStore.clockMs = { System.currentTimeMillis() }
+            NfcHcePayloadStore.clockMs = { android.os.SystemClock.elapsedRealtime() }
         }
     }
 
@@ -504,35 +539,66 @@ class SecurityHardeningTest {
 
     @Test
     fun localWebHostLongPollCapLeavesWorkersAvailableForGameplayApi() {
-        val bridge = AppTestFixtures.StubWebHostBridge()
+        val version = java.util.concurrent.atomic.AtomicLong(1L)
+        val bridge = AppTestFixtures.StubWebHostBridge(versionProvider = { version.get() })
         val pollThreads = mutableListOf<Thread>()
+        val parkedResults = java.util.concurrent.ConcurrentLinkedQueue<Pair<Int, String>>()
         try {
-            AppTestFixtures.withLocalWebHostServer(bridge) { _, boundPort ->
-                // Flood 18 concurrent long-polls (exceeding MAX_CONCURRENT_LONG_POLLS = 16)
-                val excessReturnedImmediately = CountDownLatch(2)
-                repeat(18) {
+            AppTestFixtures.withLocalWebHostServer(bridge) { server, boundPort ->
+                // Each poll thread reports once when it first enters the wait.
+                val parkedThreadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+                val allParked = CountDownLatch(16)
+                server.onLongPollWaiting = {
+                    if (parkedThreadIds.add(Thread.currentThread().id)) allParked.countDown()
+                }
+                // Fill the cap (MAX_CONCURRENT_LONG_POLLS = 16) with polls that stay parked.
+                repeat(16) {
                     val t = Thread {
                         try {
-                            val (status, _, _) = rawHttp(
+                            val (status, _, body) = rawHttp(
                                 boundPort,
-                                "GET /api/state?version=1&waitMs=8000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                                "GET /api/state?version=1&waitMs=15000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n",
+                                readTimeoutMs = 20_000
                             )
-                            if (status == 200) excessReturnedImmediately.countDown()
+                            parkedResults.add(status to body)
                         } catch (_: Throwable) {}
                     }.apply { isDaemon = true; start() }
                     pollThreads.add(t)
                 }
-                // The 2 excess long-polls beyond the 16 cap must return immediately without blocking for 8 seconds
-                assertTrue(
-                    "Excess long-polls beyond cap should return immediately instead of starving workers",
-                    excessReturnedImmediately.await(5, TimeUnit.SECONDS)
-                )
-                // Gameplay/info endpoints remain immediately responsive while 16 long-polls are parked
+                assertTrue("16 long-polls should be parked in the wait", allParked.await(10, TimeUnit.SECONDS))
+
+                // Two more polls exceed the cap and return at once, still unchanged.
+                repeat(2) {
+                    val started = System.nanoTime()
+                    val (status, _, body) = rawHttp(
+                        boundPort,
+                        "GET /api/state?version=1&waitMs=15000 HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
+                    )
+                    val tookMs = (System.nanoTime() - started) / 1_000_000
+                    assertEquals(200, status)
+                    assertTrue(JSONObject(body).getBoolean("unchanged"))
+                    assertTrue("Excess long-poll should not wait (took ${tookMs}ms)", tookMs < 3_000)
+                }
+                // Gameplay/info endpoints stay responsive while the 16 polls are parked.
                 val (infoStatus, _, _) = rawHttp(
                     boundPort,
                     "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:$boundPort\r\n\r\n"
                 )
                 assertEquals(200, infoStatus)
+                assertTrue("Parked polls must still be waiting", parkedResults.isEmpty())
+
+                // A new state version wakes every parked poll with the new state.
+                version.incrementAndGet()
+                server.notifyStateChanged()
+                pollThreads.forEach { it.join(10_000) }
+                server.onLongPollWaiting = null
+                assertEquals(16, parkedResults.size)
+                for ((status, body) in parkedResults) {
+                    assertEquals(200, status)
+                    val json = JSONObject(body)
+                    assertFalse(json.optBoolean("unchanged", false))
+                    assertEquals(2L, json.getLong("version"))
+                }
             }
         } finally {
             pollThreads.forEach { it.join(1000) }
@@ -647,12 +713,28 @@ class SecurityHardeningTest {
         val tempRoot = Files.createTempDirectory("cw-growing-sec").toFile()
         try {
             val storage = GrowingBoardStorage(tempRoot)
+            // Use a real, readable session so a null load proves the traversal was refused,
+            // not that the outside file failed to parse.
+            val session = com.competitivewords.core.engine.GrowingBoardEngine.startSession(
+                sessionId = "gb-traversal-1",
+                mode = com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO,
+                baseRuleset = Ruleset.classic(),
+                seats = listOf(PlayerSeat(0, "p0", "Alice", PlayerKind.HUMAN)),
+                hardModeDecay = false,
+                rng = kotlin.random.Random(5L)
+            )
+            storage.saveSession(session)
+            assertNotNull("A saved session must load by its normal slot key", storage.loadSession(session.slotKey))
+            val insideFile = File(File(tempRoot, "growing_board_slots"), session.slotKey + ".json")
+            assertTrue(insideFile.exists())
             val outsideSecret = File(tempRoot, "sensitive.json")
-            outsideSecret.writeText("{\"secret\":true}")
+            insideFile.copyTo(outsideSecret)
 
             assertNull("Traversal load must be rejected", storage.loadSession("../sensitive"))
             storage.deleteSlot("../sensitive")
             assertTrue("Traversal delete must not delete files outside growing_board_slots", outsideSecret.exists())
+            assertTrue("Deleting the valid inside slot still works", storage.deleteSlot(session.slotKey))
+            assertNull(storage.loadSession(session.slotKey))
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -718,18 +800,36 @@ class SecurityHardeningTest {
             deflater.end()
         }
         val b64Bomb = Base64.getUrlEncoder().withoutPadding().encodeToString(compressedBomb)
+        fun messages(t: Throwable?): String = generateSequence(t) { it.cause }.joinToString(" | ") { it.message.orEmpty() }
         val bombResult = runCatching { MessageTurnCodec.decode("CWT2:$b64Bomb") }
         assertTrue(
             "Decompression bomb exceeding 512 KB must be rejected by MessageTurnCodec",
             bombResult.isFailure
         )
+        // The size limit must be what rejected it, not a later parser error.
+        assertTrue(messages(bombResult.exceptionOrNull()), messages(bombResult.exceptionOrNull()).contains("exceeds safe decompressed limit"))
 
-        // Malformed / preset-dictionary-like deflate headers must fail cleanly without hanging
+        // Malformed / preset-dictionary-like deflate headers must fail cleanly, within a bounded time.
         val malformed = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x78, 0xBB.toByte(), 0x00, 0x01))
-        val bpRes = runCatching { BoardPatternCodec.decode("CWP1:$malformed") }
-        assertTrue(bpRes.isFailure || bpRes.getOrNull() == null)
-        val rsRes = runCatching { RulesetCodec.decode("CW2:$malformed") }
-        assertTrue(rsRes.isFailure || rsRes.getOrNull() == null)
+        // Daemon worker: a decoder that ignores interruption must not keep the test JVM alive.
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "malformed-decode").apply { isDaemon = true }
+        }
+        try {
+            fun <T> boundedFailure(label: String, block: () -> T): Throwable? {
+                val result = executor.submit(java.util.concurrent.Callable { runCatching(block) })
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS) // a decoder that stops making progress fails here
+                return if (result.isFailure) result.exceptionOrNull() else {
+                    assertNull("$label must not decode a malformed stream", result.getOrNull())
+                    null
+                }
+            }
+            // CWB1: is the compact board-pattern prefix, so this reaches the compact (deflate) decoder.
+            boundedFailure("Compact board pattern") { BoardPatternCodec.decode(BoardPatternCodec.PREFIX_V1 + malformed) }
+            boundedFailure("Ruleset code") { RulesetCodec.decode("CW2:$malformed") }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test
@@ -1005,9 +1105,9 @@ class SecurityHardeningTest {
         assertFalse(cleaned.contains('\u0000'))
     }
 
-    private fun rawHttp(port: Int, request: String): Triple<Int, Map<String, String>, String> {
+    private fun rawHttp(port: Int, request: String, readTimeoutMs: Int = 5_000): Triple<Int, Map<String, String>, String> {
         Socket("127.0.0.1", port).use { sock ->
-            sock.soTimeout = 5_000
+            sock.soTimeout = readTimeoutMs
             val out = OutputStreamWriter(sock.getOutputStream(), StandardCharsets.ISO_8859_1)
             out.write(request)
             out.flush()

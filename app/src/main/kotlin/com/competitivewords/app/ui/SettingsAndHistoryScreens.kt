@@ -77,7 +77,8 @@ fun ProfileAndSettingsScreen(
     onBack: () -> Unit
 ) {
     var displayName by remember(uiState.profile.displayName) { mutableStateOf(uiState.profile.displayName) }
-    var signalingUrl by remember { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
+    // Keyed to the applied URL so a restored backup or other change refreshes the draft.
+    var signalingUrl by remember(uiState.networkSettings.signalingServerUrl) { mutableStateOf(uiState.networkSettings.signalingServerUrl) }
     var showAdvancedTechnical by remember { mutableStateOf(false) }
     var showQuickPlayDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -86,6 +87,8 @@ fun ProfileAndSettingsScreen(
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showKeyboardShortcutsDialog by remember { mutableStateOf(false) }
     var showClearLocalDataDialog by remember { mutableStateOf(false) }
+    var showBackupExportPassphraseDialog by remember { mutableStateOf(false) }
+    val backupPassphrasePrompt by viewModel.backupPassphrasePrompt.collectAsState()
 
     if (showMultiplayerGuide) {
         MultiplayerImplicationsDialog(
@@ -136,12 +139,33 @@ fun ProfileAndSettingsScreen(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        if (uri != null) viewModel.exportBackupToUri(uri)
+        if (uri != null) viewModel.exportBackupToUri(uri) else viewModel.clearPendingBackupExport()
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+
+    if (showBackupExportPassphraseDialog) {
+        BackupExportPassphraseDialog(
+            onContinue = { passphrase ->
+                showBackupExportPassphraseDialog = false
+                viewModel.setPendingBackupExportPassphrase(passphrase)
+                exportBackupLauncher.launch("competitive-words-backup.json")
+            },
+            onDismiss = { showBackupExportPassphraseDialog = false }
+        )
+    }
+    backupPassphrasePrompt?.let { prompt ->
+        BackupRestorePassphraseDialog(
+            wrongPassphrase = prompt.wrongPassphrase,
+            onRestore = { passphrase ->
+                viewModel.dismissBackupPassphrasePrompt()
+                viewModel.importBackupFromUri(prompt.uri, passphrase)
+            },
+            onDismiss = { viewModel.dismissBackupPassphrasePrompt() }
+        )
     }
 
     Scaffold(
@@ -1351,7 +1375,7 @@ fun ProfileAndSettingsScreen(
                                             uiState.cloudBackupSyncing -> tr(R.string.fb_room_syncing_badge)
                                             !uiState.cloudBackupError.isNullOrBlank() -> uiState.cloudBackupError
                                             uiState.cloudBackupLastSyncedEpochMs != null -> tr(R.string.fb_room_synced_badge)
-                                            else -> tr(R.string.fb_room_synced_badge)
+                                            else -> tr(R.string.cloud_backup_none_yet)
                                         }
                                         Text(
                                             text = syncStatusText,
@@ -1455,7 +1479,7 @@ fun ProfileAndSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         FilledTonalButton(
-                            onClick = { exportBackupLauncher.launch("competitive-words-backup.json") },
+                            onClick = { showBackupExportPassphraseDialog = true },
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1527,7 +1551,7 @@ fun ProfileAndSettingsScreen(
                                     color = if (pgs.isSignedIn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (pgs.cloudSyncInProgress) {
+                                if (pgs.cloudSyncInProgress || uiState.playGamesBackupBusy) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 }
                             }
@@ -1565,7 +1589,7 @@ fun ProfileAndSettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = { viewModel.saveBackupToPlayGamesCloud() },
-                                enabled = !pgs.cloudSyncInProgress,
+                                enabled = !pgs.cloudSyncInProgress && !uiState.playGamesBackupBusy,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1574,7 +1598,7 @@ fun ProfileAndSettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = { viewModel.restoreBackupFromPlayGamesCloud() },
-                                enabled = !pgs.cloudSyncInProgress,
+                                enabled = !pgs.cloudSyncInProgress && !uiState.playGamesBackupBusy,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1687,10 +1711,11 @@ fun ProfileAndSettingsScreen(
                             value = signalingUrl,
                             onValueChange = { raw ->
                                 val clean = raw.replace("\r", "").replace("\n", "").trim()
-                                signalingUrl = clean
-                                viewModel.updateNetworkSettings(
+                                val saved = viewModel.updateNetworkSettings(
                                     uiState.networkSettings.copy(signalingServerUrl = clean)
                                 )
+                                // Only show the draft as saved when storage accepted it.
+                                signalingUrl = if (saved) clean else uiState.networkSettings.signalingServerUrl
                             },
                             label = { Text(tr(R.string.settings_signaling_url)) },
                             supportingText = { Text(tr(R.string.settings_saved_auto)) },

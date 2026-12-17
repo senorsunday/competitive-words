@@ -150,15 +150,36 @@ class ReplayExportTest {
         assertTrue("GIF output unexpectedly small: ${bytes.size}", bytes.size > 800)
         assertEquals("GIF89a", String(bytes, 0, 6, Charsets.US_ASCII))
         assertEquals(0x3B.toByte(), bytes.last())
-        val ascii = String(bytes, Charsets.ISO_8859_1)
-        assertTrue("Missing NETSCAPE2.0 loop extension", ascii.contains("NETSCAPE2.0"))
-        // Should contain 2 Graphic Control Extensions (0x21 0xF9 0x04)
-        var gceCount = 0
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x21.toByte() && bytes[i + 1] == 0xF9.toByte() && bytes[i + 2] == 0x04.toByte()) {
-                gceCount++
-            }
+        val gif = GifTestDecoder.decode(bytes, w, h)
+        assertEquals("Loop count 0 means continuous playback", 0, gif.loopCount)
+        assertEquals(listOf(80, 140), gif.delaysCs)
+        assertEquals(2, gif.frames.size)
+        assertArrayEquals(frame1, gif.frames[0])
+        assertArrayEquals(frame2, gif.frames[1])
+        assertFalse(gif.frames[0].contentEquals(gif.frames[1]))
+    }
+
+    @Test
+    fun streamingGifWriterMatchesTheInMemoryEncoderWithOneReusedBuffer() {
+        val w = 6
+        val h = 4
+        val frames = (0 until 3).map { f ->
+            com.competitivewords.core.util.AnimatedGifEncoder.GifFrame(
+                IntArray(w * h) { p -> (0xFF shl 24) or ((p * 40 + f * 90) and 0xFFFFFF) },
+                delayCentiseconds = 50 + f
+            )
         }
-        assertEquals(2, gceCount)
+        val expected = com.competitivewords.core.util.AnimatedGifEncoder.encode(w, h, frames, loopCount = 0)
+
+        val out = java.io.ByteArrayOutputStream()
+        val writer = com.competitivewords.core.util.AnimatedGifEncoder.StreamWriter(out, w, h, loopCount = 0, animated = true)
+        val buffer = IntArray(w * h)
+        for (frame in frames) {
+            frame.argbPixels.copyInto(buffer)
+            writer.addFrame(buffer, frame.delayCentiseconds)
+        }
+        writer.finish()
+
+        org.junit.Assert.assertArrayEquals(expected, out.toByteArray())
     }
 }

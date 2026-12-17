@@ -570,13 +570,13 @@ object AppLocalization {
         QuickReactionId.WELL_PLAYED -> res.getString(R.string.reaction_well_played)
     }
 
-    fun formatClockMillis(ms: Long): String {
+    fun formatClockMillis(ms: Long, locale: java.util.Locale = java.util.Locale.getDefault()): String {
         return if (ms < 0L) {
             val sec = (-ms + 999L) / 1000L
-            "-%d:%02d".format(sec / 60L, sec % 60L)
+            "-%d:%02d".format(locale, sec / 60L, sec % 60L)
         } else {
             val sec = (ms + 999L) / 1000L
-            "%d:%02d".format(sec / 60L, sec % 60L)
+            "%d:%02d".format(locale, sec / 60L, sec % 60L)
         }
     }
 }

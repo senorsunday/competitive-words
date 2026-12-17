@@ -144,7 +144,12 @@ object ReplayGifExporter {
             finalBoard = finalBoard,
             playRecords = entry.playTurnRecords,
             seatIndices = entry.playerNamesBySeat.keys,
-            shiftHistory = entry.shiftHistory
+
+            shiftHistory = entry.shiftHistory,
+
+            scoreAdjustments = entry.scoreAdjustments,
+            removedTiles = entry.removedTiles,
+            nonPlayRecords = entry.nonPlayTurnRecords.orEmpty()
         )
         if (allFrames.isEmpty()) return null
 
@@ -182,57 +187,10 @@ object ReplayGifExporter {
             Bitmap.createBitmap(gifWidth, gifHeight, Bitmap.Config.ARGB_8888)
         }
         val canvas = Canvas(bitmap)
-        val gifFrames = ArrayList<AnimatedGifEncoder.GifFrame>(sampledPairs.size)
 
         val normalDelayCs = (options.frameDelayMs.coerceIn(300, 5000) / 10).coerceAtLeast(30)
         val firstDelayCs = ((normalDelayCs * 75) / 100).coerceIn(minOf(40, normalDelayCs), normalDelayCs)
         val endDelayCs = (options.endHoldMs.coerceIn(800, 8000) / 10).coerceAtLeast(80)
-
-        try {
-            sampledPairs.forEachIndexed { listPos, (origIdx, frame) ->
-                val isFirst = listPos == 0
-                val isLast = listPos == sampledPairs.lastIndex
-                val isMatchFinalFrame = origIdx == allFrames.lastIndex
-                val heatMap = progressiveHeatByFrame.getOrNull(origIdx) ?: emptyMap()
-
-                canvas.save()
-                canvas.scale(scale, scale)
-                renderFrame(
-                    canvas = canvas,
-                    logicalHeight = logicalHeight,
-                    headerHeight = headerLogical,
-                    entry = entry,
-                    frame = frame,
-                    turnToSeat = turnToSeat,
-                    stepIndex = origIdx,
-                    totalSteps = allFrames.lastIndex,
-                    isMatchFinalFrame = isMatchFinalFrame,
-                    heatMap = heatMap,
-                    options = options,
-                    boardTheme = boardTheme,
-                    tileTheme = tileTheme
-                )
-                canvas.restore()
-
-                val pixels = IntArray(gifWidth * gifHeight)
-                bitmap.getPixels(pixels, 0, gifWidth, 0, 0, gifWidth, gifHeight)
-                val delayCs = when {
-                    isLast -> endDelayCs
-                    isFirst -> firstDelayCs
-                    else -> normalDelayCs
-                }
-                gifFrames += AnimatedGifEncoder.GifFrame(pixels, delayCs)
-            }
-        } finally {
-            bitmap.recycle()
-        }
-
-        val gifBytes = AnimatedGifEncoder.encode(
-            width = gifWidth,
-            height = gifHeight,
-            frames = gifFrames,
-            loopCount = if (options.loopForever) 0 else -1
-        )
 
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
@@ -241,8 +199,62 @@ object ReplayGifExporter {
             GifHeatmapMode.SCORING_HEAT -> "_heat"
             GifHeatmapMode.ACTIVITY_RECENCY -> "_wave"
         }
-        val outFile = File(dir, "replay_${safeName}${heatTag}.gif")
-        outFile.writeBytes(gifBytes)
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "replay_${safeName}_${ShareCacheFiles.uniqueToken()}${heatTag}.gif")
+
+        // Each frame is encoded into the file as soon as it is rendered, and one pixel buffer is
+        // reused, so an HD export holds a single frame in memory instead of all of them.
+        val pixels = IntArray(gifWidth * gifHeight)
+        var completed = false
+        try {
+            java.io.BufferedOutputStream(java.io.FileOutputStream(outFile), 64 * 1024).use { fileOut ->
+                val gif = AnimatedGifEncoder.StreamWriter(
+                    out = fileOut,
+                    width = gifWidth,
+                    height = gifHeight,
+                    loopCount = if (options.loopForever) 0 else -1,
+                    animated = sampledPairs.size > 1
+                )
+                sampledPairs.forEachIndexed { listPos, (origIdx, frame) ->
+                    val isFirst = listPos == 0
+                    val isLast = listPos == sampledPairs.lastIndex
+                    val isMatchFinalFrame = origIdx == allFrames.lastIndex
+                    val heatMap = progressiveHeatByFrame.getOrNull(origIdx) ?: emptyMap()
+
+                    canvas.save()
+                    canvas.scale(scale, scale)
+                    renderFrame(
+                        canvas = canvas,
+                        logicalHeight = logicalHeight,
+                        headerHeight = headerLogical,
+                        entry = entry,
+                        frame = frame,
+                        turnToSeat = turnToSeat,
+                        stepIndex = origIdx,
+                        totalSteps = allFrames.lastIndex,
+                        isMatchFinalFrame = isMatchFinalFrame,
+                        heatMap = heatMap,
+                        options = options,
+                        boardTheme = boardTheme,
+                        tileTheme = tileTheme
+                    )
+                    canvas.restore()
+
+                    bitmap.getPixels(pixels, 0, gifWidth, 0, 0, gifWidth, gifHeight)
+                    val delayCs = when {
+                        isLast -> endDelayCs
+                        isFirst -> firstDelayCs
+                        else -> normalDelayCs
+                    }
+                    gif.addFrame(pixels, delayCs)
+                }
+                gif.finish()
+            }
+            completed = true
+        } finally {
+            bitmap.recycle()
+            if (!completed) outFile.delete()
+        }
         return outFile
     }
 
@@ -457,8 +469,15 @@ object ReplayGifExporter {
             val orderedSeats = entry.playerNamesBySeat.entries
                 .sortedBy { it.key }
                 .take(4)
+            // The final frame shows settled scores (after end-of-game rack adjustments), which can
+            // change the winner relative to the running play scores.
+            val displayScores: Map<Int, Int> = if (isMatchFinalFrame && entry.finalScores.isNotEmpty()) {
+                entry.finalScores
+            } else {
+                frame.scoresBySeat
+            }
             val topFinalScore = if (isMatchFinalFrame) {
-                orderedSeats.maxOfOrNull { frame.scoresBySeat[it.key] ?: 0 } ?: 0
+                orderedSeats.maxOfOrNull { displayScores[it.key] ?: 0 } ?: 0
             } else Int.MIN_VALUE
 
             val pillBg = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -485,7 +504,7 @@ object ReplayGifExporter {
                 val pillW = (totalWidth - gap * (orderedSeats.size - 1)) / orderedSeats.size
                 orderedSeats.forEachIndexed { idx, (seat, name) ->
                     val palette = paletteForSeat(seat)
-                    val score = frame.scoresBySeat[seat] ?: 0
+                    val score = displayScores[seat] ?: 0
                     val left = 16f + idx * (pillW + gap)
                     val rect = RectF(left, 42f, left + pillW, 80f)
                     val isActor = frame.activeRecord?.seatIndex == seat
@@ -670,9 +689,10 @@ object ReplayGifExporter {
             "—"
         }
         val finalText = if (isMatchFinalFrame) {
-            val ranked = entry.playerNamesBySeat.entries.sortedByDescending { frame.scoresBySeat[it.key] ?: 0 }
-            val topScore = ranked.firstOrNull()?.let { frame.scoresBySeat[it.key] ?: 0 } ?: 0
-            val winners = ranked.filter { (frame.scoresBySeat[it.key] ?: 0) == topScore }
+            val settled = entry.finalScores.ifEmpty { frame.scoresBySeat }
+            val ranked = entry.playerNamesBySeat.entries.sortedByDescending { settled[it.key] ?: 0 }
+            val topScore = ranked.firstOrNull()?.let { settled[it.key] ?: 0 } ?: 0
+            val winners = ranked.filter { (settled[it.key] ?: 0) == topScore }
             val winnerTag = if (winners.size > 1) {
                 "TIE ($topScore)"
             } else {

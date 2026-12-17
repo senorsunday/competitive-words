@@ -135,10 +135,26 @@ object GrowingBoardSessionCodec {
         if (root.optString("fmt") != FORMAT_MARKER) return null
         val decoded = GrowingBoardStorage.decodeSessionJson(root) ?: return null
         if (installedLexicons.isEmpty()) return decoded
-        val matchingRefs = decoded.ruleset.languageCodes.flatMap { code ->
-            installedLexicons.filter { it.languageCode.equals(code, ignoreCase = true) }
-        }.distinctBy { it.id }.ifEmpty { installedLexicons.take(1) }
-        decoded.copy(ruleset = decoded.ruleset.copy(lexiconRefs = matchingRefs))
+        // Resolve the snapshot's own pack IDs so every device restores the same selection, as
+        // GrowingBoardStorage does. A pack that isn't installed here keeps its saved reference rather
+        // than being swapped for whatever other packs share its language.
+        val installedById = installedLexicons.associateBy { it.id }
+        val resolvedRefs = decoded.ruleset.lexiconRefs.map { ref ->
+            installedById[ref.id]?.takeIf { installed ->
+                // With a saved checksum, the same ID only counts when it is the same content and language.
+                ref.sha256.isBlank() || installed.sha256.isBlank() ||
+                    (installed.sha256.equals(ref.sha256, ignoreCase = true) &&
+                        installed.languageCode.equals(ref.languageCode, ignoreCase = true))
+            }
+                // An imported list installed here under its own ID matches by content checksum and language.
+                ?: ref.sha256.takeIf { it.isNotBlank() }?.let { sha ->
+                    installedLexicons.firstOrNull {
+                        it.sha256.equals(sha, ignoreCase = true) && it.languageCode.equals(ref.languageCode, ignoreCase = true)
+                    }
+                }
+                ?: ref
+        }
+        decoded.copy(ruleset = decoded.ruleset.copy(lexiconRefs = resolvedRefs))
     }.getOrNull()
 
     fun encodeCompactTurnCode(session: GrowingBoardSession): String {

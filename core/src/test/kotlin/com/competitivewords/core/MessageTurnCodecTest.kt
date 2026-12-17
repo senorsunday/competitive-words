@@ -102,8 +102,7 @@ class MessageTurnCodecTest {
     }
 
     @Test
-    fun seededTurnCodecWithZstd22DramaticallyShrinksSmsPayloadAndRoundTripsExactState() {
-        assertTrue("Expected native Zstd level 22 to be available", com.competitivewords.core.util.CompactCompression.isZstdAvailable())
+    fun seededTurnCodecDramaticallyShrinksSmsPayloadAndRoundTripsExactState() {
 
         val ruleset = Ruleset.classic()
         val seed = 42_1337L
@@ -153,6 +152,23 @@ class MessageTurnCodecTest {
         val cwt3 = MessageTurnCodec.encode(state, bag)
         val cwt2 = MessageTurnCodec.encodeV2(state, bag)
         assertTrue("Seeded match must encode as CWT3:", cwt3.startsWith(MessageTurnCodec.PREFIX_V3))
+        // Both the seeded and the full-state branches emit CWT3, so unframe the payload and check
+        // that its body is the seeded bit-packed format rather than the 0x05 full-state fallback.
+        val framed = java.util.Base64.getUrlDecoder().decode(cwt3.removePrefix(MessageTurnCodec.PREFIX_V3))
+        assertEquals("CWT3 payload must carry the CRC envelope", 0x5B.toByte(), framed[0])
+        val compressedBody = framed.copyOfRange(5, framed.size)
+        assertTrue(
+            "Compression tag must be raw, Deflate or Zstd",
+            compressedBody[0] in setOf(
+                com.competitivewords.core.util.CompactCompression.ALGO_RAW,
+                com.competitivewords.core.util.CompactCompression.ALGO_DEFLATE,
+                com.competitivewords.core.util.CompactCompression.ALGO_ZSTD_22
+            )
+        )
+        val body = com.competitivewords.core.util.CompactCompression.decompress(compressedBody)
+        assertNotEquals("Seeded match must not fall back to the full-state format", 0x05.toByte(), body[0])
+        val seededDecoded = com.competitivewords.core.util.SeededTurnCodec.decodeDecompressedBytes(body)
+        assertEquals(state.turnNumber, seededDecoded.state.turnNumber)
         assertTrue(
             "Expected CWT3 (${cwt3.length} chars) to be less than 35% of CWT2 (${cwt2.length} chars)",
             cwt3.length < cwt2.length * 0.35
@@ -171,8 +187,18 @@ class MessageTurnCodecTest {
         assertEquals(state.scores, decoded.state.scores)
         assertEquals(state.racks, decoded.state.racks)
         assertEquals(bag, decoded.remainingBagTiles)
-        assertEquals(state.board.placedTiles.keys, decoded.state.board.placedTiles.keys)
+        assertEquals(state.board.placedTiles, decoded.state.board.placedTiles)
         assertEquals(3, decoded.state.turnHistory.size)
+        state.turnHistory.zip(decoded.state.turnHistory).forEach { (expected, actual) ->
+            assertEquals(expected.turnNumber, actual.turnNumber)
+            assertEquals(expected.seatIndex, actual.seatIndex)
+            assertEquals(expected.playerId, actual.playerId)
+            assertEquals(expected.action, actual.action)
+            assertEquals(expected.formedWords, actual.formedWords)
+            assertEquals(expected.scoreDelta, actual.scoreDelta)
+        }
+        assertTrue(decoded.state.turnHistory[1].action is TurnAction.TileSwap)
+        assertEquals(TurnAction.Pass, decoded.state.turnHistory[2].action)
     }
 
     @Test

@@ -63,6 +63,34 @@ fun PracticeToolsScreen(
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
     var feedbackPositive by remember { mutableStateOf(true) }
     var revealTop by remember { mutableStateOf(false) }
+    // One owner for rack loads: a newer request cancels the older one, so only the latest result
+    // can set the rack or clear loadingRack.
+    var rackJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val practiceRes = LocalAppResources.current
+
+    fun launchRackLoad(load: suspend () -> RackPracticeEngine.PracticeChallenge?) {
+        rackJob?.cancel()
+        rackJob = scope.launch {
+            try {
+                val loaded = load()
+                challenge = loaded
+                if (loaded != null && loaded.isUnavailable) {
+                    feedbackPositive = false
+                    feedbackMsg = practiceRes.getString(R.string.practice_rack_unavailable)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("PracticeTools", "Could not load practice rack", e)
+                feedbackPositive = false
+                feedbackMsg = practiceRes.getString(R.string.practice_dictionary_load_failed)
+            } finally {
+                if (rackJob === kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]) {
+                    loadingRack = false
+                }
+            }
+        }
+    }
 
     LaunchedEffect(blitzMode, blitzRunning) {
         if (blitzMode && blitzRunning) {
@@ -92,16 +120,23 @@ fun PracticeToolsScreen(
         foundWords = emptyList()
         guessInput = ""
         feedbackMsg = null
-        scope.launch {
-            challenge = viewModel.generatePracticeChallenge(
+        launchRackLoad {
+            viewModel.generatePracticeChallenge(
                 lexiconId = lexId,
                 mode = mode,
                 rackSize = rackSize,
                 includeBlank = includeBlank
             )
-            loadingRack = false
         }
     }
+
+    /** Blitz always deals seven-tile STANDARD racks with no blank, whatever the trainer is set to. */
+    fun loadBlitzRack(lexId: String) = loadNewRack(
+        lexId,
+        mode = RackPracticeEngine.PracticeMode.STANDARD,
+        rackSize = BLITZ_RACK_SIZE,
+        includeBlank = false
+    )
 
     fun loadStudyRackForWord(entry: WordBankEntry) {
         val targetLexId = lexicons.firstOrNull {
@@ -118,10 +153,7 @@ fun PracticeToolsScreen(
         foundWords = emptyList()
         guessInput = ""
         feedbackMsg = null
-        scope.launch {
-            challenge = viewModel.generatePracticeChallengeForWord(targetLexId, entry)
-            loadingRack = false
-        }
+        launchRackLoad { viewModel.generatePracticeChallengeForWord(targetLexId, entry) }
     }
 
     // Consume any word-drill request sent from Personal Word Bank, otherwise auto-load an initial rack
@@ -244,10 +276,12 @@ fun PracticeToolsScreen(
                                 FilterChip(
                                     selected = !blitzMode && practiceMode == modeVal,
                                     onClick = {
+                                        // Leaving Blitz always deals a trainer rack: Blitz used its own fixed settings.
+                                        val wasBlitz = blitzMode
                                         blitzMode = false
                                         blitzRunning = false
                                         blitzFinished = false
-                                        if (practiceMode != modeVal || challenge == null) {
+                                        if (wasBlitz || practiceMode != modeVal || challenge == null) {
                                             practiceMode = modeVal
                                             loadNewRack(selectedLexId, modeVal, practiceRackSize, practiceIncludeBlank)
                                         }
@@ -363,7 +397,7 @@ fun PracticeToolsScreen(
                                                 blitzStreak = 0
                                                 blitzFinished = false
                                                 blitzRunning = true
-                                                loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                                loadBlitzRack(selectedLexId)
                                             },
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
@@ -461,7 +495,18 @@ fun PracticeToolsScreen(
                                 Button(
                                     onClick = {
                                         scope.launch {
-                                            val eval = viewModel.evaluatePracticeGuess(selectedLexId, ch, guessInput)
+                                            val eval = try {
+                                                viewModel.evaluatePracticeGuess(selectedLexId, ch, guessInput)
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                feedbackPositive = false
+                                                feedbackMsg = res.getString(R.string.practice_dictionary_load_failed)
+                                                return@launch
+                                            }
+                                            // The rack changed (new rack or Blitz round) while this guess was
+                                            // being checked: the result belongs to the old rack.
+                                            if (challenge !== ch) return@launch
                                             if (eval.isValid) {
                                                 val item = RackPracticeEngine.ScoredPracticeWord(
                                                     word = eval.normalizedWord,
@@ -470,23 +515,30 @@ fun PracticeToolsScreen(
                                                     isPalindrome = eval.isPalindrome,
                                                     reverseWord = eval.reverseWord
                                                 )
-                                                if (foundWords.none { it.word == item.word }) {
+                                                val alreadyFound = foundWords.any { it.word == item.word }
+                                                var appliedSeconds = 0
+                                                if (!alreadyFound) {
                                                     foundWords = (listOf(item) + foundWords).sortedByDescending { it.score }
                                                     if (blitzMode && blitzRunning) {
                                                         val timeBonus = if (eval.isBingo) 10 else 3
+                                                        val before = blitzSecondsLeft
                                                         blitzSecondsLeft = (blitzSecondsLeft + timeBonus).coerceAtMost(99)
+                                                        appliedSeconds = blitzSecondsLeft - before
                                                         blitzScore += eval.score
                                                         blitzWordsFound += 1
                                                         blitzStreak += 1
                                                         if (blitzStreak % 2 == 0) {
-                                                            loadNewRack(selectedLexId, RackPracticeEngine.PracticeMode.STANDARD)
+                                                            loadBlitzRack(selectedLexId)
                                                         }
                                                     }
                                                 }
                                                 feedbackPositive = true
-                                                feedbackMsg = if (blitzMode && blitzRunning) {
-                                                    val bonusSec = if (eval.isBingo) 10 else 3
-                                                    res.getString(R.string.blitz_bonus_feedback, eval.normalizedWord, eval.score, bonusSec)
+                                                feedbackMsg = if (alreadyFound) {
+                                                    // Nothing was added for a repeat, so don't show a bonus.
+                                                    res.getString(R.string.practice_word_already_found, eval.normalizedWord)
+                                                } else if (blitzMode && blitzRunning) {
+                                                    // Report the seconds actually added after the 99-second cap.
+                                                    res.getString(R.string.blitz_bonus_feedback, eval.normalizedWord, eval.score, appliedSeconds)
                                                 } else if (eval.isBingo) {
                                                     res.getString(R.string.practice_drill_bingo, eval.normalizedWord, eval.score)
                                                 } else {
@@ -512,7 +564,7 @@ fun PracticeToolsScreen(
                                 ) { Text(tr(R.string.practice_drill_check)) }
 
                                 FilledTonalButton(
-                                    onClick = { loadNewRack(selectedLexId) },
+                                    onClick = { if (blitzMode) loadBlitzRack(selectedLexId) else loadNewRack(selectedLexId) },
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("practice_new_rack_button")
@@ -612,3 +664,5 @@ fun PracticeToolsScreen(
         }
     }
 }
+
+private const val BLITZ_RACK_SIZE = 7

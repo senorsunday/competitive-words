@@ -70,7 +70,7 @@ fun SpecialModesScreen(
     // Detect pass-and-play handoff when active human seat changes between 2+ human seats
     val humanSeatCount = session?.matchState?.seats?.count { it.kind == PlayerKind.HUMAN } ?: 0
     var lastSeenHumanSeat by remember(session?.sessionId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(session?.activeSeatIndex, session?.isFinished) {
+    LaunchedEffect(session?.sessionId, session?.activeSeatIndex, session?.isFinished) {
         if (session != null && !session.isFinished && humanSeatCount >= 2 && session.activeSeat.kind == PlayerKind.HUMAN) {
             if (lastSeenHumanSeat != null && lastSeenHumanSeat != session.activeSeatIndex) {
                 handoffHiddenForSeat = session.activeSeatIndex
@@ -164,7 +164,10 @@ fun SpecialModesScreen(
                 totalTurns = ms.turnNumber,
                 endReason = ms.endReason ?: "Finished",
                 finalBoard = ms.board,
-                playTurnRecords = ms.turnHistory,
+                // Plays and non-plays are stored apart; the export merges them so each turn appears once.
+                playTurnRecords = ms.turnHistory.filter { it.action is com.competitivewords.core.model.TurnAction.PlayWords },
+                nonPlayTurnRecords = ms.turnHistory.filter { it.action !is com.competitivewords.core.model.TurnAction.PlayWords },
+                removedTiles = ms.removedTiles,
                 rulesetSnapshot = ms.ruleset,
                 seatsSnapshot = ms.seats
             )

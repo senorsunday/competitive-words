@@ -542,6 +542,25 @@ data class FormedWord(
     }
 }
 
+/**
+ * A score change made outside any turn record, such as a chess-clock overtime penalty, kept so
+ * replays can show it on the turn where it happened. [turnNumber] is the turn in progress.
+ */
+data class ScoreAdjustmentRecord(
+    val turnNumber: Int,
+    val seatIndex: Int,
+    val delta: Int
+)
+
+/**
+ * A tile taken off the board by a mode event (a bomb blast) at the end of turn [removedOnTurn],
+ * kept so replays still show it on the turns before it was removed.
+ */
+data class RemovedTileRecord(
+    val removedOnTurn: Int,
+    val placed: PlacedTile
+)
+
 data class TurnRecord(
     val turnNumber: Int,
     val seatIndex: Int,
@@ -582,7 +601,13 @@ data class PendingChallenge(
     val moverRackCountBeforePlay: Int? = null,
     val pendingBoardShiftBeforePlay: ScheduledBoardShift? = null,
     val lastBoardShiftBeforePlay: ExecutedBoardShift? = null,
-    val shiftHistorySizeBeforePlay: Int? = null
+    val shiftHistorySizeBeforePlay: Int? = null,
+    /** Seat that received a handicap blank right after this play, while its score was still provisional. */
+    val handicapGrantSeatIndex: Int? = null,
+    /** ID of that handicap blank, removed again if the challenge is upheld. */
+    val handicapGrantTileId: Int? = null,
+    /** The seat's handicap cooldown turn before the grant (null when it had never triggered). */
+    val handicapPrevTriggeredTurn: Int? = null
 )
 
 data class MatchState(
@@ -611,10 +636,19 @@ data class MatchState(
     val eloFreezeReason: String? = null,
     val pendingSeatChangeProposal: SeatChangeProposal? = null,
     val handicapLastTriggeredTurnBySeat: Map<Int, Int> = emptyMap(),
-    val nextHandicapTileId: Int = 100_000,
+    val nextHandicapTileId: Int = FIRST_HANDICAP_TILE_ID,
     val pendingBoardShift: ScheduledBoardShift? = null,
     val lastBoardShift: ExecutedBoardShift? = null,
-    val shiftHistory: List<ExecutedBoardShift> = emptyList()
+    val shiftHistory: List<ExecutedBoardShift> = emptyList(),
+    /** Score changes with no turn record of their own (clock penalties), for replays. */
+    val scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+    /** Tiles removed by mode events (bomb blasts), for replays of the turns before removal. */
+    val removedTiles: List<RemovedTileRecord> = emptyList()
 ) {
     val activePlayerSeat: PlayerSeat get() = seats[activeSeatIndex]
+
+    companion object {
+        /** ID given to the first handicap blank; later grants count up from here. */
+        const val FIRST_HANDICAP_TILE_ID: Int = 100_000
+    }
 }

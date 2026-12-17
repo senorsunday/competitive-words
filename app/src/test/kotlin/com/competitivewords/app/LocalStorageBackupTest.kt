@@ -25,6 +25,43 @@ class LocalStorageBackupTest {
     private fun tempRepo(): LocalStorageRepository = AppTestFixtures.tempStorageRepo()
 
     @Test
+    fun aRejectedBackupLeavesEveryExistingFileUntouched() {
+        val root = Files.createTempDirectory("cw-restore-test").toFile()
+        val repo = LocalStorageRepository(root)
+        val historyFile = File(root, "match_history.json")
+        historyFile.writeText("[{\"matchId\":\"kept\"}]")
+        val before = historyFile.readText()
+        val backup = org.json.JSONObject().apply {
+            put("format", "competitive-words-backup")
+            put("history", org.json.JSONArray())
+            // Validated after the history section: the whole import must still be refused untouched.
+            put("network", org.json.JSONObject().put("signalingUrl", "ws://relay.example.com"))
+        }.toString()
+
+        val result = repo.importBackupJson(backup)
+
+        assertTrue(result.isFailure)
+        assertEquals(before, historyFile.readText())
+        assertFalse(File(root, "match_history.json.restore").exists())
+    }
+
+    @Test
+    fun clearLocalDataReportsFilesItCouldNotDelete() {
+        val root = Files.createTempDirectory("cw-clear-test").toFile()
+        val repo = LocalStorageRepository(root)
+        repo.saveWordBank(listOf(com.competitivewords.core.engine.WordBankEntry(word = "CAT", bestScore = 5)))
+        // A non-empty directory where the history file belongs cannot be deleted with File.delete().
+        File(root, "match_history.json").apply { mkdirs(); File(this, "stuck").writeText("x") }
+
+        val leftovers = repo.clearAllLocalData(includeCustomRulesets = false)
+
+        assertEquals(listOf("match_history.json"), leftovers)
+        assertTrue("Deletable files are still removed", repo.loadWordBank().isEmpty())
+        File(root, "match_history.json").deleteRecursively()
+        assertEquals(emptyList<String>(), repo.clearAllLocalData(includeCustomRulesets = true))
+    }
+
+    @Test
     fun backupExportImportRoundTripPreservesProfileRulesetsHistoryWordBankDuplicateStatsAndInitialBag() {
         val src = tempRepo()
         val profile = src.loadOrCreateProfile("Tester")
@@ -206,8 +243,60 @@ class LocalStorageBackupTest {
         assertFalse(repo.loadHistory().first { it.matchId == "rated-1" }.isReplay)
         assertEquals(before.currentElo, after.currentElo)
         assertEquals(before.peakElo, after.peakElo)
-        assertEquals(before.eloDeltaLastMatch, after.eloDeltaLastMatch)
+        assertEquals("The newest match is a replay, so its Elo delta is 0", 0, after.eloDeltaLastMatch)
         assertEquals(before.eloHistory, after.eloHistory)
+    }
+
+    @Test
+    fun completedMatchKeepsPassesAndSwapsForTheTurnLogExports() {
+        val repo = tempRepo()
+        val profile = repo.loadOrCreateProfile("Logger")
+        // The sample's plays are turns 1 and 2, so the pass and swap take turns 3 and 4.
+        val entry = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-1").copy(
+            totalTurns = 4,
+            nonPlayTurnRecords = listOf(
+                TurnRecord(3, 0, "p0", TurnAction.Pass, emptyList(), 0, 3L),
+                TurnRecord(4, 1, "p1", TurnAction.TileSwap(listOf(5, 6)), emptyList(), 0, 4L)
+            )
+        )
+        repo.saveMatchHistoryEntry(entry)
+        val loaded = repo.loadHistory().first { it.matchId == "log-1" }
+        assertTrue(loaded.hasCompleteTurnLog)
+        val turns = loaded.exportTurnRecords()
+        assertEquals(listOf(1, 2, 3, 4), turns.map { it.turnNumber })
+        assertEquals(
+            listOf("PlayWords", "PlayWords", "Pass", "TileSwap"),
+            turns.map { it.action::class.simpleName }
+        )
+        assertEquals(listOf(5, 6), (turns.first { it.turnNumber == 4 }.action as TurnAction.TileSwap).tileIds)
+        val csv = com.competitivewords.core.engine.MatchReplay.exportTurnLogCsv(
+            loaded.rulesetName, loaded.playerNamesBySeat, turns, completeLog = loaded.hasCompleteTurnLog
+        )
+        assertTrue(csv.contains(",PASS,"))
+        assertTrue(csv.contains(",SWAP,"))
+
+        // An entry saved before passes were kept is labelled plays-only.
+        val legacy = AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-old")
+        repo.saveMatchHistoryEntry(legacy)
+        assertFalse(repo.loadHistory().first { it.matchId == "log-old" }.hasCompleteTurnLog)
+
+        // Blasted tiles and clock penalties survive the history round trip for replays.
+        val blasted = com.competitivewords.core.model.RemovedTileRecord(
+            removedOnTurn = 4,
+            placed = com.competitivewords.core.model.PlacedTile(
+                com.competitivewords.core.model.Coord(7, 7),
+                com.competitivewords.core.model.Tile(41, "?", 0, isBlank = true, assignedBlankSymbol = "Q"),
+                placedOnTurn = 1
+            )
+        )
+        val penalty = com.competitivewords.core.model.ScoreAdjustmentRecord(3, 1, -10)
+        repo.saveMatchHistoryEntry(
+            AppTestFixtures.sampleMatchHistoryEntry(matchId = "log-bomb")
+                .copy(removedTiles = listOf(blasted), scoreAdjustments = listOf(penalty))
+        )
+        val bomb = repo.loadHistory().first { it.matchId == "log-bomb" }
+        assertEquals(listOf(blasted), bomb.removedTiles)
+        assertEquals(listOf(penalty), bomb.scoreAdjustments)
     }
 
     @Test
@@ -231,5 +320,35 @@ class LocalStorageBackupTest {
         assertFalse(repo.hasCompletedOnboarding())
         repo.markOnboardingCompleted()
         assertTrue(repo.hasCompletedOnboarding())
+    }
+
+    @Test
+    fun passphraseProtectedBackupRestoresKeyOnlyWithThePassphrase() {
+        val src = tempRepo()
+        val profile = src.loadOrCreateProfile("Tester")
+        val json = src.exportBackupJson(keyPassphrase = "s3cret phrase".toCharArray())
+        assertFalse("private key must not appear in plain text", json.contains(profile.privateKeyHex))
+        assertTrue(json.contains("encryptedPrivateKey"))
+
+        val missing = tempRepo().importBackupJson(json)
+        assertTrue(missing.exceptionOrNull() is com.competitivewords.app.data.BackupPassphraseRequiredException)
+
+        val wrong = tempRepo().importBackupJson(json, "nope".toCharArray())
+        assertTrue(wrong.exceptionOrNull() is com.competitivewords.core.crypto.BackupKeyCipher.WrongPassphraseException)
+
+        val dst = tempRepo()
+        assertTrue(dst.importBackupJson(json, "s3cret phrase".toCharArray()).isSuccess)
+        val restored = dst.loadOrCreateProfile("Other")
+        assertEquals(profile.publicKeyHex, restored.publicKeyHex)
+        assertEquals(profile.privateKeyHex, restored.privateKeyHex)
+    }
+
+    @Test
+    fun blankPassphraseKeepsThePlainKeyBackup() {
+        val src = tempRepo()
+        val profile = src.loadOrCreateProfile("Tester")
+        val json = src.exportBackupJson(keyPassphrase = CharArray(0))
+        assertTrue(json.contains(profile.privateKeyHex))
+        assertTrue(tempRepo().importBackupJson(json).isSuccess)
     }
 }

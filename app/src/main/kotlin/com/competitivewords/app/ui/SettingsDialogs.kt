@@ -95,6 +95,7 @@ internal fun SettingsDeleteAccountDialog(
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteAccountError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val partialDeletionMessage = tr(R.string.settings_delete_account_partial)
 
     AlertDialog(
         onDismissRequest = {
@@ -152,6 +153,10 @@ internal fun SettingsDeleteAccountDialog(
                             is AuthDeleteOutcome.Error -> {
                                 isDeletingAccount = false
                                 deleteAccountError = outcome.message
+                            }
+                            is AuthDeleteOutcome.CloudDataDeletedAccountRemains -> {
+                                isDeletingAccount = false
+                                deleteAccountError = partialDeletionMessage
                             }
                         }
                     }

@@ -62,7 +62,9 @@ object ItemModeSessionCodec {
     /** Monotonic sync revision combining turn number and item activation events. */
     fun syncRevision(session: ItemModeSession): Int {
         val maxEv = session.recentEvents.maxOfOrNull { it.sequenceNumber } ?: 0
-        return session.turnNumber * 100 + (maxEv % 100) + (if (session.isFinished) 50 else 0)
+        // Turn number and event sequence only grow, so their sum never goes backwards (the old
+        // `maxEv % 100` wrapped at every hundredth event and made newer state look older).
+        return session.turnNumber * 100 + maxEv + (if (session.isFinished) 50 else 0)
     }
 
     fun encode(session: ItemModeSession): String =
@@ -648,6 +650,17 @@ object ItemModeSessionCodec {
                         })
                     }
                 })
+                if (a.blankExchanges.isNotEmpty()) {
+                    put("bx", JSONArray().apply {
+                        a.blankExchanges.forEach { bx ->
+                            put(JSONObject().apply {
+                                put("x", bx.boardCoord.x)
+                                put("y", bx.boardCoord.y)
+                                put("tid", bx.rackTileId)
+                            })
+                        }
+                    })
+                }
             }
             is TurnAction.TileSwap -> {
                 put("ak", "S")
@@ -703,7 +716,18 @@ object ItemModeSessionCodec {
                         )
                     }
                 }
-                TurnAction.PlayWords(pls)
+                // Optional: snapshots written before blank exchanges were recorded have no "bx".
+                val exchanges = mutableListOf<BlankExchange>()
+                o.optJSONArray("bx")?.let { arr ->
+                    for (i in 0 until minOf(arr.length(), 32)) {
+                        val bo = arr.getJSONObject(i)
+                        exchanges += BlankExchange(
+                            boardCoord = Coord(bo.getInt("x"), bo.getInt("y")),
+                            rackTileId = bo.getInt("tid")
+                        )
+                    }
+                }
+                TurnAction.PlayWords(pls, blankExchanges = exchanges)
             }
             "S" -> {
                 val ids = mutableListOf<Int>()

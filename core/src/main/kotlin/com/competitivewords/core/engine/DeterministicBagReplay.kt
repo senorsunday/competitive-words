@@ -19,7 +19,8 @@ object DeterministicBagReplay {
 
     fun canReplay(orderedBag: List<Tile>, ruleset: Ruleset, seatCount: Int): Boolean {
         if (seatCount !in 1..4) return false
-        return orderedBag.size >= ruleset.rackSize * seatCount
+        // Same policy as a normal start: racks are dealt in order and may be partial when the bag is short.
+        return orderedBag.isNotEmpty()
     }
 
     /**

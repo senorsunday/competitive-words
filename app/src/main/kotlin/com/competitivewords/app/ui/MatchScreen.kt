@@ -157,6 +157,7 @@ fun MatchScreen(
     var showDraftBreakdownDialog by remember { mutableStateOf(false) }
     var showMatchOverflowMenu by remember { mutableStateOf(false) }
     var showSmsSendTurnDialog by remember { mutableStateOf(false) }
+    var smsSendSwitchesSyncMode by remember { mutableStateOf(false) }
     var showSmsImportTurnDialog by remember { mutableStateOf(false) }
     var showNfcTurnDialog by remember { mutableStateOf(false) }
     var showQrTurnSendDialog by remember { mutableStateOf(false) }
@@ -304,8 +305,8 @@ fun MatchScreen(
     val visibleSeatIndex = viewModel.visibleLocalSeatIndex(match)
     val isLocalTurn = viewModel.isLocalHumansTurn(match)
     val isPrivacyHandoffPending = uiState.handoffSeatName != null
-    val lastTurnRecap = remember(match.turnHistory, match.seats) {
-        match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats) }
+    val lastTurnRecap = remember(match.turnHistory, match.seats, recapLanguageKey(res)) {
+        match.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, match.seats, res) }
     }
     val speakTurn = rememberLocalizedTtsSpeaker(
         enabled = accessibility.announceTurnsAloud || accessibility.showAccessibleNavigator,
@@ -329,7 +330,7 @@ fun MatchScreen(
             lastClarityTurnCount = match.turnHistory.size
             val latest = match.turnHistory.lastOrNull()
             if (latest != null) {
-                val recap = buildTurnRecapInfo(latest, match.seats)
+                val recap = buildTurnRecapInfo(latest, match.seats, res)
                 if (accessibility.announceTurnsAloud) {
                     speakTurn("${recap.headline}. ${recap.detail}")
                 }
@@ -1768,7 +1769,7 @@ fun MatchScreen(
                                     series.isComplete ->
                                         tr(R.string.series_lost_banner, series.humanWins, series.opponentWins)
                                     else ->
-                                        tr(R.string.series_scoreboard, series.bestOfTotal, series.humanWins, series.opponentWins)
+                                        tr(R.string.series_scoreboard, series.targetWins, series.humanWins, series.opponentWins)
                                 }
                                 Text(
                                     text = seriesLabel,
@@ -1866,6 +1867,19 @@ fun MatchScreen(
                                     modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                                 ) {
                                     Text(tr(R.string.match_challenge_btn))
+                                }
+                                // The last play went out: the match ends once it is accepted (a pass).
+                                if (MatchEngine.isGoingOutChallengePending(match)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            hapticConfirm()
+                                            viewModel.passTurn()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                    ) {
+                                        Text(tr(R.string.match_challenge_accept))
+                                    }
                                 }
                             }
                         }
@@ -2012,30 +2026,29 @@ fun MatchScreen(
 
                     if (metrics.useTwoPaneLayout) {
                         // Two-Pane Foldable / Tablet / Large Display Layout (hinge-safe center gutter)
-                        Row(
+                        HingeAwareTwoPaneRow(
+                            metrics = metrics,
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
-                        ) {
-                            BoardArea(
-                                modifier = Modifier
-                                    .weight(1.35f)
-                                    .fillMaxHeight()
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(min = 310.dp, max = 440.dp)
-                                    .weight(0.85f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(end = 12.dp, top = 8.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                ScoreboardSection(verticalList = true)
-                                HorizontalDivider()
-                                AccessibleNavigatorArea()
-                                RackAndActionsArea(useFlowRack = true)
+                            firstWeight = 1.35f,
+                            secondWeight = 0.85f,
+                            secondMinWidth = 310.dp,
+                            secondMaxWidth = 440.dp,
+                            first = { BoardArea(modifier = Modifier.fillMaxSize()) },
+                            second = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(end = 12.dp, top = 8.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    ScoreboardSection(verticalList = true)
+                                    HorizontalDivider()
+                                    AccessibleNavigatorArea()
+                                    RackAndActionsArea(useFlowRack = true)
+                                }
                             }
-                        }
+                        )
                     } else {
                         // Compact Portrait Phone Layout
                         ScoreboardSection(verticalList = false)
@@ -2136,6 +2149,7 @@ fun MatchScreen(
                             }
                         }
                     }
+                    WebHostCertificateNote(uiState.webHostCertFingerprint)
                 }
             },
             confirmButton = {
@@ -2596,7 +2610,13 @@ fun MatchScreen(
                 smsBody = exported.second,
                 boardTheme = accessibility.boardTheme,
                 tileTheme = accessibility.tileTheme,
-                onDismiss = { showSmsSendTurnDialog = false }
+                onDismiss = {
+                    showSmsSendTurnDialog = false
+                    smsSendSwitchesSyncMode = false
+                },
+                onSent = {
+                    if (smsSendSwitchesSyncMode) viewModel.switchActiveMatchSyncMode(ConnectionMode.SMS_MMS_RCS)
+                }
             )
         } else {
             showSmsSendTurnDialog = false
@@ -2669,7 +2689,10 @@ fun MatchScreen(
             uiState = uiState,
             viewModel = viewModel,
             onOpenWebHostDialog = { showWebHostDialog = true },
-            onOpenSmsSend = { showSmsSendTurnDialog = true },
+            onOpenSmsSend = {
+                smsSendSwitchesSyncMode = true
+                showSmsSendTurnDialog = true
+            },
             onOpenSmsImport = { showSmsImportTurnDialog = true },
             onOpenNfc = { showNfcTurnDialog = true },
             onOpenQrTurnSend = { showQrTurnSendDialog = true },

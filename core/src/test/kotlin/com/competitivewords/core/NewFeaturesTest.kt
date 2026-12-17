@@ -186,9 +186,17 @@ class NewFeaturesTest {
         assertEquals(3, analytics.momentumPoints.size)
         assertEquals(0, analytics.momentumPoints[0].lead)
         assertEquals(10, analytics.momentumPoints[1].lead)
-        assertNotNull(analytics.biggestSwingPoint)
-        // Shared square (9, 7) participated in both CAT (10) and TEA -> strictly > 10
-        assertTrue((analytics.squareScoreHeatmap[Coord(9, 7)] ?: 0) > 10)
-        assertTrue(analytics.maxSquareScore >= (analytics.squareScoreHeatmap[Coord(9, 7)] ?: 0))
+        val catScore = playRecords[0].formedWords.single { it.word == "CAT" }.score
+        val teaScore = playRecords[1].formedWords.single { it.word == "TEA" }.score
+        assertEquals(10, catScore)
+        assertTrue("Fixture expects CAT to out-score TEA", teaScore in 1 until catScore)
+        assertEquals(catScore - teaScore, analytics.momentumPoints[2].lead)
+        val swing = analytics.biggestSwingPoint!!
+        assertEquals("CAT", swing.primaryWord)
+        assertEquals(playRecords[0].turnNumber, swing.turnNumber)
+        assertEquals(0, swing.seatIndex)
+        // Shared square (9, 7) participated in both CAT and TEA, and is the hottest square.
+        assertEquals(catScore + teaScore, analytics.squareScoreHeatmap[Coord(9, 7)])
+        assertEquals(catScore + teaScore, analytics.maxSquareScore)
     }
 }

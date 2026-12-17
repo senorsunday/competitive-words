@@ -39,7 +39,9 @@ internal class FreeForAllCoordinator(
     )
 
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
-        val key = ruleset.lexiconRefs.joinToString(",") { it.id }
+        val splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
+        // The split setting changes tokenization, so it is part of the cache key.
+        val key = ruleset.lexiconRefs.joinToString(",") { it.id } + "|split=" + splitDigraphs
         val existing = cachedLexicon
         if (existing != null && cachedLangKey == key) return existing
         val loaded = lexiconRepo.buildCompositeLexicon(
@@ -310,14 +312,15 @@ internal class FreeForAllCoordinator(
             )
         }
 
-        // Shift human draft coordinates by (+1, +1) if Growing Board expanded by 1 ring during this tick
-        var shiftedExchanges = if (tickRes.boardExpandedByOneRing) {
-            currentBlankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + 1, it.boardCoord.y + 1)) }
+        // Shift human draft coordinates by every ring the Growing Board added during this tick
+        val rings = tickRes.ringsAdded
+        var shiftedExchanges = if (rings > 0) {
+            currentBlankExchanges.map { it.copy(boardCoord = Coord(it.boardCoord.x + rings, it.boardCoord.y + rings)) }
         } else {
             currentBlankExchanges
         }
-        var shiftedDrafts = if (tickRes.boardExpandedByOneRing) {
-            currentDrafts.map { it.copy(coord = Coord(it.coord.x + 1, it.coord.y + 1)) }
+        var shiftedDrafts = if (rings > 0) {
+            currentDrafts.map { it.copy(coord = Coord(it.coord.x + rings, it.coord.y + rings)) }
         } else {
             currentDrafts
         }
@@ -416,6 +419,7 @@ internal class FreeForAllCoordinator(
             finalBoard = session.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = session.turnHistory.filter { it.action !is TurnAction.PlayWords },
             rackSize = session.ruleset.rackSize,
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false

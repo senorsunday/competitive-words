@@ -32,12 +32,14 @@ fun QrCodeCard(
     url: String,
     caption: String,
     modifier: Modifier = Modifier,
-    qrSize: Dp = 184.dp
+    qrSize: Dp = 184.dp,
+    /** What the code holds, for screen readers; defaults to describing [url] as a game address. */
+    a11yDescription: String? = null
 ) {
     val matrix = remember(url) {
         runCatching { QrCodeEncoder.encode(url) }.getOrNull()
     } ?: return
-    val a11yDesc = tr(R.string.web_server_qr_a11y, url)
+    val a11yDesc = a11yDescription ?: tr(R.string.web_server_qr_a11y, url)
 
     Column(
         modifier = modifier.fillMaxWidth(),

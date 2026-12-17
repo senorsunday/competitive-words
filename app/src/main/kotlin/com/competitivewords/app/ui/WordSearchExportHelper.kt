@@ -240,11 +240,20 @@ object WordSearchExportHelper {
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
         val suffix = if (includeAnswerKey) "answers" else "puzzle"
-        val outFile = File(dir, "wordsearch_${safeName}_$suffix.png")
-        FileOutputStream(outFile).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "wordsearch_${safeName}_${suffix}_${ShareCacheFiles.uniqueToken()}.png")
+        val encoded = try {
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+        } finally {
+            bmp.recycle()
         }
-        bmp.recycle()
+        if (!encoded) {
+            // A partial PNG must not be shared.
+            outFile.delete()
+            error("PNG encoding failed")
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -264,7 +273,8 @@ object WordSearchExportHelper {
         val html = WordSearchExporter.exportInteractiveHtml(puzzle)
         val dir = File(context.cacheDir, "replays").apply { mkdirs() }
         val safeName = entry.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "match" }
-        val outFile = File(dir, "wordsearch_$safeName.html")
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "wordsearch_${safeName}_${ShareCacheFiles.uniqueToken()}.html")
         outFile.writeText(html, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -437,7 +447,10 @@ fun WordSearchExportDialog(
                                         )
                                     }
                                     exportingPng = false
-                                    if (saveResult.success) {
+                                    if (saveResult.awaitingPicker) {
+                                        // The document picker reports the outcome; the export counts once its file is written.
+                                        DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
+                                    } else if (saveResult.success) {
                                         onPuzzleExported()
                                         Toast.makeText(
                                             context,
@@ -471,7 +484,10 @@ fun WordSearchExportDialog(
                                         WordSearchExportHelper.savePuzzleHtmlToPhone(context, entry, puzzle)
                                     }
                                     exportingPng = false
-                                    if (saveResult.success) {
+                                    if (saveResult.awaitingPicker) {
+                                        // The document picker reports the outcome; the export counts once its file is written.
+                                        DeviceSaveHelper.pendingPickerCompletion = { onPuzzleExported() }
+                                    } else if (saveResult.success) {
                                         onPuzzleExported()
                                         Toast.makeText(
                                             context,
@@ -554,12 +570,16 @@ fun WordSearchExportDialog(
                         onClick = {
                             exportingPng = true
                             scope.launch {
-                                withContext(Dispatchers.IO) {
+                                val ok = withContext(Dispatchers.IO) {
                                     WordSearchExportHelper.sharePuzzleHtml(context, entry, puzzle)
                                 }
                                 exportingPng = false
-                                onPuzzleExported()
-                                onDismiss()
+                                if (ok) {
+                                    onPuzzleExported()
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         modifier = Modifier
@@ -583,9 +603,12 @@ fun WordSearchExportDialog(
                         OutlinedButton(
                             enabled = !exportingPng,
                             onClick = {
-                                WordSearchExportHelper.sharePuzzleText(context, puzzle)
-                                onPuzzleExported()
-                                onDismiss()
+                                if (WordSearchExportHelper.sharePuzzleText(context, puzzle)) {
+                                    onPuzzleExported()
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(context, res.getString(R.string.word_search_export_error), Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)

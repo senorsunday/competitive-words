@@ -187,7 +187,9 @@ data class AchievementProgress(
     val clampedCurrent: Int get() = if (isUnlocked) targetValue else currentValue.coerceIn(0, targetValue)
     val progressFraction: Float
         get() = if (isUnlocked) 1f else (clampedCurrent.toFloat() / targetValue.toFloat()).coerceIn(0f, 1f)
-    val progressPercent: Int get() = (progressFraction * 100f).toInt().coerceIn(0, 100)
+    // Integer math: float division turns e.g. 5,300/10,000 into 52.99…% and shows 52.
+    val progressPercent: Int
+        get() = if (isUnlocked || targetValue <= 0) 100 else (clampedCurrent.toLong() * 100 / targetValue).toInt().coerceIn(0, 100)
     val isInProgress: Boolean get() = !isUnlocked && clampedCurrent > 0
 }
 
@@ -203,8 +205,6 @@ object AchievementEngine {
     val TARGET_WORDS_ECHO: Set<String> = setOf("ECHO", "TWIN", "COPY")
     val ALL_TARGET_WORDS: Set<String> =
         TARGET_WORDS_CELESTIAL + TARGET_WORDS_TREASURE + TARGET_WORDS_ZAP + TARGET_WORDS_ECHO
-
-    private val HIGH_VALUE_FALLBACK_SYMBOLS: Set<String> = setOf("J", "Q", "X", "Z")
 
     data class EvaluationResult(
         val items: List<AchievementProgress>,
@@ -450,7 +450,15 @@ object AchievementEngine {
     /**
      * Extracts the local player's achievement-relevant contribution from a finished [MatchState].
      */
-    fun extractMatchContribution(state: MatchState, localPlayerId: String): MatchContribution {
+    /**
+     * [isWord] is the match's lexicon check for word-grid achievements; without it, only words the
+     * match recorded as formed count (a valid substring of a longer word then can't complete a grid).
+     */
+    fun extractMatchContribution(
+        state: MatchState,
+        localPlayerId: String,
+        isWord: ((String) -> Boolean)? = null
+    ): MatchContribution {
         if (state.status != MatchStatus.FINISHED) return MatchContribution(participated = false)
         val mySeat = state.seats.firstOrNull { it.playerId == localPlayerId }
             ?: return MatchContribution(participated = false)
@@ -479,6 +487,7 @@ object AchievementEngine {
         val maxX = state.board.width - 1
         val maxY = state.board.height - 1
 
+        val boardTilesById by lazy(LazyThreadSafetyMode.NONE) { state.board.placedTiles.values.associateBy { it.tile.id } }
         for (turn in state.turnHistory) {
             if (turn.seatIndex != mySeat.seatIndex) continue
             val play = turn.action as? TurnAction.PlayWords ?: continue
@@ -503,6 +512,8 @@ object AchievementEngine {
             if (turnDoubleLetter) doubleLetterWords++
             var turnEdge = false
             var turnCorner = false
+            // Tile facts as played: word snapshots first, then the tile by id (shifts may have moved it).
+            val playedTilesById = turn.formedWords.flatMap { it.tileSnapshots }.associateBy { it.tileId }
             for (p in play.placements) {
                 myPlacedCoords += p.coord
                 if (p.coord.x == 0 || p.coord.y == 0 || p.coord.x == maxX || p.coord.y == maxY) {
@@ -511,15 +522,19 @@ object AchievementEngine {
                 if ((p.coord.x == 0 || p.coord.x == maxX) && (p.coord.y == 0 || p.coord.y == maxY)) {
                     turnCorner = true
                 }
-                val placedTile = state.board.tileAt(p.coord)?.tile
-                if (placedTile != null && !placedTile.isBlank && placedTile.points >= ItemUnlockFeatDetector.HIGH_VALUE_TILE_MIN_POINTS) {
-                    turnHighValue = true
+                val snap = playedTilesById[p.tileId]
+                val isBlank: Boolean
+                val points: Int
+                if (snap != null) {
+                    isBlank = snap.isBlank
+                    points = snap.points
+                } else {
+                    val tile = boardTilesById[p.tileId]?.tile
+                    isBlank = tile?.isBlank ?: true
+                    points = tile?.points ?: 0
                 }
-            }
-            if (!turnHighValue && turn.formedWords.any { fw -> fw.word.uppercase(Locale.ROOT).any { it.toString() in HIGH_VALUE_FALLBACK_SYMBOLS } }) {
-                // Fallback when board snapshot doesn't retain tile points (e.g. lightweight synthetic tests)
-                if (state.board.placedTiles.isEmpty()) {
-                    // Only infer from board tiles when tiles exist on board
+                if (!isBlank && points >= ItemUnlockFeatDetector.HIGH_VALUE_TILE_MIN_POINTS) {
+                    turnHighValue = true
                 }
             }
             if (turnHighValue) highValueTileWords++
@@ -530,8 +545,14 @@ object AchievementEngine {
             }
         }
 
-        val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3)) 1 else 0
-        val grid2x2 = if (grid3x3 > 0 || ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2)) 1 else 0
+        // A grid's lines must be words: checked with the match lexicon when given, plus every word the
+        // match recorded as formed. A line that is neither (such as OG inside DOG) doesn't count.
+        val acceptedWords = state.turnHistory
+            .flatMap { rec -> rec.formedWords.map { it.word.trim().uppercase() } }
+            .toHashSet()
+        val isAcceptedWord: (String) -> Boolean = { it in acceptedWords || isWord?.invoke(it) == true }
+        val grid3x3 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 3, isAcceptedWord)) 1 else 0
+        val grid2x2 = if (ItemUnlockFeatDetector.hasValidGridContaining(state.board, myPlacedCoords, 2, isAcceptedWord)) 1 else 0
 
         val highestAiTierBeaten = if (wonCompetitive) {
             state.seats

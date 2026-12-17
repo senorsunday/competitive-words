@@ -62,6 +62,8 @@ fun RulesetEditorScreen(
     var allowStealBlank by remember(initial.id) { mutableStateOf(initial.allowStealBlank) }
     var mysteryBonusSquares by remember(initial.id) { mutableStateOf(initial.mysteryBonusSquares) }
     var handicapBlankEnabled by remember(initial.id) { mutableStateOf(initial.handicapBlankDeficit > 0) }
+    // The existing threshold is kept while the switch stays on; 50 is only the default for a new handicap.
+    var handicapBlankDeficit by remember(initial.id) { mutableIntStateOf(initial.handicapBlankDeficit) }
     var shiftyIntervalTurns by remember(initial.id) { mutableIntStateOf(initial.shiftyIntervalTurns) }
     var shiftyLineShiftsEnabled by remember(initial.id) { mutableStateOf(initial.shiftyLineShiftsEnabled) }
     var shiftyRingRotationEnabled by remember(initial.id) { mutableStateOf(initial.shiftyRingRotationEnabled) }
@@ -88,6 +90,9 @@ fun RulesetEditorScreen(
     var clockMode by remember(initial.id) { mutableStateOf(initial.matchClock.mode) }
     var perTurnSeconds by remember(initial.id) { mutableIntStateOf(initial.matchClock.perTurnSeconds.coerceIn(15, 300)) }
     var chessTotalMinutes by remember(initial.id) { mutableIntStateOf((initial.matchClock.chessTotalSeconds / 60).coerceIn(3, 60)) }
+    // The ruleset's exact chess-clock length, kept until the player moves the slider (it may not be
+    // a whole number of minutes or may sit outside the slider's range).
+    var exactChessSeconds by remember(initial.id) { mutableStateOf<Int?>(initial.matchClock.chessTotalSeconds) }
     var overtimePolicy by remember(initial.id) { mutableStateOf(initial.matchClock.overtimePolicy) }
     var freePlayHonorRules by remember(initial.id) { mutableStateOf(initial.freePlayHonorRules) }
     var challengePolicy by remember(initial.id) { mutableStateOf(initial.challengePolicy) }
@@ -140,6 +145,7 @@ fun RulesetEditorScreen(
         allowStealBlank = imported.allowStealBlank
         mysteryBonusSquares = imported.mysteryBonusSquares
         handicapBlankEnabled = imported.handicapBlankDeficit > 0
+        handicapBlankDeficit = imported.handicapBlankDeficit
         shiftyIntervalTurns = imported.shiftyIntervalTurns
         shiftyLineShiftsEnabled = imported.shiftyLineShiftsEnabled
         shiftyRingRotationEnabled = imported.shiftyRingRotationEnabled
@@ -160,6 +166,7 @@ fun RulesetEditorScreen(
         clockMode = imported.matchClock.mode
         perTurnSeconds = imported.matchClock.perTurnSeconds.coerceIn(15, 300)
         chessTotalMinutes = (imported.matchClock.chessTotalSeconds / 60).coerceIn(3, 60)
+        exactChessSeconds = imported.matchClock.chessTotalSeconds
         overtimePolicy = imported.matchClock.overtimePolicy
         freePlayHonorRules = imported.freePlayHonorRules
         challengePolicy = imported.challengePolicy
@@ -203,7 +210,7 @@ fun RulesetEditorScreen(
             matchClock = initial.matchClock.copy(
                 mode = clockMode,
                 perTurnSeconds = perTurnSeconds.coerceIn(15, 300),
-                chessTotalSeconds = chessTotalMinutes.coerceIn(3, 60) * 60,
+                chessTotalSeconds = exactChessSeconds ?: (chessTotalMinutes.coerceIn(3, 60) * 60),
                 overtimePolicy = overtimePolicy
             ),
             wordOverrides = WordOverrideList(id = "custom-${System.currentTimeMillis()}", name = "Ruleset Overrides", addedWords = added, bannedWords = banned),
@@ -216,7 +223,7 @@ fun RulesetEditorScreen(
             triplePalindromeWords = hasOppositeDirs && triplePalindrome,
             allowStealBlank = allowStealBlank,
             mysteryBonusSquares = mysteryBonusSquares,
-            handicapBlankDeficit = if (handicapBlankEnabled) 50 else 0,
+            handicapBlankDeficit = if (handicapBlankEnabled) handicapBlankDeficit.takeIf { it > 0 } ?: 50 else 0,
             shiftyIntervalTurns = shiftyIntervalTurns,
             shiftyLineShiftsEnabled = shiftyLineShiftsEnabled,
             shiftyRingRotationEnabled = shiftyRingRotationEnabled,
@@ -660,12 +667,12 @@ fun RulesetEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = tr(R.string.ruleset_handicap_blank_title),
+                                text = tr(R.string.ruleset_handicap_blank_title, handicapBlankDeficit.takeIf { it > 0 } ?: 50),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = tr(R.string.ruleset_handicap_blank_desc),
+                                text = tr(R.string.ruleset_handicap_blank_desc, handicapBlankDeficit.takeIf { it > 0 } ?: 50),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -814,12 +821,19 @@ fun RulesetEditorScreen(
                 )
             } else if (clockMode == MatchClockMode.CHESS_CLOCK) {
                 Text(
-                    tr(R.string.ruleset_chess_minutes_label, chessTotalMinutes),
+                    // An imported clock keeps its exact duration until the slider moves, so show that.
+                    exactChessSeconds?.let { secs ->
+                        if (secs % 60 == 0) tr(R.string.ruleset_chess_minutes_label, secs / 60)
+                        else tr(R.string.ruleset_chess_seconds_label, secs)
+                    } ?: tr(R.string.ruleset_chess_minutes_label, chessTotalMinutes),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Slider(
                     value = chessTotalMinutes.toFloat(),
-                    onValueChange = { chessTotalMinutes = it.roundToInt().coerceIn(3, 60) },
+                    onValueChange = {
+                        chessTotalMinutes = it.roundToInt().coerceIn(3, 60)
+                        exactChessSeconds = null
+                    },
                     valueRange = 3f..60f
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1089,19 +1103,22 @@ fun RulesetEditorScreen(
     ) { padding ->
         AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { QuickSetupSection() }
-                    Column(
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    ) { AdvancedAccordionsSection() }
-                }
+                    first = {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        ) { QuickSetupSection() }
+                    },
+                    second = {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        ) { AdvancedAccordionsSection() }
+                    }
+                )
             } else {
                 CenteredReadableColumn {
                     Column(
@@ -1122,7 +1139,20 @@ fun RulesetEditorScreen(
 
     if (showShareDialog) {
         val currentRuleset = buildRuleset()
-        val shareCode = remember(currentRuleset) { RulesetCodec.encode(currentRuleset) }
+        // A ruleset too large to import can't be shared; say so instead of crashing the editor.
+        val shareResult = remember(currentRuleset) { runCatching { RulesetCodec.encode(currentRuleset) } }
+        val shareCodeOrNull = shareResult.getOrNull()
+        if (shareCodeOrNull == null) {
+            AlertDialog(
+                onDismissRequest = { showShareDialog = false },
+                title = { Text(tr(R.string.ruleset_share_title)) },
+                text = { Text(shareResult.exceptionOrNull()?.message.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = { showShareDialog = false }) { Text(tr(R.string.action_close)) }
+                }
+            )
+        } else {
+        val shareCode: String = shareCodeOrNull
         AlertDialog(
             onDismissRequest = { showShareDialog = false },
             title = { Text(tr(R.string.ruleset_share_title)) },
@@ -1131,9 +1161,19 @@ fun RulesetEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(tr(R.string.ruleset_share_desc), style = MaterialTheme.typography.bodySmall)
-                    if (shareCode.toByteArray(Charsets.UTF_8).size <= 106) {
-                        QrCodeCard(url = shareCode, caption = currentRuleset.name, qrSize = 180.dp)
+                    // Larger codes make QR modules too dense to scan reliably, so they're paste-only.
+                    val showQr = shareCode.toByteArray(Charsets.UTF_8).size <= 106
+                    Text(
+                        tr(if (showQr) R.string.ruleset_share_desc else R.string.ruleset_share_desc_paste_only),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (showQr) {
+                        QrCodeCard(
+                            url = shareCode,
+                            caption = currentRuleset.name,
+                            qrSize = 180.dp,
+                            a11yDescription = tr(R.string.ruleset_qr_a11y, currentRuleset.name)
+                        )
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1215,6 +1255,7 @@ fun RulesetEditorScreen(
                 TextButton(onClick = { showShareDialog = false }) { Text(tr(R.string.action_close)) }
             }
         )
+        }
     }
 
     if (showImportDialog) {

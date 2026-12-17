@@ -25,6 +25,32 @@ internal class ItemModeCoordinator(
     private val storage: LocalStorageRepository,
     private val lexiconRepo: LexiconPackRepository
 ) {
+    /** Achievement updates whose write failed, by update key, retried in order before the next one. */
+    private val pendingAchievementUpdates = LinkedHashMap<String, () -> Unit>()
+
+    /**
+     * Held while queued achievement updates are retried and while local data is cleared, so a retry
+     * already running finishes before the clear, and none starts after it with pre-clear progress.
+     */
+    private val achievementRetryLock = Any()
+
+    private fun retryPendingAchievementUpdates() = synchronized(achievementRetryLock) {
+        val pending = synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.entries.map { it.key to it.value } }
+        for ((key, retry) in pending) {
+            if (runCatching { retry() }.isFailure) return@synchronized
+            synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.remove(key) }
+        }
+    }
+
+    /**
+     * Drops queued achievement updates and runs [clear] (the local-data wipe) with no retry running, so
+     * cleared progress can't come back. Updates queued afterwards come from new plays and stay valid.
+     */
+    fun <T> clearingPendingAchievementUpdates(clear: () -> T): T = synchronized(achievementRetryLock) {
+        synchronized(pendingAchievementUpdates) { pendingAchievementUpdates.clear() }
+        clear()
+    }
+
     private var cachedLexicon: CompositeLexicon? = null
     private var cachedLangKey: String? = null
 
@@ -35,7 +61,14 @@ internal class ItemModeCoordinator(
         val updatedAchievements: List<AchievementProgress>? = null,
         val newlyUnlockedAchievements: List<AchievementProgress> = emptyList(),
         val savedHistory: List<MatchHistoryEntry>? = null,
-        val finishedEntry: MatchHistoryEntry? = null
+        val finishedEntry: MatchHistoryEntry? = null,
+        /**
+         * Set when the finished match could not be written to history. The game result still
+         * stands; the caller retries [retryHistorySave] with this entry (the write is idempotent).
+         */
+        val unsavedHistoryEntry: MatchHistoryEntry? = null,
+        /** True when some progress could not be written this step; the in-memory result is kept. */
+        val persistenceFailed: Boolean = false
     )
 
     data class FrenzyDraftUpdate(
@@ -46,7 +79,9 @@ internal class ItemModeCoordinator(
     )
 
     private fun ensureLexicon(ruleset: Ruleset): CompositeLexicon {
-        val key = ruleset.lexiconRefs.joinToString(",") { it.id }
+        val splitDigraphs = ruleset.splitDigraphsInMixedLanguage && ruleset.languageCodes.size > 1
+        // The split setting changes tokenization, so it is part of the cache key.
+        val key = ruleset.lexiconRefs.joinToString(",") { it.id } + "|split=" + splitDigraphs
         val existing = cachedLexicon
         if (existing != null && cachedLangKey == key) return existing
         val loaded = lexiconRepo.buildCompositeLexicon(
@@ -148,7 +183,9 @@ internal class ItemModeCoordinator(
         blankExchanges: List<BlankExchange> = emptyList(),
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex,
+        creditActor: Boolean = true
     ): StepOutcome? {
         if (session.isFinished || drafts.isEmpty()) return null
         val lex = ensureLexicon(session.ruleset)
@@ -169,7 +206,8 @@ internal class ItemModeCoordinator(
             boardAfterPlay = next.board,
             turnRecord = lastRecord,
             placedCoords = placedCoords,
-            fallbackScoreDelta = scoreDelta
+            fallbackScoreDelta = scoreDelta,
+            isWord = { lex.isValidWord(it) }
         )
         val isFullRackBingo = next.ruleset.fullRackBonus > 0 && placements.size >= next.ruleset.rackSize
         val itemDropsClaimedDelta = (session.itemDropCoords.size - next.itemDropCoords.size).coerceAtLeast(0)
@@ -178,6 +216,8 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
+            creditActor = creditActor,
             wordsDelta = maxOf(1, featObservation.wordsFormedInTurn),
             pointsDelta = scoreDelta,
             itemsUsedDelta = 0,
@@ -213,7 +253,8 @@ internal class ItemModeCoordinator(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex
     ): StepOutcome? {
         if (session.isFinished) return null
         val next = ItemModeEngine.applyPass(session, seatIndex) ?: return null
@@ -221,6 +262,7 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -233,7 +275,9 @@ internal class ItemModeCoordinator(
         target: ItemTarget,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
-        seatIndex: Int = session.humanSeatIndex()
+        seatIndex: Int = session.humanSeatIndex(),
+        progressSeat: Int = seatIndex,
+        creditActor: Boolean = true
     ): StepOutcome? {
         if (session.isFinished) return null
         val usedType = session.heldItems(seatIndex).firstOrNull { it.instanceId == instanceId }?.type
@@ -247,6 +291,8 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
+            creditActor = creditActor,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 1,
@@ -257,7 +303,9 @@ internal class ItemModeCoordinator(
     fun runAiTurn(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        /** The local player's seat: an AI turn that ends the match is scored for them, not the AI. */
+        progressSeat: Int = session.humanSeatIndex()
     ): StepOutcome {
         if (session.isFinished || session.isFrenzyActive) return StepOutcome(session)
         val active = session.activeSeat()
@@ -268,6 +316,7 @@ internal class ItemModeCoordinator(
             session = next,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0
@@ -280,7 +329,10 @@ internal class ItemModeCoordinator(
         currentDrafts: List<DraftPlacement>,
         currentBlankExchanges: List<BlankExchange>,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        /** The seat whose rack the local drafts come from. Both reconciliation and preview use it. */
+        viewingSeat: Int = session.humanSeatIndex(),
+        progressSeat: Int = viewingSeat
     ): Pair<StepOutcome, FrenzyDraftUpdate> {
         if (!session.isFrenzyActive) {
             return StepOutcome(session) to FrenzyDraftUpdate(currentDrafts, currentBlankExchanges, null)
@@ -293,6 +345,7 @@ internal class ItemModeCoordinator(
                 session = next,
                 currentProgress = currentProgress,
                 localPlayerId = localPlayerId,
+                progressSeat = progressSeat,
                 wordsDelta = 0,
                 pointsDelta = 0,
                 itemsUsedDelta = 0
@@ -310,7 +363,7 @@ internal class ItemModeCoordinator(
                     next.board.tileAt(ex.boardCoord)?.tile?.isBlank == true
             }
             if (validEx.size != keptExchanges.size) keptExchanges = emptyList()
-            val humanSeat = next.humanSeatIndex()
+            val humanSeat = viewingSeat
             val humanRack = next.racks[humanSeat].orEmpty()
             val effectiveRackIds = if (keptExchanges.isEmpty()) {
                 humanRack.map { it.id }.toSet()
@@ -338,7 +391,7 @@ internal class ItemModeCoordinator(
         }
 
         val preview = if (keptDrafts.isNotEmpty()) {
-            evaluatePreview(next, keptDrafts, keptExchanges)
+            evaluatePreview(next, keptDrafts, keptExchanges, seatIndex = viewingSeat)
         } else {
             null
         }
@@ -353,13 +406,15 @@ internal class ItemModeCoordinator(
     fun finishSession(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
-        localPlayerId: String = ""
+        localPlayerId: String = "",
+        progressSeat: Int = session.humanSeatIndex()
     ): StepOutcome {
         val finished = ItemModeEngine.finishSession(session, "Match ended by player")
         return recordActivityAndFinalize(
             session = finished,
             currentProgress = currentProgress,
             localPlayerId = localPlayerId,
+            progressSeat = progressSeat,
             wordsDelta = 0,
             pointsDelta = 0,
             itemsUsedDelta = 0,
@@ -399,16 +454,25 @@ internal class ItemModeCoordinator(
             finalBoard = session.board,
             turnSummaries = summaries,
             playTurnRecords = playRecords,
+            nonPlayTurnRecords = session.turnHistory.filter { it.action !is TurnAction.PlayWords },
             rackSize = session.ruleset.rackSize,
             fullRackBonus = session.ruleset.fullRackBonus,
             usedHints = false
         )
     }
 
+    /**
+     * Records unlock and achievement progress for the player who owns this device's progress, at
+     * [progressSeat]. The match result is judged for that seat, whoever acted last. When the turn
+     * was taken by someone else on this device's session (a browser guest of the web host),
+     * [creditActor] is false and only the match result counts.
+     */
     private fun recordActivityAndFinalize(
         session: ItemModeSession,
         currentProgress: ItemUnlockProgress,
         localPlayerId: String = "",
+        progressSeat: Int,
+        creditActor: Boolean = true,
         wordsDelta: Int,
         pointsDelta: Int,
         itemsUsedDelta: Int,
@@ -421,12 +485,24 @@ internal class ItemModeCoordinator(
         usedItemType: ItemType? = null,
         endedEarlyByPlayer: Boolean = false
     ): StepOutcome {
+        if (!creditActor) {
+            return recordActivityAndFinalize(
+                session = session,
+                currentProgress = currentProgress,
+                localPlayerId = localPlayerId,
+                progressSeat = progressSeat,
+                wordsDelta = 0,
+                pointsDelta = 0,
+                itemsUsedDelta = 0,
+                endedEarlyByPlayer = endedEarlyByPlayer
+            )
+        }
         // Prevent 1-word quit-farming of match/win unlock milestones while crediting genuine games.
         val meetsEarlyFinishThreshold = !endedEarlyByPlayer ||
             (session.turnHistory.size >= MIN_TURNS_FOR_EARLY_MATCH_CREDIT &&
                 session.totalWordsPlayedByHuman >= MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT)
         val matchesPlayedDelta = if (session.isFinished && meetsEarlyFinishThreshold) 1 else 0
-        val humanSeat = session.humanSeatIndex()
+        val humanSeat = progressSeat
         val humanScore = session.scores[humanSeat] ?: 0
         val bestOpponentScore = session.scores.filterKeys { it != humanSeat }.values.maxOrNull() ?: 0
         val humanWon = session.isFinished &&
@@ -452,6 +528,7 @@ internal class ItemModeCoordinator(
         var updatedAchievements: List<AchievementProgress>? = null
         var newlyUnlockedAchievements: List<AchievementProgress> = emptyList()
         var finalSession = session
+        var persistenceFailed = false
 
         if (hasDelta) {
             val (baseNextProg, directUnlocked) = currentProgress.withRecordedActivity(
@@ -480,7 +557,13 @@ internal class ItemModeCoordinator(
             var allNewlyUnlocked = directUnlocked
 
             if (localPlayerId.isNotBlank()) {
-                val achEval = storage.recordItemModeActivityForAchievements(
+                // Each turn's achievement update carries a key, so a failed one is kept and retried on later
+                // turns; the key stops a write that did commit (but reported failure) from counting twice.
+                retryPendingAchievementUpdates()
+                // Unique per update; its retries reuse it.
+                val updateKey = "item:${session.sessionId}:${UUID.randomUUID()}"
+                val achEval = runCatching { storage.recordItemModeActivityForAchievements(
+                    updateKey = updateKey,
                     localPlayerId = localPlayerId,
                     observation = playObservation,
                     wordsPlayedDelta = wordsDelta,
@@ -491,17 +574,44 @@ internal class ItemModeCoordinator(
                     matchesPlayedDelta = matchesPlayedDelta,
                     matchesWonDelta = matchesWonDelta,
                     highestAiTierBeaten = highestAiTierBeaten
-                )
-                updatedAchievements = achEval.items
-                newlyUnlockedAchievements = achEval.newlyUnlocked
-                val (syncedProg, achUnlockedItems) = nextProg.withSyncedAchievements(achEval.updatedUnlockMap.keys)
-                nextProg = syncedProg
-                if (achUnlockedItems.isNotEmpty()) {
-                    allNewlyUnlocked = (allNewlyUnlocked + achUnlockedItems).distinct()
+                ) }.onFailure {
+                    persistenceFailed = true
+                    val retry = {
+                        storage.recordItemModeActivityForAchievements(
+                            updateKey = updateKey,
+                            localPlayerId = localPlayerId,
+                            observation = playObservation,
+                            wordsPlayedDelta = wordsDelta,
+                            pointsDelta = pointsDelta,
+                            fullRackBingosDelta = fullRackBingosDelta,
+                            itemDropsClaimedDelta = itemDropsClaimedDelta,
+                            stackedTilesPlayedDelta = stackedTilesPlayedDelta,
+                            matchesPlayedDelta = matchesPlayedDelta,
+                            matchesWonDelta = matchesWonDelta,
+                            highestAiTierBeaten = highestAiTierBeaten
+                        )
+                        Unit
+                    }
+                    synchronized(pendingAchievementUpdates) {
+                        pendingAchievementUpdates[updateKey] = retry
+                        while (pendingAchievementUpdates.size > MAX_PENDING_ACHIEVEMENT_UPDATES) {
+                            pendingAchievementUpdates.remove(pendingAchievementUpdates.keys.first())
+                        }
+                    }
+                }.getOrNull()
+                if (achEval != null) {
+                    updatedAchievements = achEval.items
+                    newlyUnlockedAchievements = achEval.newlyUnlocked
+                    val (syncedProg, achUnlockedItems) = nextProg.withSyncedAchievements(achEval.updatedUnlockMap.keys)
+                    nextProg = syncedProg
+                    if (achUnlockedItems.isNotEmpty()) {
+                        allNewlyUnlocked = (allNewlyUnlocked + achUnlockedItems).distinct()
+                    }
                 }
             }
 
-            storage.saveItemUnlockProgress(nextProg)
+            // Progress is cumulative: if this write fails, the returned progress is written by the next save.
+            runCatching { storage.saveItemUnlockProgress(nextProg) }.onFailure { persistenceFailed = true }
             updatedProgress = nextProg
             newlyUnlocked = allNewlyUnlocked
             finalSession = session.copy(
@@ -516,11 +626,13 @@ internal class ItemModeCoordinator(
                 updatedProgress = updatedProgress,
                 newlyUnlocked = newlyUnlocked,
                 updatedAchievements = updatedAchievements,
-                newlyUnlockedAchievements = newlyUnlockedAchievements
+                newlyUnlockedAchievements = newlyUnlockedAchievements,
+                persistenceFailed = persistenceFailed
             )
         }
         val entry = buildHistoryEntry(finalSession)
-        val updatedHistory = storage.saveMatchHistoryEntry(entry)
+        // The accepted move stands even if history can't be written now; the caller retries it.
+        val updatedHistory = runCatching { storage.saveMatchHistoryEntry(entry) }.getOrNull()
         return StepOutcome(
             session = finalSession,
             updatedProgress = updatedProgress,
@@ -528,12 +640,19 @@ internal class ItemModeCoordinator(
             updatedAchievements = updatedAchievements,
             newlyUnlockedAchievements = newlyUnlockedAchievements,
             savedHistory = updatedHistory,
-            finishedEntry = entry
+            finishedEntry = entry,
+            unsavedHistoryEntry = if (updatedHistory == null) entry else null,
+            persistenceFailed = persistenceFailed || updatedHistory == null
         )
     }
+
+    /** Writes a finished match the coordinator could not save earlier. Safe to repeat. */
+    fun retryHistorySave(entry: MatchHistoryEntry): List<MatchHistoryEntry>? =
+        runCatching { storage.saveMatchHistoryEntry(entry) }.getOrNull()
 
     companion object {
         const val MIN_TURNS_FOR_EARLY_MATCH_CREDIT: Int = 6
         const val MIN_HUMAN_WORDS_FOR_EARLY_MATCH_CREDIT: Int = 3
+        private const val MAX_PENDING_ACHIEVEMENT_UPDATES = 32
     }
 }

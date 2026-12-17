@@ -80,11 +80,14 @@ object ScoreBreakdownBuilder {
         val actualScore = match.scores[seatIndex] ?: 0
         val diff = actualScore - currentSum
         if (diff != 0) {
+            // Rack adjustments only happen when the game ends by going out or by scoreless turns;
+            // after a resignation or clock expiry the residual is a clock/challenge adjustment.
+            val rackSettled = match.status == com.competitivewords.core.model.MatchStatus.FINISHED &&
+                (match.endCode == com.competitivewords.core.model.MatchEndCode.PLAYER_EMPTIED_RACK ||
+                    match.endCode == com.competitivewords.core.model.MatchEndCode.CONSECUTIVE_SCORELESS_TURNS)
             val kind = when {
-                match.status == com.competitivewords.core.model.MatchStatus.FINISHED && diff > 0 ->
-                    ScoreEntryKind.ENDGAME_GO_OUT_BONUS
-                match.status == com.competitivewords.core.model.MatchStatus.FINISHED && diff < 0 ->
-                    ScoreEntryKind.ENDGAME_RACK_PENALTY
+                rackSettled && diff > 0 -> ScoreEntryKind.ENDGAME_GO_OUT_BONUS
+                rackSettled && diff < 0 -> ScoreEntryKind.ENDGAME_RACK_PENALTY
                 else -> ScoreEntryKind.ADJUSTMENT
             }
             val title = when (kind) {

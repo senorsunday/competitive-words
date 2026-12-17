@@ -89,10 +89,19 @@ class MultiplayerModeCodecsTest {
 
         // With Spyglass active for seat 0 peeking seat 1, seat 1's rack is revealed
         val withPeek = base.copy(peekEffectsBySeat = mapOf(0 to PeekEffect(targetSeatIndex = 1, turnsRemaining = 2)))
-        val decodedPeek = ItemModeSessionCodec.decode(
-            ItemModeSessionCodec.encodeForPeer(withPeek, recipientSeatIndex = 0)
-        )!!
+        val peekJson = ItemModeSessionCodec.encodeForPeer(withPeek, recipientSeatIndex = 0)
+        val decodedPeek = ItemModeSessionCodec.decode(peekJson)!!
         assertEquals(base.racks[1]?.map { it.symbol }, decodedPeek.racks[1]?.map { it.symbol })
+        // The recipient still gets their own rack, and Spyglass reveals only the target rack, not the bag.
+        assertEquals(base.racks[0]?.map { it.symbol }, decodedPeek.racks[0]?.map { it.symbol })
+        assertEquals(base.tileBag.size, decodedPeek.tileBag.size)
+        assertTrue(decodedPeek.tileBag.all { it.symbol == "?" })
+        // Check the wire too, so a lenient decoder cannot hide a leak.
+        val wireBag = org.json.JSONObject(peekJson).getJSONArray("bag")
+        assertEquals(base.tileBag.size, wireBag.length())
+        for (i in 0 until wireBag.length()) {
+            assertEquals("?", wireBag.getJSONObject(i).getString("s"))
+        }
     }
 
     @Test
@@ -179,8 +188,8 @@ class MultiplayerModeCodecsTest {
         ).copy(
             decaySecondsRemaining = 19,
             decayGraceSecondsRemaining = 3,
-            seatDecaySeconds = mapOf(0 to 19, 1 to 19),
-            seatDecayGraceSeconds = mapOf(0 to 3, 1 to 3),
+            seatDecaySeconds = mapOf(0 to 19, 1 to 27),
+            seatDecayGraceSeconds = mapOf(0 to 3, 1 to 5),
             decayRingsLost = 1
         )
 
@@ -193,6 +202,9 @@ class MultiplayerModeCodecsTest {
         assertEquals(19, decodedHard.decaySecondsRemaining)
         assertEquals(3, decodedHard.decayGraceSecondsRemaining)
         assertEquals(1, decodedHard.decayRingsLost)
+        // Per-seat timers must survive too, not just the scalar values.
+        assertEquals(mapOf(0 to 19, 1 to 27), decodedHard.seatDecaySeconds)
+        assertEquals(mapOf(0 to 3, 1 to 5), decodedHard.seatDecayGraceSeconds)
     }
 
     @Test
@@ -242,7 +254,9 @@ class MultiplayerModeCodecsTest {
         val tHard = GrowingBoardSessionCodec.tagRoomRulesetName("Classic", GrowingBoardMode.COMPETITIVE, true)
         val tHardCoop = GrowingBoardSessionCodec.tagRoomRulesetName("Classic", GrowingBoardMode.COOPERATIVE, true)
 
-        assertTrue(GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(tComp))
+        for (tag in listOf(tComp, tCoop, tHard, tHardCoop)) {
+            assertTrue("General classifier must recognize $tag", GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(tag))
+        }
         assertFalse(GrowingBoardSessionCodec.isHardGrowingBoardRoomRuleset(tComp))
         assertFalse(GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(tComp))
 

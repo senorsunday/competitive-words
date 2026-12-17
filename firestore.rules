@@ -59,7 +59,7 @@ service cloud.firestore {
           'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
           'rulesetName', 'boardWidth', 'boardHeight', 'languageCode',
           'matchId', 'memberUids', 'members', 'createdAt', 'updatedAt',
-          'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'rematchCount'
+          'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'rematchCount', 'closing'
         ])
         && data.keys().hasAll([
           'roomCode', 'hostUid', 'hostName', 'status', 'maxPlayers',
@@ -85,11 +85,19 @@ service cloud.firestore {
         && data.hostUid in data.memberUids
         && (!('activeTurnUid' in data) || (data.activeTurnUid is string && data.activeTurnUid.size() <= 128))
         && (!('activeTurnName' in data) || (data.activeTurnName is string && data.activeTurnName.size() <= 40))
-        && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000))
+        && (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000000))
         && (!('scoresSummary' in data) || (data.scoresSummary is string && data.scoresSummary.size() <= 200))
         && (!('rematchCount' in data) || (data.rematchCount is int && data.rematchCount >= 0 && data.rematchCount <= 1000))
+        && (!('closing' in data) || data.closing is bool)
         && data.createdAt is timestamp
         && isValidTimestamp(data.updatedAt);
+    }
+
+    // Sync revisions never go backwards, and one write moves them at most 50,000 (about fifty
+    // Growing Board turns at 1,000 each, enough to catch up after missed writes). Without the step
+    // bound one member write could pin the counter near the ceiling and block every later turn.
+    function isPlausibleRevisionStep(oldRevision, newRevision) {
+      return newRevision >= oldRevision && newRevision <= oldRevision + 50000;
     }
 
     function isValidMemberEntry(m) {
@@ -114,7 +122,7 @@ service cloud.firestore {
           'updatedByUid', 'updatedAt'
         ])
         && data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80
-        && data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 5000
+        && data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000000
         && data.activeTurnUid is string && data.activeTurnUid.size() <= 128
         && data.activeTurnName is string && data.activeTurnName.size() <= 40
         && data.status in ['IN_PROGRESS', 'PAUSED_DISCONNECTED', 'FINISHED']
@@ -140,8 +148,25 @@ service cloud.firestore {
         && data.messageType in [
           'hello', 'ruleset', 'mp_shuffle', 'mp_lock', 'mp_draw',
           'mp_swap_rm', 'mp_swap_sh', 'mp_swap_lk', 'turn',
-          'resign', 'ov_prop', 'ov_vote', 'end_reveal', 'reaction'
+          'resign', 'ov_prop', 'ov_vote', 'end_reveal', 'reaction',
+          // ReliablePeerTransport wraps every cloud-lobby message in 'rel' and answers with 'ack'.
+          'rel', 'ack'
         ]
+        && (
+          data.messageType != 'rel'
+          || (
+            data.payload.keys().hasOnly(['t', 'seq', 'crc', 'p', 'ss'])
+            && data.payload.p is string && data.payload.p.size() <= 900000
+            && (!('ss' in data.payload) || (data.payload.ss is string && data.payload.ss.size() <= 64))
+          )
+        )
+        && (
+          data.messageType != 'ack'
+          || (
+            data.payload.keys().hasOnly(['t', 'seq', 'ok', 'ss'])
+            && (!('ss' in data.payload) || (data.payload.ss is string && data.payload.ss.size() <= 64))
+          )
+        )
         && data.clientSeq is int && data.clientSeq >= 1
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
         && data.payload is map && data.payload.keys().size() >= 1 && data.payload.keys().size() <= 40
@@ -209,17 +234,36 @@ service cloud.firestore {
         && request.resource.data.members[0].uid == request.auth.uid
         && isValidTimestamp(request.resource.data.createdAt);
 
+      // One roster entry per remaining UID: same count, every entry names a remaining UID, and no
+      // UID appears twice (so a departure can't swap a guest's entry for a copy of another one).
       function remainingMembersMatchUids(members, uids) {
-        return (members.size() < 1 || members[0].uid in uids)
+        return members.size() == uids.size()
+          && uids.toSet().size() == uids.size()
+          && (members.size() < 1 || members[0].uid in uids)
           && (members.size() < 2 || members[1].uid in uids)
-          && (members.size() < 3 || members[2].uid in uids);
+          && (members.size() < 3 || members[2].uid in uids)
+          && (members.size() < 2 || members[0].uid != members[1].uid)
+          && (members.size() < 3 || (members[0].uid != members[2].uid && members[1].uid != members[2].uid));
       }
 
       function canUpdateRoom(old, next) {
         let changed = next.diff(old).affectedKeys();
         let isHost = request.auth.uid == old.hostUid;
         let isMember = request.auth.uid in old.memberUids;
-        return old.status == 'WAITING'
+        let wasClosing = old.get('closing', false) == true;
+        // Action 7: the host closes the room for deletion (account erasure). It ends the match and, from
+        // then on, no member can write snapshots or messages or restart the room, so the host's cleanup
+        // can't be outrun by new children.
+        return (
+            isHost
+            && changed.hasOnly(['closing', 'status', 'activeTurnUid', 'activeTurnName', 'updatedAt'])
+            && next.closing == true
+            && next.status == 'FINISHED'
+          )
+          || (
+          // A closing room only allows members to remove themselves (Actions 2, 6a, 6b do not touch it).
+          !(wasClosing && next.status != 'FINISHED')
+          && (old.status == 'WAITING'
           ? (
             // Action 1: Join a WAITING room
             (
@@ -277,7 +321,8 @@ service cloud.firestore {
                     'status', 'activeTurnUid', 'activeTurnName', 'turnNumber', 'scoresSummary', 'updatedAt'
                   ])
                   && next.status in ['IN_PROGRESS', 'FINISHED']
-                  && (!('turnNumber' in old) || !('turnNumber' in next) || next.turnNumber >= old.turnNumber)
+                  // Once a counter exists it must stay present and never go backwards (no remove-then-lower).
+                  && (!('turnNumber' in old) || ('turnNumber' in next && isPlausibleRevisionStep(old.turnNumber, next.turnNumber)))
                 )
                 ||
                 // Action 6a: Non-host member removes themselves from an IN_PROGRESS room (account deletion)
@@ -327,7 +372,7 @@ service cloud.firestore {
                   && remainingMembersMatchUids(next.members, next.memberUids)
                 )
               )
-          );
+          )));
       }
 
       allow update: if isSignedIn()
@@ -343,7 +388,11 @@ service cloud.firestore {
         && resource.data.status in ['WAITING', 'FINISHED'];
 
       match /snapshots/{snapshotId} {
-        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        // Current membership of the room, not only the roster copied into this document: a player who
+        // leaves loses read access to the room's earlier snapshots and messages too.
+        allow get, list: if isSignedIn()
+          && request.auth.uid in resource.data.memberUids
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow create: if isSignedIn()
           && isValidId(roomId)
@@ -353,7 +402,11 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
-          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
+          && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          // Every snapshot write must be for the room's current match (getAfter covers a batched rematch),
+          // so a delayed save from an earlier match can't overwrite the new one.
+          && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId;
 
         allow update: if isSignedIn()
           && isValidId(roomId)
@@ -363,12 +416,16 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'WAITING'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
           && (
-            (request.resource.data.matchId == resource.data.matchId && request.resource.data.turnNumber >= resource.data.turnNumber)
+            (request.resource.data.matchId == resource.data.matchId
+              && isPlausibleRevisionStep(resource.data.turnNumber, request.resource.data.turnNumber))
             || (
               request.resource.data.matchId != resource.data.matchId
-              && request.resource.data.matchId == get(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
+              // getAfter: a rematch commits the room's new matchId and this turn-zero snapshot in one batch.
+              && request.resource.data.matchId == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.matchId
               && request.resource.data.turnNumber == 0
             )
           );
@@ -380,7 +437,11 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        // Current membership of the room, not only the roster copied into this document: a player who
+        // leaves loses read access to the room's earlier snapshots and messages too.
+        allow get, list: if isSignedIn()
+          && request.auth.uid in resource.data.memberUids
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow create: if isSignedIn()
           && isValidId(roomId)
@@ -393,15 +454,28 @@ service cloud.firestore {
             get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'FINISHED'
             || request.resource.data.messageType == 'reaction'
           )
+          // Nothing new lands in a room its host is deleting.
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.get('closing', false) != true
           && request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
 
         allow update: if false;
         allow delete: if isSignedIn()
           && exists(/databases/$(database)/documents/rooms/$(roomId))
-          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'FINISHED'
           && (
-            get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
-            || (resource.data.senderUid == request.auth.uid && request.auth.uid in resource.data.memberUids)
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'FINISHED'
+              && (
+                get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
+                || (resource.data.senderUid == request.auth.uid && request.auth.uid in resource.data.memberUids)
+              )
+            )
+            // A member leaving a waiting room (e.g. during account deletion) may remove their own messages.
+            || (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'WAITING'
+              && resource.data.senderUid == request.auth.uid
+              && request.auth.uid in resource.data.memberUids
+              && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            )
           );
       }
     }

@@ -48,6 +48,15 @@ class CoreEdgeCasesTest {
         assertEquals(2, swapped.remainingBag.size)
         assertEquals(smallBagSession.tilesRemaining, swapped.tilesRemaining)
         assertEquals(smallBagSession.swapsRemaining - 1, swapped.swapsRemaining)
+        // The tiles actually move: both bag tiles reach the rack, two selected tiles go back to the bag,
+        // and the three selected tiles that could not be exchanged stay on the rack.
+        val rackIdsAfter = swapped.rack.map { it.id }.toSet()
+        val bagIdsAfter = swapped.remainingBag.map { it.id }.toSet()
+        assertTrue(rackIdsAfter.containsAll(smallBagSession.remainingBag.map { it.id }))
+        assertEquals(2, bagIdsAfter.size)
+        assertTrue("Only selected tiles may return to the bag", requestedIds.containsAll(bagIdsAfter))
+        assertTrue(rackIdsAfter.containsAll(requestedIds - bagIdsAfter))
+        assertTrue(rackIdsAfter.containsAll(smallBagSession.rack.map { it.id } - requestedIds.toSet()))
     }
 
     @Test
@@ -127,6 +136,19 @@ class CoreEdgeCasesTest {
     }
 
     @Test
+    fun dailyBridge_tinyLexiconUsesItsOwnWordsAsAnchors() {
+        // A dictionary with only a two-letter word must still yield anchors a first move can cross.
+        val session = DailyBridgeEngine.generateDaily("2026-07-04", "en", CoreTestFixtures.lexicon("AA"))
+        assertEquals("AA", session.northAnchorWord)
+        assertEquals("AA", session.southAnchorWord)
+
+        // A word too long to fit across the board can't be an anchor, so the built-in pair is used.
+        val longOnly = DailyBridgeEngine.generateDaily("2026-07-04", "en", CoreTestFixtures.lexicon("ELEPHANTINE"))
+        assertEquals("NORTH", longOnly.northAnchorWord)
+        assertEquals("SOUTH", longOnly.southAnchorWord)
+    }
+
+    @Test
     fun dailyBridge_partialPoolSwapStarThresholdsAndGiveUpReset() {
         val lex = CoreTestFixtures.lexicon("NORTH", "SOUTH", "STONE", "WATER")
         val session = DailyBridgeEngine.generateDaily("2026-07-05", "en", lex)
@@ -139,6 +161,12 @@ class CoreEdgeCasesTest {
         assertEquals(2, afterSwap.remainingPool.size)
         assertEquals(lowPool.tilesLeft, afterSwap.tilesLeft)
         assertEquals(lowPool.swapsRemaining - 1, afterSwap.swapsRemaining)
+        val bridgeRackIds = afterSwap.rack.map { it.id }.toSet()
+        val bridgePoolIds = afterSwap.remainingPool.map { it.id }.toSet()
+        assertTrue(bridgeRackIds.containsAll(lowPool.remainingPool.map { it.id }))
+        assertEquals(2, bridgePoolIds.size)
+        assertTrue("Only selected tiles may return to the pool", swapIds.containsAll(bridgePoolIds))
+        assertTrue(bridgeRackIds.containsAll(swapIds - bridgePoolIds))
 
         // Star thresholds including score-based 3-star override at playsMade == 7
         val baseConnected = session.copy(isConnected = true)
@@ -313,12 +341,10 @@ class CoreEdgeCasesTest {
         assertEquals(DailyBoardClearEngine.PERFECT_CLEAR_BONUS, cleared.perfectClearBonus)
         assertEquals(3, cleared.starsEarned())
 
-        // Undoing perfect clear removes bonus and reopens session
+        // A submitted perfect clear is final: Undo leaves it unchanged so it cannot be recorded twice
         val undone = DailyBoardClearEngine.undoLastRemoval(cleared)
-        assertFalse(undone.isFullyCleared)
-        assertFalse(undone.isSubmitted)
-        assertEquals(0, undone.perfectClearBonus)
-        assertEquals(4, undone.remainingTiles)
+        assertSame(cleared, undone)
+        assertTrue(undone.isSubmitted)
 
         // Star percentage thresholds (with 100 initial tiles so remaining maps 1:1 to %)
         val fake100 = session.copy(initialTileCount = 100)
@@ -567,7 +593,7 @@ class CoreEdgeCasesTest {
                 addedWords = setOf("ZQX"),
                 bannedWords = setOf("QI")
             ),
-            remainingClockMillis = mapOf(0 to 240_000L, 1 to 180_000L)
+            remainingClockMillis = mapOf(0 to 240_500L, 1 to -1_250L) // sub-second and overtime clocks must survive
         )
         var bag = deal.remainingBag
         val emptyLex = CoreTestFixtures.EMPTY_LEXICON
@@ -629,8 +655,8 @@ class CoreEdgeCasesTest {
         assertEquals(bag.size, decoded.remainingBagTiles.size)
         assertEquals(setOf("ZQX"), decoded.state.activeOverrides.addedWords)
         assertEquals(setOf("QI"), decoded.state.activeOverrides.bannedWords)
-        assertEquals(240_000L, decoded.state.remainingClockMillis[0])
-        assertEquals(180_000L, decoded.state.remainingClockMillis[1])
+        assertEquals(240_500L, decoded.state.remainingClockMillis[0])
+        assertEquals(-1_250L, decoded.state.remainingClockMillis[1])
         assertTrue("eloFrozen flag must survive CWT3 round-trip", decoded.state.eloFrozen)
     }
 

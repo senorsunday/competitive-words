@@ -135,7 +135,7 @@ fun ItemModeScreen(
             lastClarityTurnCount = cur.turnHistory.size
             val latest = cur.turnHistory.lastOrNull()
             if (latest != null) {
-                val recap = buildTurnRecapInfo(latest, cur.seats)
+                val recap = buildTurnRecapInfo(latest, cur.seats, res)
                 if (a11y.announceTurnsAloud && pendingItemSplash == null) {
                     speakTurn("${recap.headline}. ${recap.detail}")
                 }
@@ -322,8 +322,8 @@ fun ItemModeScreen(
 
         @Composable
         fun ItemHudSection(modifier: Modifier = Modifier) {
-            val lastTurnRecap = remember(session.turnHistory, session.seats) {
-                session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats) }
+            val lastTurnRecap = remember(session.turnHistory, session.seats, recapLanguageKey(res)) {
+                session.turnHistory.lastOrNull()?.let { buildTurnRecapInfo(it, session.seats, res) }
             }
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ItemModeHudCard(
@@ -540,6 +540,20 @@ fun ItemModeScreen(
                                     coord !in session.stackedCoords && coord !in session.cagedCoords
                                 ) {
                                     cursor = coord
+                                    // With a tile already selected, a legal stack target places it,
+                                    // the same way a tap on an empty square does.
+                                    val stackTile = if (a11y.tapTileFirstMode && !swapMode) {
+                                        remainingRack.firstOrNull { it.id == selectedTapTileId }
+                                    } else null
+                                    if (stackTile != null) {
+                                        selectedTapTileId = null
+                                        if (stackTile.isBlank) {
+                                            pendingBlank = coord to stackTile
+                                        } else {
+                                            viewModel.placeItemModeDraftTile(coord, stackTile.id, null)
+                                            advanceCursorFrom(coord)
+                                        }
+                                    }
                                     return@InteractiveBoardCanvas
                                 }
                                 val synthetic = ItemModeEngine.asSyntheticMatchState(session, humanSeat)
@@ -959,7 +973,7 @@ fun ItemModeScreen(
                         }
                         Button(
                             onClick = {
-                                if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                if (a11y.confirmPassAndSwap) {
                                     showItemSwapConfirm = true
                                 } else {
                                     viewModel.submitItemModeSwap(selectedSwapIds.toList())
@@ -1018,7 +1032,7 @@ fun ItemModeScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                if (a11y.confirmPassAndSwap || a11y.confirmBeforePlay) {
+                                if (a11y.confirmPassAndSwap) {
                                     showItemPassConfirm = true
                                 } else {
                                     viewModel.passItemModeTurn()
@@ -1069,25 +1083,28 @@ fun ItemModeScreen(
 
         AdaptiveScreenContainer(modifier = Modifier.fillMaxSize().padding(pad)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
-                ) {
-                    ItemBoardSection(modifier = Modifier.weight(1.35f).fillMaxHeight())
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 300.dp, max = 440.dp)
-                            .weight(0.85f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(end = 4.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ItemHudSection(modifier = Modifier.fillMaxWidth())
-                        HorizontalDivider()
-                        ItemBeltAndRackSection(useFlowRack = true, modifier = Modifier.fillMaxWidth())
+                    firstWeight = 1.35f,
+                    secondWeight = 0.85f,
+                    secondMinWidth = 300.dp,
+                    secondMaxWidth = 440.dp,
+                    first = { ItemBoardSection(modifier = Modifier.fillMaxSize()) },
+                    second = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(end = 4.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ItemHudSection(modifier = Modifier.fillMaxWidth())
+                            HorizontalDivider()
+                            ItemBeltAndRackSection(useFlowRack = true, modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                }
+                )
             } else {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),

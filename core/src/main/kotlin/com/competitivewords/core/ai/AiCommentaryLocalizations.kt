@@ -17,8 +17,19 @@ internal data class CommentaryVars(
     val wordCount: Int,
     val swapCount: Int,
     val mirrorWord: String? = null,
-    val reverseWord: String? = null
-)
+    val reverseWord: String? = null,
+    val bidirectionalWord: String? = null
+) {
+    /**
+     * A play can hold a palindrome and a different two-way word. Each house-rule template names the
+     * word from its own category, so a bidirectional line never pairs the palindrome with another word's reversal.
+     */
+    fun forCategory(category: CommentaryCategory): CommentaryVars = when (category) {
+        CommentaryCategory.BIDIRECTIONAL_DOUBLE -> if (bidirectionalWord != null) copy(mirrorWord = bidirectionalWord) else this
+        CommentaryCategory.PALINDROME_TRIPLE -> copy(reverseWord = null)
+        else -> this
+    }
+}
 
 /**
  * Natural, varied, rack-private AI commentary templates for all 13 non-English supported languages

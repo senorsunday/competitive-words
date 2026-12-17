@@ -17,6 +17,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.competitivewords.app.data.LexiconPackRepository
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -63,6 +66,24 @@ fun LexiconManagerScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = metrics.horizontalPadding, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Download, import and catalog-refresh results (including failures) show here
+                    // so they're visible without leaving the manager.
+                    uiState.statusMessage?.takeIf { it.isNotBlank() }?.let { status ->
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+                            ) {
+                                Text(
+                                    status,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
                     item {
                         Text(
                             tr(R.string.lexicon_installed_heading),
@@ -75,7 +96,11 @@ fun LexiconManagerScreen(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${ref.displayName} (${ref.languageCode.uppercase()})", fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (ref.isUserImported) tr(R.string.lexicon_imported_label) else tr(R.string.lexicon_builtin_label),
+                                    when {
+                                        ref.isUserImported -> tr(R.string.lexicon_imported_label)
+                                        LexiconPackRepository.isBundledId(ref.id) -> tr(R.string.lexicon_builtin_label)
+                                        else -> tr(R.string.lexicon_downloaded_label)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -154,6 +179,9 @@ fun LexiconManagerScreen(
     }
 }
 
+/** Player IDs that local (single-device) games give the device owner's seat 0. */
+private val LOCAL_DEVICE_SEAT_ZERO_IDS = setOf("gb-human-0", "item-human-0", "ffa-human-0", "local-human-0")
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MatchHistoryScreen(
@@ -171,15 +199,25 @@ fun MatchHistoryScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var importCodeInput by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
-    val filteredHistory = remember(uiState.matchHistory, searchQuery, filterTab, uiState.profile.displayName) {
+    val filteredHistory = remember(
+        uiState.matchHistory, searchQuery, filterTab, uiState.profile.publicKeyHex, uiState.authenticatedUid
+    ) {
         val q = searchQuery.trim().lowercase()
+        // Seats carry the profile key, or the Firebase UID in cloud games such as Growing Board Hard.
+        val myIds = setOf(uiState.profile.publicKeyHex, uiState.authenticatedUid).filter { it.isNotBlank() }.toSet()
         uiState.matchHistory.filter { h ->
             val passesFilter = when (filterTab) {
                 1 -> h.isFavorite
                 2 -> {
+                    // Match the profile key or the signed-in UID. Records with no player IDs (older
+                    // single-device saves) and local games whose seat 0 carries this device's own local
+                    // seat ID (Item Mode, Free-for-All, Growing Board, local lobby seats) fall back to seat 0; any other set of IDs
+                    // belongs to other players.
+                    val mySeat = h.playerIdsBySeat.entries.firstOrNull { it.value in myIds }?.key
+                        ?: if (h.playerIdsBySeat.isEmpty() || h.playerIdsBySeat[0] in LOCAL_DEVICE_SEAT_ZERO_IDS) 0 else null
                     val top = h.finalScores.values.maxOrNull() ?: 0
-                    val seat0Score = h.finalScores[0] ?: Int.MIN_VALUE
-                    seat0Score == top && top > 0
+                    val myScore = mySeat?.let { h.finalScores[it] } ?: Int.MIN_VALUE
+                    myScore == top && top > 0
                 }
                 else -> true
             }

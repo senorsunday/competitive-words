@@ -32,6 +32,9 @@ object BoardCoordinateMapper {
         val originY = (canvasHeight - cell * totalRows) / 2f + panY
         val gx = floor((pointX - originX) / cell).toInt() - ghostMarginX
         val gy = floor((pointY - originY) / cell).toInt() - ghostMarginY
+        // Only the board and its one-cell ghost strips are drawn; anything beyond is empty canvas.
+        if (gx < -ghostMarginX || gx >= board.width + ghostMarginX) return null
+        if (gy < -ghostMarginY || gy >= board.height + ghostMarginY) return null
         return board.topology.normalize(gx, gy, board.width, board.height)
     }
 

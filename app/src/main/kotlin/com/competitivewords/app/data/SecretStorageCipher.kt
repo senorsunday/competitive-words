@@ -41,16 +41,8 @@ internal object SecretStorageCipher {
         return when {
             trimmed.startsWith(PREFIX_KEYSTORE) -> {
                 if (isHostJvmWithoutAndroidKeyStore()) return null
-                runCatching {
-                    val key = getExistingKeystoreKey() ?: return null
-                    val combined = Base64.getDecoder().decode(trimmed.removePrefix(PREFIX_KEYSTORE))
-                    if (combined.size <= IV_BYTES + TAG_BITS / 8) return null
-                    val iv = combined.copyOfRange(0, IV_BYTES)
-                    val ct = combined.copyOfRange(IV_BYTES, combined.size)
-                    val cipher = Cipher.getInstance(TRANSFORMATION)
-                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-                    String(cipher.doFinal(ct), Charsets.UTF_8)
-                }.getOrNull()
+                val key = runCatching { getExistingKeystoreKey() }.getOrNull() ?: return null
+                decryptWithKeystoreKey(key, trimmed)
             }
             trimmed.startsWith(PREFIX_JVM_FALLBACK) -> {
                 if (!isHostJvmWithoutAndroidKeyStore()) return null
@@ -73,7 +65,23 @@ internal object SecretStorageCipher {
         } catch (_: Throwable) {}
     }
 
-    private fun encryptWithKeystoreKey(key: SecretKey, plaintext: String): String {
+    /** Decrypts a `ks1:` record with [key]; null when the format is wrong or GCM authentication fails. */
+    internal fun decryptWithKeystoreKey(key: SecretKey, encoded: String): String? {
+        val trimmed = encoded.trim()
+        if (!trimmed.startsWith(PREFIX_KEYSTORE)) return null
+        return runCatching {
+            val combined = Base64.getDecoder().decode(trimmed.removePrefix(PREFIX_KEYSTORE))
+            if (combined.size <= IV_BYTES + TAG_BITS / 8) return null
+            val iv = combined.copyOfRange(0, IV_BYTES)
+            val ct = combined.copyOfRange(IV_BYTES, combined.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    /** Encrypts to the `ks1:` record format (IV then ciphertext and GCM tag) with [key]. */
+    internal fun encryptWithKeystoreKey(key: SecretKey, plaintext: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv

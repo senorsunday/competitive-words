@@ -1,6 +1,7 @@
 package com.competitivewords.app.ui
 
 import android.app.Application
+import com.competitivewords.app.R
 import com.competitivewords.app.firebase.GrowingBoardSessionCodec
 import com.competitivewords.app.network.LanSocketTransport
 import com.competitivewords.app.network.LocalWebHostServer
@@ -20,6 +21,7 @@ import com.competitivewords.core.engine.TileInspector
 import com.competitivewords.core.model.*
 import com.competitivewords.core.protocol.PeerMessage
 import com.competitivewords.core.protocol.PeerTransport
+import com.competitivewords.core.protocol.SameRoomGame
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -61,6 +63,22 @@ internal class GrowingHardSameRoomCoordinator(
     private val webTokenToPlayerId = ConcurrentHashMap<String, String>()
 
     @Volatile private var state: FfaSameRoomState = FfaSameRoomState(growingBoard = true, boardSizeOverride = 0)
+
+    // Set while a match is being created from a captured roster: new players are turned away (the
+    // match would have no seat for them) until the session is installed or startup fails.
+    // Reconnects for players already in the lobby or match stay open. Guarded by [stateLock].
+    private var admissionClosed = false
+
+    /** Captures the lobby roster for a new match and closes admission in the same step. */
+    fun captureRosterAndCloseAdmission(): List<FfaSameRoomPlayer> = synchronized(stateLock) {
+        admissionClosed = true
+        state.players
+    }
+
+    /** Reopens admission once the started session is installed (it then decides) or startup failed. */
+    fun reopenAdmission() {
+        synchronized(stateLock) { admissionClosed = false }
+    }
     @Volatile private var lanTransport: LanSocketTransport? = null
     @Volatile private var nearbyTransport: NearbyConnectionsTransport? = null
     @Volatile private var usbTransport: UsbDirectTransport? = null
@@ -74,6 +92,18 @@ internal class GrowingHardSameRoomCoordinator(
 
     private fun modeCode(mode: GrowingBoardMode): Int =
         if (mode == GrowingBoardMode.COOPERATIVE) 1 else 0
+
+    /**
+     * A host that failed to start goes back to setup with its error showing. Only the transport
+     * that failed is torn down: a newer attempt that replaced it is left alone.
+     */
+    private fun failHostAttempt(failed: PeerTransport, error: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (activePeerTransport !== failed) return@post
+            stopAll(preserveTransport = true)
+            updateState { it.copy(errorMessage = error) }
+        }
+    }
 
     private fun updateState(transform: (FfaSameRoomState) -> FfaSameRoomState) {
         val next = synchronized(stateLock) {
@@ -150,7 +180,13 @@ internal class GrowingHardSameRoomCoordinator(
                     it.copy(hostAddressDisplay = "$ip:$port", statusMessage = "$ip:$port", errorMessage = null)
                 }
             },
-            onError = { err -> updateState { it.copy(errorMessage = err) } }
+            onError = { err -> failHostAttempt(transport, err) },
+            onDiscoveryFailed = { port ->
+                val ip = resolveLocalIpv4Address() ?: "127.0.0.1"
+                updateState {
+                    it.copy(errorMessage = application.getString(R.string.lan_discovery_failed, "$ip:$port"))
+                }
+            }
         )
     }
 
@@ -310,9 +346,7 @@ internal class GrowingHardSameRoomCoordinator(
             )
         }
 
-        transport.startAdvertising { err ->
-            updateState { it.copy(errorMessage = err) }
-        }
+        transport.startAdvertising { err -> failHostAttempt(transport, err) }
     }
 
     fun startNearbyDiscovery() {
@@ -395,13 +429,14 @@ internal class GrowingHardSameRoomCoordinator(
         }
 
         runCatching { transport.startHost(UsbDirectTransport.DEFAULT_USB_TCP_PORT) }
-            .onFailure { err ->
-                updateState { it.copy(errorMessage = err.message ?: "USB Direct host failed") }
-            }
+            .onFailure { err -> failHostAttempt(transport, err.message ?: "USB Direct host failed") }
     }
 
-    fun connectUsbHost(hostIp: String, port: Int = UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
-        val cleanIp = hostIp.trim()
+    fun connectUsbHost(hostIp: String, requestedPort: Int = UsbDirectTransport.DEFAULT_USB_TCP_PORT) {
+        // Accepts the "IP:port" the host's waiting card shows, as well as a bare address.
+        val parsed = UsbDirectTransport.parseHostAndPort(hostIp, requestedPort)
+        val cleanIp = parsed?.first.orEmpty()
+        val port = parsed?.second ?: 0
         if (cleanIp.isEmpty() || port !in 1..65535 || !LocalWebHostServer.isStrictLocalIpOrLoopback(cleanIp)) {
             updateState { it.copy(errorMessage = "Enter a valid local USB or LAN IP address.") }
             return
@@ -512,7 +547,8 @@ internal class GrowingHardSameRoomCoordinator(
                     PeerMessage.LobbyHello(
                         peerId = localPeerIdProvider(),
                         displayName = displayNameProvider().ifBlank { "Player" },
-                        lexiconChecksums = emptyMap()
+                        lexiconChecksums = emptyMap(),
+                        gameKind = SameRoomGame.GROWING_HARD
                     )
                 )
                 if (isHost) {
@@ -545,6 +581,9 @@ internal class GrowingHardSameRoomCoordinator(
                 is PeerMessage.LobbyHello -> {
                     if (isHost) {
                         if (senderId == state.hostPeerId) return@setMessageListener
+                        // Only guests of this game join (FFA and Growing Hard share discovery). A
+                        // transport's own unlabeled hello is followed by the coordinator's labeled one.
+                        if (message.gameKind != SameRoomGame.GROWING_HARD) return@setMessageListener
                         val cleanName = Ruleset.sanitizeName(message.displayName).take(24).ifBlank { "Player" }
                         val activeMatch = currentSessionProvider()
                         if (activeMatch != null) {
@@ -559,6 +598,7 @@ internal class GrowingHardSameRoomCoordinator(
                                 existingIdx >= 0 -> prev.players.mapIndexed { idx, p ->
                                     if (idx == existingIdx) p.copy(displayName = cleanName) else p
                                 }
+                                admissionClosed -> prev.players
                                 prev.players.size < prev.maxPlayers -> prev.players + FfaSameRoomPlayer(senderId, cleanName, isHost = false)
                                 else -> prev.players
                             }
@@ -571,6 +611,12 @@ internal class GrowingHardSameRoomCoordinator(
                     if (!isHost) {
                         val boundHost = state.hostPeerId
                         if (boundHost.isNotBlank() && senderId != boundHost) return@setMessageListener
+                        if (message.gameKind != SameRoomGame.GROWING_HARD) {
+                            // A lobby for the other game: leave before joining its roster.
+                            stopAll(preserveTransport = true)
+                            updateState { it.copy(errorMessage = "That room is hosting Free-for-All.") }
+                            return@setMessageListener
+                        }
                         val clampedMax = message.maxPlayers.coerceIn(2, 4)
                         val sanitizedPlayers = message.players.take(4).mapIndexed { idx, (pid, name) ->
                             val cleanPid = pid.trim().take(128)
@@ -637,7 +683,8 @@ internal class GrowingHardSameRoomCoordinator(
                 boardSizeOverride = current.boardSizeOverride,
                 maxPlayers = current.maxPlayers,
                 players = current.players.map { it.playerId to it.displayName },
-                started = currentSessionProvider() != null
+                started = currentSessionProvider() != null,
+                gameKind = SameRoomGame.GROWING_HARD
             )
         )
     }
@@ -716,8 +763,10 @@ internal class GrowingHardSameRoomCoordinator(
                     }
                     if (byName != null) {
                         val claimed = webTokenToPlayerId.values.any { it == byName.playerId }
-                        if (claimed && requiredJoinPin() == null) {
-                            return WebJoinResult(false, error = "That seat is already active in another browser tab.")
+                        // The room PIN is shared by everyone, so it can't prove ownership of a claimed seat.
+                        // Only the seat's own token (handled above) may reconnect to it.
+                        if (claimed) {
+                            return WebJoinResult(false, error = "That seat is already active in another browser tab. Reopen the original tab to continue.")
                         }
                         webTokenToPlayerId.entries.removeIf { it.value == byName.playerId }
                         val newToken = UUID.randomUUID().toString()
@@ -728,6 +777,9 @@ internal class GrowingHardSameRoomCoordinator(
                 }
 
                 val current = state
+                if (admissionClosed) {
+                    return WebJoinResult(false, error = "The match is starting. Join the next one.")
+                }
                 if (current.players.size >= current.maxPlayers) {
                     return WebJoinResult(false, error = "Room is full (${current.players.size}/${current.maxPlayers}).")
                 }

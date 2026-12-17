@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,9 @@ internal fun MatchFloatingScoreBadge(
 
     AnimatedVisibility(
         visible = visible && center != null && livePreview != null,
+        // Pin to the physical top-left: the badge uses an absolute offset, and the board's Box would
+        // otherwise place this root at its right edge in RTL.
+        modifier = Modifier.fillMaxSize().wrapContentSize(AbsoluteAlignment.TopLeft),
         enter = fadeIn() + scaleIn(
             initialScale = 0.72f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
@@ -124,7 +128,7 @@ internal fun MatchFloatingScoreBadge(
                 shadowElevation = 6.dp,
                 border = BorderStroke(1.5.dp, Color.White),
                 modifier = Modifier
-                    .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                    .absoluteOffset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
                     .clip(RoundedCornerShape(16.dp))
                     .then(
                         if (isValid && onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -226,6 +230,12 @@ internal fun MatchRackAndActionsPanel(
     }
     var showPlayConfirmDialog by remember { mutableStateOf(false) }
     var showSwapConfirmDialog by remember { mutableStateOf(false) }
+    // If the previewed play stops being valid (e.g. the turn expired), drop the confirmation so
+    // the effect below reports it closed and the clock resumes.
+    val hasValidPreview = uiState.livePreview is MatchEngine.MovePreviewResult.Valid
+    LaunchedEffect(hasValidPreview) {
+        if (!hasValidPreview) showPlayConfirmDialog = false
+    }
     LaunchedEffect(showPlayConfirmDialog, showSwapConfirmDialog) {
         onPlayConfirmVisibleChanged(showPlayConfirmDialog || showSwapConfirmDialog)
     }
@@ -519,7 +529,11 @@ internal fun MatchRackAndActionsPanel(
                     val handleTileTap: () -> Unit = {
                         onHapticTick()
                         if (swapMode) {
-                            onSetSelectedSwapIds(if (chosenForSwap) selectedSwapIds - tile.id else selectedSwapIds + tile.id)
+                            if (chosenForSwap) {
+                                onSetSelectedSwapIds(selectedSwapIds - tile.id)
+                            } else if (viewModel.canPickTileForSwap(tile.id)) {
+                                onSetSelectedSwapIds(selectedSwapIds + tile.id)
+                            }
                         } else if (accessibility.tapTileFirstMode) {
                             viewModel.selectRackTileForTap(tile.id)
                         } else {

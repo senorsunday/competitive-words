@@ -125,13 +125,18 @@ fun FinishedMatchBoardScreen(
     val isDark = resolveDarkTheme(accessibility)
     val highContrast = accessibility.highContrast
     val finalBoard = entry.finalBoard
-    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords, entry.shiftHistory) {
+    val replayFrames = remember(entry.matchId, finalBoard, entry.playTurnRecords, entry.nonPlayTurnRecords, entry.shiftHistory, entry.scoreAdjustments, entry.removedTiles) {
         if (finalBoard != null && entry.playTurnRecords.isNotEmpty()) {
             MatchReplay.buildFrames(
                 finalBoard = finalBoard,
                 playRecords = entry.playTurnRecords,
                 seatIndices = entry.playerNamesBySeat.keys,
-                shiftHistory = entry.shiftHistory
+
+                shiftHistory = entry.shiftHistory,
+
+                scoreAdjustments = entry.scoreAdjustments,
+                removedTiles = entry.removedTiles,
+                nonPlayRecords = entry.nonPlayTurnRecords.orEmpty()
             )
         } else {
             emptyList()
@@ -153,8 +158,17 @@ fun FinishedMatchBoardScreen(
         }
     }
 
+    var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     val activeFrame = replayFrames.getOrNull(replayStep)
-    val board = activeFrame?.board ?: finalBoard
+    // A coach suggestion is drawn on the board as it was when that turn began, which can differ
+    // from the nearest frame when a later pass or swap triggered a Shifty shift.
+    val coachBoard = remember(activeCoachGhost, finalBoard, entry.playTurnRecords, entry.shiftHistory, entry.removedTiles) {
+        val mp = activeCoachGhost
+        if (mp != null && finalBoard != null) {
+            MatchReplay.boardBeforeTurn(finalBoard, entry.playTurnRecords, mp.turnNumber, entry.shiftHistory, entry.removedTiles)
+        } else null
+    }
+    val board = coachBoard ?: activeFrame?.board ?: finalBoard
     val isViewingFinalStep = replayFrames.isEmpty() || replayStep >= replayFrames.lastIndex
     val displayedScores = if (isViewingFinalStep || activeFrame == null) entry.finalScores else activeFrame.scoresBySeat
     val defaultScale = if (board != null && board.width > 20) 1.5f else 1f
@@ -170,7 +184,6 @@ fun FinishedMatchBoardScreen(
     var showMissedPlaysSheet by remember { mutableStateOf(false) }
     var showExportDialog by remember(entry.matchId) { mutableStateOf(false) }
     var showBranchModeDialog by remember(entry.matchId) { mutableStateOf(false) }
-    var activeCoachGhost by remember(entry.matchId) { mutableStateOf<MatchCoach.MissedPlayHighlight?>(null) }
     var inspectedTile by remember(entry.matchId) { mutableStateOf<PlayedTileInspection?>(null) }
     BackHandler(enabled = activeCoachGhost != null || showMissedPlaysSheet || showMomentumSheet || showTurnLog) {
         when {
@@ -195,12 +208,12 @@ fun FinishedMatchBoardScreen(
 
     fun jumpToMissedPlayInReplay(mp: MatchCoach.MissedPlayHighlight) {
         if (replayFrames.isNotEmpty()) {
-            val targetIdx = replayFrames.indexOfFirst { (it.activeRecord?.turnNumber ?: 0) >= mp.turnNumber }
-            if (targetIdx > 0) {
-                isAutoPlaying = false
-                // Show board state right before the missed turn so player can see the opening
-                replayStep = (targetIdx - 1).coerceIn(0, replayFrames.lastIndex)
-            }
+            // Show the board right before the missed turn: the last frame strictly earlier than it,
+            // or the opening frame when nothing came before. This also covers a missed pass or swap
+            // after the final word play, where no later frame exists.
+            val lastEarlier = replayFrames.indexOfLast { (it.activeRecord?.turnNumber ?: 0) < mp.turnNumber }
+            isAutoPlaying = false
+            replayStep = lastEarlier.coerceIn(0, replayFrames.lastIndex)
         }
         activeCoachGhost = mp
     }
@@ -217,7 +230,9 @@ fun FinishedMatchBoardScreen(
             totalTurns = entry.totalTurns,
             endReason = entry.endReason,
             playRecords = entry.playTurnRecords,
-            finalBoard = finalBoard
+            finalBoard = finalBoard,
+            rackSize = entry.rackSize,
+            fullRackBonus = entry.fullRackBonus
         )
         try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -568,16 +583,18 @@ fun FinishedMatchBoardScreen(
     ) { padding ->
         AdaptiveScreenContainer(modifier = Modifier.padding(padding)) { metrics ->
             if (metrics.useTwoPaneLayout) {
-                Row(
+                HingeAwareTwoPaneRow(
+                    metrics = metrics,
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.paneSpacing)
+                    firstWeight = 1.35f,
+                    secondWeight = 0.85f,
+                    secondMinWidth = 310.dp,
+                    secondMaxWidth = 440.dp,
+                    first = { FinishedBoardArea(Modifier.fillMaxSize()) }
                 ) {
-                    FinishedBoardArea(Modifier.weight(1.35f).fillMaxHeight())
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 310.dp, max = 440.dp)
-                            .weight(0.85f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(end = 12.dp, top = 8.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -632,7 +649,7 @@ fun FinishedMatchBoardScreen(
                                 onSelectMissedPlay = { mp -> jumpToMissedPlayInReplay(mp) }
                             )
                         }
-                        if (entry.turnSummaries.isNotEmpty()) {
+                        if (showTurnLog && entry.turnSummaries.isNotEmpty()) {
                             HorizontalDivider()
                             Text(tr(R.string.finished_turn_log), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                             for (line in entry.turnSummaries) {
@@ -925,7 +942,9 @@ private fun MomentumGraphCard(
                     }
                     .pointerInput(points) {
                         detectTapGestures { offset ->
-                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            // Same 12px inset and plot width the points are drawn with.
+                            val plotW = (size.width - 24f).coerceAtLeast(1f)
+                            val frac = ((offset.x - 12f) / plotW).coerceIn(0f, 1f)
                             val idx = (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
                             onJumpToStep(points[idx].stepIndex)
                         }

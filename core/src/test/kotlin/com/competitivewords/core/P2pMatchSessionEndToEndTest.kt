@@ -108,8 +108,35 @@ class P2pMatchSessionEndToEndTest {
             "END", "AND", "OLD", "RED", "BED", "LED", "FED", "OUT", "OUR", "OAR", "CAR", "BAR", "FAR", "JAR",
             "ACE", "AGE", "AID", "AIM", "AIR", "ALE", "ALL", "ANT", "ANY", "APE", "ARC", "ARM", "ASH", "ASK"
         )
-        val single = LexiconLoader.loadFromText("en-open", "en", "Open English", words.joinToString("\n"))
+        // Every two-letter pair is a word, so any rack of two or more letters always has a legal play
+        // (an opening pair, or one tile hooked beside an existing tile). The lifecycle tests rely on that.
+        val allPairs = ('A'..'Z').flatMap { a -> ('A'..'Z').map { b -> "$a$b" } }
+        val single = LexiconLoader.loadFromText("en-open", "en", "Open English", (words + allPairs).distinct().joinToString("\n"))
         return CompositeLexicon(listOf(single), splitDigraphs = true) to mapOf(single.ref.id to single.ref.sha256)
+    }
+
+    @Test
+    fun aHelloReplayedWhileTheSessionIsBuiltIsHandled() {
+        val aliceProf = Ed25519.createProfile("Alice")
+        val bobId = "b".repeat(64)
+        val (lex, checksums) = makeTestLexicon()
+        // A transport that delivers a buffered hello as soon as a listener is set, like ReliablePeerTransport.
+        val transport = object : PeerTransport {
+            override val localPeerId: String = aliceProf.publicKeyHex
+            override fun sendToPeer(targetPeerId: String, message: PeerMessage) {}
+            override fun broadcast(message: PeerMessage) {}
+            override fun setMessageListener(listener: (fromPeerId: String, message: PeerMessage) -> Unit) {
+                listener(bobId, PeerMessage.LobbyHello(peerId = bobId, displayName = "Bob", lexiconChecksums = checksums))
+            }
+            override fun setConnectionListener(listener: (peerId: String, connected: Boolean) -> Unit) {
+                listener(bobId, true)
+            }
+            override fun connectedPeerIds(): Set<String> = setOf(bobId)
+        }
+        val session = P2pMatchSession(aliceProf, transport, lex, checksums, SecureRandom())
+        val ref = lex.lexicons.first().ref
+        val ruleset = Ruleset(id = "hello", name = "Hello", lexiconRefs = listOf(ref))
+        assertTrue("The replayed hello's checksums were recorded", session.verifyLexiconChecksums(ruleset, listOf(bobId)).isEmpty())
     }
 
     @Test
@@ -186,16 +213,14 @@ class P2pMatchSessionEndToEndTest {
         // 3. Alice plays a valid opening word (found via AiPlayerEngine helper on her private rack)
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
         val aliceMove = AiPlayerEngine.chooseTurn(aState, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceMove is TurnAction.PlayWords) {
-            alice.submitLocalPlayWords(0, aliceMove)
-            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
-            assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
-            assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
-            assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
-        } else {
-            alice.submitLocalPass(0)
-            assertEquals(1, bob.state!!.activeSeatIndex)
-        }
+        assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
+        alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
+        assertTrue("Opening play must score", alice.state!!.scores[0]!! > 0)
+        assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], bob.state!!.scores[0])
+        assertEquals("All 3 peers must agree on Alice's score", alice.state!!.scores[0], carol.state!!.scores[0])
+        assertEquals("Alice's rack must replenish to 7 via Mental Poker draw", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(19 - aliceMove.placements.size, bob.state!!.remainingBagCount)
+        assertEquals("Turn must advance to Bob (seat 1)", 1, bob.state!!.activeSeatIndex)
 
         // 4. Bob performs a Trustless Tile Swap of 2 tiles -> re-masked, re-shuffled, re-locked, and 2 fresh tiles drawn!
         val bobBeforeSwapIds = bob.state!!.racks[1]!!.map { it.id }
@@ -227,17 +252,215 @@ class P2pMatchSessionEndToEndTest {
 
         // Alice plays or passes after Carol resigned -> if she plays, she successfully draws replacements using Bob + Carol's released keys!
         val aliceNextMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceNextMove is TurnAction.PlayWords) {
-            val prevTurnCount = alice.state!!.turnHistory.size
-            alice.submitLocalPlayWords(0, aliceNextMove)
-            assertEquals(prevTurnCount + 1, bob.state!!.turnHistory.size)
-            assertEquals("Alice must successfully draw replacements after Carol resigned!", 7, alice.state!!.racks[0]!!.size)
-        } else {
-            alice.submitLocalPass(0)
-        }
+        assertTrue("Alice must have a play after Carol resigned, got $aliceNextMove", aliceNextMove is TurnAction.PlayWords)
+        val prevTurnCount = alice.state!!.turnHistory.size
+        val bagBeforeNext = alice.state!!.remainingBagCount
+        alice.submitLocalPlayWords(0, aliceNextMove as TurnAction.PlayWords)
+        assertEquals(prevTurnCount + 1, alice.state!!.turnHistory.size)
+        assertEquals(prevTurnCount + 1, bob.state!!.turnHistory.size)
+        assertEquals("Alice must successfully draw replacements after Carol resigned!", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(bagBeforeNext - aliceNextMove.placements.size, bob.state!!.remainingBagCount)
         assertNull("No protocol errors should occur during clean P2P session", alice.lastError)
         assertNull("No protocol errors should occur on Bob", bob.lastError)
         assertNull("No protocol errors should occur on Carol", carol.lastError)
+    }
+
+    @Test
+    fun aTileSwapAfterAResignationStillDrawsAndVerifiesTiles() {
+        val bus = InMemoryBus()
+        val profiles = listOf("Alice", "Bob", "Carol").map { Ed25519.createProfile(it) }
+        val lexicons = profiles.map { makeTestLexicon() }
+        val checksums = lexicons.first().second
+        val (alice, bob, carol) = profiles.mapIndexed { i, prof ->
+            P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, checksums, SecureRandom())
+        }
+        val ruleset = Ruleset(
+            id = "p2p-swap-after-resign",
+            name = "Swap after resign",
+            boardWidth = 11,
+            boardHeight = 11,
+            lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
+            targetTileBagSize = 60,
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+        listOf(alice, bob, carol).forEach { it.sendLobbyHello() }
+        alice.startMatchAsLobbyCreator("match-swap-after-resign", ruleset, seats)
+
+        // Carol leaves, releasing her keys for the undrawn bag only.
+        carol.submitLocalResign(2)
+        assertEquals(0, alice.state!!.activeSeatIndex)
+
+        // Alice swaps two tiles: the returned slots were locked by Carol too, and the new bag
+        // is locked only by Alice and Bob.
+        val returned = alice.state!!.racks[0]!!.map { it.id }.take(2)
+        alice.submitLocalTileSwap(0, returned)
+        assertEquals("Alice draws her replacements", 7, alice.state!!.racks[0]!!.size)
+        assertEquals(1, bob.state!!.activeSeatIndex)
+
+        // Bob draws from the swapped bag, and Alice verifies the tiles he then plays from it.
+        val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
+        // The AI may swap instead of playing; that also runs on the swapped bag.
+        var plays = 0
+        repeat(4) {
+            for ((seat, session) in listOf(1 to bob, 0 to alice)) {
+                if (session.state!!.status != MatchStatus.IN_PROGRESS) continue
+                val move = AiPlayerEngine.chooseTurn(
+                    session.state!!, seat, lexicons[seat].first, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L
+                )
+                when (move) {
+                    is TurnAction.PlayWords -> { session.submitLocalPlayWords(seat, move); plays++ }
+                    is TurnAction.TileSwap -> session.submitLocalTileSwap(seat, move.tileIds)
+                    else -> session.submitLocalPass(seat)
+                }
+                assertEquals("Seat $seat refills from the swapped bag", 7, session.state!!.racks[seat]!!.size)
+                assertEquals(alice.state!!.turnHistory.size, bob.state!!.turnHistory.size)
+                if (alice.state!!.status == MatchStatus.IN_PROGRESS) assertEquals(alice.state!!.scores, bob.state!!.scores)
+            }
+        }
+        assertTrue("Plays from the swapped bag must be verified, got $plays", plays >= 1)
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
+
+    @Test
+    fun aScorelessEndDeductsEveryVerifiedRackTheSameWayOnEveryPeer() {
+        val bus = InMemoryBus()
+        val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
+        val lexicons = profiles.map { makeTestLexicon() }
+        val checksums = lexicons.first().second
+        val sessions = profiles.mapIndexed { i, prof ->
+            P2pMatchSession(prof, bus.register(prof.publicKeyHex), lexicons[i].first, checksums, SecureRandom())
+        }
+        val (alice, bob) = sessions
+        val finishedSeen = sessions.map { session ->
+            val seen = mutableListOf<MatchState>()
+            session.addStateListener { if (it.status == MatchStatus.FINISHED) seen += it }
+            seen
+        }
+        val ruleset = Ruleset(
+            id = "p2p-scoreless-end",
+            name = "Scoreless end",
+            boardWidth = 11,
+            boardHeight = 11,
+            lexiconRefs = listOf(lexicons.first().first.lexicons.first().ref),
+            targetTileBagSize = 40,
+            rackSize = 7,
+            minBagSizeForSwap = 3,
+            overrideLock = false
+        )
+        val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+        sessions.forEach { it.sendLobbyHello() }
+        alice.startMatchAsLobbyCreator("match-scoreless-end", ruleset, seats)
+
+        // A swap (with draws from the re-locked bag) and then passes until the scoreless limit ends it.
+        alice.submitLocalTileSwap(0, alice.state!!.racks[0]!!.map { it.id }.take(2))
+        var turn = 1
+        while (alice.state!!.status == MatchStatus.IN_PROGRESS && turn < 40) {
+            val seat = alice.state!!.activeSeatIndex
+            sessions[seat].submitLocalPass(seat)
+            turn++
+        }
+        assertEquals(MatchStatus.FINISHED, alice.state!!.status)
+        assertEquals(MatchStatus.FINISHED, bob.state!!.status)
+
+        // Each peer only ever held its own rack, yet both deduct both racks.
+        val aliceRack = alice.state!!.racks[0]!!.sumOf { it.points }
+        val bobRack = bob.state!!.racks[1]!!.sumOf { it.points }
+        val expected = mapOf(0 to -aliceRack, 1 to -bobRack)
+        assertEquals(expected, alice.state!!.scores)
+        assertEquals(expected, bob.state!!.scores)
+        // The app hears about the end once, with the final score.
+        finishedSeen.forEach { seen ->
+            assertEquals(1, seen.size)
+            assertEquals(expected, seen.single().scores)
+        }
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
+    }
+
+    @Test
+    fun aStealTheBlankPlayIsVerifiedByTheOtherPeer() {
+        // A bag of only As and blanks, so the racks needed for a steal come up in a few deals.
+        var setup: Triple<P2pMatchSession, P2pMatchSession, MatchState>? = null
+        for (attempt in 0 until 30) {
+            val bus = InMemoryBus()
+            val profiles = listOf("Alice", "Bob").map { Ed25519.createProfile(it) }
+            val sessions = profiles.map { prof ->
+                val lex = LexiconLoader.loadFromText("en-a", "en", "A words", "AA\nAAA\nAAAA\nAAAAA")
+                P2pMatchSession(
+                    prof, bus.register(prof.publicKeyHex), CompositeLexicon(listOf(lex), splitDigraphs = true),
+                    mapOf(lex.ref.id to lex.ref.sha256), SecureRandom()
+                )
+            }
+            val ruleset = Ruleset(
+                id = "p2p-steal-blank",
+                name = "Steal the Blank",
+                boardWidth = 11,
+                boardHeight = 11,
+                lexiconRefs = listOf(sessions[0].lexicon.lexicons.first().ref),
+                customTileDistribution = TileDistribution(
+                    listOf(TileSpec("A", 20, 1), TileSpec("", 20, 0, isBlank = true))
+                ),
+                targetTileBagSize = 40,
+                rackSize = 7,
+                allowStealBlank = true,
+                overrideLock = false
+            )
+            val seats = profiles.mapIndexed { i, prof -> PlayerSeat(i, prof.publicKeyHex, prof.displayName, PlayerKind.HUMAN) }
+            sessions.forEach { it.sendLobbyHello() }
+            sessions[0].startMatchAsLobbyCreator("match-steal-$attempt", ruleset, seats)
+            val aliceRack = sessions[0].state!!.racks[0]!!
+            val bobRack = sessions[1].state!!.racks[1]!!
+            if (aliceRack.any { it.isBlank } && aliceRack.any { !it.isBlank } && bobRack.count { !it.isBlank } >= 2) {
+                setup = Triple(sessions[0], sessions[1], sessions[0].state!!)
+                break
+            }
+        }
+        val (alice, bob, start) = requireNotNull(setup) { "No deal gave the racks this test needs" }
+        val origin = start.board.startZone.squares().first()
+        fun at(dx: Int) = Coord(origin.x + dx, origin.y)
+
+        // Alice opens AA with a blank.
+        val aliceRack = alice.state!!.racks[0]!!
+        val blank = aliceRack.first { it.isBlank }
+        alice.submitLocalPlayWords(
+            0,
+            TurnAction.PlayWords(
+                listOf(
+                    TilePlacementInput(at(0), blank.id, assignedBlankSymbol = "A"),
+                    TilePlacementInput(at(1), aliceRack.first { !it.isBlank }.id)
+                )
+            )
+        )
+        assertEquals(1, bob.state!!.activeSeatIndex)
+
+        // Bob trades an A for the blank and plays another A: AAA. He keeps the blank.
+        val bobAs = bob.state!!.racks[1]!!.filter { !it.isBlank }
+        bob.submitLocalPlayWords(
+            1,
+            TurnAction.PlayWords(
+                placements = listOf(TilePlacementInput(at(2), bobAs[1].id)),
+                blankExchanges = listOf(BlankExchange(at(0), bobAs[0].id))
+            )
+        )
+        assertEquals("Alice accepts the steal", 2, alice.state!!.turnHistory.size)
+        assertEquals(bob.state!!.scores, alice.state!!.scores)
+        assertTrue(bob.state!!.racks[1]!!.any { it.id == blank.id })
+
+        // Later Bob plays the blank he took back: AAAA.
+        alice.submitLocalPass(0)
+        bob.submitLocalPlayWords(
+            1,
+            TurnAction.PlayWords(listOf(TilePlacementInput(at(3), blank.id, assignedBlankSymbol = "A")))
+        )
+        assertEquals("Alice accepts the reclaimed blank", 4, alice.state!!.turnHistory.size)
+        assertEquals(bob.state!!.scores, alice.state!!.scores)
+        assertEquals(7, bob.state!!.racks[1]!!.size)
+        assertNull(alice.lastError)
+        assertNull(bob.lastError)
     }
 
     @Test
@@ -275,11 +498,8 @@ class P2pMatchSessionEndToEndTest {
 
         val activeSymbols = LanguageRegistry.ENGLISH.distribution.nonBlankSymbols
         val aliceMove = AiPlayerEngine.chooseTurn(alice.state!!, 0, aliceLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (aliceMove is TurnAction.PlayWords) {
-            alice.submitLocalPlayWords(0, aliceMove)
-        } else {
-            alice.submitLocalPass(0)
-        }
+        assertTrue("Alice must have an opening play, got $aliceMove", aliceMove is TurnAction.PlayWords)
+        alice.submitLocalPlayWords(0, aliceMove as TurnAction.PlayWords)
         val scoreBeforeHandoff = alice.state!!.scores
         val turnBeforeHandoff = alice.state!!.turnNumber
         val bobRackBeforeHandoff = bob.state!!.racks[1]!!.map { it.id }
@@ -301,17 +521,26 @@ class P2pMatchSessionEndToEndTest {
 
         // Now Bob plays a real move over bus2 -> verifies Mental Poker drawing and board sync continue cleanly across the new transport!
         val bobMove = AiPlayerEngine.chooseTurn(bob.state!!, 1, bobLex, tier = 10, activeSymbols = activeSymbols, budgetMs = 1_500L)
-        if (bobMove is TurnAction.PlayWords) {
-            bob.submitLocalPlayWords(1, bobMove)
-            assertEquals("Bob's rack must replenish to 7 over new transport", 7, bob.state!!.racks[1]!!.size)
-        } else {
-            bob.submitLocalPass(1)
-        }
+        assertTrue("Bob must have a play after the handoff, got $bobMove", bobMove is TurnAction.PlayWords)
+        val bagBeforeBob = bob.state!!.remainingBagCount
+        bob.submitLocalPlayWords(1, bobMove as TurnAction.PlayWords)
+        assertEquals("Bob's rack must replenish to 7 over new transport", 7, bob.state!!.racks[1]!!.size)
+        assertEquals(bagBeforeBob - bobMove.placements.size, alice.state!!.remainingBagCount)
+        assertEquals(bagBeforeBob - bobMove.placements.size, bob.state!!.remainingBagCount)
+        assertEquals("Both peers must agree on the board", alice.state!!.board.placedTiles, bob.state!!.board.placedTiles)
 
         assertEquals(turnBeforeHandoff + 1, alice.state!!.turnNumber)
         assertEquals(alice.state!!.scores, bob.state!!.scores)
         assertEquals(0, alice.state!!.activeSeatIndex)
         assertNull(alice.lastError)
         assertNull(bob.lastError)
+
+        // Switching to a transport that can't reach Bob pauses the match even without a disconnect event,
+        // and switching back to one that can reach him resumes it.
+        val bus3 = InMemoryBus()
+        alice.rebindTransport(bus3.register(aliceProf.publicKeyHex))
+        assertEquals(MatchStatus.PAUSED_DISCONNECTED, alice.state!!.status)
+        alice.rebindTransport(aliceT2)
+        assertEquals(MatchStatus.IN_PROGRESS, alice.state!!.status)
     }
 }

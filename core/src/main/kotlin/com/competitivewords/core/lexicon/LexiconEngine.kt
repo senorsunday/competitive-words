@@ -71,25 +71,9 @@ class SingleLexicon(
 
     private fun buildSingleTrie(useDigraphs: Boolean): TrieNode {
         val newRoot = TrieNode()
+        val digraphs = if (useDigraphs) language.digraphs else emptyList()
         for ((word, rank) in wordRanks) {
-            var node = newRoot
-            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-            if (useDigraphs && language.digraphs.isNotEmpty()) {
-                for (token in language.tokenize(word, useDigraphs = true)) {
-                    node = node.children.getOrPut(token) { TrieNode() }
-                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-                }
-            } else {
-                for (i in 0 until word.length) {
-                    val key = word.substring(i, i + 1)
-                    node = node.children.getOrPut(key) { TrieNode() }
-                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-                }
-            }
-            node.isTerminal = true
-            if (rank < node.frequencyRank) {
-                node.frequencyRank = rank
-            }
+            insertAllSegmentations(newRoot, word, rank, digraphs)
         }
         return newRoot
     }
@@ -100,8 +84,12 @@ class CompositeLexicon(
     private val splitDigraphs: Boolean,
     initialOverrides: WordOverrideList = WordOverrideList("default", "Default")
 ) {
-    private val addedWords: MutableSet<String> = mutableSetOf()
-    private val bannedWords: MutableSet<String> = mutableSetOf()
+    // Immutable snapshots, replaced together under the instance lock so readers never see a partial update
+    // and a trie built from an older snapshot is never published after an override change.
+    @Volatile
+    private var addedWords: Set<String> = emptySet()
+    @Volatile
+    private var bannedWords: Set<String> = emptySet()
     private val activeDigraphLanguages: List<LanguageProfile> = lexicons.map { it.language }
 
     @Volatile
@@ -129,17 +117,24 @@ class CompositeLexicon(
     }
 
     fun applyOverrides(overrides: WordOverrideList) {
-        addedWords.clear()
-        bannedWords.clear()
+        val added = LinkedHashSet<String>()
+        val banned = LinkedHashSet<String>()
         for (w in overrides.addedWords) {
-            val norm = normalizeForAnyLanguage(w)
-            if (norm.length >= 2) addedWords.add(norm)
+            for (norm in normalizeOverride(w)) {
+                if (norm.length in 2..MAX_OVERRIDE_WORD_LENGTH) added.add(norm)
+            }
         }
         for (w in overrides.bannedWords) {
-            val norm = normalizeForAnyLanguage(w)
-            if (norm.isNotEmpty()) bannedWords.add(norm)
+            for (norm in normalizeOverride(w)) {
+                if (norm.isNotEmpty() && norm.length <= MAX_OVERRIDE_WORD_LENGTH) banned.add(norm)
+            }
         }
-        cachedRoot = null
+        // Same lock as the trie getter: a warm-up in progress finishes and publishes first, then is invalidated.
+        synchronized(this) {
+            addedWords = added
+            bannedWords = banned
+            cachedRoot = null
+        }
     }
 
     fun currentOverrides(id: String, name: String): WordOverrideList = WordOverrideList(
@@ -193,36 +188,30 @@ class CompositeLexicon(
         }
     }
 
-    private fun normalizeForAnyLanguage(raw: String): String {
-        val primary = lexicons.firstOrNull()?.language ?: LanguageRegistry.ENGLISH
-        return primary.normalizeWord(raw)
+    /**
+     * Resolves an override word to the spelling(s) it should affect. Each lexicon normalizes with its
+     * own language, so banning the Spanish AÑO in an English-first match bans AÑO, not the English ANO.
+     * Preference: the exact typed spelling when a lexicon has it, then any lexicon's form of the word,
+     * then the exact spelling if a language keeps it, then the first lexicon's normalization.
+     */
+    private fun normalizeOverride(raw: String): Set<String> {
+        if (lexicons.isEmpty()) return setOf(LanguageRegistry.ENGLISH.normalizeWord(raw))
+        val exact = java.text.Normalizer.normalize(raw.trim().uppercase(), java.text.Normalizer.Form.NFC)
+        val formsByLexicon = lexicons.map { it to it.language.normalizeWord(raw) }
+        val known = formsByLexicon.filter { (lex, form) -> form.isNotEmpty() && lex.contains(form) }.map { it.second }.toSet()
+        if (exact in known) return setOf(exact)
+        if (known.isNotEmpty()) return known
+        val forms = formsByLexicon.map { it.second }.filter { it.isNotEmpty() }
+        return setOf(forms.firstOrNull { it == exact } ?: forms.firstOrNull() ?: exact)
     }
 
     private fun buildTrie(): TrieNode {
         val newRoot = TrieNode()
-        val useDigraphs = !splitDigraphs && activeDigraphLanguages.size == 1 && activeDigraphLanguages.first().digraphs.isNotEmpty()
-        val singleLang = activeDigraphLanguages.firstOrNull()
+        // Digraph tiles stay in the bag unless splitting is on, so the trie must offer both the digraph
+        // edge and the single-letter edges (separate C and H tiles can still spell CH).
+        val trieDigraphs = if (splitDigraphs) emptyList() else activeDigraphLanguages.flatMap { it.digraphs }.distinct()
 
-        fun insertWord(word: String, rank: Int) {
-            var node = newRoot
-            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-            if (useDigraphs && singleLang != null) {
-                for (token in singleLang.tokenize(word, useDigraphs = true)) {
-                    node = node.children.getOrPut(token) { TrieNode() }
-                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-                }
-            } else {
-                for (i in 0 until word.length) {
-                    val key = word.substring(i, i + 1)
-                    node = node.children.getOrPut(key) { TrieNode() }
-                    if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
-                }
-            }
-            node.isTerminal = true
-            if (rank < node.frequencyRank) {
-                node.frequencyRank = rank
-            }
-        }
+        fun insertWord(word: String, rank: Int) = insertAllSegmentations(newRoot, word, rank, trieDigraphs)
 
         for (lex in lexicons) {
             for ((word, rank) in lex.wordRanks) {
@@ -391,7 +380,8 @@ object LexiconLoader {
         // (Sequential ranks would silently rank unranked words alphabetically, so easier AI levels
         // would only "know" words near the start of the alphabet.)
         val unrankedOffset = if (hasExplicitRank) maxExplicitRank else 0
-        val sharedTailRank = unrankedOffset + unrankedSeq
+        // Long math so a rank near Int.MAX_VALUE cannot wrap the tail to the most familiar rank.
+        val sharedTailRank = (unrankedOffset.toLong() + unrankedSeq.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val iter = wordRanks.entries.iterator()
         while (iter.hasNext()) {
             val entry = iter.next()
@@ -513,4 +503,85 @@ object LexiconLoader {
             return loadFromLines(id, languageCode, displayName, reader.lineSequence(), isUserImported)
         }
     }
+}
+
+/** Longest digraph-segmentation fan-out inserted per word; longer combinations fall back to single letters. */
+private const val MAX_TRIE_SEGMENTATIONS = 64
+
+/** Recursion depth bound for digraph segmentation; longer words only get the single-letter path. */
+private const val MAX_SEGMENTED_WORD_LENGTH = 100
+
+/**
+ * Boards are at most 100 squares wide, and one square can hold a multi-letter tile (Spanish CH, Catalan
+ * L·L), so a playable word can have several characters per square. Longer override tokens can never be
+ * played and are ignored.
+ */
+internal const val MAX_OVERRIDE_WORD_LENGTH = 100 * 4
+
+/**
+ * Inserts [word] into the trie once per legal tile segmentation: every single-letter path plus every path
+ * that uses one of [digraphs] as a single tile. With no digraphs this is the plain character path.
+ */
+internal fun insertAllSegmentations(root: TrieNode, word: String, rank: Int, digraphs: List<String>) {
+    if (rank < root.minSubtreeRank) root.minSubtreeRank = rank
+    val hasDigraph = digraphs.any { it.length > 1 && word.contains(it) }
+    if (!hasDigraph) {
+        // Plain single-letter path, inserted iteratively so arbitrarily long words can't overflow the stack.
+        var node = root
+        for (ch in word) {
+            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+        return
+    }
+    // The greedy path (longest digraph at each position) goes in first, so the fan-out cap below can
+    // never drop the segmentation the previous tokenizer used; the single-letter path stays too.
+    // Both are iterative, so long words get them; only the recursive enumeration is length-capped.
+    run {
+        val longestFirst = digraphs.filter { it.length > 1 }.sortedByDescending { it.length }
+        var node = root
+        var pos = 0
+        while (pos < word.length) {
+            val symbol = longestFirst.firstOrNull { word.startsWith(it, pos) } ?: word.substring(pos, pos + 1)
+            node = node.children.getOrPut(symbol) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+            pos += symbol.length
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+    }
+    if (word.length > MAX_SEGMENTED_WORD_LENGTH) {
+        var node = root
+        for (ch in word) {
+            node = node.children.getOrPut(ch.toString()) { TrieNode() }
+            if (rank < node.minSubtreeRank) node.minSubtreeRank = rank
+        }
+        node.isTerminal = true
+        if (rank < node.frequencyRank) node.frequencyRank = rank
+        return
+    }
+    var produced = 0
+    fun walk(node: TrieNode, pos: Int) {
+        if (produced >= MAX_TRIE_SEGMENTATIONS) return
+        if (pos == word.length) {
+            node.isTerminal = true
+            if (rank < node.frequencyRank) node.frequencyRank = rank
+            produced++
+            return
+        }
+        val single = word.substring(pos, pos + 1)
+        val child = node.children.getOrPut(single) { TrieNode() }
+        if (rank < child.minSubtreeRank) child.minSubtreeRank = rank
+        walk(child, pos + 1)
+        for (dg in digraphs) {
+            if (dg.length > 1 && word.startsWith(dg, pos)) {
+                val dChild = node.children.getOrPut(dg) { TrieNode() }
+                if (rank < dChild.minSubtreeRank) dChild.minSubtreeRank = rank
+                walk(dChild, pos + dg.length)
+            }
+        }
+    }
+    walk(root, 0)
 }

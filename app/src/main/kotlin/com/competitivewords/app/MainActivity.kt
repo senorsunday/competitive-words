@@ -51,21 +51,106 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Only the invite still waiting is saved; a consumed one is null and so is cleared here.
+        pendingJoinDeepLink.value?.let { outState.putString(STATE_PENDING_JOIN, it) } ?: outState.remove(STATE_PENDING_JOIN)
+        pendingDocumentFile?.let { outState.putString(STATE_PENDING_EXPORT, it.absolutePath) } ?: outState.remove(STATE_PENDING_EXPORT)
+    }
+
     private val pendingRulesetDeepLink = mutableStateOf<String?>(null)
     private val pendingReplayDeepLink = mutableStateOf<String?>(null)
     private val pendingTurnDeepLink = mutableStateOf<String?>(null)
     private val pendingJoinDeepLink = mutableStateOf<String?>(null)
     private val pendingUsbHostConfirm = mutableStateOf(false)
 
+    /**
+     * The export waiting for the user to pick a destination in the document picker (Android 8 and 9).
+     * It is staged in a file, and the file's path is saved with the activity state, so the contents still
+     * reach the chosen document if Android recreates the activity while the picker is open.
+     */
+    private var pendingDocumentFile: java.io.File? = null
+    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val staged = pendingDocumentFile
+        pendingDocumentFile = null
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null) {
+            staged?.delete()
+            DeviceSaveHelper.finishPickerSave(saved = false)
+            return@registerForActivityResult
+        }
+        val saved = runCatching {
+            val file = staged?.takeIf { it.isFile } ?: error("The staged export is gone")
+            contentResolver.openOutputStream(uri, "w")?.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            } ?: error("No output stream")
+        }.isSuccess
+        staged?.delete()
+        DeviceSaveHelper.finishPickerSave(saved)
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        android.widget.Toast.makeText(
+            this,
+            if (saved) getString(R.string.export_saved_to_phone_toast, name) else getString(R.string.export_save_failed_toast),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private val legacySaver: (String, String, ByteArray) -> Boolean = { name, mime, bytes -> launchCreateDocument(name, mime, bytes) }
+
+    override fun onDestroy() {
+        // Don't keep a destroyed activity reachable from the save helper.
+        if (DeviceSaveHelper.legacyDocumentSaver === legacySaver) DeviceSaveHelper.legacyDocumentSaver = null
+        super.onDestroy()
+    }
+
+    private fun launchCreateDocument(fileName: String, mimeType: String, bytes: ByteArray): Boolean {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mimeType)
+            .putExtra(Intent.EXTRA_TITLE, fileName)
+        val dir = java.io.File(cacheDir, PENDING_EXPORT_DIR)
+        return runCatching {
+            dir.mkdirs()
+            // Replace only this activity's own earlier export. Another MainActivity may have its picker
+            // open with a file here, so other files are removed only once they are a day old (abandoned).
+            pendingDocumentFile?.delete()
+            val staleBefore = System.currentTimeMillis() - STALE_PENDING_EXPORT_MS
+            dir.listFiles()?.forEach { if (it.lastModified() < staleBefore) it.delete() }
+            val staged = java.io.File(dir, "export-${System.nanoTime()}.bin")
+            staged.writeBytes(bytes)
+            pendingDocumentFile = staged
+            createDocumentLauncher.launch(intent)
+        }.onFailure {
+            pendingDocumentFile?.delete()
+            pendingDocumentFile = null
+        }.isSuccess
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            DeviceSaveHelper.legacyDocumentSaver = legacySaver
+        }
         window.setFormat(PixelFormat.RGBA_8888)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
         }
         if (savedInstanceState == null) {
             extractIncomingDeepLinks(intent)
+        } else {
+            // A Cloud invite waits here until sign-in; keep it if Android recreated the Activity.
+            savedInstanceState.getString(STATE_PENDING_JOIN)?.let { pendingJoinDeepLink.value = it }
+            // An export staged before Android recreated the activity still goes to the picked document.
+            savedInstanceState.getString(STATE_PENDING_EXPORT)?.let { path ->
+                val file = java.io.File(path)
+                val dir = java.io.File(cacheDir, PENDING_EXPORT_DIR)
+                if (file.parentFile?.canonicalPath == dir.canonicalPath) pendingDocumentFile = file
+            }
         }
 
         setContent {
@@ -73,6 +158,9 @@ class MainActivity : ComponentActivity() {
             var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
             var skippedSignIn by rememberSaveable { mutableStateOf(false) }
             var wasGuestBeforeSignIn by rememberSaveable { mutableStateOf(false) }
+            // An explicit "Sign in" tap opens AuthScreen even while an invite (e.g. a Cloud room that
+            // needs an account) is still pending; the invite is dispatched once signed in.
+            var signInRequested by rememberSaveable { mutableStateOf(false) }
 
             DisposableEffect(auth) {
                 val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -110,7 +198,10 @@ class MainActivity : ComponentActivity() {
             }
 
             val user = currentUser
-            if (user == null && !skippedSignIn && !hasIncomingDeepLink) {
+            LaunchedEffect(user) {
+                if (user != null) signInRequested = false
+            }
+            if (user == null && !skippedSignIn && (!hasIncomingDeepLink || signInRequested)) {
                 CompositionLocalProvider(
                     LocalAppResources provides defaultLocalizedResources,
                     LocalAppLanguageCode provides defaultLangCode
@@ -120,6 +211,7 @@ class MainActivity : ComponentActivity() {
                             onSkipSignIn = {
                                 skippedSignIn = true
                                 wasGuestBeforeSignIn = true
+                                signInRequested = false
                             }
                         )
                     }
@@ -138,7 +230,10 @@ class MainActivity : ComponentActivity() {
                         pendingUsbHostConfirm = pendingUsbHostConfirm,
                         shouldOfferGuestSync = shouldOfferGuestSync,
                         onGuestSyncConsumed = { wasGuestBeforeSignIn = false },
-                        onRequestSignIn = { skippedSignIn = false }
+                        onRequestSignIn = {
+                            skippedSignIn = false
+                            signInRequested = true
+                        }
                     )
                 }
             }
@@ -278,6 +373,10 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_INTENT_CONSUMED = "com.competitivewords.app.EXTRA_INTENT_CONSUMED"
+        private const val STATE_PENDING_JOIN = "pending_join_deep_link"
+        private const val STATE_PENDING_EXPORT = "pending_export_file"
+        private const val PENDING_EXPORT_DIR = "pending-export"
+        private const val STALE_PENDING_EXPORT_MS = 24L * 60 * 60 * 1000
         private const val USB_ACCESSORY_MANUFACTURER = "CompetitiveWords"
         private const val USB_ACCESSORY_MODEL = "DirectLink"
         internal const val MAX_INCOMING_PAYLOAD_CHARS = 65_536
@@ -320,6 +419,48 @@ private fun AppContent(
     }
     val resolvedLangCode = remember(overrideLang, localeTags) {
         AppLocalization.resolveLanguageCode(overrideLang, AppLocalization.systemLocalesOf(configuration))
+    }
+
+    // One language setting, two places to change it (Android 13+): the in-app picker and Android's
+    // per-app language. Whichever changed most recently wins, and the other is updated to match.
+    // At launch, a per-app language set in system settings is adopted; otherwise the in-app choice
+    // is pushed to the system so both agree.
+    var lastSyncedOverride by remember { mutableStateOf<String?>(null) }
+    // Android's per-app language as of the last sync, so clearing it to "System default" is noticed.
+    var lastSystemPick by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(overrideLang, localeTags) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        val localeManager = context.getSystemService(android.app.LocaleManager::class.java) ?: return@LaunchedEffect
+        val appLocales = localeManager.applicationLocales
+        val systemPick = if (appLocales.isEmpty) "" else AppLocalization.resolveLanguageCode(appLocales[0].toLanguageTag(), emptyList())
+        val inAppChanged = lastSyncedOverride != null && lastSyncedOverride != overrideLang
+        when {
+            inAppChanged || (lastSyncedOverride == null && systemPick.isEmpty()) -> {
+                if (!systemPick.equals(overrideLang, ignoreCase = true)) {
+                    localeManager.applicationLocales =
+                        if (overrideLang.isBlank()) android.os.LocaleList.getEmptyLocaleList()
+                        else android.os.LocaleList.forLanguageTags(overrideLang)
+                }
+                lastSyncedOverride = overrideLang
+                lastSystemPick = overrideLang
+            }
+            systemPick.isEmpty() && !lastSystemPick.isNullOrEmpty() && overrideLang.isNotBlank() -> {
+                // Cleared to "System default" in Android's settings after a sync: follow the system.
+                lastSyncedOverride = ""
+                lastSystemPick = ""
+                vm.updateAccessibilitySettings(uiState.accessibilitySettings.copy(appLanguageCode = ""))
+            }
+            !systemPick.equals(overrideLang, ignoreCase = true) && systemPick.isNotEmpty() -> {
+                // Changed in Android's per-app language settings: adopt it in the app.
+                lastSyncedOverride = systemPick
+                lastSystemPick = systemPick
+                vm.updateAccessibilitySettings(uiState.accessibilitySettings.copy(appLanguageCode = systemPick))
+            }
+            else -> {
+                lastSyncedOverride = overrideLang
+                lastSystemPick = systemPick
+            }
+        }
     }
 
     DisposableEffect(vm) {
@@ -389,6 +530,9 @@ private fun AppContent(
             val incomingJoin by pendingJoinDeepLink
             LaunchedEffect(incomingJoin) {
                 val payload = incomingJoin ?: return@LaunchedEffect
+                // A Cloud invite can't be joined as a guest. Leave it pending; signing in recreates this
+                // content (keyed by UID) and the effect dispatches it then. Local invites go straight through.
+                if (user == null && vm.isCloudRoomInvite(payload)) return@LaunchedEffect
                 pendingJoinDeepLink.value = null
                 val targetRoute = vm.applyJoinInvitePayload(payload)
                 if (targetRoute != null) {
@@ -794,6 +938,8 @@ private fun AppContent(
                                 ).show()
                                 onRequestSignIn()
                             }
+                            // On CloudDataDeletedAccountRemains, cloud services stay stopped: restarting them
+                            // would upsert the just-deleted profile while Settings offers to finish the erasure.
                             outcome
                         },
                         onRequestSignIn = onRequestSignIn,

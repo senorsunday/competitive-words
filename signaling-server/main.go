@@ -57,5 +57,9 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Stop the listener first, then drain the hijacked WebSocket connections within the same deadline.
 	_ = httpServer.Shutdown(ctx)
+	if err := sigServer.Shutdown(ctx); err != nil {
+		log.Printf("forced close of remaining WebSocket connections: %v", err)
+	}
 }

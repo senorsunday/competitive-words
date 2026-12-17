@@ -192,7 +192,7 @@ internal object PeerChannelCrypto {
     }
 
     fun decrypt(key: SecretKey, packet: ByteArray, aad: ByteArray): ByteArray {
-        require(packet.size > GCM_IV_BYTES + (GCM_TAG_BITS / 8)) { "Encrypted packet too short" }
+        require(packet.size >= GCM_IV_BYTES + (GCM_TAG_BITS / 8)) { "Encrypted packet too short" }
         val iv = packet.copyOfRange(0, GCM_IV_BYTES)
         val ciphertext = packet.copyOfRange(GCM_IV_BYTES, packet.size)
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)

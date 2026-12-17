@@ -51,9 +51,11 @@ object MessageTurnShareHelper {
             putExtra("sms_body", messageBody)
         }
         return runCatching {
-            if (smsIntent.resolveActivity(context.packageManager) != null) {
+            // resolveActivity can miss SMS apps on Android 11+ (package visibility), so try the
+            // SMS intent first and use the generic chooser only if no app takes it.
+            try {
                 context.startActivity(smsIntent)
-            } else {
+            } catch (_: android.content.ActivityNotFoundException) {
                 val fallback = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, messageBody)
@@ -75,10 +77,15 @@ object MessageTurnShareHelper {
             val bmp = renderCompactBoardBitmap(match, boardTheme, tileTheme)
             val dir = File(context.cacheDir, "replays").apply { mkdirs() }
             val safeId = match.matchId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifEmpty { "turn" }
-            val outFile = File(dir, "turn_${safeId}_t${match.turnNumber}.png")
+            ShareCacheFiles.pruneStale(dir)
+            val outFile = File(dir, "turn_${safeId}_t${match.turnNumber}_${ShareCacheFiles.uniqueToken()}.png")
             try {
-                FileOutputStream(outFile).use { fos ->
+                val encoded = FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                if (!encoded) {
+                    outFile.delete()
+                    error("PNG encoding failed")
                 }
             } finally {
                 bmp.recycle()
@@ -221,6 +228,8 @@ object MessageTurnShareHelper {
                     canvas.drawRoundRect(rect, radius, radius, fillPaint)
                     canvas.drawRoundRect(rect, radius, radius, if (isLatest) highlightPaint else borderPaint)
                     val base = ry + cell * 0.5f - (letterPaint.descent() + letterPaint.ascent()) / 2f
+                    // The pale last-turn highlight needs dark ink whatever the tile theme's ink is.
+                    letterPaint.color = if (isLatest) 0xFF1A1A1A.toInt() else tileInk
                     canvas.drawText(placed.tile.effectiveSymbol, rx + cell * 0.5f, base, letterPaint)
                 } else {
                     val bonus = board.bonusAt(c)
@@ -251,13 +260,16 @@ fun MessageTurnSendDialog(
     smsBody: String,
     boardTheme: BoardTheme,
     tileTheme: TileTheme,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Called when the player actually sends, shares or copies the turn (not on Cancel). */
+    onSent: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val res = LocalAppResources.current
     val clipboard = LocalClipboardManager.current
     val useWebRedirect = LocalUseWebRedirectLinks.current
     val onToggleWebRedirect = LocalOnSetUseWebRedirectLinks.current
+    var sendFailed by remember { mutableStateOf(false) }
     val activeSmsBody = remember(match, turnCode, useWebRedirect, smsBody) {
         if (turnCode.isNotBlank()) {
             com.competitivewords.core.util.MessageTurnCodec.formatShareMessage(
@@ -286,10 +298,21 @@ fun MessageTurnSendDialog(
                     compact = true,
                     tagPrefix = "sms_dialog_link_format"
                 )
+                if (sendFailed) {
+                    Text(
+                        tr(R.string.sms_turn_send_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Button(
                     onClick = {
-                        MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)
-                        onDismiss()
+                        if (MessageTurnShareHelper.sendViaSmsRcs(context, activeSmsBody)) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -302,14 +325,19 @@ fun MessageTurnSendDialog(
                 }
                 FilledTonalButton(
                     onClick = {
-                        MessageTurnShareHelper.sendViaMmsRcsWithBoard(
+                        val sent = MessageTurnShareHelper.sendViaMmsRcsWithBoard(
                             context = context,
                             match = match,
                             messageBody = activeSmsBody,
                             boardTheme = boardTheme,
                             tileTheme = tileTheme
                         )
-                        onDismiss()
+                        if (sent) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,8 +350,12 @@ fun MessageTurnSendDialog(
                 }
                 FilledTonalButton(
                     onClick = {
-                        MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)
-                        onDismiss()
+                        if (MessageTurnShareHelper.shareViaAnyMessenger(context, match.ruleset.name, activeSmsBody)) {
+                            onSent()
+                            onDismiss()
+                        } else {
+                            sendFailed = true
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -342,6 +374,7 @@ fun MessageTurnSendDialog(
                             res.getString(R.string.sms_turn_copied_toast),
                             Toast.LENGTH_SHORT
                         ).show()
+                        onSent()
                         onDismiss()
                     },
                     modifier = Modifier

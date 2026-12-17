@@ -1,11 +1,14 @@
 package com.competitivewords.core.engine
 
 import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.Coord
+import com.competitivewords.core.model.RemovedTileRecord
 import com.competitivewords.core.model.ExecutedBoardShift
 import com.competitivewords.core.model.PlacedTile
 import com.competitivewords.core.model.ScheduledBoardShift
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TurnAction
+import com.competitivewords.core.model.ScoreAdjustmentRecord
 import com.competitivewords.core.model.TurnRecord
 
 /**
@@ -33,13 +36,57 @@ object MatchReplay {
      * by placing each turn's tiles at their original coordinates and replaying each historical shift
      * after its trigger turn so earlier turns show tiles in their true pre-shift positions.
      */
+    /**
+     * The board as it stood when turn [turnNumber] began: plays, blasts and shifts from earlier
+     * turns only. Unlike the last replay frame, a shift triggered by a later pass or swap is not applied.
+     */
+    fun boardBeforeTurn(
+        finalBoard: Board,
+        playRecords: List<TurnRecord>,
+        turnNumber: Int,
+        shiftHistory: List<ExecutedBoardShift> = emptyList(),
+        removedTiles: List<RemovedTileRecord> = emptyList()
+    ): Board {
+        val earlierPlays = playRecords.filter { it.turnNumber < turnNumber }
+        val earlierShifts = shiftHistory.filter { it.executedAfterTurnNumber < turnNumber }
+        val earlierRemovals = removedTiles.filter { it.removedOnTurn < turnNumber }
+        // Tiles placed from this turn on aren't on the board yet; blasts from this turn on haven't happened.
+        val laterRemovals = removedTiles.filter { it.removedOnTurn >= turnNumber && it.placed.placedOnTurn < turnNumber }
+        val frames = buildFrames(
+            finalBoard = finalBoard.copy(placedTiles = finalBoard.placedTiles + laterRemovals.associate { it.placed.coord to it.placed }),
+            playRecords = earlierPlays,
+            seatIndices = earlierPlays.map { it.seatIndex }.distinct(),
+            shiftHistory = earlierShifts,
+            removedTiles = earlierRemovals,
+            // Final positions include every shift and every later blank exchange (which keeps the
+            // square's original turn), so rebuild from placements whenever there were any.
+            forceForwardReconstruction = shiftHistory.isNotEmpty() || playRecords.any {
+                (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
+            }
+        )
+        return frames.last().board
+    }
+
     fun buildFrames(
         finalBoard: Board,
         playRecords: List<TurnRecord>,
         seatIndices: Collection<Int>,
-        shiftHistory: List<ExecutedBoardShift> = emptyList()
+        shiftHistory: List<ExecutedBoardShift> = emptyList(),
+        /** Score changes outside turn records (clock penalties), applied from the turn they happened. */
+        scoreAdjustments: List<ScoreAdjustmentRecord> = emptyList(),
+        /** Tiles removed mid-match (bomb blasts); shown on frames before the turn that removed them. */
+        removedTiles: List<RemovedTileRecord> = emptyList(),
+        forceForwardReconstruction: Boolean = false,
+        /** Passes, swaps and resignations: they get no frame, but their score changes (a bomb
+         *  penalty on a pass) count from their turn, like [scoreAdjustments]. */
+        nonPlayRecords: List<TurnRecord> = emptyList()
     ): List<ReplayFrame> {
         val sortedRecords = playRecords.sortedBy { it.turnNumber }
+        val nonPlayAdjustments = nonPlayRecords
+            .filter { it.action !is TurnAction.PlayWords && it.scoreDelta != 0 }
+            .map { ScoreAdjustmentRecord(turnNumber = it.turnNumber, seatIndex = it.seatIndex, delta = it.scoreDelta) }
+        val sortedAdjustments = (scoreAdjustments + nonPlayAdjustments).sortedBy { it.turnNumber }
+        var adjustmentCursor = 0
         val baseScores = LinkedHashMap<Int, Int>().apply {
             for (s in seatIndices.sorted()) put(s, 0)
             for (r in sortedRecords) putIfAbsent(r.seatIndex, 0)
@@ -59,13 +106,27 @@ object MatchReplay {
         )
 
         val runningScores = LinkedHashMap(baseScores)
+        // A penalty during turn N belongs to turn N's frame (or the next play's, if turn N wasn't a play).
+        fun applyAdjustmentsUpTo(turnNumber: Int) {
+            while (adjustmentCursor < sortedAdjustments.size && sortedAdjustments[adjustmentCursor].turnNumber <= turnNumber) {
+                val adj = sortedAdjustments[adjustmentCursor++]
+                runningScores[adj.seatIndex] = (runningScores[adj.seatIndex] ?: 0) + adj.delta
+            }
+        }
         val hasBlankExchanges = sortedRecords.any {
             (it.action as? TurnAction.PlayWords)?.blankExchanges?.isNotEmpty() == true
         }
-        if (shiftHistory.isEmpty() && !hasBlankExchanges) {
+        if (shiftHistory.isEmpty() && !hasBlankExchanges && !forceForwardReconstruction) {
             for ((idx, rec) in sortedRecords.withIndex()) {
+                applyAdjustmentsUpTo(rec.turnNumber)
                 runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
-                val tilesUpToTurn = finalBoard.placedTiles.filterValues { it.placedOnTurn <= rec.turnNumber }
+                val tilesUpToTurn = LinkedHashMap<Coord, PlacedTile>()
+                for (r in removedTiles) {
+                    if (r.placed.placedOnTurn <= rec.turnNumber && r.removedOnTurn > rec.turnNumber) {
+                        tilesUpToTurn[r.placed.coord] = r.placed
+                    }
+                }
+                for ((c, t) in finalBoard.placedTiles) if (t.placedOnTurn <= rec.turnNumber) tilesUpToTurn[c] = t
                 frames.add(
                     ReplayFrame(
                         stepIndex = idx + 1,
@@ -77,13 +138,38 @@ object MatchReplay {
                     )
                 )
             }
+            // Tiles blasted after the last play (on a pass or swap): end on the board as it finished.
+            val lastTurn = sortedRecords.lastOrNull()?.turnNumber
+            if (lastTurn != null && removedTiles.any { it.removedOnTurn > lastTurn && it.placed.placedOnTurn <= lastTurn }) {
+                applyAdjustmentsUpTo(Int.MAX_VALUE)
+                frames.add(
+                    ReplayFrame(
+                        stepIndex = frames.size,
+                        turnNumber = removedTiles.maxOf { it.removedOnTurn },
+                        board = finalBoard,
+                        scoresBySeat = runningScores.toMap(),
+                        highlightedTurnNumber = null,
+                        activeRecord = null
+                    )
+                )
+            }
             return frames
         }
 
         // Forward reconstruction for Shifty matches: apply historical placements and shifts in order.
         val sortedShifts = shiftHistory.sortedBy { it.executedAfterTurnNumber }
-        val finalTilesById = finalBoard.placedTiles.values.associateBy { it.tile.id }
+        val finalTilesById = removedTiles.map { it.placed }.associateBy { it.tile.id } +
+            finalBoard.placedTiles.values.associateBy { it.tile.id }
         var currentBoard = emptyBoard
+        val sortedRemovals = removedTiles.sortedBy { it.removedOnTurn }
+        var removalCursor = 0
+        fun applyRemovalsUpTo(turnNumber: Int) {
+            val coords = HashSet<Coord>()
+            while (removalCursor < sortedRemovals.size && sortedRemovals[removalCursor].removedOnTurn <= turnNumber) {
+                coords.add(sortedRemovals[removalCursor++].placed.coord)
+            }
+            if (coords.isNotEmpty()) currentBoard = currentBoard.withoutPlacements(coords)
+        }
         var shiftCursor = 0
 
         fun applyShiftsUpTo(maxExecutedAfterTurn: Int) {
@@ -112,6 +198,8 @@ object MatchReplay {
         for ((idx, rec) in sortedRecords.withIndex()) {
             // Apply any shifts triggered after non-play turns strictly before this turn.
             applyShiftsUpTo(rec.turnNumber - 1)
+            applyRemovalsUpTo(rec.turnNumber - 1)
+            applyAdjustmentsUpTo(rec.turnNumber)
             runningScores[rec.seatIndex] = (runningScores[rec.seatIndex] ?: 0) + rec.scoreDelta
 
             val play = rec.action as? TurnAction.PlayWords
@@ -162,12 +250,22 @@ object MatchReplay {
                 }
             }
 
-            // Apply any shift that fired at the end of this turn (or trailing shifts on the final frame).
+            applyRemovalsUpTo(rec.turnNumber)
+            // Apply any shift that fired at the end of this turn.
+            applyShiftsUpTo(rec.turnNumber)
             val isLast = idx == sortedRecords.lastIndex
+            var hadTrailingRemovals = false
             if (isLast) {
-                applyShiftsUpTo(Int.MAX_VALUE)
-            } else {
-                applyShiftsUpTo(rec.turnNumber)
+                // Shifts and blasts after the last play happen in turn order; trailing shifts stay on
+                // this frame, while blasts get a final frame of their own below.
+                while (removalCursor < sortedRemovals.size || shiftCursor < sortedShifts.size) {
+                    val nextRemoval = sortedRemovals.getOrNull(removalCursor)?.removedOnTurn ?: Int.MAX_VALUE
+                    val nextShift = sortedShifts.getOrNull(shiftCursor)?.executedAfterTurnNumber ?: Int.MAX_VALUE
+                    val turn = minOf(nextRemoval, nextShift)
+                    if (nextRemoval == turn) hadTrailingRemovals = true
+                    if (hadTrailingRemovals) break
+                    applyShiftsUpTo(turn)
+                }
             }
 
             frames.add(
@@ -180,6 +278,28 @@ object MatchReplay {
                     activeRecord = rec
                 )
             )
+            if (isLast && hadTrailingRemovals) {
+                var lastEventTurn = rec.turnNumber
+                while (removalCursor < sortedRemovals.size || shiftCursor < sortedShifts.size) {
+                    val nextRemoval = sortedRemovals.getOrNull(removalCursor)?.removedOnTurn ?: Int.MAX_VALUE
+                    val nextShift = sortedShifts.getOrNull(shiftCursor)?.executedAfterTurnNumber ?: Int.MAX_VALUE
+                    val turn = minOf(nextRemoval, nextShift)
+                    applyRemovalsUpTo(turn)
+                    applyShiftsUpTo(turn)
+                    lastEventTurn = turn
+                }
+                applyAdjustmentsUpTo(Int.MAX_VALUE)
+                frames.add(
+                    ReplayFrame(
+                        stepIndex = frames.size,
+                        turnNumber = lastEventTurn,
+                        board = currentBoard,
+                        scoresBySeat = runningScores.toMap(),
+                        highlightedTurnNumber = null,
+                        activeRecord = null
+                    )
+                )
+            }
         }
         return frames
     }
@@ -265,7 +385,9 @@ object MatchReplay {
         totalTurns: Int,
         endReason: String,
         playRecords: List<TurnRecord> = emptyList(),
-        finalBoard: Board? = null
+        finalBoard: Board? = null,
+        rackSize: Int = 7,
+        fullRackBonus: Int = 50
     ): String = buildString {
         appendLine("🏆 Competitive Words — $rulesetName ($boardSizeLabel $topologyLabel)")
         val ranked = playerNamesBySeat.entries.sortedByDescending { finalScores[it.key] ?: 0 }
@@ -296,7 +418,10 @@ object MatchReplay {
             rec.formedWords.map { fw -> fw to actor }
         }
         val longestWord = allWords.maxByOrNull { it.first.word.length }?.first?.word
-        val bingos = playRecords.count { (it.action as? TurnAction.PlayWords)?.placements?.size?.let { n -> n >= 7 } == true }
+        // Same rule as the live match: a full rack, and only when the full-rack bonus is on.
+        val bingos = if (fullRackBonus <= 0) 0 else playRecords.count {
+            (it.action as? TurnAction.PlayWords)?.placements?.size?.let { n -> n >= rackSize } == true
+        }
 
         if (highestWord.isNotBlank() && highestWordScore > 0) {
             appendLine("Best Word: $highestWord (+$highestWordScore pts)")
@@ -341,12 +466,15 @@ object MatchReplay {
     fun exportTurnLogCsv(
         rulesetName: String,
         playerNamesBySeat: Map<Int, String>,
-        playRecords: List<TurnRecord>
+        playRecords: List<TurnRecord>,
+        /** False when only word plays were saved; the log then says so instead of implying it's complete. */
+        completeLog: Boolean = true
     ): String = buildString {
         fun csvCell(raw: String): String {
             val needsQuote = raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
             return if (needsQuote) "\"${raw.replace("\"", "\"\"")}\"" else raw
         }
+        if (!completeLog) appendLine("# Word plays only: passes, swaps and resignations were not saved for this match")
         appendLine("Turn,Ruleset,Seat,Player,Action,Words,TilesPlaced,ScoreDelta,CumulativeScore")
         val running = HashMap<Int, Int>()
         for (rec in playRecords.sortedBy { it.turnNumber }) {
@@ -391,7 +519,9 @@ object MatchReplay {
         totalTurns: Int,
         endReason: String,
         playRecords: List<TurnRecord>,
-        finalBoard: Board? = null
+        finalBoard: Board? = null,
+        /** False when only word plays were saved; recorded as "turnLog": "playsOnly". */
+        completeLog: Boolean = true
     ): String {
         fun esc(s: String): String = buildString(s.length + 2) {
             append('"')
@@ -414,6 +544,7 @@ object MatchReplay {
             appendLine("  \"boardSize\": ${esc(boardSizeLabel)},")
             appendLine("  \"topology\": ${esc(topologyLabel)},")
             appendLine("  \"totalTurns\": $totalTurns,")
+            appendLine("  \"turnLog\": ${esc(if (completeLog) "complete" else "playsOnly")},")
             appendLine("  \"endReason\": ${esc(endReason)},")
             appendLine("  \"highestWord\": ${esc(highestWord)},")
             appendLine("  \"highestWordScore\": $highestWordScore,")

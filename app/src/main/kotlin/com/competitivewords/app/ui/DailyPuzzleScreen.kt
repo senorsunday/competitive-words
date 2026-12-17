@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +68,7 @@ fun DailyPuzzleScreen(
     var pendingBlankPlacement by remember(spec?.isoDate) { mutableStateOf<Pair<Tile, Coord>?>(null) }
 
     LaunchedEffect(Unit) {
-        if (uiState.dailyPuzzle == null && !uiState.dailyPuzzleLoading) {
+        if (uiState.dailyPuzzle == null && !uiState.dailyPuzzleLoading && !uiState.dailyPuzzleUnavailable) {
             viewModel.loadDailyPuzzle()
         }
     }
@@ -134,9 +135,10 @@ fun DailyPuzzleScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator()
+                    val unavailable = !loading && uiState.dailyPuzzleUnavailable
+                    if (!unavailable) CircularProgressIndicator()
                     Text(
-                        tr(R.string.daily_puzzle_loading),
+                        tr(if (unavailable) R.string.daily_puzzle_unavailable else R.string.daily_puzzle_loading),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -426,10 +428,12 @@ fun DailyPuzzleScreen(
                                         ?.takeIf { spec.board.tileAt(it) == null && it !in draftMap }
                                         ?: spec.board.startZone.squares().firstOrNull { spec.board.tileAt(it) == null && it !in draftMap }
                                         ?: return@clickable
-                                    if (tile.isBlank) {
+                                    if (!viewModel.canPlaceDailyPuzzleTileAt(target)) {
+                                        // Keep the cursor where it is so the player can see the rejected square.
+                                        Toast.makeText(context, res.getString(R.string.daily_puzzle_off_line), Toast.LENGTH_SHORT).show()
+                                    } else if (tile.isBlank) {
                                         pendingBlankPlacement = tile to target
-                                    } else {
-                                        viewModel.placeDailyPuzzleTile(tile, target)
+                                    } else if (viewModel.placeDailyPuzzleTile(tile, target)) {
                                         advanceCursorFrom(target, cursorAxis, cursorStepDir)
                                     }
                                 }
@@ -504,9 +508,9 @@ fun DailyPuzzleScreen(
         BlankTilePickerDialog(
             symbols = letters,
             onSelect = { sym ->
-                viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
+                val placed = viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
                 pendingBlankPlacement = null
-                advanceCursorFrom(coord, cursorAxis, cursorStepDir)
+                if (placed) advanceCursorFrom(coord, cursorAxis, cursorStepDir)
             },
             onDismiss = { pendingBlankPlacement = null }
         )

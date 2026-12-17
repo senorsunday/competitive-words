@@ -72,6 +72,12 @@ object TileBagTracker {
             }
         }
 
+        // Handicap blanks are granted outside the bag; each grant advances nextHandicapTileId
+        // from its starting value, so count them as extra blanks in the inventory.
+        val handicapBlanksGranted = (state.nextHandicapTileId - MatchState.FIRST_HANDICAP_TILE_ID).coerceAtLeast(0)
+        remainingBlanks += handicapBlanksGranted
+        totalBlanks += handicapBlanksGranted
+
         // Subtract all tiles visible on the board
         for ((_, placed) in state.board.placedTiles) {
             if (placed.tile.isBlank) {

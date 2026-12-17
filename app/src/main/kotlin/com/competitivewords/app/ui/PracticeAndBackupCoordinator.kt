@@ -74,7 +74,8 @@ internal class PracticeAndBackupCoordinator(
     ): RackPracticeEngine.PracticeChallenge =
         withContext(Dispatchers.Default) {
             val composite = lexiconRepo.buildCompositeLexicon(listOf(lexiconId), splitDigraphs = true, overrides = WordOverrideList("practice", "Practice"))
-            val rackSize = maxOf(7, entry.word.length.coerceAtMost(9))
+            // Size the rack to hold the whole target word (the practice rack wraps), up to a board width.
+            val rackSize = maxOf(7, entry.word.length.coerceAtMost(MAX_STUDY_RACK_SIZE))
             val rack = WordBankEngine.buildStudyRack(entry = entry, ruleset = ruleset, rackSize = rackSize)
             val words = RackPracticeEngine.findAllRackWords(rack, composite)
             RackPracticeEngine.PracticeChallenge(
@@ -108,17 +109,23 @@ internal class PracticeAndBackupCoordinator(
         RackPracticeEngine.buildCuratedDeck(composite, kind)
     }
 
-    suspend fun exportBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun exportBackupToUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val json = storage.exportBackupJson()
+            val bytes = storage.exportBackupJson(keyPassphrase = keyPassphrase).toByteArray(Charsets.UTF_8)
+            // Check against the same limit Restore enforces, before touching the destination file,
+            // so export never produces a backup this app can't read back.
+            require(bytes.size <= MAX_BACKUP_IMPORT_BYTES) {
+                "Backup is too large to restore (${bytes.size / (1024 * 1024)} MB; limit 10 MB). " +
+                    "Clear some match history and try again."
+            }
             val out = requireNotNull(context.contentResolver.openOutputStream(uri)) {
                 "Unable to open destination file"
             }
-            out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            out.use { it.write(bytes) }
         }
     }
 
-    suspend fun importBackupFromUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun importBackupFromUri(uri: Uri, keyPassphrase: CharArray? = null): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
                 "Unable to open selected backup file"
@@ -138,11 +145,12 @@ internal class PracticeAndBackupCoordinator(
                 }
                 out.toByteArray()
             }
-            storage.importBackupJson(rawBytes.toString(Charsets.UTF_8)).getOrThrow()
+            storage.importBackupJson(rawBytes.toString(Charsets.UTF_8), keyPassphrase).getOrThrow()
         }
     }
 
     companion object {
+        private const val MAX_STUDY_RACK_SIZE = 15
         private const val MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024
     }
 }

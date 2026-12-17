@@ -130,7 +130,10 @@ class DuplicateModeCoordinator(
             DuplicateMatchEngine.resolveRound(session, action, lex)
         }
         val stats = if (nextSession.isFinished && !session.isFinished && !nextSession.isSandboxBranch) {
-            storage.recordDuplicateFinished(nextSession)
+            // The round is already resolved; a failed stats write must not lose it.
+            runCatching { storage.recordDuplicateFinished(nextSession) }
+                .onFailure { android.util.Log.w("DuplicateMode", "Could not save Duplicate stats", it) }
+                .getOrNull()
         } else {
             null
         }

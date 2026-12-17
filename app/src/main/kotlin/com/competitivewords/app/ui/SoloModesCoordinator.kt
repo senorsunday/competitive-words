@@ -217,10 +217,13 @@ class SoloModesCoordinator(
 
     fun buildSolitaireMatch(
         profile: PlayerProfile,
-        ruleset: Ruleset
+        ruleset: Ruleset,
+        installedLexicons: List<LexiconRef> = emptyList()
     ): BuiltMatchBundle {
         val seats = listOf(PlayerSeat(0, profile.publicKeyHex, profile.displayName, PlayerKind.HUMAN))
-        val lex = buildCompositeLexicon(ruleset, ruleset.wordOverrides)
+        // Pass installed packs so a ruleset with no explicit lexiconRefs resolves by its languages
+        // (instead of falling back to English).
+        val lex = buildCompositeLexicon(ruleset, ruleset.wordOverrides, installedLexicons)
         val dist = LanguageRegistry.resolveTileDistribution(ruleset)
         val shuffled = dist.expandToBagTiles().shuffled(Random.Default)
         val bagQueue = ArrayDeque(shuffled)

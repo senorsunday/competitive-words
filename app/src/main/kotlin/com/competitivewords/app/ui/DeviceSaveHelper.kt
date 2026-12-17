@@ -7,15 +7,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Zero-permission Scoped Storage helper for saving match exports directly to the device:
  * - PNG cards, Word Search/Crossword sheets, and Animated Replay GIFs -> `Pictures/CompetitiveWords`
  * - Interactive HTML replays/puzzles, Text reports, CSV turn logs, JSON archives -> `Downloads/CompetitiveWords`
  *
- * Uses MediaStore on Android 10+ (API 29+) and app-scoped external storage on API 26–28,
- * requiring zero storage permissions in compliance with Google Play policies.
+ * Uses MediaStore on Android 10+ (API 29+). On API 26–28 it opens the system document picker
+ * ([legacyDocumentSaver], registered by the activity) so the user chooses a folder they can reach,
+ * without broad storage permission.
  */
 object DeviceSaveHelper {
 
@@ -23,8 +23,38 @@ object DeviceSaveHelper {
 
     data class SaveResult(
         val success: Boolean,
-        val locationLabel: String
+        val locationLabel: String,
+        /** The system document picker is open; it reports the outcome itself. */
+        val awaitingPicker: Boolean = false
     )
+
+    /**
+     * Opens the system "create document" picker for [fileName] and writes [bytes] to the chosen
+     * location, reporting the outcome. Returns false when no picker could be opened.
+     * Registered by the activity; used on Android 8 and 9, where MediaStore can't place files in
+     * shared Pictures or Downloads without storage permission.
+     */
+    @Volatile
+    var legacyDocumentSaver: ((fileName: String, mimeType: String, bytes: ByteArray) -> Boolean)? = null
+
+    /**
+     * Run once the document picker has written the file the last [SaveResult.awaitingPicker] save
+     * handed it; dropped when the user cancels or the write fails. Set it right after that save returns.
+     */
+    @Volatile
+    var pendingPickerCompletion: (() -> Unit)? = null
+
+    /** Called by the activity when the picker's file was written ([saved]) or abandoned. */
+    fun finishPickerSave(saved: Boolean) {
+        val completion = pendingPickerCompletion
+        pendingPickerCompletion = null
+        if (saved) completion?.invoke()
+    }
+
+    private fun saveWithLegacyPicker(fileName: String, mimeType: String, bytes: () -> ByteArray): SaveResult {
+        val saver = legacyDocumentSaver ?: return SaveResult(false, "")
+        return if (saver(fileName, mimeType, bytes())) SaveResult(true, "", awaitingPicker = true) else SaveResult(false, "")
+    }
 
     private fun sanitizeFileName(raw: String, fallbackExt: String): String {
         val cleaned = raw
@@ -61,22 +91,22 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore output stream")
                     values.clear()
                     values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
                 }
                 SaveResult(true, "Pictures/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                FileOutputStream(outFile).use { fos ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
-                        throw IllegalStateException("PNG compression failed")
-                    }
+                saveWithLegacyPicker(fileName, "image/png") {
+                    java.io.ByteArrayOutputStream().also { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                            throw IllegalStateException("PNG compression failed")
+                        }
+                    }.toByteArray()
                 }
-                SaveResult(true, "$SUBFOLDER/$fileName")
             }
         }.getOrElse { SaveResult(false, "") }
     }
@@ -105,18 +135,16 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore output stream")
                     values.clear()
                     values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
                 }
                 SaveResult(true, "Pictures/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                outFile.writeBytes(bytes)
-                SaveResult(true, "$SUBFOLDER/$fileName")
+                saveWithLegacyPicker(fileName, "image/gif") { bytes }
             }
         }.getOrElse { SaveResult(false, "") }
     }
@@ -152,18 +180,16 @@ object DeviceSaveHelper {
                     } ?: throw IllegalStateException("Unable to open MediaStore Downloads stream")
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
+                    // Only a published item (exactly one row updated) counts as saved.
+                    val published = resolver.update(uri, values, null, null)
+                    if (published != 1) throw IllegalStateException("MediaStore publish updated $published rows")
                 } catch (t: Throwable) {
                     resolver.delete(uri, null, null)
                     throw t
                 }
                 SaveResult(true, "Downloads/$SUBFOLDER/$fileName")
             } else {
-                val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-                val dir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-                val outFile = File(dir, fileName)
-                outFile.writeBytes(bytes)
-                SaveResult(true, "$SUBFOLDER/$fileName")
+                saveWithLegacyPicker(fileName, mimeType) { bytes }
             }
         }.getOrElse { SaveResult(false, "") }
     }

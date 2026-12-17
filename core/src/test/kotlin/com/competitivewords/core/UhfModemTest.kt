@@ -3,6 +3,7 @@ package com.competitivewords.core.util
 import com.competitivewords.core.model.Ruleset
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -77,14 +78,68 @@ class UhfModemTest {
 
     @Test
     fun corruptedAudioRejectsBadCrc() {
-        val burst = UhfAcousticModem.modulateAck(packetId = 3, band = UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
-        // Overwrite payload region with heavy garbage to break CRC
-        val startCorrupt = UhfAcousticModem.SYMBOL_SAMPLES * 20
-        for (i in startCorrupt until minOf(burst.size, startCorrupt + UhfAcousticModem.SYMBOL_SAMPLES * 8)) {
-            burst[i] = 0
+        val band = UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
+        val okPayload = byteArrayOf(0x4F, 0x4B)
+        val intact = UhfAcousticModem.modulateSingleFrame(UhfAcousticModem.PacketType.ACK, 3, 0, 1, okPayload, band)
+        // Same header and payload length, different payload: only the payload and CRC symbols differ.
+        val donor = UhfAcousticModem.modulateSingleFrame(UhfAcousticModem.PacketType.ACK, 3, 0, 1, byteArrayOf(0x4F, 0x58), band)
+        assertEquals(intact.size, donor.size)
+
+        // Layout: 1 guard + 8 preamble + 8 sync symbols, then 8 header bytes + payload + 2 CRC bytes at 4 symbols each.
+        val sym = band.symbolSamples
+        val crcStart = (1 + 8 + 8 + (8 + okPayload.size) * 4) * sym
+        val crcEnd = crcStart + 2 * 4 * sym
+        val corrupted = intact.copyOf()
+        donor.copyInto(corrupted, destinationOffset = crcStart, startIndex = crcStart, endIndex = crcEnd)
+        assertFalse("Donor CRC symbols must differ", intact.copyOfRange(crcStart, crcEnd).contentEquals(corrupted.copyOfRange(crcStart, crcEnd)))
+
+        val goodDemod = UhfAcousticModem.StreamDemodulator(band)
+        val goodFrames = mutableListOf<UhfAcousticModem.DecodedFrame>()
+        goodDemod.feed(intact, onFrame = { goodFrames.add(it) }, onPacket = {})
+        assertEquals("Intact ACK must decode", 1, goodFrames.size)
+        assertEquals(UhfAcousticModem.PacketType.ACK, goodFrames[0].type)
+        assertArrayEquals(okPayload, goodFrames[0].payload)
+        assertEquals(0, goodDemod.crcErrorsDetected)
+
+        val badDemod = UhfAcousticModem.StreamDemodulator(band)
+        val badFrames = mutableListOf<UhfAcousticModem.DecodedFrame>()
+        badDemod.feed(corrupted, onFrame = { badFrames.add(it) }, onPacket = {})
+        assertTrue("Corrupted frame must be rejected by CRC-16", badFrames.isEmpty())
+        assertTrue("CRC rejection must be counted", badDemod.crcErrorsDetected > 0)
+    }
+
+    @Test
+    fun theCrcTrailerDoesNotShrinkTheLargestAcceptedPayload() {
+        // Before the CRC trailer, 64 chunks of 48 bytes carried up to 3,072 bytes.
+        assertTrue(UhfAcousticModem.MAX_PAYLOAD_BYTES >= 64 * UhfAcousticModem.MAX_CHUNK_BYTES)
+    }
+
+    @Test
+    fun chunksFromTwoSendersWithTheSamePacketIdAreNeverJoined() {
+        val band = UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
+        val rng = Random(7)
+        val first = ByteArray(90) { rng.nextInt(0, 256).toByte() }
+        val second = ByteArray(90) { rng.nextInt(0, 256).toByte() }
+        // Different transfer tags, and (worst case) the same tag: neither mix may become a packet.
+        for ((tagA, tagB) in listOf(0x1234 to 0x9876, 0x4242 to 0x4242)) {
+            val a = UhfAcousticModem.modulatePacket(UhfAcousticModem.PacketType.TURN_STATE, first, band, packetId = 5, transferTag = tagA)
+            val b = UhfAcousticModem.modulatePacket(UhfAcousticModem.PacketType.TURN_STATE, second, band, packetId = 5, transferTag = tagB)
+            assertEquals(2, a.size)
+            assertEquals(2, b.size)
+            val demod = UhfAcousticModem.StreamDemodulator(band)
+            val packets = mutableListOf<UhfAcousticModem.DecodedPacket>()
+            val frames = mutableListOf<UhfAcousticModem.DecodedFrame>()
+            demod.feed(buildNoisyStream(listOf(a[0], b[1]), noiseAmp = 300, rng = rng), onFrame = { frames.add(it) }, onPacket = { packets.add(it) })
+            assertEquals("Both chunks decode as frames", 2, frames.size)
+            assertTrue("Tags $tagA/$tagB: a mixed transfer must not be delivered", packets.isEmpty())
+
+            // The real transfer still arrives whole.
+            val clean = UhfAcousticModem.StreamDemodulator(band)
+            val delivered = mutableListOf<UhfAcousticModem.DecodedPacket>()
+            clean.feed(buildNoisyStream(a, noiseAmp = 300, rng = rng), onPacket = { delivered.add(it) })
+            assertEquals(1, delivered.size)
+            assertArrayEquals(first, delivered.single().payload)
         }
-        val frames = UhfAcousticModem.demodulateBuffer(burst, UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC)
-        assertTrue("Corrupted frame must be rejected by CRC-16", frames.isEmpty())
     }
 
     private fun buildNoisyStream(bursts: List<ShortArray>, noiseAmp: Int, rng: Random): ShortArray {

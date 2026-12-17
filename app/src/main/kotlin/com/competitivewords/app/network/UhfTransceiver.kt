@@ -52,6 +52,8 @@ class UhfTransceiver(
     private val packetCounter = AtomicInteger(1)
     @Volatile private var lastAckedPacketId: Int = -1
     private var listenJob: Job? = null
+    @Volatile
+    private var listenerToken: Any? = null
     private var transmitJob: Job? = null
 
     fun hasRecordAudioPermission(): Boolean {
@@ -74,6 +76,11 @@ class UhfTransceiver(
             return
         }
         val demod = UhfAcousticModem.StreamDemodulator(band)
+        // Each listener owns the shared status only while it is current; a stopped listener that is
+        // still unwinding can't dispatch packets or overwrite its replacement's status.
+        val token = Any()
+        listenerToken = token
+        fun owns() = listenerToken === token
         _status.value = _status.value.copy(
             isListening = true,
             signalLevel = 0f,
@@ -101,7 +108,7 @@ class UhfTransceiver(
             try {
                 recorder.startRecording()
                 val readBuf = ShortArray(2048)
-                while (isActive) {
+                while (isActive && owns()) {
                     val n = recorder.read(readBuf, 0, readBuf.size)
                     if (n > 0) {
                         // Skip decoding while our own speaker is actively transmitting to prevent self-loopback
@@ -110,14 +117,17 @@ class UhfTransceiver(
                             chunk = readBuf,
                             length = n,
                             onPacket = { packet ->
-                                if (packet.type == UhfAcousticModem.PacketType.ACK) {
-                                    lastAckedPacketId = packet.packetId
-                                }
-                                scope.launch(Dispatchers.Main) {
-                                    onPacketReceived(packet)
+                                if (owns()) {
+                                    if (packet.type == UhfAcousticModem.PacketType.ACK) {
+                                        lastAckedPacketId = packet.packetId
+                                    }
+                                    scope.launch(Dispatchers.Main) {
+                                        if (owns()) onPacketReceived(packet)
+                                    }
                                 }
                             }
                         )
+                        if (!owns()) break
                         val (rxDone, rxTotal) = demod.chunkProgress
                         _status.value = _status.value.copy(
                             signalLevel = demod.lastSignalLevel,
@@ -130,29 +140,37 @@ class UhfTransceiver(
                     }
                 }
             } catch (se: SecurityException) {
-                _status.value = _status.value.copy(
-                    isListening = false,
-                    lastError = "RECORD_AUDIO_REQUIRED"
-                )
+                if (owns()) {
+                    _status.value = _status.value.copy(
+                        isListening = false,
+                        lastError = "RECORD_AUDIO_REQUIRED"
+                    )
+                }
             } catch (t: Throwable) {
-                _status.value = _status.value.copy(
-                    isListening = false,
-                    lastError = t.message ?: "AUDIO_RECORD_ERROR"
-                )
+                if (owns()) {
+                    _status.value = _status.value.copy(
+                        isListening = false,
+                        lastError = t.message ?: "AUDIO_RECORD_ERROR"
+                    )
+                }
             } finally {
+                // Always release this listener's recorder, but only reset status it still owns.
                 try { recorder.stop() } catch (_: Throwable) {}
                 try { recorder.release() } catch (_: Throwable) {}
-                _status.value = _status.value.copy(
-                    isListening = false,
-                    signalLevel = 0f,
-                    chunksReceived = 0,
-                    chunksExpected = 0
-                )
+                if (owns()) {
+                    _status.value = _status.value.copy(
+                        isListening = false,
+                        signalLevel = 0f,
+                        chunksReceived = 0,
+                        chunksExpected = 0
+                    )
+                }
             }
         }
     }
 
     fun stopListening() {
+        listenerToken = null
         listenJob?.cancel()
         listenJob = null
         _status.value = _status.value.copy(
@@ -228,18 +246,22 @@ class UhfTransceiver(
         }
     }
 
-    fun transmitAck(packetId: Int, band: UhfAcousticModem.UhfBand) {
+    /** Plays an ACK burst; join the returned job to know playback finished before tearing down. */
+    fun transmitAck(packetId: Int, band: UhfAcousticModem.UhfBand): Job =
         scope.launch(Dispatchers.Default) {
             if (_status.value.isTransmitting) return@launch
             val burst = UhfAcousticModem.modulateAck(packetId, band)
             _status.value = _status.value.copy(isTransmitting = true)
             try {
                 playPcmBurst(burst)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _status.value = _status.value.copy(lastError = t.message ?: "AUDIO_TX_ERROR")
             } finally {
                 _status.value = _status.value.copy(isTransmitting = false)
             }
         }
-    }
 
     fun stopAll() {
         stopListening()
@@ -306,7 +328,8 @@ class UhfTransceiver(
             while (written < samples.size) {
                 val count = minOf(2048, samples.size - written)
                 val res = track.write(samples, written, count, AudioTrack.WRITE_BLOCKING)
-                if (res <= 0) break
+                // A failed write leaves the frame incomplete; report it rather than claiming the burst was sent.
+                if (res <= 0) throw java.io.IOException("AUDIO_WRITE_FAILED ($res)")
                 written += res
             }
             // Wait for audio pipeline to drain cleanly

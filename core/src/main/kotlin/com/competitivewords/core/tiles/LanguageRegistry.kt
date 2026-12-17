@@ -27,7 +27,7 @@ data class LanguageProfile(
      * Mandarin Pinyin strips tone marks (ĀÁǍÀ->A, ǕǗǙǛ->Ü) while preserving Ü.
      */
     fun normalizeWord(raw: String): String {
-        val upper = raw.trim().uppercase()
+        val upper = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC).uppercase()
         if (!stripVowelAccents) return upper
         val preserveUmlautU = 'Ü' in preservedDiacritics
         val sb = StringBuilder(upper.length)
@@ -512,9 +512,21 @@ object LanguageRegistry {
     }
 
     fun scaleDistribution(source: TileDistribution, targetTotal: Int): TileDistribution {
+        if (source.specs.none { it.count > 0 }) {
+            require(targetTotal >= 12) { "Target Tile Bag size must be at least 12" }
+            return source
+        }
+        return TileDistribution(scaleRowCounts(source, targetTotal).filter { it.count > 0 })
+    }
+
+    /**
+     * Scaled counts for each row of [source] with a positive count, in order and including rows that
+     * scale to zero, so callers can map results back to their source rows.
+     */
+    fun scaleRowCounts(source: TileDistribution, targetTotal: Int): List<TileSpec> {
         require(targetTotal >= 12) { "Target Tile Bag size must be at least 12" }
         val nonZero = source.specs.filter { it.count > 0 }
-        if (nonZero.isEmpty()) return source
+        if (nonZero.isEmpty()) return emptyList()
         val srcTotal = nonZero.sumOf { it.count }.toDouble().coerceAtLeast(1.0)
         val scaled = nonZero.map { spec ->
             val exact = (spec.count / srcTotal) * targetTotal
@@ -534,18 +546,27 @@ object LanguageRegistry {
                 idx++
             }
         } else if (currentTotal > targetTotal) {
-            val order = scaled.indices.sortedBy { scaled[it].third }
-            var guard = 0
-            while (currentTotal > targetTotal && guard < targetTotal * 4) {
-                val i = order[guard % order.size]
-                if (scaled[i].second > 1 || (targetTotal < nonZero.size && scaled[i].second > 0)) {
-                    scaled[i] = scaled[i].copy(second = scaled[i].second - 1)
-                    currentTotal--
-                }
-                guard++
+            val minPerSymbol = if (targetTotal >= nonZero.size) 1 else 0
+            // Remove from the smallest remainders first, visiting only rows that can still lose a tile,
+            // until the exact target is reached.
+            while (currentTotal > targetTotal) {
+                val i = scaled.indices
+                    .filter { scaled[it].second > minPerSymbol }
+                    .minWithOrNull(compareBy<Int> { scaled[it].third }.thenByDescending { scaled[it].second })
+                    ?: break
+                scaled[i] = scaled[i].copy(second = scaled[i].second - 1, third = scaled[i].third + 1.0)
+                currentTotal--
             }
         }
 
-        return TileDistribution(scaled.map { (spec, count, _) -> spec.copy(count = count) }.filter { it.count > 0 })
+        // Scaling must never leave a bag with only blanks when the source had letters.
+        if (nonZero.any { !it.isBlank } && scaled.none { !it.first.isBlank && it.second > 0 }) {
+            val letter = scaled.indices.filter { !scaled[it].first.isBlank }.maxBy { scaled[it].first.count }
+            val donor = scaled.indices.filter { scaled[it].second > 0 }.maxBy { scaled[it].second }
+            scaled[donor] = scaled[donor].copy(second = scaled[donor].second - 1)
+            scaled[letter] = scaled[letter].copy(second = scaled[letter].second + 1)
+        }
+
+        return scaled.map { (spec, count, _) -> spec.copy(count = count) }
     }
 }

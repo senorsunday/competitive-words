@@ -1,7 +1,9 @@
 package com.competitivewords.app.ui
 
+import android.content.res.Resources
 import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,12 +39,20 @@ internal data class TurnRecapInfo(
     val scoreDelta: Int = 0
 )
 
+/**
+ * Cache key for a recap built with [res]: its language tags. [res] can be the same object after a
+ * language change, so its identity alone can't tell a stale recap apart.
+ */
+internal fun recapLanguageKey(res: Resources): String = res.configuration.locales.toLanguageTags()
+
 internal fun buildTurnRecapInfo(
     record: TurnRecord,
-    seats: List<PlayerSeat>
+    seats: List<PlayerSeat>,
+    res: Resources
 ): TurnRecapInfo {
+    // Player names and played words stay as they are; everything else follows the app language.
     val actorName = seats.firstOrNull { it.seatIndex == record.seatIndex }?.displayName
-        ?: "Player ${record.seatIndex + 1}"
+        ?: res.getString(R.string.turn_recap_player_fallback, record.seatIndex + 1)
     return when (val action = record.action) {
         is TurnAction.PlayWords -> {
             val words = record.formedWords.joinToString(" + ") { it.displayLabel() }.ifEmpty { "—" }
@@ -50,8 +60,8 @@ internal fun buildTurnRecapInfo(
                 turnNumber = record.turnNumber,
                 seatIndex = record.seatIndex,
                 actorName = actorName,
-                headline = "$actorName played $words",
-                detail = "+${record.scoreDelta} pts (${action.placements.size} tile${if (action.placements.size == 1) "" else "s"})",
+                headline = res.getString(R.string.turn_recap_played, actorName, words),
+                detail = res.getQuantityString(R.plurals.turn_recap_played_detail, action.placements.size, record.scoreDelta, action.placements.size),
                 scoreDelta = record.scoreDelta
             )
         }
@@ -59,24 +69,24 @@ internal fun buildTurnRecapInfo(
             turnNumber = record.turnNumber,
             seatIndex = record.seatIndex,
             actorName = actorName,
-            headline = "$actorName swapped ${action.tileIds.size} tile${if (action.tileIds.size == 1) "" else "s"}",
-            detail = "No points scored",
+            headline = res.getQuantityString(R.plurals.turn_recap_swapped, action.tileIds.size, actorName, action.tileIds.size),
+            detail = res.getString(R.string.turn_recap_no_points),
             scoreDelta = 0
         )
         is TurnAction.Pass -> TurnRecapInfo(
             turnNumber = record.turnNumber,
             seatIndex = record.seatIndex,
             actorName = actorName,
-            headline = "$actorName passed",
-            detail = "No points scored",
+            headline = res.getString(R.string.turn_recap_passed, actorName),
+            detail = res.getString(R.string.turn_recap_no_points),
             scoreDelta = 0
         )
         is TurnAction.Resign -> TurnRecapInfo(
             turnNumber = record.turnNumber,
             seatIndex = record.seatIndex,
             actorName = actorName,
-            headline = "$actorName resigned",
-            detail = "Match ended",
+            headline = res.getString(R.string.turn_recap_resigned, actorName),
+            detail = res.getString(R.string.turn_recap_match_ended),
             scoreDelta = 0
         )
     }
@@ -251,7 +261,11 @@ internal fun BetweenTurnRecapDialog(
                 .testTag("between_turn_recap_dialog")
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                // Scrolls so Continue (the only way out) stays reachable at large font scales.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

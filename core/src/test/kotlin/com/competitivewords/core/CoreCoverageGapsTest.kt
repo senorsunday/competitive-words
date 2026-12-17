@@ -58,6 +58,10 @@ class CoreCoverageGapsTest {
             reverseWord = "LIVE"
         )
 
+        assertEquals(
+            setOf("en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "ru", "el", "uk", "zh", "yue"),
+            AiCommentaryLocalizations.SUPPORTED_CODES
+        )
         for (lang in AiCommentaryLocalizations.SUPPORTED_CODES) {
             assertTrue(
                 "fallbackWordLabel must be non-blank for $lang",
@@ -69,10 +73,16 @@ class CoreCoverageGapsTest {
                 val label = AiCommentaryLocalizations.bonusFriendlyName(bonus, lang)
                 assertFalse("Bonus label for $bonus/$lang must not be blank", label.isNullOrBlank())
             }
-            if (lang == "en") continue
-            val map = AiCommentaryLocalizations.templatesFor(lang)
+            val map = if (lang == "en") {
+                assertNull("English uses the default template path", AiCommentaryLocalizations.templatesFor("en"))
+                com.competitivewords.core.ai.AiCommentaryEngine.englishTemplatesByCategory()
+            } else {
+                AiCommentaryLocalizations.templatesFor(lang)
+            }
             assertNotNull("Expected localized commentary templates for $lang", map)
-            assertTrue("Expected templates across multiple categories for $lang", map!!.isNotEmpty())
+            // The engine falls back to English only for a missing locale, not per category, so every
+            // locale must cover every category.
+            assertEquals("Categories for $lang", CommentaryCategory.entries.toSet(), map!!.keys)
             val seenIds = mutableSetOf<String>()
             for ((cat, templates) in map) {
                 assertTrue("Category $cat for $lang must have >= 1 template", templates.isNotEmpty())
@@ -270,14 +280,33 @@ class CoreCoverageGapsTest {
             ),
             splitDigraphs = false
         )
-        val specA = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "unknown-lang", lex)
-        val specB = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", lex)
+        val specA = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "unknown-lang", lex)!!
+        val specB = DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", lex)!!
         assertEquals("Unknown language must fall back to en", "en", specA.languageCode)
         assertEquals(DailyPuzzleEngine.PuzzleTheme.BONUS_HUNTER, specA.theme)
         assertEquals(specA.rack.map { it.symbol }, specB.rack.map { it.symbol })
         assertEquals(specA.board.placedTiles.keys, specB.board.placedTiles.keys)
         assertTrue("Generated puzzle should have a positive optimal score", specA.optimalScore > 0)
         assertTrue("Optimal placements must be non-empty", specA.optimalPlacements.isNotEmpty())
+
+        // A lexicon whose only word can't fit the 11x11 board has no legal move: no puzzle.
+        val tooLong = CoreTestFixtures.lexicon(listOf("CONVERSATION"), splitDigraphs = false)
+        assertNull(CoreTestFixtures.withUnboundedAiSearch { DailyPuzzleEngine.generateDailyPuzzle("2026-06-03", "en", tooLong) })
+
+        // A slow device (here a clock that jumps a second per reading) gets the same puzzle as a fast one.
+        val fast = CoreTestFixtures.withUnboundedAiSearch { DailyPuzzleEngine.generateDailyPuzzle("2026-06-04", "en", lex)!! }
+        val previousClock = com.competitivewords.core.ai.AiPlayerEngine.searchClockNs
+        val ticks = java.util.concurrent.atomic.AtomicLong()
+        com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = { ticks.addAndGet(1_000_000_000L) }
+        val slow = try {
+            DailyPuzzleEngine.generateDailyPuzzle("2026-06-04", "en", lex)!!
+        } finally {
+            com.competitivewords.core.ai.AiPlayerEngine.searchClockNs = previousClock
+        }
+        assertEquals(fast.board, slow.board)
+        assertEquals(fast.rack.map { it.id }, slow.rack.map { it.id })
+        assertEquals(fast.optimalScore, slow.optimalScore)
+        assertEquals(fast.threeStarThreshold, slow.threeStarThreshold)
 
         // Evaluating optimal placements reproduces exact optimal score and 3 stars / 100%
         val optAttempt = DailyPuzzleEngine.evaluateAttempt(specA, specA.optimalPlacements, lex)

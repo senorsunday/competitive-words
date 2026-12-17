@@ -332,7 +332,8 @@ object DailyBoardClearEngine {
     }
 
     fun undoLastRemoval(session: BoardClearSession): BoardClearSession {
-        if (session.moveHistory.isEmpty()) return session
+        // A submitted attempt is final; Reset starts a new one. Undoing would let the last peel be recorded twice.
+        if (session.isSubmitted || session.moveHistory.isEmpty()) return session
         val last = session.moveHistory.last()
         val restored = session.board.withPlacements(last.removedTiles)
         return session.copy(

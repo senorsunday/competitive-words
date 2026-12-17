@@ -57,6 +57,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = entry.finalBoard,
             rows = ranked,
+            rankByScore = true,
             highlightLine = highlight,
             footerNote = entry.endReason,
             boardTheme = boardTheme,
@@ -69,9 +70,9 @@ object ShareCardRenderer {
         entry: MatchHistoryEntry,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         tileTheme: TileTheme = TileTheme.CLASSIC_IVORY
-    ) {
-        val bitmap = renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme)
-        shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
+    ): Boolean {
+        val bitmap = runCatching { renderMatchHistoryBitmap(context, entry, boardTheme, tileTheme) }.getOrNull() ?: return false
+        return shareBitmap(context, bitmap, "match_card_${entry.matchId.take(12)}.png", entry.rulesetName)
     }
 
     fun saveMatchHistoryCardToPhone(
@@ -114,6 +115,7 @@ object ShareCardRenderer {
             headerSubtitle = subtitle,
             board = match.board,
             rows = ranked,
+            rankByScore = true,
             highlightLine = highlight,
             footerNote = "${match.turnHistory.size} turns",
             boardTheme = boardTheme,
@@ -160,7 +162,8 @@ object ShareCardRenderer {
         highlightLine: String,
         footerNote: String,
         boardTheme: BoardTheme,
-        tileTheme: TileTheme
+        tileTheme: TileTheme,
+        rankByScore: Boolean = false
     ): Bitmap {
         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Bitmap.createBitmap(
@@ -259,10 +262,12 @@ object ShareCardRenderer {
 
         val maxRows = rows.take(4)
         maxRows.forEachIndexed { idx, (label, pts) ->
-            rowBgPaint.color = if (idx == 0) 0xFF1F5347.toInt() else 0xFF13332C.toInt()
+            // Match standings share a rank on equal scores (1, 1, 3); other cards keep their row order.
+            val rank = if (rankByScore) 1 + rows.count { it.second > pts } else idx + 1
+            rowBgPaint.color = if (rank == 1) 0xFF1F5347.toInt() else 0xFF13332C.toInt()
             val rowRect = RectF(64f, y, CARD_WIDTH - 64f, y + 68f)
             canvas.drawRoundRect(rowRect, 16f, 16f, rowBgPaint)
-            val prefix = if (idx == 0) "★ " else "#${idx + 1} "
+            val prefix = if (rank == 1) "★ " else "#$rank "
             canvas.drawText(truncateText("$prefix$label", 26), 90f, y + 46f, namePaint)
             canvas.drawText("$pts pts", CARD_WIDTH - 90f, y + 47f, scorePaint)
             y += 80f
@@ -357,17 +362,25 @@ object ShareCardRenderer {
             .trimStart('.')
             .take(80)
             .ifBlank { "share_card.png" }
-        val finalName = if (sanitized.endsWith(".png", ignoreCase = true)) sanitized else "$sanitized.png"
-        val outFile = File(dir, finalName)
+        val stem = if (sanitized.endsWith(".png", ignoreCase = true)) sanitized.dropLast(4) else sanitized
+        // Each share gets its own file, so an earlier recipient never reads a later card.
+        ShareCacheFiles.pruneStale(dir)
+        val outFile = File(dir, "${stem}_${ShareCacheFiles.uniqueToken()}.png")
         require(outFile.canonicalFile.parentFile == dir.canonicalFile) { "Invalid share card filename" }
         return outFile
     }
 
-    private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String) {
-        try {
+    /** Returns true when the share sheet was opened. */
+    private fun shareBitmap(context: Context, bitmap: Bitmap, fileName: String, subject: String): Boolean {
+        return try {
             val outFile = safeShareCardFile(context.cacheDir, fileName)
-            FileOutputStream(outFile).use { fos ->
+            val encoded = FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+            if (!encoded) {
+                // A partial PNG must not be shared.
+                outFile.delete()
+                return false
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -377,7 +390,10 @@ object ShareCardRenderer {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(sendIntent, null))
-        } catch (_: Throwable) {}
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun truncateText(text: String, maxChars: Int): String {

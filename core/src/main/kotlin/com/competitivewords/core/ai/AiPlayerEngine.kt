@@ -25,6 +25,34 @@ import kotlin.random.Random
  *   Opponent look-ahead samples racks from the *unseen* tiles; it never reads hidden racks or bag order.
  */
 object AiPlayerEngine {
+    /**
+     * Clock for search deadlines. Tests that check what the AI plays (rather than how it copes
+     * with a deadline) freeze it, so the search always completes and the result doesn't depend on
+     * machine speed. Every deadline loop is also bounded by its candidate list, so a frozen clock
+     * can't make a search run forever.
+     */
+    @Volatile
+    internal var searchClockNs: () -> Long = { System.nanoTime() }
+
+    /** The search clock as deadlines see it: frozen inside [withDeterministicSearch]. */
+    internal fun searchNowNs(): Long = if (deterministicSearch.get()) 0L else searchClockNs()
+
+    private val deterministicSearch: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+
+    /**
+     * Runs [block] on this thread with search deadlines switched off, so every search completes and
+     * the result depends only on the inputs and seeds, never on device speed. For content that must
+     * come out the same on every device, such as the Daily Puzzle.
+     */
+    fun <T> withDeterministicSearch(block: () -> T): T {
+        val previous = deterministicSearch.get()
+        deterministicSearch.set(true)
+        try {
+            return block()
+        } finally {
+            deterministicSearch.set(previous)
+        }
+    }
 
     class ScoredCandidate internal constructor(
         val action: TurnAction.PlayWords,
@@ -78,6 +106,11 @@ object AiPlayerEngine {
         val knownOpponentRack: Pair<Int, List<Tile>>? = null,
         /** Legally revealed bag composition (e.g., Item Mode REVEAL_BAG); order is never read. */
         val revealedBagTiles: List<Tile>? = null,
+        /**
+         * True where effects can turn rack letters into zero-point tiles outside the distribution (Item
+         * Mode's Wildcard Forge), so the unseen-tile inventory can't bound opponents' rack points.
+         */
+        val rackTilesCanChange: Boolean = false,
         /** Evaluates public mode-specific bonuses/penalties (Item Drops, Word Stealer, Growing bonuses). */
         val bonusScoreEvaluator: ((List<TilePlacementInput>, List<FormedWord>, Int) -> Double)? = null
     )
@@ -136,23 +169,41 @@ object AiPlayerEngine {
     ): TurnAction = decide(state, seatIndex, lexicon, tier, activeSymbols, budgetMs, rng, style, context = context).action
 
     /**
-     * Fast, deterministic check for whether [seatIndex] has at least one legal word placement
-     * on [state.board] using their current rack. Does not expose move details or hints.
+     * Fast check for whether [seatIndex] has at least one legal word placement on [state.board] using their
+     * current rack. Does not expose move details or hints. When the time budget runs out before any move is
+     * found the answer is unknown; [timeoutMeansPlayable] decides how that is reported. Callers that would end
+     * the match on `false` pass `true` so an unfinished search never ends a game.
      */
     fun hasAnyLegalPlay(
         state: MatchState,
         seatIndex: Int,
         lexicon: CompositeLexicon,
         activeSymbols: List<String>,
+        budgetMs: Long = 900L,
+        timeoutMeansPlayable: Boolean = false
+    ): Boolean = when (searchLegalPlay(state, seatIndex, lexicon, activeSymbols, budgetMs)) {
+        LegalPlaySearch.FOUND -> true
+        LegalPlaySearch.NONE -> false
+        LegalPlaySearch.UNKNOWN -> timeoutMeansPlayable
+    }
+
+    /** Outcome of a legal-move search: [UNKNOWN] means the deadline stopped it before any move was found. */
+    enum class LegalPlaySearch { FOUND, NONE, UNKNOWN }
+
+    fun searchLegalPlay(
+        state: MatchState,
+        seatIndex: Int,
+        lexicon: CompositeLexicon,
+        activeSymbols: List<String>,
         budgetMs: Long = 900L
-    ): Boolean {
+    ): LegalPlaySearch {
         val publicState = sanitizeStateForSeat(state, seatIndex)
         val rack = publicState.racks[seatIndex].orEmpty()
-        if (rack.isEmpty()) return false
+        if (rack.isEmpty()) return LegalPlaySearch.NONE
         lexicon.root
         val allAnchors = BoardGeometry.findAnchorSquares(publicState.board)
-        if (allAnchors.isEmpty()) return false
-        val deadlineNs = System.nanoTime() + budgetMs * 1_000_000L
+        if (allAnchors.isEmpty()) return LegalPlaySearch.NONE
+        val deadlineNs = AiPlayerEngine.searchNowNs() + budgetMs * 1_000_000L
         val blankChoices = prioritizeBlankSymbols(activeSymbols)
         val genResult = MoveGenerator(
             state = publicState,
@@ -175,7 +226,9 @@ object AiPlayerEngine {
             preferWordsmith = false,
             maxFinalists = 16
         )
-        return genResult.candidates.isNotEmpty()
+        if (genResult.candidates.isNotEmpty()) return LegalPlaySearch.FOUND
+        // No move found: conclusive only if the deadline did not stop the search.
+        return if (genResult.timedOut) LegalPlaySearch.UNKNOWN else LegalPlaySearch.NONE
     }
 
     fun decide(
@@ -203,7 +256,7 @@ object AiPlayerEngine {
         // otherwise first-turn trie construction on mobile CPUs can exhaust budgetMs before searching any moves!
         lexicon.root
 
-        val startNs = System.nanoTime()
+        val startNs = AiPlayerEngine.searchNowNs()
         val deadlineNs = startNs + budgetMs * 1_000_000L
         val searchShare = when (coachMode) {
             RackLeaveEvaluator.CoachMode.MAX_POINTS,
@@ -235,6 +288,14 @@ object AiPlayerEngine {
         val visibleAnchors = applyBoardVision(allAnchors, profile.boardVision, rng)
         val preferLongerFirst = tier >= 6
         val flipAxes = publicState.board.isEmpty() && rng.nextBoolean()
+        // A limited search may need a full-vision retry; leave it a fifth of the turn when the first
+        // search would otherwise take all of it. Unlimited searches keep the whole share.
+        val mayNeedRetry = limits != MoveGenerator.Limits.UNLIMITED || visibleAnchors.size < allAnchors.size
+        val firstSearchDeadlineNs = if (mayNeedRetry) {
+            minOf(searchDeadlineNs, startNs + (budgetMs * 0.8 * 1_000_000L).toLong())
+        } else {
+            searchDeadlineNs
+        }
 
         var genResult = MoveGenerator(
             state = publicState,
@@ -243,7 +304,7 @@ object AiPlayerEngine {
             lexicon = lexicon,
             blankChoices = blankChoices,
             limits = limits,
-            deadlineNs = searchDeadlineNs,
+            deadlineNs = firstSearchDeadlineNs,
             perOffsetCap = if (tier >= 7) 600 else 300,
             rawGlobalCap = if (tier >= 7) 18_000 else 8_000,
             englishValues = englishValues,
@@ -255,14 +316,18 @@ object AiPlayerEngine {
             allAnchors = allAnchors,
             stratifiedForTarget = profile.targetScoreFraction != null,
             preferWordsmith = style == AiStyle.WORDSMITH,
-            maxFinalists = if (tier >= 7) 240 else 200
+            maxFinalists = if (tier >= 7) 240 else 200,
+            verifyDeadlineNs = deadlineNs
         )
 
         val wasLimited = limits != MoveGenerator.Limits.UNLIMITED || visibleAnchors.size < allAnchors.size
         if (genResult.candidates.isEmpty() && wasLimited) {
             // An easy level couldn't "see" a word: retry with full vision & dictionary so it plays
             // a legal word instead of needlessly swapping/passing.
-            val fallbackDeadlineNs = maxOf(deadlineNs, System.nanoTime() + minOf(budgetMs, 800L) * 1_000_000L)
+            // The retry shares the turn's overall deadline (the first search stopped at the earlier
+            // search deadline), so a decision still arrives within budgetMs. Trie warm-up above
+            // is excluded from that budget on purpose.
+            val fallbackDeadlineNs = deadlineNs
             genResult = MoveGenerator(
                 state = publicState,
                 seatIndex = seatIndex,
@@ -282,7 +347,8 @@ object AiPlayerEngine {
                 allAnchors = allAnchors,
                 stratifiedForTarget = profile.targetScoreFraction != null,
                 preferWordsmith = false,
-                maxFinalists = 80
+                maxFinalists = 80,
+                verifyDeadlineNs = deadlineNs
             )
         }
 
@@ -298,7 +364,7 @@ object AiPlayerEngine {
                     )
                     val stealDeadlineNs = minOf(
                         deadlineNs,
-                        System.nanoTime() + minOf(budgetMs / 3L, 260L) * 1_000_000L
+                        AiPlayerEngine.searchNowNs() + minOf(budgetMs / 3L, 260L) * 1_000_000L
                     )
                     val stolenGen = MoveGenerator(
                         state = stolenState,
@@ -438,7 +504,7 @@ object AiPlayerEngine {
         if (coachMode == RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL) {
             val defPool = candidates.sortedByDescending { it.equity }.take(40)
             for (c in defPool) {
-                if (System.nanoTime() >= deadlineNs) break
+                if (AiPlayerEngine.searchNowNs() >= deadlineNs) break
                 c.defenseValue = BoardDefense.evaluate(
                     before = publicState.board,
                     placed = c.placedTiles,
@@ -469,7 +535,7 @@ object AiPlayerEngine {
         if (defenseScale > 0.0) {
             val pool = candidates.sortedByDescending { it.equity }.take(if (tier >= 7) 100 else 50)
             for (c in pool) {
-                if (System.nanoTime() >= deadlineNs) break
+                if (AiPlayerEngine.searchNowNs() >= deadlineNs) break
                 c.defenseValue = BoardDefense.evaluate(
                     before = publicState.board,
                     placed = c.placedTiles,
@@ -495,7 +561,7 @@ object AiPlayerEngine {
             !context.cooperative &&
             profile.endgameSkill >= 2 &&
             situation.scorelessTurnWouldEndGame &&
-            situation.projectedFinalLead(rack) > 0
+            situation.guaranteedFinalLead(rack) > 0
         ) {
             return AiDecision(TurnAction.Pass, DecisionKind.CLOSE_OUT_PASS, null, totalFound, "Passing ends the game with a win")
         }
@@ -534,7 +600,7 @@ object AiPlayerEngine {
         // ---- 6. Look-ahead: opponent's best reply (sampled mid-game, exact in a 2-player endgame or active PEEK_RACK) ----
         var shortlist: List<ScoredCandidate>? = null
         val opponentSeat = situation.nextOpponentSeat
-        if (!context.cooperative && !context.simultaneousDuplicate && opponentSeat != null && System.nanoTime() < deadlineNs) {
+        if (!context.cooperative && !context.simultaneousDuplicate && opponentSeat != null && AiPlayerEngine.searchNowNs() < deadlineNs) {
             val oppRackCount = publicState.rackCounts[opponentSeat] ?: publicState.ruleset.rackSize
             val peekedOppRack = context.knownOpponentRack?.takeIf { it.first == opponentSeat }?.second
             val isExact2pEndgame = bag == 0 &&
@@ -658,27 +724,36 @@ object AiPlayerEngine {
             exactEndgame -> listOf(situation.unseen) // 2-player, empty bag: unseen tiles ARE the opponent's exact rack
             else -> List(samples) { situation.unseen.shuffled(rng).take(minOf(oppRackSize, situation.unseen.size)) }
         }
-        val simulated = ArrayList<ScoredCandidate>(top.size)
+        // Reply averages are applied only once at least two moves can be compared; otherwise the
+        // caller falls back to static equity, which must not carry a partial penalty.
+        val replies = ArrayList<Pair<ScoredCandidate, Double>>(top.size)
         val totalSims = top.size * sampledRacks.size
         var simsDone = 0
         for (c in top) {
             if (c.leave.isEmpty() && exactEndgame) {
                 // Going out ends the game immediately: no reply possible
-                c.opponentReply = 0.0
-                c.simulated = true
-                simulated.add(c)
+                replies.add(c to 0.0)
                 continue
             }
             var sum = 0.0
             var count = 0
-            val boardAfterMove = state.board.withPlacements(c.placedTiles)
+            // A move that reclaims a board blank leaves a real tile there; simulate replies on that board.
+            val exchangedBoard = if (c.action.blankExchanges.isEmpty()) {
+                state.board
+            } else {
+                state.racks.values
+                    .firstOrNull { r -> c.action.blankExchanges.all { ex -> r.any { it.id == ex.rackTileId } } }
+                    ?.let { ownRack -> MatchEngine.applyBlankExchanges(state.board, ownRack, c.action.blankExchanges)?.first }
+                    ?: state.board
+            }
+            val boardAfterMove = exchangedBoard.withPlacements(c.placedTiles)
             val replyBoard = if (imminentShift != null) {
                 ShiftyBoardEngine.applyShift(boardAfterMove, imminentShift, state.turnNumber).first
             } else {
                 boardAfterMove
             }
             for (oppRack in sampledRacks) {
-                val now = System.nanoTime()
+                val now = AiPlayerEngine.searchNowNs()
                 if (now >= deadlineNs) break
                 val remainingSims = (totalSims - simsDone).coerceAtLeast(1)
                 val sliceNs = (deadlineNs - now) / remainingSims
@@ -703,6 +778,8 @@ object AiPlayerEngine {
                     flipAxes = false,
                     trackOnlyBest = true
                 ).bestReplyScore(BoardGeometry.findAnchorSquares(simState.board))
+                // A search that timed out before looking at any square compared nothing.
+                if (!best.completed) break
                 sum += best.score
                 if (exactEndgame && best.usesAllTiles) {
                     // Opponent goes out next: they also collect our leftover tiles
@@ -712,12 +789,15 @@ object AiPlayerEngine {
                 simsDone++
             }
             if (count == 0) break
-            c.opponentReply = sum / count
-            c.equity -= weight * c.opponentReply
-            c.simulated = true
-            simulated.add(c)
+            replies.add(c to sum / count)
         }
-        return simulated.takeIf { it.size >= 2 }
+        if (replies.size < 2) return null
+        for ((c, reply) in replies) {
+            c.opponentReply = reply
+            c.equity -= weight * reply
+            c.simulated = true
+        }
+        return replies.map { it.first }
     }
 
     private fun applyBoardVision(anchors: List<Coord>, vision: Double, rng: Random): List<Coord> {
@@ -780,9 +860,28 @@ object AiPlayerEngine {
         val scorelessTurnWouldEndGameWhileTrailing: Boolean,
         private val myScore: Int,
         private val opponentScores: Map<Int, Int>,
-        private val opponentRackCounts: Map<Int, Int>
+        private val opponentRackCounts: Map<Int, Int>,
+        /** Handicap blanks granted so far: zero-point tiles outside the distribution that [unseen] can't see. */
+        private val grantedBlankCount: Int = 0,
+        /** False when opponents' racks may hold tiles the inventory doesn't know about; then no deduction. */
+        private val inventoryBoundsRacks: Boolean = true
     ) {
         /** Estimated final margin if the game ended now (each player loses their own rack points). */
+        /**
+         * Worst-case final lead after a match-ending pass: each opponent is assumed to hold the lowest-value
+         * unseen tiles, so a positive result proves the win. With no unseen-tile information, no deduction is assumed.
+         */
+        fun guaranteedFinalLead(myRack: List<Tile>): Int {
+            val mine = myScore - myRack.sumOf { it.points }
+            // Any granted blank could be in an opponent's rack, so count them as the cheapest tiles.
+            val cheapestFirst = (List(grantedBlankCount) { 0 } + unseen.map { it.points }).sorted()
+            val bestOpp = opponentScores.maxOfOrNull { (seat, score) ->
+                val count = opponentRackCounts[seat] ?: 0
+                if (inventoryBoundsRacks) score - cheapestFirst.take(count).sum() else score
+            } ?: return 0
+            return mine - bestOpp
+        }
+
         fun projectedFinalLead(myRack: List<Tile>): Double {
             val avgUnseen = if (unseen.isNotEmpty()) unseenPoints.toDouble() / unseen.size else 1.7
             val mine = myScore - myRack.sumOf { it.points }
@@ -897,7 +996,9 @@ object AiPlayerEngine {
                     scorelessTurnWouldEndGameWhileTrailing = endsOnScoreless && lead <= 0,
                     myScore = myScore,
                     opponentScores = oppScores,
-                    opponentRackCounts = opponents.associateWith { state.rackCounts[it] ?: 0 }
+                    opponentRackCounts = opponents.associateWith { state.rackCounts[it] ?: 0 },
+                    grantedBlankCount = (state.nextHandicapTileId - MatchState.FIRST_HANDICAP_TILE_ID).coerceAtLeast(0),
+                    inventoryBoundsRacks = !context.rackTilesCanChange && !context.dynamicBag
                 )
             }
 
@@ -963,14 +1064,32 @@ object AiPlayerEngine {
         private val flipAxes: Boolean,
         private val trackOnlyBest: Boolean = false
     ) {
+        /**
+         * Symbols this seat could put on a square: its rack tiles and, with a blank, every blank choice.
+         * A ring cross-word can be a word only in a rotation that doesn't start with the placed symbol,
+         * so candidates can't be limited to symbols that begin a word.
+         */
+        private val ringCandidateSymbols: Set<String> by lazy {
+            val out = LinkedHashSet<String>()
+            for (t in rack) if (!t.isBlank) out.add(t.symbol)
+            if (rack.any { it.isBlank }) out.addAll(blankChoices)
+            out
+        }
+
         data class Limits(val vocabRank: Int, val shortWordLength: Int, val maxTiles: Int, val maxWordLength: Int) {
             companion object {
                 val UNLIMITED = Limits(Int.MAX_VALUE, 0, 100, 100)
             }
         }
 
-        data class GenerationResult(val candidates: List<ScoredCandidate>, val totalRawFound: Int)
-        data class BestReply(val score: Int, val usesAllTiles: Boolean)
+        data class GenerationResult(
+            val candidates: List<ScoredCandidate>,
+            val totalRawFound: Int,
+            /** True when the deadline stopped the search, so an empty result is inconclusive. */
+            val timedOut: Boolean = false
+        )
+        /** [completed] is false when the search ran out of time before it looked at any square. */
+        data class BestReply(val score: Int, val usesAllTiles: Boolean, val completed: Boolean = true)
 
         private class CrossInfo(
             val allowed: Set<String>,
@@ -1020,22 +1139,31 @@ object AiPlayerEngine {
             allAnchors: List<Coord>,
             stratifiedForTarget: Boolean,
             preferWordsmith: Boolean,
-            maxFinalists: Int
+            maxFinalists: Int,
+            verifyDeadlineNs: Long = Long.MAX_VALUE
         ): GenerationResult {
             run(anchors, allAnchors)
-            if (rawResults.isEmpty()) return GenerationResult(emptyList(), 0)
+            if (rawResults.isEmpty()) return GenerationResult(emptyList(), 0, timedOut = hitDeadline)
             val finalists = selectRawFinalists(rawResults, stratifiedForTarget, preferWordsmith, maxFinalists)
             val verified = ArrayList<ScoredCandidate>(finalists.size)
             for (raw in finalists) {
+                // Past the turn deadline, stop once at least one legal move is verified.
+                if (verified.isNotEmpty() && AiPlayerEngine.searchNowNs() >= verifyDeadlineNs) {
+                    hitDeadline = true
+                    break
+                }
                 materialize(raw)?.let { verified.add(it) }
             }
-            return GenerationResult(verified, rawResults.size)
+            return GenerationResult(verified, rawResults.size, timedOut = hitDeadline)
         }
 
         fun bestReplyScore(anchors: List<Coord>): BestReply {
             run(anchors, anchors)
-            return BestReply(bestScore, bestUsesAll)
+            val nothingToSearch = anchors.isEmpty() || rack.isEmpty()
+            return BestReply(bestScore, bestUsesAll, completed = nothingToSearch || anchorsSearched > 0)
         }
+
+        private var anchorsSearched = 0
 
         private fun run(anchors: List<Coord>, allAnchors: List<Coord>) {
             if (anchors.isEmpty() || rack.isEmpty()) return
@@ -1044,6 +1172,7 @@ object AiPlayerEngine {
             for (anchor in prioritized) {
                 for (axis in axes) {
                     if (timeUp() || (!trackOnlyBest && rawResults.size >= rawGlobalCap)) return
+                    anchorsSearched++
                     generateAt(anchor, axis, stepDir = 1)
                     val allowRev = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
                     if (allowRev && !timeUp() && (trackOnlyBest || rawResults.size < rawGlobalCap)) {
@@ -1053,12 +1182,20 @@ object AiPlayerEngine {
             }
         }
 
-        private fun timeUp() = System.nanoTime() >= deadlineNs
+        private var hitDeadline = false
+
+        private fun timeUp(): Boolean {
+            if (AiPlayerEngine.searchNowNs() >= deadlineNs) hitDeadline = true
+            return hitDeadline
+        }
         private fun offsetCapReached() = offsetAdded >= perOffsetCap || (!trackOnlyBest && rawResults.size >= rawGlobalCap)
 
         private fun generateAt(anchor: Coord, axis: Axis, stepDir: Int) {
             val axisLength = if (axis == Axis.HORIZONTAL) board.width else board.height
             val wraps = if (axis == Axis.HORIZONTAL) board.topology.wrapHorizontal else board.topology.wrapVertical
+            // Ring completions don't depend on any linear prefix being in the trie (the prefix from
+            // the line's first square may itself be banned), so search them on their own, once per line.
+            if (wraps && stepDir == 1) searchRingCompletions(anchor, axis, axisLength)
             val backDir = -stepDir
             val prev = board.topology.step(anchor, axis, backDir, board.width, board.height)
 
@@ -1151,7 +1288,19 @@ object AiPlayerEngine {
 
             if (curr != null && steps < axisLength && !(wraps && steps > 0 && curr == startCoord) && steps + 1 <= limits.maxWordLength) {
                 val existing = board.tileAt(curr)
-                if (existing != null) {
+                if (existing != null && wraps && steps + 1 == axisLength) {
+                    // An existing tile closes the wrapped line into a ring: any rotation can be the word.
+                    val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, curr.y) else Coord(curr.x, 0)
+                    val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+                    val ring = ringSymbols(axis, lineStart, axisLength, curr, existing.tile.effectiveSymbol)
+                    val rank = ring?.let { ringWordRank(it, allowReverse) }
+                    if (rank != null && placed.isNotEmpty() && (usedAnchor || curr == anchor)) {
+                        recordRaw(
+                            axis, mainLetterSum + existing.tile.points, mainWordMult, crossWordTotal,
+                            remainingLeaveHint, axisLength, rank, true
+                        )
+                    }
+                } else if (existing != null) {
                     val sym = existing.tile.effectiveSymbol
                     val next = node.children[sym]
                     if (next != null && subtreeHasKnownWord(next, steps + 1)) {
@@ -1165,6 +1314,13 @@ object AiPlayerEngine {
                         )
                         if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
                     }
+                } else if (placed.size < maxTiles && !board.isBlocked(curr) && wraps && steps + 1 == axisLength) {
+                    // This tile fills the whole wrapped line: it becomes a ring, and any rotation can
+                    // be the word, so the forward trie path alone would miss it. Check the ring.
+                    closeWrappedLine(
+                        axis, startCoord, curr, axisLength, anchor, usedAnchor || curr == anchor,
+                        mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint
+                    )
                 } else if (placed.size < maxTiles && !board.isBlocked(curr)) {
                     val crossInfo = crossInfo(curr, axis)
                     if (crossInfo == null || crossInfo.allowed.isNotEmpty()) {
@@ -1252,6 +1408,160 @@ object AiPlayerEngine {
 
             if (preferLongerFirst && canTerminate && !timeUp() && !offsetCapReached()) {
                 recordRaw(axis, mainLetterSum, mainWordMult, crossWordTotal, remainingLeaveHint, steps, node.frequencyRank, closedLoopRisk || (wraps && steps == axisLength))
+            }
+        }
+
+        /**
+         * The best (lowest) familiarity rank of a word read around [ring] from any starting square,
+         * forwards or (when allowed) backwards, or null when no rotation is a known word.
+         */
+        private fun ringWordRank(ring: List<String>, allowReverse: Boolean): Int? {
+            val n = ring.size
+            var best: Int? = null
+            val directions = if (allowReverse) listOf(1, -1) else listOf(1)
+            for (dir in directions) {
+                for (start in 0 until n) {
+                    var node: TrieNode? = lexicon.root
+                    for (k in 0 until n) {
+                        node = node?.children?.get(ring[Math.floorMod(start + dir * k, n)]) ?: break
+                    }
+                    if (node != null && node.isTerminal && known(node.frequencyRank, n)) {
+                        best = minOf(best ?: Int.MAX_VALUE, node.frequencyRank)
+                    }
+                }
+            }
+            return best
+        }
+
+        /** Symbols of the wrapped line from [startCoord], with [last] holding [lastSymbol]. */
+        private fun ringSymbols(axis: Axis, startCoord: Coord, axisLength: Int, last: Coord, lastSymbol: String): List<String>? {
+            val placedSymbols = placed.associate { p ->
+                p.coord to (p.assignedBlankSymbol ?: rack.firstOrNull { it.id == p.tileId }?.symbol ?: return null)
+            }
+            val out = ArrayList<String>(axisLength)
+            var c: Coord? = startCoord
+            repeat(axisLength) {
+                val cell = c ?: return null
+                out += when {
+                    cell == last -> lastSymbol
+                    board.tileAt(cell) != null -> board.tileAt(cell)!!.tile.effectiveSymbol
+                    else -> placedSymbols[cell] ?: return null
+                }
+                c = board.topology.step(cell, axis, 1, board.width, board.height)
+            }
+            return out
+        }
+
+        private val ringLinesSearched = HashSet<Pair<Axis, Int>>()
+
+        /**
+         * Fills every empty square of [anchor]'s wrapped line (when there are few enough) with rack
+         * tiles and keeps the fillings where some rotation of the whole ring is a word.
+         */
+        private fun searchRingCompletions(anchor: Coord, axis: Axis, axisLength: Int) {
+            val lineIndex = if (axis == Axis.HORIZONTAL) anchor.y else anchor.x
+            if (!ringLinesSearched.add(axis to lineIndex)) return
+            val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, lineIndex) else Coord(lineIndex, 0)
+            val line = ArrayList<Coord>(axisLength)
+            var c: Coord? = lineStart
+            repeat(axisLength) {
+                val cell = c ?: return
+                line += cell
+                c = board.topology.step(cell, axis, 1, board.width, board.height)
+            }
+            if (line.toSet().size != axisLength) return
+            val empties = line.filter { board.tileAt(it) == null }
+            if (empties.isEmpty() || empties.size > MAX_RING_FILL || empties.size > maxTiles || empties.size > rack.size) return
+            if (empties.any { board.isBlocked(it) }) return
+            if (anchor !in empties) return
+            val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            val existingSum = line.sumOf { board.tileAt(it)?.tile?.points ?: 0 }
+            val crossByCoord = empties.associateWith { crossInfo(it, axis) }
+            if (crossByCoord.values.any { it != null && it.allowed.isEmpty() }) return
+
+            fun fill(idx: Int, letterSum: Int, wordMult: Int, crossTotal: Int, leaveHint: Double) {
+                if (timeUp() || offsetCapReached()) return
+                val cell = empties[idx]
+                val crossInfo = crossByCoord[cell]
+                val bonus = board.bonusAt(cell)
+                val tried = HashSet<String>()
+                for (i in rack.indices) {
+                    if (used[i]) continue
+                    val tile = rack[i]
+                    val symbols = if (tile.isBlank) blankChoices else listOf(tile.symbol)
+                    for (sym in symbols) {
+                        if (!tried.add(if (tile.isBlank) "?$sym" else sym)) continue
+                        if (crossInfo != null && sym !in crossInfo.allowed) continue
+                        val pts = if (tile.isBlank) 0 else tile.points * bonus.letterMultiplier
+                        val crossDelta = if (crossInfo != null) (crossInfo.neighborPointSum + pts) * bonus.wordMultiplier else 0
+                        used[i] = true
+                        placed.add(TilePlacementInput(cell, tile.id, assignedBlankSymbol = if (tile.isBlank) sym else null))
+                        if (idx == empties.lastIndex) {
+                            val ring = ringSymbols(axis, lineStart, axisLength, cell, sym)
+                            val rank = ring?.let { ringWordRank(it, allowReverse) }
+                            if (rank != null) {
+                                // Closed loops are always checked by MatchEngine before they are kept.
+                                recordRaw(
+                                    axis, letterSum + pts, wordMult * bonus.wordMultiplier, crossTotal + crossDelta,
+                                    leaveHint - singleTileLeave[i], axisLength, rank, true
+                                )
+                            }
+                        } else {
+                            fill(idx + 1, letterSum + pts, wordMult * bonus.wordMultiplier, crossTotal + crossDelta, leaveHint - singleTileLeave[i])
+                        }
+                        placed.removeAt(placed.lastIndex)
+                        used[i] = false
+                    }
+                }
+            }
+            offsetAdded = 0
+            fill(0, existingSum, 1, 0, totalSingleLeave)
+        }
+
+        /** Tries every rack tile on the square that closes a wrapped line into a ring. */
+        private fun closeWrappedLine(
+            axis: Axis,
+            startCoord: Coord,
+            curr: Coord,
+            axisLength: Int,
+            anchor: Coord,
+            nowUsesAnchor: Boolean,
+            mainLetterSum: Int,
+            mainWordMult: Int,
+            crossWordTotal: Int,
+            remainingLeaveHint: Double
+        ) {
+            if (!nowUsesAnchor && curr != anchor) return
+            val crossInfo = crossInfo(curr, axis)
+            if (crossInfo != null && crossInfo.allowed.isEmpty()) return
+            // The ring is read the same from any square, so build it from the line's first square.
+            val lineStart = if (axis == Axis.HORIZONTAL) Coord(0, curr.y) else Coord(curr.x, 0)
+            val allowReverse = if (axis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            val bonus = board.bonusAt(curr)
+            val tried = HashSet<String>()
+            for (i in rack.indices) {
+                if (used[i] || timeUp() || offsetCapReached()) continue
+                val tile = rack[i]
+                val symbols = if (tile.isBlank) blankChoices else listOf(tile.symbol)
+                for (sym in symbols) {
+                    if (!tried.add(if (tile.isBlank) "?$sym" else sym)) continue
+                    if (crossInfo != null && sym !in crossInfo.allowed) continue
+                    val ring = ringSymbols(axis, lineStart, axisLength, curr, sym) ?: continue
+                    val rank = ringWordRank(ring, allowReverse) ?: continue
+                    val pts = if (tile.isBlank) 0 else tile.points * bonus.letterMultiplier
+                    val crossDelta = if (crossInfo != null) (crossInfo.neighborPointSum + pts) * bonus.wordMultiplier else 0
+                    used[i] = true
+                    placed.add(TilePlacementInput(curr, tile.id, assignedBlankSymbol = if (tile.isBlank) sym else null))
+                    if (trackWordSymbols) wordSymbols.add(sym)
+                    // Closed loops are always checked by MatchEngine before they are kept.
+                    recordRaw(
+                        axis, mainLetterSum + pts, mainWordMult * bonus.wordMultiplier, crossWordTotal + crossDelta,
+                        remainingLeaveHint - singleTileLeave[i], axisLength, rank, true
+                    )
+                    if (trackWordSymbols) wordSymbols.removeAt(wordSymbols.lastIndex)
+                    placed.removeAt(placed.lastIndex)
+                    used[i] = false
+                }
             }
         }
 
@@ -1455,9 +1765,20 @@ object AiPlayerEngine {
                 steps++
             }
 
+            val allowReverseCross = if (crossAxis == Axis.HORIZONTAL) allowReverseH else allowReverseV
+            if (crossWraps && prefix.size == axisLen - 1) {
+                // Every other square of the wrapped cross line is filled, so the prefix walk went all
+                // the way round (and the suffix walk saw the same tiles again). The cross word is a
+                // ring: count each tile once, and accept a symbol if any rotation is a word.
+                val ringNeighborSum = neighborSum / 2
+                val ringAllowed = HashSet<String>()
+                for (sym in ringCandidateSymbols) {
+                    if (ringWordRank(prefix + sym, allowReverseCross) != null) ringAllowed.add(sym)
+                }
+                return CrossInfo(ringAllowed, ringNeighborSum, true)
+            }
             val crossLength = prefix.size + 1 + suffix.size
             val isClosedLoopRisk = crossWraps && crossLength >= axisLen
-            val allowReverseCross = if (crossAxis == Axis.HORIZONTAL) allowReverseH else allowReverseV
             val allowed = HashSet<String>()
 
             // Forward cross-word: prefix + sym + suffix
@@ -1523,6 +1844,8 @@ object AiPlayerEngine {
         }
 
         companion object {
+            /** Most empty squares a ring completion fills in one move (keeps the search small). */
+            private const val MAX_RING_FILL = 3
             private val AXES_HV = arrayOf(Axis.HORIZONTAL, Axis.VERTICAL)
             private val AXES_VH = arrayOf(Axis.VERTICAL, Axis.HORIZONTAL)
         }

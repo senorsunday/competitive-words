@@ -1,6 +1,7 @@
 package com.competitivewords.app.firebase
 
 import com.competitivewords.core.engine.FreeForAllEngine
+import com.competitivewords.core.engine.GrowingBoardEngine
 import com.competitivewords.core.engine.FreeForAllEngine.EventKind
 import com.competitivewords.core.engine.FreeForAllEngine.FreeForAllEvent
 import com.competitivewords.core.engine.FreeForAllEngine.FreeForAllSession
@@ -247,13 +248,18 @@ object FreeForAllSessionCodec {
 
             val sessionId = root.getString("sessionId").take(128)
             val growingBoard = root.optBoolean("growingBoard", false)
-            val growingStageIndex = root.optInt("growingStageIndex", 0).coerceIn(0, 16)
+            // Use the engine's own limits: clamping a valid late stage back to an earlier one would let
+            // the next play award the same board expansion twice.
+            val growingStageIndex = root.optInt("growingStageIndex", 0)
+            if (growingStageIndex !in 0..GrowingBoardEngine.STAGES.lastIndex) return null
+            val maxDim = if (growingBoard) GrowingBoardEngine.MAX_BOARD_SIZE else 25
             val nextTileId = root.optInt("nextTileId", 200)
             val boardVersion = root.optInt("boardVersion", 0).coerceAtLeast(0)
             val elapsedMillis = root.optLong("elapsedMillis", 0L).coerceAtLeast(0L)
             val isFinished = root.optBoolean("isFinished", false)
             val endReason = root.optString("endReason", "").take(160).takeIf { it.isNotEmpty() }
-            val peakBoardSize = root.optInt("peakBoardSize", 11).coerceIn(1, 25)
+            val peakBoardSize = root.optInt("peakBoardSize", 11)
+            if (peakBoardSize !in 1..maxDim) return null
             val langScale = root.optDouble("languageThresholdScale", 1.0)
                 .takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 
@@ -261,7 +267,7 @@ object FreeForAllSessionCodec {
             val bObj = root.getJSONObject("board")
             val w = bObj.getInt("w")
             val h = bObj.getInt("h")
-            if (w !in 1..25 || h !in 1..25) return null
+            if (w !in 1..maxDim || h !in 1..maxDim) return null
             val topology = BoardTopology()
             val langs = mutableListOf<String>()
             val langsArr = rsObj.optJSONArray("langs")

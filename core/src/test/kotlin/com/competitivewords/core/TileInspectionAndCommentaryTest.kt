@@ -337,6 +337,10 @@ class TileInspectionAndCommentaryTest {
                 "Language $lang should have at least 56 templates across all 14 categories",
                 AiCommentaryEngine.templateCountForLanguage(lang) >= 56
             )
+            val localeIds = (
+                com.competitivewords.core.ai.AiCommentaryLocalizations.templatesFor(lang)
+                    ?: com.competitivewords.core.ai.AiCommentaryEngine.englishTemplatesByCategory().takeIf { lang == "en" }
+                )!!.values.flatten().map { it.id }.toSet()
             val seenIds = mutableListOf<String>()
             repeat(4) { i ->
                 val msg = AiCommentaryEngine.reactToHumanTurn(
@@ -355,6 +359,7 @@ class TileInspectionAndCommentaryTest {
                 assertNotNull("Expected commentary for $lang", msg)
                 assertTrue("Expected non-blank text for $lang", msg!!.text.isNotBlank())
                 assertFalse("Should not repeat template ${msg.templateId} in $lang", msg.templateId in seenIds)
+                assertTrue("Play comment ${msg.templateId} must come from the $lang templates", msg.templateId in localeIds)
                 seenIds.add(msg.templateId)
                 if (lang != "en") seenNonEnglishTexts.add(msg.text)
             }
@@ -372,6 +377,7 @@ class TileInspectionAndCommentaryTest {
             )
             assertEquals(CommentaryCategory.HUMAN_PASSED, passMsg?.category)
             assertTrue(passMsg!!.text.isNotBlank())
+            assertTrue("Pass comment ${passMsg.templateId} must come from the $lang templates", passMsg.templateId in localeIds)
 
             val swapMsg = AiCommentaryEngine.reactToHumanTurn(
                 prevBoard = afterBoard,
@@ -387,6 +393,7 @@ class TileInspectionAndCommentaryTest {
             )
             assertEquals(CommentaryCategory.HUMAN_SWAPPED, swapMsg?.category)
             assertTrue(swapMsg!!.text.isNotBlank())
+            assertTrue("Swap comment ${swapMsg.templateId} must come from the $lang templates", swapMsg.templateId in localeIds)
         }
         // Regional tags zh-HK / zh-MO resolve to Cantonese; zh-CN resolves to Mandarin
         val hkMsg = AiCommentaryEngine.reactToHumanTurn(
@@ -456,6 +463,14 @@ class TileInspectionAndCommentaryTest {
                 PlacedTile(Coord(8, 7), Tile(2, "D", 2), placedOnTurn = 1),
                 PlacedTile(Coord(9, 7), Tile(3, "A", 1), placedOnTurn = 1),
                 PlacedTile(Coord(10, 7), Tile(4, "R", 1), placedOnTurn = 1)
+            )
+        )
+        val starBoard = baseBoard.withPlacements(
+            listOf(
+                PlacedTile(Coord(6, 7), Tile(0, "S", 1), placedOnTurn = 1),
+                PlacedTile(Coord(7, 7), Tile(1, "T", 1), placedOnTurn = 1),
+                PlacedTile(Coord(8, 7), Tile(2, "A", 1), placedOnTurn = 1),
+                PlacedTile(Coord(9, 7), Tile(3, "R", 1), placedOnTurn = 1)
             )
         )
         val palTurn = TurnRecord(
@@ -529,7 +544,7 @@ class TileInspectionAndCommentaryTest {
 
             val bidirMsg = AiCommentaryEngine.reactToHumanTurn(
                 prevBoard = baseBoard,
-                afterBoard = palBoard,
+                afterBoard = starBoard,
                 scoresBefore = mapOf(0 to 0, 1 to 0),
                 scoresAfter = mapOf(0 to 16, 1 to 0),
                 ruleset = ruleset,

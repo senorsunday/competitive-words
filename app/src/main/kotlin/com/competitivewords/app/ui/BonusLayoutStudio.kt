@@ -53,6 +53,7 @@ import com.competitivewords.app.R
 import com.competitivewords.app.ui.theme.BoardPalette
 import com.competitivewords.app.ui.theme.LocalAccessibilitySettings
 import com.competitivewords.core.board.BoardPattern
+import kotlinx.coroutines.launch
 import com.competitivewords.core.board.BoardPatternCodec
 import com.competitivewords.core.board.BoardPatternTransforms
 import com.competitivewords.core.board.BonusLayoutGenerator
@@ -65,6 +66,27 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 private enum class PatternExportFormat { COMPACT, ASCII, JSON }
+
+private data class LayoutHistoryEntry(
+    val width: Int,
+    val height: Int,
+    val kind: BonusLayoutKind,
+    val overrides: Map<Coord, BonusSquareType>
+)
+
+/** Largest pattern text accepted from a file or paste (a 100×100 ASCII grid is about 10 KB). */
+private const val MAX_PATTERN_INPUT_CHARS = 256 * 1024
+
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8 * 1024)
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n <= 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
 
 private const val MAX_PATTERN_HISTORY = 40
 
@@ -101,8 +123,10 @@ fun BonusLayoutControlsSection(
     var selectedBrush by remember { mutableStateOf(BonusSquareType.DOUBLE_WORD) }
     var symmetryMode by remember { mutableStateOf(PaintSymmetryMode.FOUR_WAY) }
     var selectedCoord by remember(width, height) { mutableStateOf(Coord(width / 2, height / 2)) }
-    var undoStack by remember { mutableStateOf<List<Map<Coord, BonusSquareType>>>(emptyList()) }
-    var redoStack by remember { mutableStateOf<List<Map<Coord, BonusSquareType>>>(emptyList()) }
+    // History entries hold dimensions and layout kind with the overrides, so undoing a rotate,
+    // resize import or Customize restores a board the overrides actually fit.
+    var undoStack by remember { mutableStateOf<List<LayoutHistoryEntry>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<LayoutHistoryEntry>>(emptyList()) }
     var showFullStudio by remember { mutableStateOf(false) }
     var showExportPattern by remember { mutableStateOf(false) }
     var showImportPattern by remember { mutableStateOf(false) }
@@ -114,9 +138,18 @@ fun BonusLayoutControlsSection(
         return BoardPattern(boardName, width, height, previewBonuses).toCustomOverrides()
     }
 
+    fun currentHistoryEntry(overrides: Map<Coord, BonusSquareType> = customOverrides) =
+        LayoutHistoryEntry(width, height, bonusKind, overrides)
+
     fun pushUndoSnapshot(snapshot: Map<Coord, BonusSquareType>) {
-        undoStack = (undoStack + listOf(snapshot)).takeLast(MAX_PATTERN_HISTORY)
+        undoStack = (undoStack + listOf(currentHistoryEntry(snapshot))).takeLast(MAX_PATTERN_HISTORY)
         redoStack = emptyList()
+    }
+
+    fun restoreHistoryEntry(entry: LayoutHistoryEntry) {
+        if (entry.width != width || entry.height != height) onWidthHeightChange(entry.width, entry.height)
+        if (entry.kind != bonusKind) onBonusKindChange(entry.kind)
+        onCustomOverridesChange(entry.overrides)
     }
 
     fun applyOverridesWithUndo(next: Map<Coord, BonusSquareType>) {
@@ -126,16 +159,16 @@ fun BonusLayoutControlsSection(
 
     fun performUndo() {
         val prev = undoStack.lastOrNull() ?: return
-        redoStack = (redoStack + listOf(customOverrides)).takeLast(MAX_PATTERN_HISTORY)
+        redoStack = (redoStack + listOf(currentHistoryEntry())).takeLast(MAX_PATTERN_HISTORY)
         undoStack = undoStack.dropLast(1)
-        onCustomOverridesChange(prev)
+        restoreHistoryEntry(prev)
     }
 
     fun performRedo() {
         val next = redoStack.lastOrNull() ?: return
-        undoStack = (undoStack + listOf(customOverrides)).takeLast(MAX_PATTERN_HISTORY)
+        undoStack = (undoStack + listOf(currentHistoryEntry())).takeLast(MAX_PATTERN_HISTORY)
         redoStack = redoStack.dropLast(1)
-        onCustomOverridesChange(next)
+        restoreHistoryEntry(next)
     }
 
     fun paintAt(
@@ -299,6 +332,21 @@ fun BonusLayoutControlsSection(
 
         // 5. Preview / Interactive Custom Painter
         if (bonusKind != BonusLayoutKind.CUSTOM) {
+            // Undo can bring back a generated layout; keep history reachable outside the painter.
+            if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalIconButton(
+                        onClick = { performUndo() },
+                        enabled = undoStack.isNotEmpty(),
+                        modifier = Modifier.size(48.dp).testTag("bonus_preview_undo_btn")
+                    ) { Icon(AppIcons.Undo, tr(R.string.bonus_tool_undo)) }
+                    FilledTonalIconButton(
+                        onClick = { performRedo() },
+                        enabled = redoStack.isNotEmpty(),
+                        modifier = Modifier.size(48.dp).testTag("bonus_preview_redo_btn")
+                    ) { Icon(AppIcons.Replay, tr(R.string.bonus_tool_redo)) }
+                }
+            }
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 InteractiveBonusCanvas(
                     width = width,
@@ -510,11 +558,16 @@ private fun RandomLayoutControls(
                 OutlinedTextField(
                     value = seedText,
                     onValueChange = { raw ->
-                        val cleaned = raw.filter { it.isDigit() || it == '-' }.take(18)
+                        // 20 characters fits any signed Long; longer input can't parse anyway.
+                        val cleaned = raw.filter { it.isDigit() || it == '-' }.take(20)
                         seedText = cleaned
                         cleaned.toLongOrNull()?.let(onSeedChange)
                     },
                     label = { Text(tr(R.string.bonus_seed_label)) },
+                    isError = seedText.isNotEmpty() && seedText != "-" && seedText.toLongOrNull() == null,
+                    supportingText = if (seedText.isNotEmpty() && seedText != "-" && seedText.toLongOrNull() == null) {
+                        { Text(tr(R.string.bonus_seed_invalid)) }
+                    } else null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -1218,6 +1271,8 @@ private fun offsetToBoardCoord(
     panOffset: Offset
 ): Coord? {
     val headerPad = if (showHeaders) min(canvasWidth, canvasHeight) * 0.06f else 0f
+    // The fixed coordinate headers are painted over the grid; taps on them don't paint cells.
+    if (headerPad > 6f && (offset.x < headerPad || offset.y < headerPad)) return null
     val availW = (canvasWidth - headerPad).coerceAtLeast(1f)
     val availH = (canvasHeight - headerPad).coerceAtLeast(1f)
     val cell = min(availW / boardWidth, availH / boardHeight) * zoom
@@ -1461,12 +1516,23 @@ private fun ExportBoardPatternDialog(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(jsonText.toByteArray(Charsets.UTF_8))
+            val saved = try {
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    false
+                } else {
+                    // use {} closes the stream; a failed close throws, so success means fully written.
+                    stream.use { out -> out.write(jsonText.toByteArray(Charsets.UTF_8)) }
+                    true
                 }
-                Toast.makeText(context, res.getString(R.string.pattern_saved_toast), Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                false
+            }
+            Toast.makeText(
+                context,
+                res.getString(if (saved) R.string.pattern_saved_toast else R.string.export_save_failed_toast),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1500,7 +1566,12 @@ private fun ExportBoardPatternDialog(
                     )
                 }
                 if (format == PatternExportFormat.COMPACT && compactCode.toByteArray(Charsets.UTF_8).size <= 150) {
-                    QrCodeCard(url = compactCode, caption = "${pattern.name} (${pattern.width}×${pattern.height})", qrSize = 160.dp)
+                    QrCodeCard(
+                        url = compactCode,
+                        caption = "${pattern.name} (${pattern.width}×${pattern.height})",
+                        qrSize = 160.dp,
+                        a11yDescription = tr(R.string.pattern_qr_a11y, pattern.name)
+                    )
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1599,22 +1670,36 @@ private fun ImportBoardPatternDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val parsedPattern = remember(rawText) {
-        if (rawText.isBlank()) null
+        // Reject oversized pasted text before the codec allocates for it.
+        if (rawText.isBlank() || rawText.length > MAX_PATTERN_INPUT_CHARS) null
         else runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
     }
+    val importScope = rememberCoroutineScope()
+    // Bumped on every file pick and text edit, so a slow read can't overwrite newer input.
+    var importGeneration by remember { mutableStateOf(0) }
 
     val openFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val loaded = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (!loaded.isNullOrBlank()) {
-                rawText = loaded
-                errorMsg = null
-            } else {
-                errorMsg = res.getString(R.string.pattern_import_error)
+            val generation = ++importGeneration
+            importScope.launch {
+                // Read a bounded prefix off the main thread; anything larger can't be a valid board.
+                val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val bytes = stream.readNBytesCompat(MAX_PATTERN_INPUT_CHARS + 1)
+                            if (bytes.size > MAX_PATTERN_INPUT_CHARS) null else bytes.toString(Charsets.UTF_8)
+                        }
+                    }.getOrNull()
+                }
+                if (generation != importGeneration) return@launch
+                if (!loaded.isNullOrBlank()) {
+                    rawText = loaded
+                    errorMsg = null
+                } else {
+                    errorMsg = res.getString(R.string.pattern_import_error)
+                }
             }
         }
     }
@@ -1644,6 +1729,7 @@ private fun ImportBoardPatternDialog(
                 OutlinedTextField(
                     value = rawText,
                     onValueChange = {
+                        importGeneration++
                         rawText = it
                         errorMsg = null
                     },
@@ -1711,15 +1797,24 @@ private fun ImportBoardPatternDialog(
                             )
                         }
                     }
-                } else if (errorMsg != null) {
+                }
+                if (errorMsg != null) {
                     Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (parsedPattern != null) {
+                        Text(
+                            tr(R.string.pattern_import_error_keeps_preview),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val decoded = parsedPattern ?: runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
+                    val decoded = parsedPattern ?: if (rawText.length > MAX_PATTERN_INPUT_CHARS) null
+                        else runCatching { BoardPatternCodec.decode(rawText) }.getOrNull()
                     if (decoded == null) {
                         errorMsg = res.getString(R.string.pattern_import_error)
                     } else {

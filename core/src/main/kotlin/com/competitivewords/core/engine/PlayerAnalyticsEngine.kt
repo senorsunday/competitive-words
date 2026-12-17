@@ -16,7 +16,9 @@ object PlayerAnalyticsEngine {
     data class OpponentSummary(
         val peerId: String,
         val displayName: String,
-        val aiTier: Int? = null
+        val aiTier: Int? = null,
+        /** This opponent's own final score. Null when unknown, in which case no head-to-head result is recorded. */
+        val score: Int? = null
     )
 
     data class CompletedMatchRecord(
@@ -190,7 +192,9 @@ object PlayerAnalyticsEngine {
                     }
                 }
 
-                // Replayed, hint-assisted, and Elo-frozen matches (handicap, seat switch, offline resume) are unrated for Elo
+                // Replayed, hint-assisted, and Elo-frozen matches (handicap, seat switch, offline resume) are unrated for Elo.
+                // The last-match delta describes only the newest match, so an unrated match resets it to 0.
+                lastDelta = 0
                 if (rec.isReplay) {
                     unratedReplayMatches++
                 } else if (rec.usedHints) {
@@ -221,17 +225,21 @@ object PlayerAnalyticsEngine {
 
                 // AI tier & head-to-head tracking
                 for (opp in rec.opponents) {
+                    // Compare against each opponent's own score. With several opponents, the overall
+                    // match result (vs the top score) says nothing about the others.
+                    val pairScore = opp.score ?: if (rec.opponents.size == 1) oppScore else null
                     opp.aiTier?.let { tier ->
                         val b = aiMap.getOrPut(tier) { MutableBucket() }
                         b.played++
-                        if (rec.myScore > oppScore) b.wins++
+                        if (pairScore != null && rec.myScore > pairScore) b.wins++
                     }
+                    if (pairScore == null) continue
                     val h = h2hMap.getOrPut(opp.peerId) { MutableH2H(opp.displayName) }
                     h.name = opp.displayName
                     h.scoreSum += rec.myScore
                     when {
-                        rec.myScore > oppScore -> h.wins++
-                        rec.myScore == oppScore -> h.draws++
+                        rec.myScore > pairScore -> h.wins++
+                        rec.myScore == pairScore -> h.draws++
                         else -> h.losses++
                     }
                 }

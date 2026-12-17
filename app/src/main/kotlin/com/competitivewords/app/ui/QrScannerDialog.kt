@@ -90,7 +90,9 @@ fun QrCodeDisplayDialog(
                                 .padding(14.dp)
                         ) {
                             val modules = qrMatrix.size
-                            val cell = minOf(size.width, size.height) / modules.toFloat()
+                            // Four blank modules on every side (the QR quiet zone), as in QrCodeCard.
+                            val quietModules = 4
+                            val cell = minOf(size.width, size.height) / (modules + quietModules * 2).toFloat()
                             val offsetX = (size.width - cell * modules) / 2f
                             val offsetY = (size.height - cell * modules) / 2f
                             for (y in 0 until modules) {
@@ -165,11 +167,32 @@ fun QrScannerDialog(
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPerm = granted
     }
+    // One result per dialog: the camera, manual Import and Cancel all go through this main-thread gate.
     val handledOnce = remember { AtomicBoolean(false) }
+    // Analyzer-side only: stops decoding further frames once one has been queued for the gate.
+    val frameQueued = remember { AtomicBoolean(false) }
+    val dialogOpen = remember { AtomicBoolean(true) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val cameraBinding = remember {
+        java.util.concurrent.atomic.AtomicReference<Pair<ProcessCameraProvider, List<androidx.camera.core.UseCase>>?>(null)
+    }
+
+    fun finishWith(result: String?) {
+        if (!handledOnce.compareAndSet(false, true)) return
+        dialogOpen.set(false)
+        if (result != null) onScanned(result) else onDismiss()
+    }
 
     DisposableEffect(Unit) {
-        onDispose { analysisExecutor.shutdownNow() }
+        onDispose {
+            dialogOpen.set(false)
+            // Use cases are bound to the host's lifecycle owner, not the PreviewView: release ours.
+            cameraBinding.getAndSet(null)?.let { (provider, useCases) ->
+                useCases.filterIsInstance<ImageAnalysis>().forEach { it.clearAnalyzer() }
+                runCatching { provider.unbind(*useCases.toTypedArray()) }
+            }
+            analysisExecutor.shutdownNow()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -179,7 +202,7 @@ fun QrScannerDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { finishWith(null) },
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -207,6 +230,7 @@ fun QrScannerDialog(
                                 }
                                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                                 cameraProviderFuture.addListener({
+                                    if (!dialogOpen.get()) return@addListener
                                     val cameraProvider = runCatching { cameraProviderFuture.get() }.getOrNull() ?: return@addListener
                                     val preview = Preview.Builder().build().also {
                                         it.surfaceProvider = previewView.surfaceProvider
@@ -218,7 +242,7 @@ fun QrScannerDialog(
                                         .build()
                                     analysis.setAnalyzer(analysisExecutor) { proxy: ImageProxy ->
                                         try {
-                                            if (handledOnce.get()) return@setAnalyzer
+                                            if (handledOnce.get() || frameQueued.get()) return@setAnalyzer
                                             val yPlane = proxy.planes.firstOrNull() ?: return@setAnalyzer
                                             val buf = yPlane.buffer
                                             val data = ByteArray(buf.remaining())
@@ -236,9 +260,10 @@ fun QrScannerDialog(
                                             val bitmap = BinaryBitmap(HybridBinarizer(source))
                                             val decoded = runCatching { reader.decode(bitmap, hints) }.getOrNull()
                                             val text = decoded?.text?.trim()
-                                            if (!text.isNullOrBlank() && handledOnce.compareAndSet(false, true)) {
+                                            if (!text.isNullOrBlank() && frameQueued.compareAndSet(false, true)) {
                                                 ContextCompat.getMainExecutor(ctx).execute {
-                                                    onScanned(text)
+                                                    // Dropped by the gate if Cancel or Import already finished the dialog.
+                                                    if (dialogOpen.get()) finishWith(text)
                                                 }
                                             }
                                         } finally {
@@ -254,6 +279,7 @@ fun QrScannerDialog(
                                             preview,
                                             analysis
                                         )
+                                        cameraBinding.set(cameraProvider to listOf(preview, analysis))
                                     } catch (_: Throwable) {}
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
@@ -296,14 +322,14 @@ fun QrScannerDialog(
         confirmButton = {
             if (manualCode.isNotBlank()) {
                 Button(
-                    onClick = { onScanned(manualCode.trim()) },
+                    onClick = { finishWith(manualCode.trim()) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) { Text(tr(R.string.action_import)) }
             }
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = { finishWith(null) },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) { Text(tr(R.string.action_cancel)) }
         }

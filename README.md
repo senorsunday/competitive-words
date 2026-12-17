@@ -12,6 +12,15 @@
 - [Google Play Console Checklist](docs/PLAY_CONSOLE_CHECKLIST.md), [Store Listing](docs/PLAY_STORE_LISTING.md), & [Data Safety & Permissions](docs/DATA_SAFETY_AND_PERMISSIONS.md)
 - [Third-Party Licenses & Attributions](THIRD_PARTY_LICENSES.md)
 
+## Building locally
+
+The debug build is signed with a project `debug.keystore`, which is not checked in. Create it once after cloning:
+
+```bash
+./scripts/prepare-debug-keystore.sh
+./gradlew :app:assembleDebug
+```
+
 ## Open-Source & Data Licensing
 
 All bundled lexicons, fonts, icons, and third-party libraries use permissive open-source, open-font, or public-domain licenses. Full verbatim notices are documented in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) and bundled offline inside the APK under **Settings → Open-Source & Data Licenses**.
