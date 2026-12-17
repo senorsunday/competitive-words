@@ -18,3 +18,7 @@ local.properties
 debug.keystore
 *-debug.log
 __pycache__/
+kotlin-js-store/
+_site/
+web/build/
+

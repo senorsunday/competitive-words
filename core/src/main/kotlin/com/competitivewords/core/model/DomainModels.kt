@@ -1,5 +1,7 @@
 package com.competitivewords.core.model
 
+import kotlin.math.roundToInt
+
 /**
  * Canonical domain models for Competitive Words.
  * Naming follows GLOSSARY.md strictly.
@@ -67,8 +69,8 @@ data class BoardTopology(
         }
 
     fun normalize(x: Int, y: Int, width: Int, height: Int): Coord? {
-        val nx = if (wrapHorizontal) Math.floorMod(x, width) else if (x in 0 until width) x else return null
-        val ny = if (wrapVertical) Math.floorMod(y, height) else if (y in 0 until height) y else return null
+        val nx = if (wrapHorizontal) x.mod(width) else if (x in 0 until width) x else return null
+        val ny = if (wrapVertical) y.mod(height) else if (y in 0 until height) y else return null
         return Coord(nx, ny)
     }
 
@@ -393,7 +395,7 @@ data class Ruleset(
         }
 
         fun autoScaledBagSize(width: Int, height: Int): Int {
-            val raw = Math.round(width * height * 0.44).toInt()
+            val raw = (width * height * 0.44).roundToInt()
             return raw.coerceIn(20, 2500)
         }
 

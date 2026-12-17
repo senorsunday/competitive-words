@@ -51,6 +51,44 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
+  wasm-web-build:
+    name: Kotlin/Wasm Web Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Build Kotlin/Wasm browser distribution
+        run: ./gradlew :web:wasmJsBrowserDistribution -Dorg.gradle.vfs.watch=false -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --stacktrace
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Wasm bundle output & run Wasm engine tests
+        run: |
+          test -f web/build/dist/wasmJs/productionExecutable/index.html
+          test -f web/build/dist/wasmJs/productionExecutable/competitive-words-wasm.js
+          ls web/build/dist/wasmJs/productionExecutable/*.wasm
+          node --test web/wasm-engine.test.mjs
+
   build-and-test:
     name: Android Build & App Tests
     runs-on: ubuntu-latest

@@ -1,6 +1,7 @@
 package com.competitivewords.core.ai
 
 import com.competitivewords.core.model.Tile
+import com.competitivewords.core.platform.CorePlatform
 
 /**
  * Estimates how good the tiles left on the rack are for future turns ("leave equity").
@@ -29,10 +30,7 @@ object RackLeaveEvaluator {
 
     fun isVowel(symbol: String): Boolean = symbol in VOWELS
 
-    fun isIdeograph(symbol: String): Boolean {
-        if (symbol.isEmpty()) return false
-        return Character.isIdeographic(symbol.codePointAt(0))
-    }
+    fun isIdeograph(symbol: String): Boolean = CorePlatform.isIdeograph(symbol)
 
     /**
      * @param englishValues use the English per-letter table (only when the tile set is plain A–Z).

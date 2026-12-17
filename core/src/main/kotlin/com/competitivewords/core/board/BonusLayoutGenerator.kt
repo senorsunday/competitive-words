@@ -190,7 +190,7 @@ object BonusLayoutGenerator {
             }
         }
         for (sz in startZone.squares()) {
-            result.putIfAbsent(sz, BonusSquareType.DOUBLE_WORD)
+            if (sz !in result) result[sz] = BonusSquareType.DOUBLE_WORD
         }
         return result
     }
@@ -243,7 +243,7 @@ object BonusLayoutGenerator {
         }
 
         for (sz in startZone.squares()) {
-            result.putIfAbsent(sz, BonusSquareType.DOUBLE_WORD)
+            if (sz !in result) result[sz] = BonusSquareType.DOUBLE_WORD
         }
         return result
     }
@@ -282,7 +282,7 @@ object BonusLayoutGenerator {
         }
         // Keep Start Zone visible with at least a 2W if not already assigned
         for (sz in startZone.squares()) {
-            result.putIfAbsent(sz, BonusSquareType.DOUBLE_WORD)
+            if (sz !in result) result[sz] = BonusSquareType.DOUBLE_WORD
         }
         return result
     }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
-class FirestoreMultiplayerRepository(context: Context) {
+class FirestoreMultiplayerRepository(context: Context) : RoomTransportBackend {
 
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
         context.getString(R.string.firestore_database_id)
@@ -384,7 +384,7 @@ class FirestoreMultiplayerRepository(context: Context) {
      * failing for any other reason, the flow ends after [onListenerLost], which callers use to show a
      * disconnected state and offer to reconnect, never a null that would read as "room closed".
      */
-    fun observeRoom(roomId: String, onListenerLost: () -> Unit = {}): Flow<MultiplayerRoomDoc?> {
+    override fun observeRoom(roomId: String, onListenerLost: () -> Unit): Flow<MultiplayerRoomDoc?> {
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank() || roomId.isBlank()) return flowOf(null)
         val path = "rooms/$roomId"
@@ -968,7 +968,7 @@ class FirestoreMultiplayerRepository(context: Context) {
 
     // ---- Real-Time Protocol Messages (/rooms/{roomId}/messages/{messageId}) ----
 
-    suspend fun sendRoomMessage(
+    override suspend fun sendRoomMessage(
         roomId: String,
         memberUids: List<String>,
         senderPeerId: String,
@@ -1000,7 +1000,7 @@ class FirestoreMultiplayerRepository(context: Context) {
         }
     }
 
-    fun observeRoomMessages(roomId: String, uid: String): Flow<List<RoomMessageDoc>> {
+    override fun observeRoomMessages(roomId: String, uid: String): Flow<List<RoomMessageDoc>> {
         if (uid.isBlank() || roomId.isBlank()) return flowOf(emptyList())
         val path = "rooms/$roomId/messages"
         return db.collection("rooms").document(roomId).collection("messages")

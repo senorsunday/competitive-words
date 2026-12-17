@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Competitive Words — Play in Browser (WebAssembly)</title>
+  <meta name="description" content="Play Competitive Words directly in your browser via Kotlin/WebAssembly: 12-level strategic AI, Torus &amp; Shifty boards, Pass &amp; Play, and 16 languages.">
+  <meta name="theme-color" content="#14181e">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d352a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23f5ead0'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='32' font-weight='700' fill='%231c1915'%3EW%3C/text%3E%3Ctext x='49' y='49' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='700' fill='%23785a28'%3E4%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-tile" aria-hidden="true">
+          <span class="brand-tile-letter">W</span>
+          <span class="brand-tile-pts">4</span>
+        </div>
+        <div class="brand-copy">
+          <h1>Competitive Words</h1>
+          <div class="brand-meta">
+            <span class="pill pill-wasm">Kotlin/Wasm</span>
+            <span id="active-ruleset-pill" class="pill">Loading engine…</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="topbar-actions" aria-label="Match tools">
+        <button id="btn-new-match" class="btn btn-primary" type="button">New Match</button>
+        <button id="btn-bag" class="btn btn-ghost" type="button" title="View unseen tile bag">
+          Bag <span id="bag-count-badge" class="badge">0</span>
+        </button>
+        <button id="btn-lookup" class="btn btn-ghost" type="button" title="Check a word in the dictionary">Dictionary</button>
+        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">☀</button>
+      </nav>
+    </header>
+
+    <main class="workspace">
+      <section class="stage" aria-label="Game board and rack">
+        <div id="scoreboard" class="scoreboard" aria-live="polite"></div>
+
+        <div id="shifty-banner" class="banner banner-shifty hidden" role="status"></div>
+        <div id="gameover-banner" class="banner banner-gameover hidden" role="status"></div>
+
+        <div class="board-frame">
+          <div id="board-loading" class="board-loading">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="loading-status">Compiling WebAssembly engine &amp; loading dictionary…</p>
+          </div>
+          <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+        </div>
+
+        <div id="preview-bar" class="preview-bar" aria-live="polite">
+          <span id="preview-text" class="preview-text">Tap a rack tile, then a board square — or click any square and type.</span>
+          <span id="preview-score" class="preview-score hidden"></span>
+        </div>
+
+        <div class="rack-dock">
+          <div id="swap-banner" class="swap-banner hidden">
+            <span>Swap mode: select tiles to exchange, then confirm.</span>
+            <div class="swap-banner-actions">
+              <button id="btn-swap-confirm" class="btn btn-primary btn-sm" type="button" disabled>Confirm Swap</button>
+              <button id="btn-swap-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            </div>
+          </div>
+
+          <div id="rack-row" class="rack-row" role="list" aria-label="Your tile rack"></div>
+
+          <div class="action-bar">
+            <button id="btn-play" class="btn btn-play" type="button" disabled>Play</button>
+            <button id="btn-recall" class="btn btn-ghost" type="button" disabled>Recall</button>
+            <button id="btn-sort" class="btn btn-ghost" type="button" title="Shuffle or sort rack">Shuffle</button>
+            <button id="btn-hint" class="btn btn-ghost" type="button" title="Suggest a high-scoring move">Hint</button>
+            <button id="btn-swap" class="btn btn-ghost" type="button">Swap</button>
+            <button id="btn-pass" class="btn btn-ghost" type="button">Pass</button>
+            <button id="btn-resign" class="btn btn-danger-ghost" type="button">Resign</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-rail" aria-label="Commentary and turn history">
+        <section class="panel" id="commentary-panel">
+          <div class="panel-head">
+            <h2>Table Talk</h2>
+            <span id="dict-badge" class="muted-label"></span>
+          </div>
+          <div id="commentary-body" class="commentary-body">
+            <p class="muted">Play your opening word through the ★ start square.</p>
+          </div>
+        </section>
+
+        <section class="panel panel-history">
+          <div class="panel-head">
+            <h2>Turn Log</h2>
+            <span id="turn-counter" class="muted-label">Turn 1</span>
+          </div>
+          <ol id="history-list" class="history-list"></ol>
+        </section>
+
+        <section class="panel panel-tips">
+          <div class="panel-head">
+            <h2>Controls</h2>
+          </div>
+          <ul class="tips-list">
+            <li><strong>Type on board:</strong> Click any empty square to aim (click again to toggle → / ↓), then type letters from your rack.</li>
+            <li><strong>Tap or drag:</strong> Click a rack tile then a square, or drag tiles directly onto the board.</li>
+            <li><strong>Inspect:</strong> Click any played tile on the board to see its full word &amp; bonus score breakdown.</li>
+            <li><strong>Shortcuts:</strong> <kbd>Enter</kbd> play · <kbd>Backspace</kbd> undo · <kbd>Esc</kbd> recall · <kbd>Space</kbd> shuffle.</li>
+          </ul>
+        </section>
+
+        <footer class="rail-footer">
+          <span>Runs 100% locally in your browser via WebAssembly.</span>
+          <div class="rail-links">
+            <a href="privacy-policy.html">Privacy</a>
+            <span>·</span>
+            <a href="https://github.com/senorsunday/competitive-words" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+        </footer>
+      </aside>
+    </main>
+  </div>
+
+  <!-- New Match Modal -->
+  <div id="modal-new-match" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="new-match-title">New Match</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="new-match-form" class="modal-body form-grid">
+        <label class="field">
+          <span>Mode</span>
+          <select id="cfg-mode">
+            <option value="SOLO_AI">Solo vs AI</option>
+            <option value="PASS_AND_PLAY">Pass &amp; Play (same device)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Players</span>
+          <select id="cfg-players">
+            <option value="2" selected>2 Players</option>
+            <option value="3">3 Players</option>
+            <option value="4">4 Players</option>
+          </select>
+        </label>
+
+        <label class="field field-full">
+          <span>Ruleset &amp; Board Preset</span>
+          <select id="cfg-preset"></select>
+        </label>
+
+        <label class="field field-full">
+          <span>Language &amp; Dictionary</span>
+          <select id="cfg-language"></select>
+        </label>
+
+        <div id="cfg-ai-section" class="field field-full">
+          <div class="field-row">
+            <span>AI Difficulty</span>
+            <strong id="cfg-ai-label">Level 5 — Intermediate</strong>
+          </div>
+          <input id="cfg-ai-level" type="range" min="1" max="12" value="5">
+          <small id="cfg-ai-summary" class="muted"></small>
+        </div>
+
+        <label id="cfg-style-field" class="field">
+          <span>AI Style</span>
+          <select id="cfg-ai-style">
+            <option value="BALANCED" selected>Balanced</option>
+            <option value="AGGRESSIVE">Aggressive</option>
+            <option value="DEFENSIVE">Defensive</option>
+            <option value="BINGO_HUNTER">Bingo Hunter</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Your Name</span>
+          <input id="cfg-player-name" type="text" maxlength="24" value="You" placeholder="You">
+        </label>
+
+        <div class="field field-full">
+          <span>Optional Custom Word List (.txt / .lex)</span>
+          <input id="cfg-custom-dict" type="file" accept=".txt,.lex,.gz">
+        </div>
+
+        <div class="modal-actions field-full">
+          <button type="button" class="btn btn-ghost" data-close="modal-new-match">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-start-match">Start Match</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Blank Tile Picker Modal -->
+  <div id="modal-blank" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="blank-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="blank-modal-title">Choose Blank Tile Letter</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-blank" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="blank-grid" class="blank-grid"></div>
+    </div>
+  </div>
+
+  <!-- Bag Tracker Modal -->
+  <div id="modal-bag" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bag-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="bag-modal-title">Unseen Tiles &amp; Bag</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-bag" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="bag-summary" class="bag-summary"></div>
+        <div id="bag-grid" class="bag-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Word Lookup Modal -->
+  <div id="modal-lookup" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lookup-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="lookup-modal-title">Dictionary Lookup</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-lookup" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="lookup-form" class="modal-body">
+        <div class="lookup-row">
+          <input id="lookup-input" type="text" placeholder="Enter a word…" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn btn-primary">Check</button>
+        </div>
+        <div id="lookup-result" class="lookup-result muted">Check if a word is valid in the active match dictionary.</div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Tile Inspector Modal -->
+  <div id="modal-inspect" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="inspect-modal-title">Played Tile Details</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-inspect" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="inspect-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Pass & Play Privacy Curtain -->
+  <div id="modal-handoff" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
+    <div class="modal-card modal-card-sm handoff-card">
+      <h2 id="handoff-title">Pass Device</h2>
+      <p id="handoff-subtitle" class="muted"></p>
+      <button id="btn-handoff-reveal" class="btn btn-primary" type="button">Reveal Rack</button>
+    </div>
+  </div>
+
+  <script src="competitive-words-wasm.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -95,12 +95,14 @@ internal class DirectPeerLink(
             val clean = trimmed.substring(5).trim()
             if (clean.isEmpty() || clean.contains('/') || clean.contains('@')) return null
             val colon = clean.lastIndexOf(':')
-            return if (colon > 0) {
-                val host = clean.substring(0, colon)
-                val port = clean.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-                if (host.isBlank()) null else host to port
-            } else {
-                clean to 3478
+            return when {
+                colon == 0 -> null
+                colon > 0 -> {
+                    val host = clean.substring(0, colon)
+                    val port = clean.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                    if (host.isBlank()) null else host to port
+                }
+                else -> clean to 3478
             }
         }
     }

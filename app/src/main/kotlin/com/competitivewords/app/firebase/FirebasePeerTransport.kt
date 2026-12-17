@@ -21,8 +21,23 @@ import java.util.concurrent.atomic.AtomicLong
  * and resignation key releases over `/rooms/{roomId}/messages/{messageId}` using native
  * Firestore Maps and Lists.
  */
-class FirebasePeerTransport(
-    private val repo: FirestoreMultiplayerRepository,
+internal interface RoomTransportBackend {
+    suspend fun sendRoomMessage(
+        roomId: String,
+        memberUids: List<String>,
+        senderPeerId: String,
+        targetPeerId: String,
+        message: PeerMessage,
+        clientSeq: Long
+    ): Result<Unit>
+
+    fun observeRoom(roomId: String, onListenerLost: () -> Unit = {}): kotlinx.coroutines.flow.Flow<MultiplayerRoomDoc?>
+
+    fun observeRoomMessages(roomId: String, uid: String): kotlinx.coroutines.flow.Flow<List<RoomMessageDoc>>
+}
+
+class FirebasePeerTransport internal constructor(
+    private val repo: RoomTransportBackend,
     val roomId: String,
     private val localUid: String,
     override val localPeerId: String,
@@ -31,6 +46,26 @@ class FirebasePeerTransport(
     private val onRoomUpdated: (MultiplayerRoomDoc?) -> Unit,
     private val onTransportError: (String) -> Unit
 ) : PeerTransport {
+
+    constructor(
+        repo: FirestoreMultiplayerRepository,
+        roomId: String,
+        localUid: String,
+        localPeerId: String,
+        initialMemberUids: List<String>,
+        initialUidToPeerId: Map<String, String> = emptyMap(),
+        onRoomUpdated: (MultiplayerRoomDoc?) -> Unit,
+        onTransportError: (String) -> Unit
+    ) : this(
+        repo = repo as RoomTransportBackend,
+        roomId = roomId,
+        localUid = localUid,
+        localPeerId = localPeerId,
+        initialMemberUids = initialMemberUids,
+        initialUidToPeerId = initialUidToPeerId,
+        onRoomUpdated = onRoomUpdated,
+        onTransportError = onTransportError
+    )
 
     private data class OutgoingPacket(
         val targetPeerId: String,
