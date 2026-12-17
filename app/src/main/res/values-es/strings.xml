@@ -2443,5 +2443,9 @@
     <string name="web_host_cert_note">Los navegadores de los invitados avisarán de que el certificado de esta página no es de confianza, porque lo creó este teléfono. Para comprobar que llegaron a este teléfono, la huella del certificado en su navegador debe coincidir con:</string>
     <string name="status_web_https_unavailable">No se pudo configurar una conexión segura, así que la página de juego por Wi-Fi no está cifrada. Organiza partidas solo en una red de confianza.</string>
     <string name="status_p2p_tile_bag_tampered">El dispositivo de otro jugador envió una bolsa de fichas que no superó la comprobación de juego limpio, así que esta partida no puede continuar. Empieza una partida nueva.</string>
+    <string name="mode_setup_tab_multiplayer">Multijugador</string>
+    <string name="mode_setup_mp_card_title">Jugar con amigos</string>
+    <string name="mode_setup_mp_card_desc">Crea o únete a una sala en vivo por nube en línea, Wi-Fi en la misma sala, navegador, cercanía, USB, QR/NFC o SMS con tus ajustes preseleccionados.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Abrir sala multijugador</string>
 </resources>
 

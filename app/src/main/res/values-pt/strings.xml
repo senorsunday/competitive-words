@@ -2443,5 +2443,9 @@
     <string name="web_host_cert_note">Os navegadores dos convidados vão avisar que o certificado desta página não é confiável, porque este telefone o criou. Para confirmar que chegaram a este telefone, a impressão digital do certificado no navegador deve ser igual a:</string>
     <string name="status_web_https_unavailable">Não foi possível configurar uma conexão segura, então a página do jogo por Wi-Fi não está criptografada. Hospede apenas em uma rede confiável.</string>
     <string name="status_p2p_tile_bag_tampered">O dispositivo de outro jogador enviou um saco de peças que não passou na verificação de jogo limpo, por isso esta partida não pode continuar. Começa uma partida nova.</string>
+    <string name="mode_setup_tab_multiplayer">Multijogador</string>
+    <string name="mode_setup_mp_card_title">Jogar com amigos</string>
+    <string name="mode_setup_mp_card_desc">Crie ou entre em uma sala ao vivo por nuvem on-line, Wi-Fi local, navegador, proximidade, USB, QR/NFC ou SMS com suas opções já selecionadas.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Abrir lobby multijogador</string>
 </resources>
 

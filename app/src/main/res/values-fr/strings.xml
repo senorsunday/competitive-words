@@ -2443,5 +2443,9 @@
     <string name="web_host_cert_note">Les navigateurs des invités signaleront que le certificat de cette page n’est pas approuvé, car ce téléphone l’a créé. Pour vérifier qu’ils ont bien rejoint ce téléphone, l’empreinte du certificat dans leur navigateur doit correspondre à :</string>
     <string name="status_web_https_unavailable">Impossible d’établir une connexion sécurisée : la page de jeu Wi-Fi n’est pas chiffrée. N’héberge que sur un réseau de confiance.</string>
     <string name="status_p2p_tile_bag_tampered">L’appareil d’un autre joueur a envoyé un sac de jetons qui n’a pas passé le contrôle d’équité, la partie ne peut donc pas continuer. Lance une nouvelle partie.</string>
+    <string name="mode_setup_tab_multiplayer">Multijoueur</string>
+    <string name="mode_setup_mp_card_title">Jouer avec des amis</string>
+    <string name="mode_setup_mp_card_desc">Créez ou rejoignez une salle en direct via Cloud en ligne, Wi-Fi local, navigateur, proximité, USB, QR/NFC ou SMS avec vos réglages présélectionnés.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Ouvrir le salon multijoueur</string>
 </resources>
 

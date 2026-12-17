@@ -87,40 +87,23 @@ fun DailyPuzzleScreen(
         }
     }
 
+    val puzzleSubtitle = spec?.let {
+        val themeLabel = when (it.theme) {
+            DailyPuzzleEngine.PuzzleTheme.CLASSIC_CROSSWORD -> tr(R.string.daily_puzzle_theme_classic)
+            DailyPuzzleEngine.PuzzleTheme.BONUS_HUNTER -> tr(R.string.daily_puzzle_theme_bonus)
+            DailyPuzzleEngine.PuzzleTheme.MIRROR_PALINDROME -> tr(R.string.daily_puzzle_theme_mirror)
+        }
+        "${it.isoDate} • $themeLabel"
+    }
+
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            tr(R.string.daily_puzzle_title),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (spec != null) {
-                            val themeLabel = when (spec.theme) {
-                                DailyPuzzleEngine.PuzzleTheme.CLASSIC_CROSSWORD -> tr(R.string.daily_puzzle_theme_classic)
-                                DailyPuzzleEngine.PuzzleTheme.BONUS_HUNTER -> tr(R.string.daily_puzzle_theme_bonus)
-                                DailyPuzzleEngine.PuzzleTheme.MIRROR_PALINDROME -> tr(R.string.daily_puzzle_theme_mirror)
-                            }
-                            Text(
-                                text = "${spec.isoDate} • $themeLabel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp).testTag("daily_puzzle_back_btn")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
-                    }
-                },
+            AppScreenTopBar(
+                title = tr(R.string.daily_puzzle_title),
+                subtitle = puzzleSubtitle,
+                onBack = onBack,
+                backTestTag = "daily_puzzle_back_btn",
                 actions = {
                     if (spec != null && attempt != null && attempt.isValid) {
                         IconButton(
@@ -522,36 +505,14 @@ fun DailyPuzzleScreen(
                 .map { it.symbol }
                 .distinct()
         }
-        AlertDialog(
-            onDismissRequest = { pendingBlankPlacement = null },
-            title = { Text(tr(R.string.match_blank_picker_title)) },
-            text = {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.heightIn(max = 280.dp)
-                ) {
-                    items(letters) { sym ->
-                        FilledTonalButton(
-                            onClick = {
-                                val placed = viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
-                                pendingBlankPlacement = null
-                                if (placed) advanceCursorFrom(coord, cursorAxis, cursorStepDir)
-                            },
-                            contentPadding = PaddingValues(4.dp),
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Text(sym, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+        BlankTilePickerDialog(
+            symbols = letters,
+            onSelect = { sym ->
+                val placed = viewModel.placeDailyPuzzleTile(blankTile, coord, sym)
+                pendingBlankPlacement = null
+                if (placed) advanceCursorFrom(coord, cursorAxis, cursorStepDir)
             },
-            confirmButton = {
-                TextButton(onClick = { pendingBlankPlacement = null }) {
-                    Text(tr(R.string.action_cancel))
-                }
-            }
+            onDismiss = { pendingBlankPlacement = null }
         )
     }
 }

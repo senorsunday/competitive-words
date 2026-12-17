@@ -617,28 +617,7 @@ private fun AppContent(
                         onOpenGrowingBoard = { nav.navigate("growing_board") },
                         onOpenFreeForAll = { nav.navigate("free_for_all") },
                         onOpenItemMode = { nav.navigate("item_mode") },
-                        onStartShiftyMatch = { intervalTurns, boardSize, mode, aiTier, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
-                            vm.startShiftyMatch(
-                                intervalTurns = intervalTurns,
-                                boardSize = boardSize,
-                                mode = mode,
-                                aiTier = aiTier,
-                                lineShiftsEnabled = lineShiftsEnabled,
-                                ringRotationEnabled = ringRotationEnabled,
-                                ringCenterOnly = ringCenterOnly
-                            )
-                            nav.navigate("match")
-                        },
-                        onOpenShiftyLobby = { intervalTurns, boardSize, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
-                            vm.openLobbyForShifty(
-                                intervalTurns = intervalTurns,
-                                boardSize = boardSize,
-                                lineShiftsEnabled = lineShiftsEnabled,
-                                ringRotationEnabled = ringRotationEnabled,
-                                ringCenterOnly = ringCenterOnly
-                            )
-                            nav.navigate("lobby")
-                        },
+                        onOpenShiftyMode = { nav.navigate("shifty_mode") },
                         onOpenDailyPuzzle = {
                             vm.loadDailyPuzzle()
                             nav.navigate("daily_puzzle")
@@ -740,7 +719,6 @@ private fun AppContent(
                         uiState = uiState,
                         onBack = { nav.popBackStack() },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") },
-                        onOpenFreeForAllGrowing = { nav.navigate("free_for_all_growing") },
                         onOpenMultiplayerLobby = { gbMode ->
                             vm.openLobbyForGrowingBoard(gbMode)
                             nav.navigate("lobby")
@@ -753,16 +731,6 @@ private fun AppContent(
                         viewModel = vm,
                         uiState = uiState,
                         initialGrowingBoard = false,
-                        onRequestSignIn = onRequestSignIn,
-                        onBack = { nav.popBackStack() },
-                        onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
-                    )
-                }
-                composable("free_for_all_growing") {
-                    FreeForAllScreen(
-                        viewModel = vm,
-                        uiState = uiState,
-                        initialGrowingBoard = true,
                         onRequestSignIn = onRequestSignIn,
                         onBack = { nav.popBackStack() },
                         onOpenReplay = { matchId -> nav.navigate("finished/$matchId") }
@@ -841,6 +809,35 @@ private fun AppContent(
                         uiState = uiState,
                         viewModel = vm,
                         onBack = { nav.popBackStack() }
+                    )
+                }
+                composable("shifty_mode") {
+                    ShiftyModeSetupScreen(
+                        uiState = uiState,
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() },
+                        onStartShiftyMatch = { intervalTurns, boardSize, mode, aiTier, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
+                            vm.startShiftyMatch(
+                                intervalTurns = intervalTurns,
+                                boardSize = boardSize,
+                                mode = mode,
+                                aiTier = aiTier,
+                                lineShiftsEnabled = lineShiftsEnabled,
+                                ringRotationEnabled = ringRotationEnabled,
+                                ringCenterOnly = ringCenterOnly
+                            )
+                            nav.navigate("match")
+                        },
+                        onOpenShiftyLobby = { intervalTurns, boardSize, lineShiftsEnabled, ringRotationEnabled, ringCenterOnly ->
+                            vm.openLobbyForShifty(
+                                intervalTurns = intervalTurns,
+                                boardSize = boardSize,
+                                lineShiftsEnabled = lineShiftsEnabled,
+                                ringRotationEnabled = ringRotationEnabled,
+                                ringCenterOnly = ringCenterOnly
+                            )
+                            nav.navigate("lobby")
+                        }
                     )
                 }
                 composable("finished/{matchId}") { backStackEntry ->

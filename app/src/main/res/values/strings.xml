@@ -2451,6 +2451,10 @@
     <string name="web_host_cert_note">Guests’ browsers will warn that this page’s certificate isn’t trusted, because this phone made it. To check they reached this phone, the certificate fingerprint in their browser should match:</string>
     <string name="status_web_https_unavailable">Couldn’t set up a secure connection, so the Wi-Fi game page isn’t encrypted. Host only on a network you trust.</string>
     <string name="status_p2p_tile_bag_tampered">Another player’s device sent a tile bag that didn’t pass the fairness check, so this game can’t continue. Start a new game.</string>
+    <string name="mode_setup_tab_multiplayer">Multiplayer</string>
+    <string name="mode_setup_mp_card_title">Play with Friends</string>
+    <string name="mode_setup_mp_card_desc">Create or join a live room via Cloud Online, Same-Room Wi-Fi, Browser, Nearby, USB, QR/NFC, or SMS with your settings pre-selected.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Open Multiplayer Lobby</string>
 </resources>
 
 

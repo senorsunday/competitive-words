@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -445,44 +444,19 @@ fun TactileRackBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlankSymbolChooserDialog(
     languageCode: String,
     onChoose: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val a11y = LocalAccessibilitySettings.current
-    val btnSize = if (a11y.largeTouchTargets) 56.dp else 48.dp
     val symbols = remember(languageCode) {
         LanguageRegistry.get(languageCode).distribution.nonBlankSymbols.distinct()
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr(R.string.match_blank_picker_title), fontWeight = FontWeight.Bold) },
-        text = {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                for (sym in symbols) {
-                    FilledTonalButton(
-                        onClick = { onChoose(sym) },
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(btnSize)
-                    ) {
-                        Text(sym, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Text(tr(R.string.action_cancel))
-            }
-        }
+    BlankTilePickerDialog(
+        symbols = symbols,
+        onSelect = onChoose,
+        onDismiss = onDismiss
     )
 }
 
@@ -574,7 +548,6 @@ private fun SoloAccessibilitySupportPanel(
 // 1. DAILY BRIDGE SCREEN
 // =========================================================================
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DailyBridgeScreen(
     uiState: AppUiState,
@@ -615,26 +588,12 @@ fun DailyBridgeScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(tr(R.string.bridge_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        session?.let {
-                            Text(
-                                tr(R.string.bridge_subtitle, it.northAnchorWord, it.southAnchorWord),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                },
+            AppScreenTopBar(
+                title = tr(R.string.bridge_title),
+                subtitle = session?.let { tr(R.string.bridge_subtitle, it.northAnchorWord, it.southAnchorWord) },
+                onBack = onBack,
                 actions = {
                     if (session != null) {
                         IconButton(
@@ -720,7 +679,7 @@ fun DailyBridgeScreen(
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (session.isConnected) tr(R.string.bridge_win_title, "★".repeat(stars) + "☆".repeat(3 - stars))
+                            text = if (session.isConnected) tr(R.string.bridge_win_title, formatStarRating(stars))
                             else tr(R.string.bridge_finished_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
@@ -887,7 +846,6 @@ fun DailyBridgeScreen(
 // 2. DAILY BOARD CLEAR (REVERSE CROSSWORD) SCREEN
 // =========================================================================
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DailyBoardClearScreen(
     uiState: AppUiState,
@@ -912,25 +870,12 @@ fun DailyBoardClearScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(tr(R.string.board_clear_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        session?.let {
-                            Text(
-                                tr(R.string.board_clear_subtitle, it.isoDate),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                },
+            AppScreenTopBar(
+                title = tr(R.string.board_clear_title),
+                subtitle = session?.let { tr(R.string.board_clear_subtitle, it.isoDate) },
+                onBack = onBack,
                 actions = {
                     if (session != null && session.moveHistory.isNotEmpty()) {
                         if (!session.isSubmitted) {
@@ -992,7 +937,7 @@ fun DailyBoardClearScreen(
                     }
                     val stars = session.starsEarned()
                     Text(
-                        "★".repeat(stars) + "☆".repeat(3 - stars),
+                        formatStarRating(stars),
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
@@ -1092,7 +1037,6 @@ fun DailyBoardClearScreen(
 // 3. CLEAR-THE-BAG SOLITAIRE (50 TILES) SCREEN
 // =========================================================================
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClearBagSolitaireScreen(
     uiState: AppUiState,
@@ -1129,14 +1073,11 @@ fun ClearBagSolitaireScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text(tr(R.string.clear_bag_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                },
+            AppScreenTopBar(
+                title = tr(R.string.clear_bag_title),
+                onBack = onBack,
                 actions = {
                     IconButton(
                         onClick = { drafts = emptyList(); selectedTileId = null; viewModel.startClearBagSolitaire() },
@@ -1198,7 +1139,7 @@ fun ClearBagSolitaireScreen(
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (session.isBagCleared) tr(R.string.clear_bag_cleared_title, "★".repeat(stars) + "☆".repeat(3 - stars))
+                            if (session.isBagCleared) tr(R.string.clear_bag_cleared_title, formatStarRating(stars))
                             else tr(R.string.clear_bag_finished_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
@@ -1363,7 +1304,6 @@ fun ClearBagSolitaireScreen(
 // 4. SPEED BLITZ / TIME ATTACK (2-MINUTE SOLO) SCREEN
 // =========================================================================
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpeedBlitzScreen(
     uiState: AppUiState,
@@ -1415,14 +1355,11 @@ fun SpeedBlitzScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text(tr(R.string.blitz_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
-                    }
-                },
+            AppScreenTopBar(
+                title = tr(R.string.blitz_title),
+                onBack = onBack,
                 actions = {
                     if (session != null && !session.isFinished) {
                         IconButton(onClick = { viewModel.toggleSpeedBlitzPause() }, modifier = Modifier.size(48.dp)) {

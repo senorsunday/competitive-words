@@ -325,23 +325,17 @@ fun SpecialModesScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text(tr(titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (returnToSubmenuOnBack) {
-                                drafts = emptyList()
-                                selectedTileId = null
-                                viewModel.exitSpecialModeToSetup()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.action_back))
+            AppScreenTopBar(
+                title = tr(titleRes),
+                onBack = {
+                    if (returnToSubmenuOnBack) {
+                        drafts = emptyList()
+                        selectedTileId = null
+                        viewModel.exitSpecialModeToSetup()
+                    } else {
+                        onBack()
                     }
                 },
                 actions = {
@@ -666,22 +660,13 @@ fun SpecialModesScreen(
 
             // Handoff curtain for Pass-and-Play
             if (handoffHiddenForSeat == session.activeSeatIndex && isHumanTurn) {
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            tr(R.string.match_handoff_title, activeSeat.displayName),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Button(
-                            onClick = { handoffHiddenForSeat = null },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text(tr(R.string.match_handoff_ready)) }
-                    }
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    PassAndPlayHandoffCard(
+                        title = tr(R.string.match_handoff_title, activeSeat.displayName),
+                        subtitle = tr(R.string.match_handoff_body, activeSeat.displayName),
+                        readyButtonText = tr(R.string.match_handoff_ready),
+                        onReady = { handoffHiddenForSeat = null }
+                    )
                 }
             } else if (!session.isFinished) {
                 if (!isHumanTurn) {
@@ -791,7 +776,6 @@ private fun SpecialModeSetupSubmenu(
     viewModel: AppViewModel,
     modifier: Modifier = Modifier
 ) {
-    val res = LocalAppResources.current
     val lockedKind = uiState.selectedSpecialModeSetupKind
     var selectedMode by remember(lockedKind) { mutableStateOf(lockedKind ?: SpecialModeKind.THEME_MODE) }
     var passAndPlay by remember(selectedMode) { mutableStateOf(false) }
@@ -828,114 +812,66 @@ private fun SpecialModeSetupSubmenu(
         SpecialModeKind.THEME_MODE -> R.string.special_mode_theme_desc
     }
     val isCoop = selectedMode == SpecialModeKind.COOP_CROSSWORD
+    val boardSize = if (selectedMode == SpecialModeKind.THEME_MODE) {
+        ThemeModeEngine.BOARD_SIZE
+    } else {
+        SpecialModesEngine.BOARD_SIZE
+    }
 
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (lockedKind == null) {
-            Text(
-                text = tr(R.string.in_development_modes_sub),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            listOf(
-                Triple(SpecialModeKind.THEME_MODE, R.string.mode_theme_title, R.string.mode_theme_desc),
-                Triple(SpecialModeKind.TERRITORY, R.string.mode_territory_title, R.string.mode_territory_desc),
-                Triple(SpecialModeKind.DRAFT, R.string.mode_draft_title, R.string.mode_draft_desc),
-                Triple(SpecialModeKind.BOMB_SQUARES, R.string.mode_bombs_title, R.string.mode_bombs_desc),
-                Triple(SpecialModeKind.COOP_CROSSWORD, R.string.mode_coop_title, R.string.mode_coop_desc),
-                Triple(SpecialModeKind.KING_OF_THE_HILL, R.string.mode_koth_title, R.string.mode_koth_desc)
-            ).forEach { (kind, titleR, descR) ->
-                val sel = selectedMode == kind
-                OutlinedCard(
-                    border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                    colors = CardDefaults.outlinedCardColors(
-                        containerColor = if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier.fillMaxWidth().clickable { selectedMode = kind }
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr(titleR), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(tr(descR), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        } else {
-            // Dedicated Hero Overview Card for the selected In-Development Mode
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    ModeSetupScrollContainer(modifier = modifier) {
+        ModeSetupHeroCard(
+            icon = modeIcon,
+            title = tr(modeTitleRes),
+            subtitle = tr(modeDescRes),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            badgeColor = MaterialTheme.colorScheme.primary,
+            badgeContentColor = MaterialTheme.colorScheme.onPrimary,
+            pillBadgeText = tr(R.string.in_development_badge),
+            metaText = tr(R.string.lobby_board_summary, boardSize, boardSize),
+            modifier = Modifier.testTag("special_mode_submenu_hero")
+        )
+
+        // Top-level Play Mode switcher directly beneath the Hero Card (matching all other mode menus)
+        ModeSetupPlayModeTabs(
+            options = listOf(
+                ModeSetupTabOption(
+                    value = false,
+                    label = tr(R.string.special_mode_vs_bot),
+                    testTag = "submenu_vs_bot_chip"
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("special_mode_submenu_hero")
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = modeIcon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = tr(modeTitleRes),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    text = tr(R.string.in_development_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = tr(modeDescRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    val boardSize = if (selectedMode == SpecialModeKind.THEME_MODE) {
-                        ThemeModeEngine.BOARD_SIZE
-                    } else {
-                        SpecialModesEngine.BOARD_SIZE
-                    }
-                    Text(
-                        text = tr(R.string.lobby_board_summary, boardSize, boardSize),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                ModeSetupTabOption(
+                    value = true,
+                    label = tr(R.string.special_mode_pass_and_play),
+                    testTag = "submenu_pass_play_chip"
+                )
+            ),
+            selected = passAndPlay,
+            onSelect = { passAndPlay = it },
+            rowTestTag = "submenu_play_mode_tabs"
+        )
+
+        if (lockedKind == null) {
+            ModeSetupSectionCard(title = tr(R.string.in_development_modes_title)) {
+                Text(
+                    text = tr(R.string.in_development_modes_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                listOf(
+                    Triple(SpecialModeKind.THEME_MODE, R.string.mode_theme_title, R.string.mode_theme_desc),
+                    Triple(SpecialModeKind.TERRITORY, R.string.mode_territory_title, R.string.mode_territory_desc),
+                    Triple(SpecialModeKind.DRAFT, R.string.mode_draft_title, R.string.mode_draft_desc),
+                    Triple(SpecialModeKind.BOMB_SQUARES, R.string.mode_bombs_title, R.string.mode_bombs_desc),
+                    Triple(SpecialModeKind.COOP_CROSSWORD, R.string.mode_coop_title, R.string.mode_coop_desc),
+                    Triple(SpecialModeKind.KING_OF_THE_HILL, R.string.mode_koth_title, R.string.mode_koth_desc)
+                ).forEach { (kind, titleR, descR) ->
+                    ModeSetupSelectableOptionCard(
+                        title = tr(titleR),
+                        description = tr(descR),
+                        selected = selectedMode == kind,
+                        onClick = { selectedMode = kind },
+                        testTag = "submenu_pick_${kind.name.lowercase()}"
                     )
                 }
             }
@@ -943,171 +879,73 @@ private fun SpecialModeSetupSubmenu(
 
         // Mode-Specific Configuration Card
         if (selectedMode == SpecialModeKind.THEME_MODE) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(14.dp)) {
-                    ThemeModeSetupPanel(
-                        selectedCategory = themeCategory,
-                        customThemes = uiState.customThemeDictionaries,
-                        selectedCustomThemeId = uiState.lobbySelectedCustomThemeId,
-                        selectedRackSize = themeRackSize,
-                        onSelectCategory = {
-                            themeCategory = it
-                            viewModel.setLobbyThemeCategory(it)
-                        },
-                        onSelectCustomTheme = { id ->
-                            viewModel.selectLobbyCustomTheme(id)
-                        },
-                        onSaveCustomTheme = { name, rawWords, editingId ->
-                            viewModel.saveCustomThemeDictionary(name, rawWords, editingId)
-                        },
-                        onDeleteCustomTheme = { id ->
-                            viewModel.deleteCustomThemeDictionary(id)
-                        },
-                        onSelectRackSize = {
-                            themeRackSize = it
-                            viewModel.setLobbyThemeRackSize(it)
-                        }
-                    )
-                }
+            ModeSetupSectionCard {
+                ThemeModeSetupPanel(
+                    selectedCategory = themeCategory,
+                    customThemes = uiState.customThemeDictionaries,
+                    selectedCustomThemeId = uiState.lobbySelectedCustomThemeId,
+                    selectedRackSize = themeRackSize,
+                    onSelectCategory = {
+                        themeCategory = it
+                        viewModel.setLobbyThemeCategory(it)
+                    },
+                    onSelectCustomTheme = { id ->
+                        viewModel.selectLobbyCustomTheme(id)
+                    },
+                    onSaveCustomTheme = { name, rawWords, editingId ->
+                        viewModel.saveCustomThemeDictionary(name, rawWords, editingId)
+                    },
+                    onDeleteCustomTheme = { id ->
+                        viewModel.deleteCustomThemeDictionary(id)
+                    },
+                    onSelectRackSize = {
+                        themeRackSize = it
+                        viewModel.setLobbyThemeRackSize(it)
+                    }
+                )
             }
         }
 
         if (isCoop) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = tr(R.string.special_mode_coop_goal_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(250, 350, 500).forEach { target ->
-                            FilterChip(
-                                selected = coopTarget == target,
-                                onClick = {
-                                    coopTarget = target
-                                    viewModel.setLobbyCoopTargetScore(target)
-                                },
-                                label = { Text("$target pts") },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("submenu_coop_target_$target")
-                            )
-                        }
+            ModeSetupSectionCard(title = tr(R.string.special_mode_coop_goal_label)) {
+                ModeSetupChipRow(
+                    options = listOf(250, 350, 500).map { target ->
+                        ModeSetupChipOption(
+                            value = target,
+                            label = "$target pts",
+                            testTag = "submenu_coop_target_$target"
+                        )
+                    },
+                    selected = coopTarget,
+                    onSelect = { target ->
+                        coopTarget = target
+                        viewModel.setLobbyCoopTargetScore(target)
                     }
-                }
-            }
-        }
-
-        // Match Roster & Difficulty Setup Card
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = tr(R.string.lobby_how_to_play),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = !passAndPlay,
-                        onClick = { passAndPlay = false },
-                        label = { Text(tr(R.string.special_mode_vs_bot), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("submenu_vs_bot_chip")
-                    )
-                    FilterChip(
-                        selected = passAndPlay,
-                        onClick = { passAndPlay = true },
-                        label = { Text(tr(R.string.special_mode_pass_and_play), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("submenu_pass_play_chip")
-                    )
-                }
-
-                if (!isCoop) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (passAndPlay) {
-                                tr(R.string.special_mode_players_count, botOrExtraPlayers + 1)
-                            } else {
-                                tr(R.string.special_mode_bots_count, botOrExtraPlayers)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(1, 2, 3).forEach { count ->
-                                FilterChip(
-                                    selected = botOrExtraPlayers == count,
-                                    onClick = { botOrExtraPlayers = count },
-                                    label = { Text(if (passAndPlay) "${count + 1}P" else "$count") },
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("submenu_count_$count")
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (!passAndPlay) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = AppLocalization.aiLevelLabel(res, aiTier),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = { aiTier = (aiTier - 1).coerceAtLeast(AiDifficulty.MIN_LEVEL) },
-                                enabled = aiTier > AiDifficulty.MIN_LEVEL,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("submenu_ai_minus_btn")
-                            ) { Text("−") }
-                            OutlinedButton(
-                                onClick = { aiTier = (aiTier + 1).coerceAtMost(AiDifficulty.MAX_LEVEL) },
-                                enabled = aiTier < AiDifficulty.MAX_LEVEL,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("submenu_ai_plus_btn")
-                            ) { Text("+") }
-                        }
-                    }
-                }
             }
         }
 
-        Button(
+        // Roster & AI Difficulty Setup Card (only shown when controls apply)
+        if (!isCoop || !passAndPlay) {
+            ModeSetupSectionCard {
+                SpecialModeRosterControls(
+                    isCoop = isCoop,
+                    passAndPlay = passAndPlay,
+                    botOrExtraPlayers = botOrExtraPlayers,
+                    onSelectCount = { botOrExtraPlayers = it },
+                    aiTier = aiTier,
+                    onSelectAiTier = { aiTier = it },
+                    minAiLevel = AiDifficulty.MIN_LEVEL,
+                    maxAiLevel = AiDifficulty.MAX_LEVEL,
+                    countTagPrefix = "submenu_count"
+                )
+            }
+        }
+
+        ModeSetupPrimaryActionButton(
+            text = tr(R.string.lobby_start_game),
+            testTag = "special_mode_launch_btn",
+            busy = uiState.specialModeBusy,
             onClick = {
                 val activeCustom = uiState.customThemeDictionaries.firstOrNull {
                     it.id == uiState.lobbySelectedCustomThemeId
@@ -1122,17 +960,8 @@ private fun SpecialModeSetupSubmenu(
                     customTheme = activeCustom,
                     themeRackSize = themeRackSize
                 )
-            },
-            enabled = !uiState.specialModeBusy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
-                .testTag("special_mode_launch_btn")
-        ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(tr(R.string.lobby_start_game), fontWeight = FontWeight.Bold)
-        }
+            }
+        )
     }
 }
 
@@ -1205,11 +1034,6 @@ internal fun ThemeModeSetupPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = tr(R.string.special_mode_theme_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary
-        )
         Text(
             text = tr(R.string.theme_category_heading),
             style = MaterialTheme.typography.labelLarge,

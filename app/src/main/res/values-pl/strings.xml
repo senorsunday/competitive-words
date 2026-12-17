@@ -2445,5 +2445,9 @@
     <string name="web_host_cert_note">Przeglądarki gości ostrzegą, że certyfikat tej strony nie jest zaufany, bo utworzył go ten telefon. Aby sprawdzić, że połączyli się z tym telefonem, odcisk certyfikatu w ich przeglądarce powinien być taki sam:</string>
     <string name="status_web_https_unavailable">Nie udało się skonfigurować bezpiecznego połączenia, więc strona gry przez Wi-Fi nie jest szyfrowana. Hostuj tylko w zaufanej sieci.</string>
     <string name="status_p2p_tile_bag_tampered">Urządzenie innego gracza wysłało worek z płytkami, który nie przeszedł kontroli uczciwości, więc ta gra nie może być kontynuowana. Rozpocznij nową grę.</string>
+    <string name="mode_setup_tab_multiplayer">Wieloosobowa</string>
+    <string name="mode_setup_mp_card_title">Graj ze znajomymi</string>
+    <string name="mode_setup_mp_card_desc">Utwórz lub dołącz do pokoju na żywo przez chmurę online, lokalne Wi-Fi, przeglądarkę, połączenie w pobliżu, USB, QR/NFC lub SMS z wybranymi zasadami.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Otwórz lobby wieloosobowe</string>
 </resources>
 

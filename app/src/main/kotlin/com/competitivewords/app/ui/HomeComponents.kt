@@ -256,3 +256,40 @@ internal fun GuestDisabledRow(text: String) {
         )
     }
 }
+
+/**
+ * Formats a star progress rating such as "★★☆".
+ */
+internal fun formatStarRating(stars: Int, maxStars: Int = 3): String {
+    val filled = stars.coerceIn(0, maxStars)
+    return "★".repeat(filled) + "☆".repeat(maxStars - filled)
+}
+
+/**
+ * Shared filled tonal button used for Daily Puzzle, Daily Gridlock, Daily Bridge,
+ * Daily Board Clear, Clear the Bag, and Speed Blitz entries on the Home Compete tab.
+ */
+@Composable
+internal fun DailyChallengeActionButton(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag(testTag)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(iconSize))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

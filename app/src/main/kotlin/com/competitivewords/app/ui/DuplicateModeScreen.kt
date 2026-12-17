@@ -122,28 +122,15 @@ fun DuplicateModeScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        tr(R.string.dup_screen_title),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (hasActiveProgress) {
-                                showLeaveConfirm = true
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
+            AppScreenTopBar(
+                title = tr(R.string.dup_screen_title),
+                onBack = {
+                    if (hasActiveProgress) {
+                        showLeaveConfirm = true
+                    } else {
+                        onBack()
                     }
                 },
                 actions = {
@@ -482,33 +469,17 @@ fun DuplicateModeScreen(
         val symbols = remember(session?.ruleset) {
             session?.let { LanguageRegistry.resolveTileDistribution(it.ruleset).nonBlankSymbols } ?: emptyList()
         }
-        AlertDialog(
-            onDismissRequest = { pendingBlank = null },
-            title = { Text(tr(R.string.match_blank_picker_title)) },
-            text = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    symbols.forEach { sym ->
-                        FilledTonalButton(
-                            enabled = !uiState.duplicateLoading,
-                            onClick = {
-                                viewModel.placeDuplicateDraft(coord, tile, sym)
-                                session?.let { s ->
-                                    advanceCursorFrom(s.board, drafts.map { it.coord }.toSet() + coord, coord)
-                                }
-                                pendingBlank = null
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) { Text(sym, fontWeight = FontWeight.Bold) }
-                    }
+        BlankTilePickerDialog(
+            symbols = symbols,
+            enabled = !uiState.duplicateLoading,
+            onSelect = { sym ->
+                viewModel.placeDuplicateDraft(coord, tile, sym)
+                session?.let { s ->
+                    advanceCursorFrom(s.board, drafts.map { it.coord }.toSet() + coord, coord)
                 }
+                pendingBlank = null
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { pendingBlank = null }) { Text(tr(R.string.action_cancel)) }
-            }
+            onDismiss = { pendingBlank = null }
         )
     }
 

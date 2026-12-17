@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +84,6 @@ fun GrowingBoardScreen(
     uiState: AppUiState,
     onBack: () -> Unit,
     onOpenReplay: (String) -> Unit = {},
-    onOpenFreeForAllGrowing: () -> Unit = {},
     onOpenMultiplayerLobby: (GrowingBoardMode) -> Unit = {},
     onRequestSignIn: () -> Unit = {}
 ) {
@@ -296,31 +296,19 @@ fun GrowingBoardScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        tr(R.string.gb_title),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (session != null && !session.isFinished) {
-                                viewModel.clearGrowingBoardSession()
-                            } else if (hardSameRoom.isActive) {
-                                viewModel.leaveGrowingHardSameRoom()
-                            } else if (hardOnlineRoom != null) {
-                                viewModel.leaveOnlineGrowingHardRoom()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
+            AppScreenTopBar(
+                title = tr(R.string.gb_title),
+                onBack = {
+                    if (session != null && !session.isFinished) {
+                        viewModel.clearGrowingBoardSession()
+                    } else if (hardSameRoom.isActive) {
+                        viewModel.leaveGrowingHardSameRoom()
+                    } else if (hardOnlineRoom != null) {
+                        viewModel.leaveOnlineGrowingHardRoom()
+                    } else {
+                        onBack()
                     }
                 },
                 actions = {
@@ -430,7 +418,6 @@ fun GrowingBoardScreen(
                         hardModeDecay = hardModeDecay
                     )
                 },
-                onOpenFreeForAllGrowing = onOpenFreeForAllGrowing,
                 onOpenMultiplayerLobby = {
                     val lobbyMode = if (selectedMode == GrowingBoardMode.COOPERATIVE) {
                         GrowingBoardMode.COOPERATIVE
@@ -448,88 +435,20 @@ fun GrowingBoardScreen(
             val incomingSeat = session.seats.getOrNull(session.activeSeatIndex)
             val incomingName = incomingSeat?.displayName ?: "Player ${session.activeSeatIndex + 1}"
             val incomingTimer = session.decaySecondsForSeat(session.activeSeatIndex)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(pad)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth()
-                        .testTag("gb_handoff_cover")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = tr(R.string.gb_handoff_title, incomingName),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = tr(R.string.gb_handoff_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        )
-                        if (session.hardModeDecay) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiary,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = tr(R.string.gb_handoff_timer_label, incomingTimer),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onTertiary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                lastConfirmedHumanSeat = session.activeSeatIndex
-                                viewedSeatIndex = session.activeSeatIndex
-                                awaitingHandoff = false
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
-                                .testTag("gb_handoff_ready_btn")
-                        ) {
-                            Text(
-                                text = tr(R.string.gb_handoff_ready_btn),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
+            PassAndPlayHandoffOverlay(
+                title = tr(R.string.gb_handoff_title, incomingName),
+                subtitle = tr(R.string.gb_handoff_subtitle),
+                readyButtonText = tr(R.string.gb_handoff_ready_btn),
+                badgeText = if (session.hardModeDecay) tr(R.string.gb_handoff_timer_label, incomingTimer) else null,
+                coverTestTag = "gb_handoff_cover",
+                readyButtonTestTag = "gb_handoff_ready_btn",
+                onReady = {
+                    lastConfirmedHumanSeat = session.activeSeatIndex
+                    viewedSeatIndex = session.activeSeatIndex
+                    awaitingHandoff = false
+                },
+                modifier = Modifier.padding(pad)
+            )
             return@Scaffold
         }
 
@@ -620,137 +539,30 @@ fun GrowingBoardScreen(
                 if (isNetworkSession && !session.isFinished) {
                     val mpMode = uiState.growingBoardConnectionMode
                     val activeSeatName = activeSeat?.displayName ?: "Player ${session.activeSeatIndex + 1}"
-                    if (mpMode == ConnectionMode.UHF_RADIO) {
-                        UhfMatchTransceiverBar(
-                            activePlayerName = activeSeatName,
-                            selectedBand = uiState.uhfBand,
-                            onToggleBand = {
-                                val next = when (uiState.uhfBand) {
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
-                                }
-                                viewModel.setUhfBand(next)
-                            },
-                            onExportTurnBytes = { viewModel.exportActiveGrowingBoardUhfBytes() },
-                            onImportTurnBytes = { bytes -> viewModel.importGrowingBoardUhfBytes(bytes) },
-                            onOpenNfcHandoff = { showGbNfcDialog = true },
-                            onOpenQrTurn = { showGbQrDisplayDialog = true }
-                        )
-                    } else {
-                        val mpDetail = when {
-                            hardOnlineRoom != null -> "#${hardOnlineRoom.roomCode}"
-                            hardSameRoom.isActive && hardSameRoom.transport == FfaSameRoomTransport.LOCAL_WEB_HOST ->
-                                hardSameRoom.webHostUrls.firstOrNull()
-                            mpMode == ConnectionMode.FIREBASE_CLOUD -> uiState.growingBoardActiveFirebaseRoom?.roomCode?.let { "#$it" }
-                            mpMode == ConnectionMode.LOCAL_WEB_HOST -> uiState.webHostUrls.firstOrNull()
-                            mpMode == ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { "#$it" }
-                            else -> null
-                        }
-                        Surface(
-                            color = if (isLocalTurn) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("gb_mp_sync_bar")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = buildString {
-                                            append(AppLocalization.connectionModeLabel(appRes, mpMode))
-                                            if (!mpDetail.isNullOrBlank()) append(" · ").append(mpDetail)
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isLocalTurn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (isLocalTurn) {
-                                            tr(R.string.item_mp_your_turn, activeSeatName)
-                                        } else {
-                                            tr(R.string.item_mp_waiting_for_player, activeSeatName)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isLocalTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1
-                                    )
-                                }
-                                if (mpMode == ConnectionMode.SMS_MMS_RCS) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                val exported = viewModel.exportActiveGrowingBoardMessageTurn() ?: return@FilledTonalButton
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, exported.second)
-                                                }
-                                                context.startActivity(
-                                                    Intent.createChooser(shareIntent, appRes.getString(R.string.item_mp_share_turn_btn))
-                                                )
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("gb_mp_share_turn_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_share_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showGbImportTurnDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("gb_mp_import_turn_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_import_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showGbQrDisplayDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("gb_mp_qr_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_qr_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showGbNfcDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("gb_mp_nfc_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_nfc_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    val mpDetail = when {
+                        hardOnlineRoom != null -> "#${hardOnlineRoom.roomCode}"
+                        hardSameRoom.isActive && hardSameRoom.transport == FfaSameRoomTransport.LOCAL_WEB_HOST ->
+                            hardSameRoom.webHostUrls.firstOrNull()
+                        mpMode == ConnectionMode.FIREBASE_CLOUD -> uiState.growingBoardActiveFirebaseRoom?.roomCode?.let { "#$it" }
+                        mpMode == ConnectionMode.LOCAL_WEB_HOST -> uiState.webHostUrls.firstOrNull()
+                        mpMode == ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { "#$it" }
+                        else -> null
                     }
+                    MultiplayerMatchSyncBar(
+                        connectionMode = mpMode,
+                        activeSeatName = activeSeatName,
+                        isLocalTurn = isLocalTurn,
+                        detailLabel = mpDetail,
+                        uhfBand = uiState.uhfBand,
+                        onSetUhfBand = { viewModel.setUhfBand(it) },
+                        onExportUhfBytes = { viewModel.exportActiveGrowingBoardUhfBytes() },
+                        onImportUhfBytes = { bytes -> viewModel.importGrowingBoardUhfBytes(bytes) },
+                        onExportMessageTurn = { viewModel.exportActiveGrowingBoardMessageTurn() },
+                        onOpenImportDialog = { showGbImportTurnDialog = true },
+                        onOpenQrDialog = { showGbQrDisplayDialog = true },
+                        onOpenNfcDialog = { showGbNfcDialog = true },
+                        tagPrefix = "gb"
+                    )
                 }
 
                 // 2. Hard Mode Outer Ring Decayed Warning Banner
@@ -1610,34 +1422,18 @@ fun GrowingBoardScreen(
         val symbols = remember(session?.ruleset) {
             session?.let { LanguageRegistry.resolveTileDistribution(it.ruleset).nonBlankSymbols } ?: emptyList()
         }
-        AlertDialog(
-            onDismissRequest = { pendingBlank = null },
-            title = { Text(tr(R.string.match_blank_picker_title)) },
-            text = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    symbols.forEach { sym ->
-                        FilledTonalButton(
-                            onClick = {
-                                viewModel.placeGrowingBoardDraft(coord, tile, sym)
-                                pendingBlank = null
-                                session?.sharedSlot()?.board?.let { b ->
-                                    val nx = if (axis == Axis.HORIZONTAL) coord.x + stepDir else coord.x
-                                    val ny = if (axis == Axis.VERTICAL) coord.y + stepDir else coord.y
-                                    b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) { Text(sym, fontWeight = FontWeight.Bold) }
-                    }
+        BlankTilePickerDialog(
+            symbols = symbols,
+            onSelect = { sym ->
+                viewModel.placeGrowingBoardDraft(coord, tile, sym)
+                pendingBlank = null
+                session?.sharedSlot()?.board?.let { b ->
+                    val nx = if (axis == Axis.HORIZONTAL) coord.x + stepDir else coord.x
+                    val ny = if (axis == Axis.VERTICAL) coord.y + stepDir else coord.y
+                    b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { pendingBlank = null }) { Text(tr(R.string.action_cancel)) }
-            }
+            onDismiss = { pendingBlank = null }
         )
     }
 
@@ -1671,60 +1467,23 @@ fun GrowingBoardScreen(
         }
     }
 
-    if (showGbImportTurnDialog) {
-        MessageTurnImportDialog(
-            onImport = { raw -> viewModel.importGrowingBoardTurnCode(raw, uiState.growingBoardConnectionMode) },
-            onDismiss = { showGbImportTurnDialog = false }
-        )
-    }
-
-    if (showGbQrDisplayDialog && session != null) {
-        val qrCode = remember(session.sessionId, session.turnNumber) {
-            viewModel.exportActiveGrowingBoardMessageTurn()?.first.orEmpty()
-        }
-        if (qrCode.isNotEmpty()) {
-            QrCodeDisplayDialog(
-                title = tr(R.string.qr_turn_dialog_title),
-                subtitle = tr(R.string.qr_turn_dialog_subtitle),
-                payload = qrCode,
-                onScanAnother = {
-                    showGbQrDisplayDialog = false
-                    showGbQrScanDialog = true
-                },
-                onDismiss = { showGbQrDisplayDialog = false }
-            )
-        }
-    }
-
-    if (showGbQrScanDialog) {
-        QrScannerDialog(
-            title = tr(R.string.qr_scan_dialog_title),
-            subtitle = tr(R.string.qr_scan_dialog_subtitle),
-            onScanned = { scanned ->
-                showGbQrScanDialog = false
-                viewModel.importGrowingBoardTurnCode(scanned, uiState.growingBoardConnectionMode)
-            },
-            onDismiss = { showGbQrScanDialog = false }
-        )
-    }
-
-    if (showGbNfcDialog && session != null) {
-        val code = remember(session.sessionId, session.turnNumber) {
-            viewModel.exportActiveGrowingBoardMessageTurn()?.first.orEmpty()
-        }
-        val uri = remember(code) {
-            if (code.isNotEmpty()) "${GrowingBoardSessionCodec.DEEP_LINK_PREFIX}$code" else ""
-        }
-        NfcJoinAndHandoffDialog(
-            title = tr(R.string.nfc_turn_handoff_title),
-            outboundPayloadText = uri,
-            outboundDeepLinkUri = uri,
-            onPayloadReceived = { payload ->
-                viewModel.importGrowingBoardTurnCode(payload, uiState.growingBoardConnectionMode)
-            },
-            onDismiss = { showGbNfcDialog = false }
-        )
-    }
+    TurnTransferDialogsHost(
+        showImportDialog = showGbImportTurnDialog,
+        showQrDisplayDialog = showGbQrDisplayDialog && session != null,
+        showQrScanDialog = showGbQrScanDialog,
+        showNfcDialog = showGbNfcDialog && session != null,
+        deepLinkPrefix = GrowingBoardSessionCodec.DEEP_LINK_PREFIX,
+        exportCodeProvider = { viewModel.exportActiveGrowingBoardMessageTurn()?.first.orEmpty() },
+        onImportPayload = { payload -> viewModel.importGrowingBoardTurnCode(payload, uiState.growingBoardConnectionMode) },
+        onDismissImport = { showGbImportTurnDialog = false },
+        onDismissQrDisplay = { showGbQrDisplayDialog = false },
+        onSwitchQrToScan = {
+            showGbQrDisplayDialog = false
+            showGbQrScanDialog = true
+        },
+        onDismissQrScan = { showGbQrScanDialog = false },
+        onDismissNfc = { showGbNfcDialog = false }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1782,16 +1541,12 @@ private fun GrowingBoardSetupContent(
     onToggleShowAllRacks: (Boolean) -> Unit,
     busy: Boolean,
     onStart: () -> Unit,
-    onOpenFreeForAllGrowing: () -> Unit = {},
     onOpenMultiplayerLobby: () -> Unit = {}
 ) {
     val lockedInHardRoom = hardOnlineRoom != null || hardSameRoom.isActive
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    var normalMultiplayerTab by rememberSaveable { mutableStateOf(false) }
+
+    ModeSetupScrollContainer(modifier = modifier) {
         // Multi-slot Saved Growing Board Games (Resume any paused mode/difficulty independently!)
         if (savedSlots.isNotEmpty()) {
             ElevatedCard(
@@ -1857,20 +1612,19 @@ private fun GrowingBoardSetupContent(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onDeleteSlot(slot.slotKey) },
-                                    modifier = Modifier.size(40.dp)
+                                    onClick = { onDeleteSlot(slot.slotKey) }
                                 ) {
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = tr(R.string.action_delete),
                                         tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 FilledTonalButton(
                                     onClick = { onResumeSlot(slot.slotKey) },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("gb_resume_${slot.slotKey}")
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gb_resume_${slot.slotKey}")
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1883,110 +1637,54 @@ private fun GrowingBoardSetupContent(
             }
         }
 
-        ElevatedCard(
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        AppIcons.TrendingUp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        tr(R.string.gb_setup_hero_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-                Text(
-                    tr(R.string.gb_setup_hero_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-
-        // Mode Picker (Solo / Cooperative / Competitive)
-        Text(
-            tr(R.string.gb_mode_section_title),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
+        ModeSetupHeroCard(
+            icon = AppIcons.TrendingUp,
+            title = tr(R.string.gb_setup_hero_title),
+            subtitle = tr(R.string.gb_setup_hero_desc),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            badgeColor = MaterialTheme.colorScheme.primary,
+            badgeContentColor = MaterialTheme.colorScheme.onPrimary
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                Triple(GrowingBoardMode.SOLO, R.string.gb_mode_solo_title, R.string.gb_mode_solo_desc),
-                Triple(GrowingBoardMode.COOPERATIVE, R.string.gb_mode_coop_title, R.string.gb_mode_coop_desc),
-                Triple(GrowingBoardMode.COMPETITIVE, R.string.gb_mode_comp_title, R.string.gb_mode_comp_desc)
-            ).forEach { (mode, titleRes, descRes) ->
-                val selected = selectedMode == mode
-                val tag = when (mode) {
-                    GrowingBoardMode.SOLO -> "gb_mode_solo"
-                    GrowingBoardMode.COOPERATIVE -> "gb_mode_coop"
-                    GrowingBoardMode.COMPETITIVE -> "gb_mode_comp"
-                }
-                OutlinedCard(
-                    border = BorderStroke(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    colors = CardDefaults.outlinedCardColors(
-                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(tag)
-                        .clickable { onSelectMode(mode) }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(tr(titleRes), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(tr(descRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (selected) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        }
+
+        // Consistent top-level Play Mode switcher directly beneath Hero Card
+        if (!hardModeDecay) {
+            ModeSetupLocalMultiplayerTabs(
+                isMultiplayer = normalMultiplayerTab,
+                onSelectMultiplayer = { isMp ->
+                    normalMultiplayerTab = isMp
+                    if (isMp && selectedMode == GrowingBoardMode.SOLO) {
+                        onSelectMode(GrowingBoardMode.COMPETITIVE)
                     }
-                }
-            }
-            // 4th quick option: Free-for-All (Real-Time, No Turns) Growing Board
-            OutlinedCard(
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+                },
+                localTestTag = "gb_mp_tab_local",
+                multiplayerTestTag = "gb_mp_tab_multiplayer",
+                rowTestTag = "gb_mp_tabs"
+            )
+        } else {
+            ModeSetupPlayModeTabs(
+                options = listOf(
+                    ModeSetupTabOption(
+                        value = GbHardOpponentMode.LOCAL,
+                        label = tr(R.string.gb_hard_mp_local_tab),
+                        testTag = "gb_hard_tab_local"
+                    ),
+                    ModeSetupTabOption(
+                        value = GbHardOpponentMode.SAME_ROOM,
+                        label = tr(R.string.ffa_mode_same_room),
+                        testTag = "gb_hard_tab_sameroom"
+                    ),
+                    ModeSetupTabOption(
+                        value = GbHardOpponentMode.ONLINE_HUMANS,
+                        label = tr(R.string.ffa_mode_online_humans),
+                        testTag = "gb_hard_tab_online"
+                    )
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("gb_mode_ffa_launch")
-                    .clickable(onClick = onOpenFreeForAllGrowing)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(AppIcons.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(tr(R.string.ffa_gb_mode_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(tr(R.string.ffa_gb_mode_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+                selected = hardOpponentMode,
+                onSelect = onSelectHardOpponentMode,
+                locked = lockedInHardRoom,
+                rowTestTag = "gb_hard_mp_tabs"
+            )
         }
 
         // Hard Mode (Decaying Board) Toggle Card
@@ -2000,11 +1698,24 @@ private fun GrowingBoardSetupContent(
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val toggleHard: (Boolean) -> Unit = { enabled ->
+                if (!lockedInHardRoom) {
+                    if (enabled && normalMultiplayerTab && hardOpponentMode == GbHardOpponentMode.LOCAL) {
+                        onSelectHardOpponentMode(GbHardOpponentMode.ONLINE_HUMANS)
+                    } else if (!enabled && hardOpponentMode != GbHardOpponentMode.LOCAL) {
+                        normalMultiplayerTab = true
+                        if (selectedMode == GrowingBoardMode.SOLO) {
+                            onSelectMode(GrowingBoardMode.COMPETITIVE)
+                        }
+                    }
+                    onToggleHardModeDecay(enabled)
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleHardModeDecay(!hardModeDecay) }
-                    .padding(12.dp),
+                    .clickable(enabled = !lockedInHardRoom) { toggleHard(!hardModeDecay) }
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -2024,281 +1735,255 @@ private fun GrowingBoardSetupContent(
                 Switch(
                     checked = hardModeDecay,
                     enabled = !lockedInHardRoom,
-                    onCheckedChange = onToggleHardModeDecay,
+                    onCheckedChange = toggleHard,
                     modifier = Modifier.testTag("gb_hard_mode_switch")
                 )
             }
         }
 
-        // Multiplayer options (hidden in Solo mode)
-        if (selectedMode != GrowingBoardMode.SOLO || lockedInHardRoom) {
-            if (!hardModeDecay) {
-                // Non-Hard Growing Board: full Standard Multiplayer Lobby button (Cloud, Wi-Fi, Web, Nearby, USB, WebRTC, SMS, UHF, QR, NFC)
-                FilledTonalButton(
-                    onClick = onOpenMultiplayerLobby,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp)
-                        .testTag("gb_open_multiplayer_lobby_btn")
-                ) {
-                    Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = tr(R.string.gb_open_multiplayer_lobby_btn),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        if (hardModeDecay && hardOpponentMode == GbHardOpponentMode.SAME_ROOM) {
+            FreeForAllSameRoomPanel(
+                sameRoom = hardSameRoom,
+                maxPlayers = hardOnlineMaxPlayers,
+                onSelectMaxPlayers = onSelectHardOnlineMaxPlayers,
+                modeLabelOverride = tr(
+                    if (hardMpStyle == GrowingBoardMode.COOPERATIVE) R.string.gb_hard_same_room_mode_coop
+                    else R.string.gb_hard_same_room_mode_comp
+                ),
+                showBoardFormatHeading = false,
+                boardFormatSelector = {
+                    GbHardStyleSelector(
+                        style = hardMpStyle,
+                        onSelect = onSelectHardMpStyle
                     )
-                }
+                },
+                onSelectTransport = onSelectHardSameRoomTransport,
+                onToggleWebPin = onToggleHardWebPin,
+                onRegenerateWebPin = onRegenerateHardWebPin,
+                onStartLanHost = onStartHardLanHost,
+                onStartLanDiscover = onStartHardLanDiscover,
+                onConnectLanHost = onConnectHardLanHost,
+                onStartLocalWebHost = onStartHardLocalWebHost,
+                onStartNearbyHost = onStartHardNearbyHost,
+                onStartNearbyDiscover = onStartHardNearbyDiscover,
+                onJoinNearbyEndpoint = onJoinHardNearbyEndpoint,
+                onStartUsbHost = onStartHardUsbHost,
+                onConnectUsbHost = onConnectHardUsbHost,
+                onStartMatch = onStartHardSameRoomMatch,
+                onLeaveRoom = onLeaveHardSameRoom
+            )
+            return@ModeSetupScrollContainer
+        }
+
+        if (hardModeDecay && hardOpponentMode == GbHardOpponentMode.ONLINE_HUMANS) {
+            GbHardOnlineHumansPanel(
+                authenticatedUid = authenticatedUid,
+                hardMpStyle = hardMpStyle,
+                onSelectHardMpStyle = onSelectHardMpStyle,
+                onlineRoom = hardOnlineRoom,
+                openOnlineRooms = hardOpenRooms,
+                onlineStatus = hardOnlineStatus,
+                onlineBusy = hardOnlineBusy,
+                onlineMaxPlayers = hardOnlineMaxPlayers,
+                onSelectOnlineMaxPlayers = onSelectHardOnlineMaxPlayers,
+                joinCodeInput = hardJoinCodeInput,
+                onJoinCodeChange = onHardJoinCodeChange,
+                onRequestSignIn = onRequestSignIn,
+                onHostOnline = onHostHardOnline,
+                onJoinByCode = onJoinHardByCode,
+                onJoinOpenRoom = onJoinHardOpenRoom,
+                onStartOnlineMatch = onStartHardOnlineMatch,
+                onLeaveOnlineRoom = onLeaveHardOnlineRoom
+            )
+            return@ModeSetupScrollContainer
+        }
+
+        if (!hardModeDecay && normalMultiplayerTab) {
+            val mpStyle = if (selectedMode == GrowingBoardMode.COOPERATIVE) {
+                GrowingBoardMode.COOPERATIVE
             } else {
-                // Hard Mode (Real-Time Decaying Board): Free-for-All-style 3-way real-time multiplayer switcher
-                val hardMpTabs = listOf(
-                    Triple(GbHardOpponentMode.LOCAL, R.string.gb_hard_mp_local_tab, "gb_hard_tab_local"),
-                    Triple(GbHardOpponentMode.SAME_ROOM, R.string.ffa_mode_same_room, "gb_hard_tab_sameroom"),
-                    Triple(GbHardOpponentMode.ONLINE_HUMANS, R.string.ffa_mode_online_humans, "gb_hard_tab_online")
-                )
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("gb_hard_mp_tabs")
-                ) {
-                    hardMpTabs.forEachIndexed { idx, (tab, labelRes, tag) ->
-                        val selected = hardOpponentMode == tab
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { if (!lockedInHardRoom) onSelectHardOpponentMode(tab) },
-                            enabled = !lockedInHardRoom || selected,
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = hardMpTabs.size),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(tag)
-                        ) {
-                            Text(
-                                text = tr(labelRes),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                GrowingBoardMode.COMPETITIVE
+            }
+            ModeMultiplayerLobbyCard(
+                buttonTestTag = "gb_open_multiplayer_lobby_btn",
+                onOpenLobby = onOpenMultiplayerLobby,
+                extraContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(R.string.lobby_growing_mode_heading),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        ModeSetupChipRow(
+                            options = listOf(
+                                ModeSetupChipOption(GrowingBoardMode.COMPETITIVE, tr(R.string.gb_mode_comp_title), "gb_mp_style_comp"),
+                                ModeSetupChipOption(GrowingBoardMode.COOPERATIVE, tr(R.string.gb_mode_coop_title), "gb_mp_style_coop")
+                            ),
+                            selected = mpStyle,
+                            onSelect = onSelectMode
+                        )
                     }
                 }
+            )
+            GrowingBoardMilestonesCard()
+            return@ModeSetupScrollContainer
+        }
 
-                if (hardOpponentMode == GbHardOpponentMode.SAME_ROOM) {
-                    FreeForAllSameRoomPanel(
-                        sameRoom = hardSameRoom,
-                        maxPlayers = hardOnlineMaxPlayers,
-                        onSelectMaxPlayers = onSelectHardOnlineMaxPlayers,
-                        modeLabelOverride = tr(
-                            if (hardMpStyle == GrowingBoardMode.COOPERATIVE) R.string.gb_hard_same_room_mode_coop
-                            else R.string.gb_hard_same_room_mode_comp
-                        ),
-                        showBoardFormatHeading = false,
-                        boardFormatSelector = {
-                            GbHardStyleSelector(
-                                style = hardMpStyle,
-                                onSelect = onSelectHardMpStyle
-                            )
-                        },
-                        onSelectTransport = onSelectHardSameRoomTransport,
-                        onToggleWebPin = onToggleHardWebPin,
-                        onRegenerateWebPin = onRegenerateHardWebPin,
-                        onStartLanHost = onStartHardLanHost,
-                        onStartLanDiscover = onStartHardLanDiscover,
-                        onConnectLanHost = onConnectHardLanHost,
-                        onStartLocalWebHost = onStartHardLocalWebHost,
-                        onStartNearbyHost = onStartHardNearbyHost,
-                        onStartNearbyDiscover = onStartHardNearbyDiscover,
-                        onJoinNearbyEndpoint = onJoinHardNearbyEndpoint,
-                        onStartUsbHost = onStartHardUsbHost,
-                        onConnectUsbHost = onConnectHardUsbHost,
-                        onStartMatch = onStartHardSameRoomMatch,
-                        onLeaveRoom = onLeaveHardSameRoom
+        // Mode Picker (Solo / Cooperative / Competitive)
+        ModeSetupSectionCard(title = tr(R.string.gb_mode_section_title)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Triple(GrowingBoardMode.SOLO, R.string.gb_mode_solo_title, R.string.gb_mode_solo_desc),
+                    Triple(GrowingBoardMode.COOPERATIVE, R.string.gb_mode_coop_title, R.string.gb_mode_coop_desc),
+                    Triple(GrowingBoardMode.COMPETITIVE, R.string.gb_mode_comp_title, R.string.gb_mode_comp_desc)
+                ).forEach { (mode, titleRes, descRes) ->
+                    val tag = when (mode) {
+                        GrowingBoardMode.SOLO -> "gb_mode_solo"
+                        GrowingBoardMode.COOPERATIVE -> "gb_mode_coop"
+                        GrowingBoardMode.COMPETITIVE -> "gb_mode_comp"
+                    }
+                    ModeSetupSelectableOptionCard(
+                        title = tr(titleRes),
+                        description = tr(descRes),
+                        selected = selectedMode == mode,
+                        onClick = { onSelectMode(mode) },
+                        testTag = tag
                     )
-                    return@Column
-                }
-
-                if (hardOpponentMode == GbHardOpponentMode.ONLINE_HUMANS) {
-                    GbHardOnlineHumansPanel(
-                        authenticatedUid = authenticatedUid,
-                        hardMpStyle = hardMpStyle,
-                        onSelectHardMpStyle = onSelectHardMpStyle,
-                        onlineRoom = hardOnlineRoom,
-                        openOnlineRooms = hardOpenRooms,
-                        onlineStatus = hardOnlineStatus,
-                        onlineBusy = hardOnlineBusy,
-                        onlineMaxPlayers = hardOnlineMaxPlayers,
-                        onSelectOnlineMaxPlayers = onSelectHardOnlineMaxPlayers,
-                        joinCodeInput = hardJoinCodeInput,
-                        onJoinCodeChange = onHardJoinCodeChange,
-                        onRequestSignIn = onRequestSignIn,
-                        onHostOnline = onHostHardOnline,
-                        onJoinByCode = onJoinHardByCode,
-                        onJoinOpenRoom = onJoinHardOpenRoom,
-                        onStartOnlineMatch = onStartHardOnlineMatch,
-                        onLeaveOnlineRoom = onLeaveHardOnlineRoom
-                    )
-                    return@Column
                 }
             }
         }
 
         // Multi-player options for Cooperative / Competitive
         if (selectedMode != GrowingBoardMode.SOLO) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(tr(R.string.gb_players_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (cnt in 2..4) {
-                            FilterChip(
-                                selected = playerCount == cnt,
-                                onClick = { onSelectPlayerCount(cnt) },
-                                label = { Text(tr(R.string.gb_players_count, cnt)) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+            ModeSetupSectionCard(title = tr(R.string.gb_players_heading)) {
+                ModeSetupChipRow(
+                    options = (2..4).map { cnt ->
+                        ModeSetupChipOption(value = cnt, label = tr(R.string.gb_players_count, cnt))
+                    },
+                    selected = playerCount,
+                    onSelect = onSelectPlayerCount
+                )
 
-                    if (selectedMode == GrowingBoardMode.COMPETITIVE) {
-                        Text(
-                            tr(R.string.gb_ai_seats_heading, aiCount, playerCount - aiCount),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                if (selectedMode == GrowingBoardMode.COMPETITIVE) {
+                    Text(
+                        tr(R.string.gb_ai_seats_heading, aiCount, playerCount - aiCount),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    ModeSetupChipRow(
+                        options = (0 until playerCount).map { bots ->
+                            ModeSetupChipOption(
+                                value = bots,
+                                label = if (bots == 0) tr(R.string.gb_all_human_chip) else tr(R.string.gb_bots_chip, bots)
+                            )
+                        },
+                        selected = aiCount,
+                        onSelect = onSelectAiCount,
+                        equalWidth = false
+                    )
+
+                    if (aiCount > 0) {
+                        ModeSetupAiDifficultyControl(
+                            aiTier = aiTier,
+                            onSelectAiTier = onSelectAiTier
                         )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (bots in 0 until playerCount) {
-                                FilterChip(
-                                    selected = aiCount == bots,
-                                    onClick = { onSelectAiCount(bots) },
-                                    label = {
-                                        Text(
-                                            if (bots == 0) tr(R.string.gb_all_human_chip) else tr(R.string.gb_bots_chip, bots),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                )
-                            }
+                    }
+                } else if (selectedMode == GrowingBoardMode.COOPERATIVE) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("gb_coop_human_only_note")
+                    ) {
+                        Text(
+                            text = tr(R.string.gb_coop_human_only_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(tr(R.string.gb_show_all_racks_label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.gb_show_all_racks_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-
-                        if (aiCount > 0) {
-                            Text(
-                                tr(R.string.gb_ai_level_label, aiTier),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Slider(
-                                value = aiTier.toFloat(),
-                                onValueChange = { onSelectAiTier(it.toInt().coerceIn(1, PlayerSeat.MAX_AI_LEVEL)) },
-                                valueRange = 1f..PlayerSeat.MAX_AI_LEVEL.toFloat(),
-                                steps = PlayerSeat.MAX_AI_LEVEL - 2
-                            )
-                        }
-                    } else if (selectedMode == GrowingBoardMode.COOPERATIVE) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("gb_coop_human_only_note")
-                        ) {
-                            Text(
-                                text = tr(R.string.gb_coop_human_only_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
-                        }
-                        HorizontalDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(tr(R.string.gb_show_all_racks_label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(tr(R.string.gb_show_all_racks_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = showAllRacks,
-                                onCheckedChange = onToggleShowAllRacks,
-                                modifier = Modifier.testTag("gb_setup_show_all_racks_switch")
-                            )
-                        }
+                        Switch(
+                            checked = showAllRacks,
+                            onCheckedChange = onToggleShowAllRacks,
+                            modifier = Modifier.testTag("gb_setup_show_all_racks_switch")
+                        )
                     }
                 }
             }
         }
 
-        // Fixed Alternating Milestones Strip (5x5 -> 51x51)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                tr(R.string.gb_stages_title),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                GrowingBoardEngine.STAGES.take(15).forEach { st ->
-                    Surface(
-                        color = when (st.rewardType) {
-                            StageRewardType.BOARD_SIZE -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            StageRewardType.TILES -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-                            StageRewardType.START -> MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = when (st.rewardType) {
-                                    StageRewardType.START -> "${st.boardSize}×${st.boardSize}"
-                                    StageRewardType.BOARD_SIZE -> "↗ ${st.boardSize}×${st.boardSize}"
-                                    StageRewardType.TILES -> "+${st.bagTilesAdded} tiles"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = if (st.stageIndex == 0) {
-                                    tr(R.string.gb_stage_start, st.bagTilesAdded)
-                                } else {
-                                    "${st.scoreThreshold} pts"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+        GrowingBoardMilestonesCard()
+
+        ModeSetupPrimaryActionButton(
+            text = tr(R.string.gb_start_btn),
+            testTag = "gb_start_btn",
+            busy = busy,
+            onClick = onStart
+        )
+    }
+}
+
+@Composable
+private fun GrowingBoardMilestonesCard() {
+    ModeSetupSectionCard(title = tr(R.string.gb_stages_title)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GrowingBoardEngine.STAGES.take(15).forEach { st ->
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = when (st.rewardType) {
+                        StageRewardType.BOARD_SIZE -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        StageRewardType.TILES -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                        StageRewardType.START -> MaterialTheme.colorScheme.surfaceVariant
+                    },
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("… → 51×51", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
-                        Text("${GrowingBoardEngine.STAGES.size - 1} steps", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = when (st.rewardType) {
+                                StageRewardType.START -> "${st.boardSize}×${st.boardSize}"
+                                StageRewardType.BOARD_SIZE -> "↗ ${st.boardSize}×${st.boardSize}"
+                                StageRewardType.TILES -> "+${st.bagTilesAdded} tiles"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (st.stageIndex == 0) {
+                                tr(R.string.gb_stage_start, st.bagTilesAdded)
+                            } else {
+                                "${st.scoreThreshold} pts"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
-        }
-
-        Button(
-            onClick = onStart,
-            enabled = !busy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .testTag("gb_start_btn")
-        ) {
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                Text(tr(R.string.gb_start_btn), fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("… → 51×51", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                    Text("${GrowingBoardEngine.STAGES.size - 1} steps", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }
@@ -2309,29 +1994,25 @@ private fun GbHardStyleSelector(
     style: GrowingBoardMode,
     onSelect: (GrowingBoardMode) -> Unit
 ) {
+    val effectiveStyle = if (style == GrowingBoardMode.COOPERATIVE) {
+        GrowingBoardMode.COOPERATIVE
+    } else {
+        GrowingBoardMode.COMPETITIVE
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = tr(R.string.gb_hard_mp_style_heading),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = style != GrowingBoardMode.COOPERATIVE,
-                onClick = { onSelect(GrowingBoardMode.COMPETITIVE) },
-                label = { Text(tr(R.string.gb_mode_comp_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gb_hard_style_comp")
-            )
-            FilterChip(
-                selected = style == GrowingBoardMode.COOPERATIVE,
-                onClick = { onSelect(GrowingBoardMode.COOPERATIVE) },
-                label = { Text(tr(R.string.gb_mode_coop_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gb_hard_style_coop")
-            )
-        }
+        ModeSetupChipRow(
+            options = listOf(
+                ModeSetupChipOption(GrowingBoardMode.COMPETITIVE, tr(R.string.gb_mode_comp_title), "gb_hard_style_comp"),
+                ModeSetupChipOption(GrowingBoardMode.COOPERATIVE, tr(R.string.gb_mode_coop_title), "gb_hard_style_coop")
+            ),
+            selected = effectiveStyle,
+            onSelect = onSelect
+        )
     }
 }
 
@@ -2355,267 +2036,31 @@ private fun GbHardOnlineHumansPanel(
     onStartOnlineMatch: () -> Unit,
     onLeaveOnlineRoom: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
-    var copiedCode by remember(onlineRoom?.roomCode) { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onlineStatus != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = onlineStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
+    OnlineRoomSetupPanel(
+        authenticatedUid = authenticatedUid,
+        onlineRoom = onlineRoom,
+        openOnlineRooms = openOnlineRooms,
+        onlineStatus = onlineStatus,
+        onlineBusy = onlineBusy,
+        onlineMaxPlayers = onlineMaxPlayers,
+        onSelectOnlineMaxPlayers = onSelectOnlineMaxPlayers,
+        joinCodeInput = joinCodeInput,
+        onJoinCodeChange = onJoinCodeChange,
+        onRequestSignIn = onRequestSignIn,
+        onHostOnline = onHostOnline,
+        onJoinByCode = onJoinByCode,
+        onJoinOpenRoom = onJoinOpenRoom,
+        onStartOnlineMatch = onStartOnlineMatch,
+        onLeaveOnlineRoom = onLeaveOnlineRoom,
+        hostHeading = tr(R.string.gb_hard_online_host_heading),
+        noOpenRoomsText = tr(R.string.gb_hard_online_no_open_rooms),
+        tagPrefix = "gb_hard",
+        configSelector = {
+            ModeSetupSectionCard {
+                GbHardStyleSelector(style = hardMpStyle, onSelect = onSelectHardMpStyle)
             }
         }
-
-        if (authenticatedUid.isBlank()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = tr(R.string.ffa_online_sign_in_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = tr(R.string.ffa_online_sign_in_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        onClick = onRequestSignIn,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("gb_hard_online_signin_btn")
-                    ) {
-                        Text(tr(R.string.ffa_online_sign_in_btn), fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        } else if (onlineRoom != null) {
-            val isHost = onlineRoom.hostUid == authenticatedUid
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("gb_hard_online_waiting_card")
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tr(R.string.ffa_online_waiting_title, onlineRoom.roomCode),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "${onlineRoom.rulesetName} · ${tr(R.string.ffa_online_players_joined, onlineRoom.members.size, onlineRoom.maxPlayers)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(onlineRoom.roomCode))
-                                copiedCode = true
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("gb_hard_copy_code_btn")
-                        ) {
-                            Text(if (copiedCode) tr(R.string.ffa_online_code_copied) else tr(R.string.ffa_online_copy_code_btn))
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        onlineRoom.members.forEach { member ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = member.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    if (member.uid == onlineRoom.hostUid) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = tr(R.string.ffa_online_host_badge),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (!isHost) {
-                        Text(
-                            text = tr(R.string.ffa_online_waiting_for_host),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onLeaveOnlineRoom,
-                            enabled = !onlineBusy,
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("gb_hard_leave_room_btn")
-                        ) {
-                            Text(tr(R.string.ffa_online_leave_btn), maxLines = 1)
-                        }
-                        if (isHost) {
-                            Button(
-                                onClick = onStartOnlineMatch,
-                                enabled = onlineRoom.members.size >= 2 && !onlineBusy,
-                                modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp).testTag("gb_hard_start_online_btn")
-                            ) {
-                                if (onlineBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text(tr(R.string.ffa_online_start_match_btn), fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            GbHardStyleSelector(style = hardMpStyle, onSelect = onSelectHardMpStyle)
-
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr(R.string.gb_hard_online_host_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(tr(R.string.ffa_online_max_players_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (cnt in 2..4) {
-                            FilterChip(
-                                selected = onlineMaxPlayers == cnt,
-                                onClick = { onSelectOnlineMaxPlayers(cnt) },
-                                label = { Text(tr(R.string.ffa_online_players_chip, cnt), maxLines = 1) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onHostOnline,
-                        enabled = !onlineBusy,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("gb_hard_host_online_btn")
-                    ) {
-                        if (onlineBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text(tr(R.string.ffa_online_host_btn), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr(R.string.ffa_online_join_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = joinCodeInput,
-                            onValueChange = onJoinCodeChange,
-                            label = { Text(tr(R.string.ffa_online_code_label)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("gb_hard_join_code_input")
-                        )
-                        Button(
-                            onClick = onJoinByCode,
-                            enabled = joinCodeInput.length == 6 && !onlineBusy,
-                            modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("gb_hard_join_code_btn")
-                        ) {
-                            Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr(R.string.ffa_online_open_rooms_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    if (openOnlineRooms.isEmpty()) {
-                        Text(
-                            text = tr(R.string.gb_hard_online_no_open_rooms),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        openOnlineRooms.forEach { room ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${room.hostName} · ${room.roomCode}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${room.rulesetName} · ${tr(R.string.ffa_online_players_joined, room.members.size, room.maxPlayers)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { onJoinOpenRoom(room.id) },
-                                        enabled = !onlineBusy,
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                    ) {
-                                        Text(tr(R.string.ffa_online_join_btn), fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable

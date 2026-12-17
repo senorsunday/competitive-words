@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -183,27 +184,15 @@ fun ItemModeScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        tr(R.string.item_mode_title),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (session != null && !session.isFinished) {
-                                viewModel.exitItemModeSession()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(R.string.action_back))
+            AppScreenTopBar(
+                title = tr(R.string.item_mode_title),
+                onBack = {
+                    if (session != null && !session.isFinished) {
+                        viewModel.exitItemModeSession()
+                    } else {
+                        onBack()
                     }
                 },
                 actions = {
@@ -350,134 +339,27 @@ fun ItemModeScreen(
                 val mpMode = uiState.itemModeConnectionMode
                 if (mpMode != ConnectionMode.PASS_AND_PLAY && !session.isFinished) {
                     val activeSeatName = session.activeSeat().displayName
-                    if (mpMode == ConnectionMode.UHF_RADIO) {
-                        UhfMatchTransceiverBar(
-                            activePlayerName = activeSeatName,
-                            selectedBand = uiState.uhfBand,
-                            onToggleBand = {
-                                val next = when (uiState.uhfBand) {
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE
-                                    com.competitivewords.core.util.UhfAcousticModem.UhfBand.NARROWBAND_VOICE ->
-                                        com.competitivewords.core.util.UhfAcousticModem.UhfBand.UHF_NEAR_ULTRASONIC
-                                }
-                                viewModel.setUhfBand(next)
-                            },
-                            onExportTurnBytes = { viewModel.exportActiveItemModeUhfBytes() },
-                            onImportTurnBytes = { bytes -> viewModel.importItemModeUhfBytes(bytes) },
-                            onOpenNfcHandoff = { showItemNfcDialog = true },
-                            onOpenQrTurn = { showItemQrDisplayDialog = true }
-                        )
-                    } else {
-                        val mpDetail = when (mpMode) {
-                            ConnectionMode.FIREBASE_CLOUD -> uiState.itemModeActiveFirebaseRoom?.roomCode?.let { "#$it" }
-                            ConnectionMode.LOCAL_WEB_HOST -> uiState.webHostUrls.firstOrNull()
-                            ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { "#$it" }
-                            else -> null
-                        }
-                        Surface(
-                            color = if (isHumanTurn) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("item_mp_sync_bar")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = buildString {
-                                            append(AppLocalization.connectionModeLabel(res, mpMode))
-                                            if (!mpDetail.isNullOrBlank()) append(" · ").append(mpDetail)
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isHumanTurn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (isHumanTurn) {
-                                            tr(R.string.item_mp_your_turn, activeSeatName)
-                                        } else {
-                                            tr(R.string.item_mp_waiting_for_player, activeSeatName)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isHumanTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1
-                                    )
-                                }
-                                if (mpMode == ConnectionMode.SMS_MMS_RCS) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                val exported = viewModel.exportActiveItemModeMessageTurn() ?: return@FilledTonalButton
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, exported.second)
-                                                }
-                                                context.startActivity(
-                                                    Intent.createChooser(shareIntent, res.getString(R.string.item_mp_share_turn_btn))
-                                                )
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("item_mp_share_turn_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_share_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showItemImportTurnDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("item_mp_import_turn_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_import_turn_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showItemQrDisplayDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("item_mp_qr_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_qr_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showItemNfcDialog = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 40.dp)
-                                                .testTag("item_mp_nfc_btn")
-                                        ) {
-                                            Text(tr(R.string.item_mp_nfc_btn), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    val mpDetail = when (mpMode) {
+                        ConnectionMode.FIREBASE_CLOUD -> uiState.itemModeActiveFirebaseRoom?.roomCode?.let { "#$it" }
+                        ConnectionMode.LOCAL_WEB_HOST -> uiState.webHostUrls.firstOrNull()
+                        ConnectionMode.INTERNET_WEBRTC -> uiState.roomCode?.takeIf { it.isNotBlank() }?.let { "#$it" }
+                        else -> null
                     }
+                    MultiplayerMatchSyncBar(
+                        connectionMode = mpMode,
+                        activeSeatName = activeSeatName,
+                        isLocalTurn = isHumanTurn,
+                        detailLabel = mpDetail,
+                        uhfBand = uiState.uhfBand,
+                        onSetUhfBand = { viewModel.setUhfBand(it) },
+                        onExportUhfBytes = { viewModel.exportActiveItemModeUhfBytes() },
+                        onImportUhfBytes = { bytes -> viewModel.importItemModeUhfBytes(bytes) },
+                        onExportMessageTurn = { viewModel.exportActiveItemModeMessageTurn() },
+                        onOpenImportDialog = { showItemImportTurnDialog = true },
+                        onOpenQrDialog = { showItemQrDisplayDialog = true },
+                        onOpenNfcDialog = { showItemNfcDialog = true },
+                        tagPrefix = "item"
+                    )
                 }
 
                 if (a11y.showTurnSummaryBanner && lastTurnRecap != null) {
@@ -1327,34 +1209,18 @@ fun ItemModeScreen(
                     .filterNot { it.uppercase() in s.bannedLetters }
             } ?: emptyList()
         }
-        AlertDialog(
-            onDismissRequest = { pendingBlank = null },
-            title = { Text(tr(R.string.match_blank_picker_title)) },
-            text = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    symbols.forEach { sym ->
-                        FilledTonalButton(
-                            onClick = {
-                                viewModel.placeItemModeDraftTile(coord, tile.id, sym)
-                                pendingBlank = null
-                                session?.board?.let { b ->
-                                    val nx = if (axis == Axis.HORIZONTAL) coord.x + stepDir else coord.x
-                                    val ny = if (axis == Axis.VERTICAL) coord.y + stepDir else coord.y
-                                    b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) { Text(sym, fontWeight = FontWeight.Bold) }
-                    }
+        BlankTilePickerDialog(
+            symbols = symbols,
+            onSelect = { sym ->
+                viewModel.placeItemModeDraftTile(coord, tile.id, sym)
+                pendingBlank = null
+                session?.board?.let { b ->
+                    val nx = if (axis == Axis.HORIZONTAL) coord.x + stepDir else coord.x
+                    val ny = if (axis == Axis.VERTICAL) coord.y + stepDir else coord.y
+                    b.topology.normalize(nx, ny, b.width, b.height)?.let { cursor = it }
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { pendingBlank = null }) { Text(tr(R.string.action_cancel)) }
-            }
+            onDismiss = { pendingBlank = null }
         )
     }
 
@@ -1405,118 +1271,34 @@ fun ItemModeScreen(
         )
     }
 
-    if (showItemImportTurnDialog) {
-        MessageTurnImportDialog(
-            onImport = { raw -> viewModel.importItemModeTurnCode(raw, uiState.itemModeConnectionMode) },
-            onDismiss = { showItemImportTurnDialog = false }
-        )
-    }
-
-    if (showItemQrDisplayDialog && session != null) {
-        val qrCode = remember(session.sessionId, session.turnHistory.size, session.recentEvents.size) {
-            viewModel.exportActiveItemModeMessageTurn()?.first.orEmpty()
-        }
-        if (qrCode.isNotEmpty()) {
-            QrCodeDisplayDialog(
-                title = tr(R.string.qr_turn_dialog_title),
-                subtitle = tr(R.string.qr_turn_dialog_subtitle),
-                payload = qrCode,
-                onScanAnother = {
-                    showItemQrDisplayDialog = false
-                    showItemQrScanDialog = true
-                },
-                onDismiss = { showItemQrDisplayDialog = false }
-            )
-        }
-    }
-
-    if (showItemQrScanDialog) {
-        QrScannerDialog(
-            title = tr(R.string.qr_scan_dialog_title),
-            subtitle = tr(R.string.qr_scan_dialog_subtitle),
-            onScanned = { scanned ->
-                showItemQrScanDialog = false
-                viewModel.importItemModeTurnCode(scanned, uiState.itemModeConnectionMode)
-            },
-            onDismiss = { showItemQrScanDialog = false }
-        )
-    }
-
-    if (showItemNfcDialog && session != null) {
-        val code = remember(session.sessionId, session.turnHistory.size, session.recentEvents.size) {
-            viewModel.exportActiveItemModeMessageTurn()?.first.orEmpty()
-        }
-        val uri = remember(code) {
-            if (code.isNotEmpty()) "${ItemModeSessionCodec.DEEP_LINK_PREFIX}$code" else ""
-        }
-        NfcJoinAndHandoffDialog(
-            title = tr(R.string.nfc_turn_handoff_title),
-            outboundPayloadText = uri,
-            outboundDeepLinkUri = uri,
-            onPayloadReceived = { payload ->
-                viewModel.importItemModeTurnCode(payload, uiState.itemModeConnectionMode)
-            },
-            onDismiss = { showItemNfcDialog = false }
-        )
-    }
+    TurnTransferDialogsHost(
+        showImportDialog = showItemImportTurnDialog,
+        showQrDisplayDialog = showItemQrDisplayDialog && session != null,
+        showQrScanDialog = showItemQrScanDialog,
+        showNfcDialog = showItemNfcDialog && session != null,
+        deepLinkPrefix = ItemModeSessionCodec.DEEP_LINK_PREFIX,
+        exportCodeProvider = { viewModel.exportActiveItemModeMessageTurn()?.first.orEmpty() },
+        onImportPayload = { payload -> viewModel.importItemModeTurnCode(payload, uiState.itemModeConnectionMode) },
+        onDismissImport = { showItemImportTurnDialog = false },
+        onDismissQrDisplay = { showItemQrDisplayDialog = false },
+        onSwitchQrToScan = {
+            showItemQrDisplayDialog = false
+            showItemQrScanDialog = true
+        },
+        onDismissQrScan = { showItemQrScanDialog = false },
+        onDismissNfc = { showItemNfcDialog = false }
+    )
 
     // Pass-and-Play Privacy Handoff Cover (hides next human player's rack & held items until ready)
     uiState.itemModeHandoffSeatName?.let { nextName ->
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("item_handoff_cover")
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.match_handoff_title, nextName),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = tr(R.string.match_handoff_body, nextName),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        )
-                        Button(
-                            onClick = { viewModel.dismissItemModeHandoff() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minWidth = 120.dp, minHeight = 56.dp)
-                                .testTag("item_handoff_ready_btn")
-                        ) {
-                            Text(
-                                text = tr(R.string.match_handoff_ready),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        PassAndPlayHandoffOverlay(
+            title = tr(R.string.match_handoff_title, nextName),
+            subtitle = tr(R.string.match_handoff_body, nextName),
+            readyButtonText = tr(R.string.match_handoff_ready),
+            coverTestTag = "item_handoff_cover",
+            readyButtonTestTag = "item_handoff_ready_btn",
+            onReady = { viewModel.dismissItemModeHandoff() }
+        )
     }
 }
 
@@ -1833,206 +1615,115 @@ private fun ItemModeSetupContent(
     onOpenMultiplayerLobby: () -> Unit = {},
     onStart: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    var multiplayerTab by rememberSaveable { mutableStateOf(false) }
+
+    ModeSetupScrollContainer(modifier = modifier) {
+        ModeSetupHeroCard(
+            icon = AppIcons.AutoAwesome,
+            title = tr(R.string.item_mode_title),
+            subtitle = tr(R.string.item_setup_hero_sub),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            badgeColor = MaterialTheme.colorScheme.primary,
+            badgeContentColor = MaterialTheme.colorScheme.onPrimary
+        )
+
+        ModeSetupLocalMultiplayerTabs(
+            isMultiplayer = multiplayerTab,
+            onSelectMultiplayer = { multiplayerTab = it },
+            localTestTag = "item_mode_tab_local",
+            multiplayerTestTag = "item_mode_tab_multiplayer",
+            rowTestTag = "item_mode_play_tabs"
+        )
+
+        // Item Vault Progress Card
+        OutlinedCard(
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+            colors = CardDefaults.outlinedCardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("item_setup_vault_card")
+                .clickable(onClick = onOpenVault)
         ) {
-            // Hero Banner
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    AppIcons.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tr(R.string.item_mode_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = tr(R.string.item_setup_hero_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Item Vault Progress Card
-            OutlinedCard(
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
-                ),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("item_setup_vault_card")
-                    .clickable(onClick = onOpenVault)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = tr(
-                                R.string.item_setup_vault_title,
-                                progress.unlockedItems().size,
-                                ItemType.entries.size
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = tr(R.string.item_setup_vault_sub, ItemType.entries.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenVault,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text(tr(R.string.item_vault_open_btn))
-                    }
-                }
-            }
-
-            // Board Size Selector
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        tr(R.string.item_setup_board_size),
+                        text = tr(
+                            R.string.item_setup_vault_title,
+                            progress.unlockedItems().size,
+                            ItemType.entries.size
+                        ),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            9 to tr(R.string.item_board_9),
-                            11 to tr(R.string.item_board_11),
-                            15 to tr(R.string.item_board_15)
-                        ).forEach { (size, label) ->
-                            FilterChip(
-                                selected = boardSize == size,
-                                onClick = { onSelectBoardSize(size) },
-                                label = { Text(label, maxLines = 1) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = tr(R.string.item_setup_vault_sub, ItemType.entries.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenVault,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(tr(R.string.item_vault_open_btn))
                 }
             }
+        }
 
+        // Board Size Selector
+        ModeSetupBoardSizeCard(
+            title = tr(R.string.item_setup_board_size),
+            selectedBoardSize = boardSize,
+            onSelectBoardSize = onSelectBoardSize,
+            labelForSize = { size ->
+                when (size) {
+                    9 -> tr(R.string.item_board_9)
+                    11 -> tr(R.string.item_board_11)
+                    else -> tr(R.string.item_board_15)
+                }
+            }
+        )
+
+        if (multiplayerTab) {
+            ModeMultiplayerLobbyCard(
+                buttonTestTag = "item_mode_multiplayer_lobby_btn",
+                enabled = !busy,
+                onOpenLobby = onOpenMultiplayerLobby
+            )
+        } else {
             // Bot Count & AI Difficulty
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        tr(R.string.ffa_bots_heading),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        (1..3).forEach { cnt ->
-                            FilterChip(
-                                selected = botCount == cnt,
-                                onClick = { onSelectBotCount(cnt) },
-                                label = { Text("$cnt", fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        tr(R.string.gb_ai_level_label, aiTier),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Slider(
-                        value = aiTier.toFloat(),
-                        onValueChange = { onSelectAiTier(it.roundToInt().coerceIn(1, PlayerSeat.MAX_AI_LEVEL)) },
-                        valueRange = 1f..PlayerSeat.MAX_AI_LEVEL.toFloat(),
-                        steps = PlayerSeat.MAX_AI_LEVEL - 2
-                    )
-                }
-            }
-
-            Button(
-                onClick = onStart,
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .testTag("item_mode_start_btn")
-            ) {
-                Text(
-                    tr(R.string.item_setup_start_btn),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
+            ModeSetupSectionCard(title = tr(R.string.ffa_bots_heading)) {
+                ModeSetupChipRow(
+                    options = (1..3).map { cnt ->
+                        ModeSetupChipOption(value = cnt, label = tr(R.string.gb_bots_chip, cnt))
+                    },
+                    selected = botCount,
+                    onSelect = onSelectBotCount
+                )
+                ModeSetupAiDifficultyControl(
+                    aiTier = aiTier,
+                    onSelectAiTier = onSelectAiTier
                 )
             }
 
-            FilledTonalButton(
-                onClick = onOpenMultiplayerLobby,
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .testTag("item_mode_multiplayer_lobby_btn")
-            ) {
-                Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = tr(R.string.item_setup_multiplayer_lobby_btn),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            ModeSetupPrimaryActionButton(
+                text = tr(R.string.item_setup_start_btn),
+                testTag = "item_mode_start_btn",
+                busy = busy,
+                onClick = onStart
+            )
         }
     }
 }

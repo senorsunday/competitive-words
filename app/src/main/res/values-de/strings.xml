@@ -2441,5 +2441,9 @@
     <string name="web_host_cert_note">Die Browser der Gäste warnen, dass das Zertifikat dieser Seite nicht vertrauenswürdig ist, weil dieses Telefon es erstellt hat. Damit sie sicher sind, dieses Telefon erreicht zu haben, sollte der Zertifikat-Fingerabdruck im Browser hiermit übereinstimmen:</string>
     <string name="status_web_https_unavailable">Eine sichere Verbindung konnte nicht eingerichtet werden, daher ist die WLAN-Spielseite nicht verschlüsselt. Hoste nur in einem Netzwerk, dem du vertraust.</string>
     <string name="status_p2p_tile_bag_tampered">Das Gerät eines anderen Spielers hat einen Buchstabenbeutel gesendet, der die Fairnessprüfung nicht bestanden hat. Dieses Spiel kann nicht weitergehen. Starte ein neues Spiel.</string>
+    <string name="mode_setup_tab_multiplayer">Mehrspieler</string>
+    <string name="mode_setup_mp_card_title">Mit Freunden spielen</string>
+    <string name="mode_setup_mp_card_desc">Erstelle oder betrete einen Raum über Cloud-Online, lokales WLAN, Browser, Nearby, USB, QR/NFC oder SMS mit voreingestellten Regeln.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Mehrspieler-Lobby öffnen</string>
 </resources>
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -123,33 +122,11 @@ internal fun FreeForAllSameRoomPanel(
     }
 
     sameRoom.errorMessage?.let { err ->
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(12.dp)
-            )
-        }
+        OnlineRoomErrorBanner(message = err)
     }
 
     if (nearbyPermissionDenied) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = tr(R.string.ffa_sameroom_nearby_perm_denied),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(12.dp)
-            )
-        }
+        OnlineRoomErrorBanner(message = tr(R.string.ffa_sameroom_nearby_perm_denied))
     }
 
     if (sameRoom.isActive) {
@@ -362,37 +339,10 @@ internal fun FreeForAllSameRoomPanel(
                 // Connected player roster
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sameRoom.players.forEach { player ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = player.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                if (player.isHost) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = tr(R.string.ffa_online_host_badge),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        OnlineRoomMemberRow(
+                            displayName = player.displayName,
+                            isHost = player.isHost
+                        )
                     }
                 }
 
@@ -430,103 +380,55 @@ internal fun FreeForAllSameRoomPanel(
     }
 
     // ---- Transport Picker (all 4 real-time same-room options) ----
-    Text(
-        text = tr(R.string.ffa_sameroom_transport_heading),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val options = listOf(
-            Triple(FfaSameRoomTransport.LAN_WIFI, R.string.conn_home_wifi, R.string.ffa_sameroom_lan_desc),
-            Triple(FfaSameRoomTransport.LOCAL_WEB_HOST, R.string.conn_web_browser, R.string.ffa_sameroom_web_desc),
-            Triple(FfaSameRoomTransport.NEARBY_OFFLINE, R.string.conn_same_room, R.string.ffa_sameroom_nearby_desc),
-            Triple(FfaSameRoomTransport.USB_DIRECT, R.string.usb_direct_label, R.string.ffa_sameroom_usb_desc)
-        )
-        options.forEach { (transport, titleRes, descRes) ->
-            val selected = sameRoom.transport == transport
-            val icon = when (transport) {
-                FfaSameRoomTransport.LAN_WIFI -> AppIcons.SwapHoriz
-                FfaSameRoomTransport.LOCAL_WEB_HOST -> AppIcons.Language
-                FfaSameRoomTransport.NEARBY_OFFLINE -> Icons.Default.Phone
-                FfaSameRoomTransport.USB_DIRECT -> AppIcons.SwapHoriz
-            }
-            OutlinedCard(
-                onClick = { onSelectTransport(transport) },
-                border = BorderStroke(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                ),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.surface
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    // Single-choice semantics so TalkBack says which transport is selected.
-                    .semantics {
-                        this.selected = selected
-                        role = Role.RadioButton
-                    }
-                    .testTag("ffa_sameroom_opt_${transport.name.lowercase()}")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = tr(titleRes),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tr(descRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+    ModeSetupSectionCard(title = tr(R.string.ffa_sameroom_transport_heading)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val options = listOf(
+                Triple(FfaSameRoomTransport.LAN_WIFI, R.string.conn_home_wifi, R.string.ffa_sameroom_lan_desc),
+                Triple(FfaSameRoomTransport.LOCAL_WEB_HOST, R.string.conn_web_browser, R.string.ffa_sameroom_web_desc),
+                Triple(FfaSameRoomTransport.NEARBY_OFFLINE, R.string.conn_same_room, R.string.ffa_sameroom_nearby_desc),
+                Triple(FfaSameRoomTransport.USB_DIRECT, R.string.usb_direct_label, R.string.ffa_sameroom_usb_desc)
+            )
+            options.forEach { (transport, titleRes, descRes) ->
+                val icon = when (transport) {
+                    FfaSameRoomTransport.LAN_WIFI -> AppIcons.SwapHoriz
+                    FfaSameRoomTransport.LOCAL_WEB_HOST -> AppIcons.Language
+                    FfaSameRoomTransport.NEARBY_OFFLINE -> Icons.Default.Phone
+                    FfaSameRoomTransport.USB_DIRECT -> AppIcons.SwapHoriz
                 }
+                ModeSetupSelectableOptionCard(
+                    title = tr(titleRes),
+                    description = tr(descRes),
+                    selected = sameRoom.transport == transport,
+                    onClick = { onSelectTransport(transport) },
+                    leadingIcon = icon,
+                    testTag = "ffa_sameroom_opt_${transport.name.lowercase()}"
+                )
             }
         }
     }
 
     // Board format + max players for hosting
     if (showBoardFormatHeading) {
-        Text(tr(R.string.ffa_board_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        ModeSetupSectionCard(title = tr(R.string.ffa_board_section_title)) {
+            boardFormatSelector()
+        }
+    } else {
+        ModeSetupSectionCard {
+            boardFormatSelector()
+        }
     }
-    boardFormatSelector()
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr(R.string.ffa_online_max_players_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (cnt in 2..4) {
-                    FilterChip(
-                        selected = maxPlayers == cnt,
-                        onClick = { onSelectMaxPlayers(cnt) },
-                        label = { Text(tr(R.string.ffa_online_players_chip, cnt), maxLines = 1) },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                    )
-                }
-            }
+    ModeSetupSectionCard(title = tr(R.string.ffa_online_max_players_label)) {
+        ModeSetupChipRow(
+            options = (2..4).map { cnt ->
+                ModeSetupChipOption(
+                    value = cnt,
+                    label = tr(R.string.ffa_online_players_chip, cnt)
+                )
+            },
+            selected = maxPlayers,
+            onSelect = onSelectMaxPlayers
+        )
 
             when (sameRoom.transport) {
                 FfaSameRoomTransport.LAN_WIFI -> {
@@ -691,7 +593,6 @@ internal fun FreeForAllSameRoomPanel(
             }
         }
     }
-}
 
 @Composable
 internal fun ffaSameRoomTransportShortLabel(transport: FfaSameRoomTransport): String = when (transport) {

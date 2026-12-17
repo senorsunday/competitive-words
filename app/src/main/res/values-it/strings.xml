@@ -2443,5 +2443,9 @@
     <string name="web_host_cert_note">I browser degli ospiti avviseranno che il certificato di questa pagina non è attendibile, perché l’ha creato questo telefono. Per verificare di aver raggiunto questo telefono, l’impronta del certificato nel loro browser deve corrispondere a:</string>
     <string name="status_web_https_unavailable">Impossibile configurare una connessione sicura, quindi la pagina di gioco Wi-Fi non è cifrata. Ospita solo su una rete di cui ti fidi.</string>
     <string name="status_p2p_tile_bag_tampered">Il dispositivo di un altro giocatore ha inviato un sacchetto di tessere che non ha superato il controllo di correttezza, quindi questa partita non può continuare. Inizia una nuova partita.</string>
+    <string name="mode_setup_tab_multiplayer">Multigiocatore</string>
+    <string name="mode_setup_mp_card_title">Gioca con gli amici</string>
+    <string name="mode_setup_mp_card_desc">Crea o unisciti a una stanza dal vivo tramite Cloud online, Wi-Fi locale, browser, prossimità, USB, QR/NFC o SMS con le tue impostazioni già pronte.</string>
+    <string name="mode_setup_mp_open_lobby_btn">Apri lobby multigiocatore</string>
 </resources>
 

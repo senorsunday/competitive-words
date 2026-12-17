@@ -76,8 +76,7 @@ fun HomeScreen(
     onOpenGrowingBoard: () -> Unit = {},
     onOpenFreeForAll: () -> Unit = {},
     onOpenItemMode: () -> Unit = {},
-    onStartShiftyMatch: (intervalTurns: Int, boardSize: Int, mode: Int, aiTier: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
-    onOpenShiftyLobby: (intervalTurns: Int, boardSize: Int, lineShiftsEnabled: Boolean, ringRotationEnabled: Boolean, ringCenterOnly: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onOpenShiftyMode: () -> Unit = {},
     onOpenDailyPuzzle: () -> Unit = {},
     onOpenDailyGridlock: () -> Unit = {},
     onOpenDailyBridge: () -> Unit = {},
@@ -96,7 +95,6 @@ fun HomeScreen(
     var pendingDeleteRuleset by remember { mutableStateOf<Ruleset?>(null) }
     var showQuickDisplayDialog by remember { mutableStateOf(false) }
     var showQuickPlayCustomizeDialog by remember { mutableStateOf(false) }
-    var showShiftySetupDialog by remember { mutableStateOf(false) }
     var showAccountMenu by remember { mutableStateOf(false) }
     var pendingAbandonMatch by remember { mutableStateOf<ActiveMatchSnapshot?>(null) }
     var pendingCapacityAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -650,254 +648,58 @@ fun HomeScreen(
             }
 
             // Growing Board Mode Card (Solo, Cooperative, Competitive)
-            OutlinedCard(
-                border = BorderStroke(
-                    width = if (highContrast) 2.dp else 1.dp,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
-                ),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_growing_board_card")
-                    .clickable(onClick = onOpenGrowingBoard)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondary,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                AppIcons.TrendingUp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.gb_home_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tr(R.string.gb_home_sub),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ModeLauncherCard(
+                icon = AppIcons.TrendingUp,
+                title = tr(R.string.gb_home_title),
+                subtitle = tr(R.string.gb_home_sub),
+                accentColor = MaterialTheme.colorScheme.secondary,
+                onAccentColor = MaterialTheme.colorScheme.onSecondary,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
+                highContrast = highContrast,
+                testTag = "home_growing_board_card",
+                onClick = onOpenGrowingBoard
+            )
 
             // Free-for-All Mode Card (Real-Time, No Turns)
-            OutlinedCard(
-                border = BorderStroke(
-                    width = if (highContrast) 2.dp else 1.dp,
-                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.60f)
-                ),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_ffa_card")
-                    .clickable(onClick = onOpenFreeForAll)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiary,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                AppIcons.Bolt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.ffa_home_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tr(R.string.ffa_home_sub),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ModeLauncherCard(
+                icon = AppIcons.Bolt,
+                title = tr(R.string.ffa_home_title),
+                subtitle = tr(R.string.ffa_home_sub),
+                accentColor = MaterialTheme.colorScheme.tertiary,
+                onAccentColor = MaterialTheme.colorScheme.onTertiary,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                highContrast = highContrast,
+                testTag = "home_ffa_card",
+                onClick = onOpenFreeForAll
+            )
 
             // Item Mode Card (14 Unlockable Single-Use Tactical Items)
             val unlockedItemCount = uiState.itemModeProgress.unlockedItems().size
             val totalItemCount = com.competitivewords.core.engine.ItemType.entries.size
-            OutlinedCard(
-                border = BorderStroke(
-                    width = if (highContrast) 2.dp else 1.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
-                ),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_item_mode_card")
-                    .clickable(onClick = onOpenItemMode)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                AppIcons.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.item_home_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tr(R.string.item_home_sub, unlockedItemCount, totalItemCount),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ModeLauncherCard(
+                icon = AppIcons.AutoAwesome,
+                title = tr(R.string.item_home_title),
+                subtitle = tr(R.string.item_home_sub, unlockedItemCount, totalItemCount),
+                accentColor = MaterialTheme.colorScheme.primary,
+                onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f),
+                highContrast = highContrast,
+                testTag = "home_item_mode_card",
+                onClick = onOpenItemMode
+            )
 
             // Shifty Mode Card (Telegraphed Sliding Rows & Columns)
-            OutlinedCard(
-                border = BorderStroke(
-                    width = if (highContrast) 2.dp else 1.dp,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
-                ),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_shifty_mode_card")
-                    .clickable { showShiftySetupDialog = true }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondary,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                AppIcons.SwapHoriz,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = tr(R.string.shifty_home_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tr(R.string.shifty_home_sub),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ModeLauncherCard(
+                icon = AppIcons.SwapHoriz,
+                title = tr(R.string.shifty_home_title),
+                subtitle = tr(R.string.shifty_home_sub),
+                accentColor = MaterialTheme.colorScheme.secondary,
+                onAccentColor = MaterialTheme.colorScheme.onSecondary,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                highContrast = highContrast,
+                testTag = "home_shifty_mode_card",
+                onClick = onOpenShiftyMode
+            )
 
             // In-Development Modes Section Header + 6 Individual Mode Cards
             Column(
@@ -988,66 +790,17 @@ fun HomeScreen(
                         1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
                         else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.32f)
                     }
-                    OutlinedCard(
-                        border = BorderStroke(
-                            width = if (highContrast) 2.dp else 1.dp,
-                            color = accentColor.copy(alpha = 0.55f)
-                        ),
-                        colors = CardDefaults.outlinedCardColors(
-                            containerColor = containerColor
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_special_card_${kind.name.lowercase()}")
-                            .clickable { onOpenSpecialMode(kind) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                color = accentColor,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = onAccentColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = tr(titleRes),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = tr(descRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                AppIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    ModeLauncherCard(
+                        icon = icon,
+                        title = tr(titleRes),
+                        subtitle = tr(descRes),
+                        accentColor = accentColor,
+                        onAccentColor = onAccentColor,
+                        containerColor = containerColor,
+                        highContrast = highContrast,
+                        testTag = "home_special_card_${kind.name.lowercase()}",
+                        onClick = { onOpenSpecialMode(kind) }
+                    )
                 }
             }
 
@@ -1267,130 +1020,80 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        FilledTonalButton(
+                        DailyChallengeActionButton(
+                            icon = Icons.Default.Star,
+                            label = if (todayPuzzleStars > 0) {
+                                tr(R.string.daily_puzzle_home_stars, formatStarRating(todayPuzzleStars), todayPuzzleBest)
+                            } else {
+                                tr(R.string.daily_puzzle_home_btn)
+                            },
+                            testTag = "home_daily_puzzle_btn",
                             onClick = onOpenDailyPuzzle,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("home_daily_puzzle_btn")
-                        ) {
-                            Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (todayPuzzleStars > 0) {
-                                    val starStr = "★".repeat(todayPuzzleStars.coerceIn(0, 3)) + "☆".repeat((3 - todayPuzzleStars).coerceIn(0, 3))
-                                    tr(R.string.daily_puzzle_home_stars, starStr, todayPuzzleBest)
-                                } else {
-                                    tr(R.string.daily_puzzle_home_btn)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DailyChallengeActionButton(
+                            icon = AppIcons.SwapHoriz,
+                            label = if (todayGridlockBestScore > 0) {
+                                tr(R.string.gridlock_home_best, formatStarRating(todayGridlockStars), todayGridlockBestScore, todayGridlockBestWords)
+                            } else {
+                                tr(R.string.gridlock_home_btn)
+                            },
+                            testTag = "home_daily_gridlock_btn",
                             onClick = onOpenDailyGridlock,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("home_daily_gridlock_btn")
-                        ) {
-                            Icon(AppIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (todayGridlockBestScore > 0) {
-                                    val starStr = "★".repeat(todayGridlockStars.coerceIn(0, 3)) + "☆".repeat((3 - todayGridlockStars).coerceIn(0, 3))
-                                    tr(R.string.gridlock_home_best, starStr, todayGridlockBestScore, todayGridlockBestWords)
-                                } else {
-                                    tr(R.string.gridlock_home_btn)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DailyChallengeActionButton(
+                            icon = AppIcons.Map,
+                            label = if (todayBridgeBest > 0) {
+                                tr(R.string.bridge_home_best, formatStarRating(todayBridgeStars), todayBridgeBest)
+                            } else {
+                                tr(R.string.bridge_home_btn)
+                            },
+                            testTag = "home_daily_bridge_btn",
                             onClick = onOpenDailyBridge,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("home_daily_bridge_btn")
-                        ) {
-                            Icon(AppIcons.Map, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (todayBridgeBest > 0) {
-                                    val starStr = "★".repeat(todayBridgeStars.coerceIn(0, 3)) + "☆".repeat((3 - todayBridgeStars).coerceIn(0, 3))
-                                    tr(R.string.bridge_home_best, starStr, todayBridgeBest)
-                                } else {
-                                    tr(R.string.bridge_home_btn)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DailyChallengeActionButton(
+                            icon = AppIcons.DeleteOutline,
+                            label = if (todayBoardClearBest > 0) {
+                                tr(R.string.board_clear_home_best, formatStarRating(todayBoardClearStars), todayBoardClearBest)
+                            } else {
+                                tr(R.string.board_clear_home_btn)
+                            },
+                            testTag = "home_daily_board_clear_btn",
                             onClick = onOpenDailyBoardClear,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("home_daily_board_clear_btn")
-                        ) {
-                            Icon(AppIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (todayBoardClearBest > 0) {
-                                    val starStr = "★".repeat(todayBoardClearStars.coerceIn(0, 3)) + "☆".repeat((3 - todayBoardClearStars).coerceIn(0, 3))
-                                    tr(R.string.board_clear_home_best, starStr, todayBoardClearBest)
-                                } else {
-                                    tr(R.string.board_clear_home_btn)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilledTonalButton(
+                            DailyChallengeActionButton(
+                                icon = AppIcons.Style,
+                                label = if (clearBagBestTurns > 0) {
+                                    tr(R.string.clear_bag_home_best, clearBagBestTurns)
+                                } else if (clearBagBestScore > 0) {
+                                    tr(R.string.clear_bag_home_best_score, clearBagBestScore)
+                                } else {
+                                    tr(R.string.clear_bag_home_btn)
+                                },
+                                testTag = "home_clear_bag_btn",
                                 onClick = onOpenClearBag,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("home_clear_bag_btn")
-                            ) {
-                                Icon(AppIcons.Style, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = if (clearBagBestTurns > 0) {
-                                        tr(R.string.clear_bag_home_best, clearBagBestTurns)
-                                    } else if (clearBagBestScore > 0) {
-                                        tr(R.string.clear_bag_home_best_score, clearBagBestScore)
-                                    } else {
-                                        tr(R.string.clear_bag_home_btn)
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                iconSize = 16.dp
+                            )
+                            DailyChallengeActionButton(
+                                icon = AppIcons.Timer,
+                                label = if (speedBlitzBest > 0) {
+                                    tr(R.string.blitz_home_best, speedBlitzBest)
+                                } else {
+                                    tr(R.string.blitz_home_btn)
+                                },
+                                testTag = "home_speed_blitz_btn",
                                 onClick = onOpenSpeedBlitz,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("home_speed_blitz_btn")
-                            ) {
-                                Icon(AppIcons.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = if (speedBlitzBest > 0) {
-                                        tr(R.string.blitz_home_best, speedBlitzBest)
-                                    } else {
-                                        tr(R.string.blitz_home_btn)
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                                modifier = Modifier.weight(1f),
+                                iconSize = 16.dp
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2608,182 +2311,6 @@ fun HomeScreen(
                     onClick = { pendingDeleteRuleset = null },
                     modifier = Modifier.defaultMinSize(minHeight = 52.dp)
                 ) { Text(tr(R.string.action_cancel)) }
-            }
-        )
-    }
-
-    if (showShiftySetupDialog) {
-        var selectedInterval by remember { mutableIntStateOf(com.competitivewords.core.engine.ShiftyBoardEngine.DEFAULT_INTERVAL_TURNS) }
-        var selectedBoardSize by remember { mutableIntStateOf(11) }
-        var selectedMode by remember { mutableIntStateOf(0) } // 0 = vs Computer, 1 = Pass & Play (2P), 2 = Solo
-        var lineShiftsEnabled by remember { mutableStateOf(true) }
-        var ringRotationEnabled by remember { mutableStateOf(false) }
-        var ringCenterOnly by remember { mutableStateOf(false) }
-        val playerCount = if (selectedMode == 2) 1 else 2
-        val isBalancedOrder = com.competitivewords.core.engine.ShiftyBoardEngine.isTurnOrderBalanced(selectedInterval, playerCount)
-        AlertDialog(
-            onDismissRequest = { showShiftySetupDialog = false },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(AppIcons.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    Text(tr(R.string.shifty_setup_title), fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = tr(R.string.shifty_setup_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = tr(R.string.shifty_setup_interval_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            for (interval in com.competitivewords.core.engine.ShiftyBoardEngine.SUPPORTED_INTERVALS) {
-                                FilterChip(
-                                    selected = selectedInterval == interval,
-                                    onClick = { selectedInterval = interval },
-                                    label = { Text(tr(R.string.shifty_interval_chip, interval)) },
-                                    modifier = Modifier.testTag("shifty_setup_interval_$interval")
-                                )
-                            }
-                        }
-                        if (!isBalancedOrder) {
-                            Text(
-                                text = tr(R.string.shifty_balance_tip),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                    }
-                    ShiftyShiftOptionsPanel(
-                        lineShiftsEnabled = lineShiftsEnabled,
-                        ringRotationEnabled = ringRotationEnabled,
-                        ringCenterOnly = ringCenterOnly,
-                        tagPrefix = "shifty_setup",
-                        onChange = { lines, rings, centerOnly ->
-                            lineShiftsEnabled = lines
-                            ringRotationEnabled = rings
-                            ringCenterOnly = centerOnly
-                        }
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = tr(R.string.shifty_setup_board_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (size in listOf(9, 11, 15)) {
-                                FilterChip(
-                                    selected = selectedBoardSize == size,
-                                    onClick = { selectedBoardSize = size },
-                                    label = { Text("${size}×${size}") },
-                                    modifier = Modifier.testTag("shifty_setup_size_$size")
-                                )
-                            }
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = tr(R.string.shifty_setup_mode_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedMode == 0,
-                                onClick = { selectedMode = 0 },
-                                label = { Text(tr(R.string.shifty_mode_vs_ai, currentAiTier)) },
-                                modifier = Modifier.testTag("shifty_setup_mode_ai")
-                            )
-                            FilterChip(
-                                selected = selectedMode == 1,
-                                onClick = { selectedMode = 1 },
-                                label = { Text(tr(R.string.shifty_mode_pass_play)) },
-                                modifier = Modifier.testTag("shifty_setup_mode_pnp")
-                            )
-                            FilterChip(
-                                selected = selectedMode == 2,
-                                onClick = { selectedMode = 2 },
-                                label = { Text(tr(R.string.shifty_mode_solo)) },
-                                modifier = Modifier.testTag("shifty_setup_mode_solo")
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                    FilledTonalButton(
-                        onClick = {
-                            showShiftySetupDialog = false
-                            onOpenShiftyLobby(
-                                selectedInterval,
-                                selectedBoardSize,
-                                lineShiftsEnabled,
-                                ringRotationEnabled,
-                                ringCenterOnly
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("shifty_setup_multiplayer_lobby_btn")
-                    ) {
-                        Icon(AppIcons.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = tr(R.string.shifty_setup_multiplayer_lobby_btn),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showShiftySetupDialog = false
-                        launchNewGame {
-                            onStartShiftyMatch(
-                                selectedInterval,
-                                selectedBoardSize,
-                                selectedMode,
-                                currentAiTier,
-                                lineShiftsEnabled,
-                                ringRotationEnabled,
-                                ringCenterOnly
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("shifty_setup_start_btn")
-                ) {
-                    Text(tr(R.string.shifty_start_btn))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showShiftySetupDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(tr(R.string.action_cancel))
-                }
             }
         )
     }

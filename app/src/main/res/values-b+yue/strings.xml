@@ -2439,5 +2439,9 @@
     <string name="web_host_cert_note">客人嘅瀏覽器會提示呢個頁面嘅憑證唔受信任，因為係呢部手機自己整嘅。想確認連到呢部手機，佢哋瀏覽器顯示嘅憑證指紋應該同呢個一樣：</string>
     <string name="status_web_https_unavailable">設定唔到安全連線，所以 Wi-Fi 遊戲頁面冇加密。淨係喺你信得過嘅網絡度主持。</string>
     <string name="status_p2p_tile_bag_tampered">另一位玩家部機傳嚟嘅字牌袋冇通過公平檢查，所以呢場比賽唔可以繼續。請開一場新比賽。</string>
+    <string name="mode_setup_tab_multiplayer">多人連線</string>
+    <string name="mode_setup_mp_card_title">同朋友一齊玩</string>
+    <string name="mode_setup_mp_card_desc">經雲端網上、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
+    <string name="mode_setup_mp_open_lobby_btn">打開多人大堂</string>
 </resources>
 
