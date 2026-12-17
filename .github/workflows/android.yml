@@ -250,7 +250,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up JDK 21 (for Firestore Emulator)
+      - name: Set up JDK 25 (for Firestore Emulator)
         uses: actions/setup-java@v6
         with:
           distribution: temurin
