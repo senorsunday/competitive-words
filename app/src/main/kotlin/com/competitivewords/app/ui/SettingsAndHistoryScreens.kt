@@ -121,6 +121,8 @@ fun ProfileAndSettingsScreen(
     val a11y: AccessibilitySettings = uiState.accessibilitySettings
     val earnedBadges = remember(uiState.achievements) { uiState.achievements.count { it.isUnlocked } }
     val res = LocalAppResources.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
 
     if (showQuickPlayDialog) {
         QuickPlayCustomizeDialog(
@@ -1676,6 +1678,203 @@ fun ProfileAndSettingsScreen(
                             tagPrefix = "settings_share_link_format",
                             modifier = Modifier.padding(14.dp)
                         )
+                    }
+
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(tr(R.string.wasm_host_title), fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        tr(R.string.wasm_host_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.networkSettings.serveWasmWebApp,
+                                    onCheckedChange = { viewModel.setServeWasmWebApp(it) },
+                                    modifier = Modifier.testTag("settings_wasm_host_switch")
+                                )
+                            }
+
+                            if (uiState.networkSettings.serveWasmWebApp) {
+                                val status = uiState.wasmBundleStatus
+                                val sizeLabel = if (status.totalBytes < 1024L * 1024L) {
+                                    String.format(java.util.Locale.US, "%.0f KB", status.totalBytes / 1024.0)
+                                } else {
+                                    String.format(java.util.Locale.US, "%.1f MB", status.totalBytes / (1024.0 * 1024.0))
+                                }
+                                Text(
+                                    text = if (status.isInstalled) {
+                                        tr(R.string.wasm_host_status_installed, status.fileCount, sizeLabel)
+                                    } else {
+                                        tr(R.string.wasm_host_status_not_installed)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (status.isInstalled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (uiState.wasmBundleDownloading) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    uiState.wasmBundleProgressText?.let { progress ->
+                                        Text(
+                                            text = progress,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                uiState.wasmBundleError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.downloadOrUpdateWasmBundle() },
+                                        enabled = !uiState.wasmBundleDownloading,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_wasm_download_btn")
+                                    ) {
+                                        Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (status.isInstalled) tr(R.string.wasm_host_update_btn)
+                                            else tr(R.string.wasm_host_download_btn),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (status.isInstalled) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.deleteWasmBundle() },
+                                            enabled = !uiState.wasmBundleDownloading,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("settings_wasm_delete_btn")
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(tr(R.string.wasm_host_delete_btn))
+                                        }
+                                    }
+                                }
+
+                                if (status.isInstalled) {
+                                    if (!uiState.wasmStandaloneHostRunning) {
+                                        Button(
+                                            onClick = { viewModel.startStandaloneWasmServer() },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("settings_wasm_start_server_btn")
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(tr(R.string.wasm_host_start_btn))
+                                        }
+                                    } else {
+                                        val primaryWasmUrl = uiState.wasmHostUrls.firstOrNull() ?: "https://127.0.0.1:8080"
+                                        Text(
+                                            text = tr(R.string.wasm_host_running_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        QrCodeCard(
+                                            url = primaryWasmUrl,
+                                            caption = tr(R.string.wasm_host_scan_qr),
+                                            qrSize = 160.dp
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                for (url in uiState.wasmHostUrls) {
+                                                    Text(
+                                                        text = url,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        WebHostCertificateNote(uiState.wasmHostCertFingerprint)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { clipboard.setText(AnnotatedString(primaryWasmUrl)) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("settings_wasm_copy_url_btn")
+                                            ) {
+                                                Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(tr(R.string.action_copy_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, res.getString(R.string.wasm_host_share_text, primaryWasmUrl))
+                                                    }
+                                                    context.startActivity(Intent.createChooser(shareIntent, res.getString(R.string.wasm_host_share_chooser)))
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("settings_wasm_share_url_btn")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(tr(R.string.action_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.stopStandaloneWasmServer() },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("settings_wasm_stop_server_btn")
+                                        ) {
+                                            Icon(AppIcons.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(tr(R.string.wasm_host_stop_btn))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider()

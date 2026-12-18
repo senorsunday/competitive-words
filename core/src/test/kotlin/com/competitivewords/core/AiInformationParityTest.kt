@@ -1596,14 +1596,6 @@ class AiInformationParityTest {
             state.lastBoardShift,
             decodedV3.state.lastBoardShift
         )
-
-        val encodedV2 = com.competitivewords.core.util.MessageTurnCodec.encodeV2(state, bag)
-        val decodedV2 = com.competitivewords.core.util.MessageTurnCodec.decode(encodedV2)
-        assertEquals(
-            "CWT2 snapshot must preserve full shiftHistory",
-            state.shiftHistory,
-            decodedV2.state.shiftHistory
-        )
     }
 
     @Test

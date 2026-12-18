@@ -5,7 +5,6 @@ package com.competitivewords.web
 private fun registerGlobalBridge(
     init: (Double) -> String,
     loadLexicon: (String, String, String) -> String,
-    newMatch: (String) -> String,
     startMode: (String) -> String,
     getState: () -> String,
     getStateForSeat: (Int) -> String,
@@ -28,7 +27,6 @@ private fun registerGlobalBridge(
         const api = {
             init,
             loadLexicon,
-            newMatch,
             startMode,
             getState,
             getStateForSeat,
@@ -58,7 +56,6 @@ fun main() {
     registerGlobalBridge(
         init = WasmGameController::init,
         loadLexicon = WasmGameController::loadLexicon,
-        newMatch = WasmGameController::newMatch,
         startMode = WasmGameController::startMode,
         getState = WasmGameController::getState,
         getStateForSeat = WasmGameController::getStateForSeat,

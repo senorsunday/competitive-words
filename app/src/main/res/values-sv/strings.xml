@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Repriskod kopierad</string>
     <string name="replay_import_btn">Importera repris</string>
     <string name="replay_import_dialog_title">Importera delad repris</string>
-    <string name="replay_import_dialog_desc">Klistra in en CWR1-kod eller competitivewords://replay-länk för att se matchen.</string>
-    <string name="replay_import_placeholder">Klistra in CWR1:... kod eller länk</string>
+    <string name="replay_import_dialog_desc">Klistra in en CWR2-kod eller competitivewords://replay-länk för att se matchen.</string>
+    <string name="replay_import_placeholder">Klistra in CWR2:... kod eller länk</string>
     <string name="replay_import_paste_btn">Klistra in från urklipp</string>
-    <string name="replay_import_invalid_error">Kunde inte läsa repriskoden. Kontrollera att hela CWR1-koden klistrades in.</string>
+    <string name="replay_import_invalid_error">Kunde inte läsa repriskoden. Kontrollera att hela CWR2-koden klistrades in.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Animerad repris-GIF (.gif)</string>
     <string name="replay_export_gif_generating">Skapar repris-GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Importera tur från text</string>
     <string name="sms_turn_import_short_btn">Ladda svar</string>
     <string name="sms_turn_import_title">Importera tur från text</string>
-    <string name="sms_turn_import_desc">Klistra in meddelandet, länken eller CWT1-koden från din motståndare.</string>
+    <string name="sms_turn_import_desc">Klistra in meddelandet, länken eller CWT3-koden från din motståndare.</string>
     <string name="sms_turn_import_hint">Klistra in SMS / MMS / RCS-kod eller länk</string>
     <string name="sms_turn_paste_clipboard_btn">Klistra in från urklipp</string>
     <string name="sms_turn_import_error">Hittade ingen giltig turkod i texten.</string>

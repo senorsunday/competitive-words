@@ -94,14 +94,7 @@ class ProtoWireTest {
         assertEquals(ruleset.allowStealBlank, decodedV2.allowStealBlank)
         assertEquals(ruleset.mysteryBonusSquares, decodedV2.mysteryBonusSquares)
 
-        // 2. Legacy CW1: still decodes cleanly
-        val v1Code = RulesetCodec.encodeLegacyV1(ruleset)
-        assertTrue(v1Code.startsWith("CW1:"))
-        val decodedV1 = RulesetCodec.decode(v1Code, newId = "test-id")
-        assertEquals(ruleset.name, decodedV1.name)
-        assertEquals(ruleset.bonusLayout, decodedV1.bonusLayout)
-
-        // 3. Forward-compatibility: appending future fields to protobuf bytes still decodes identically
+        // 2. Forward-compatibility: appending future fields to protobuf bytes still decodes identically
         val futureBytes = RulesetCodec.encodeProtoBytes(ruleset) + ProtoWire.encode {
             writeString(90, "future-ruleset-field")
             writeUInt32(91, 42)
@@ -113,7 +106,7 @@ class ProtoWireTest {
     }
 
     @Test
-    fun replayAndTurnCodecsDecodeBothProtobufV2AndLegacyV1() {
+    fun replayAndTurnCodecsRoundTripProtobufWireFormats() {
         val replay = ReplayCodec.PortableReplay(
             rulesetName = "Proto Replay",
             boardWidth = 9,
@@ -141,11 +134,8 @@ class ProtoWireTest {
             completedEpochMs = 1_700_000_000L
         )
         val rV2 = ReplayCodec.encode(replay)
-        val rV1 = ReplayCodec.encodeLegacyV1(replay)
         assertTrue(rV2.startsWith("CWR2:"))
-        assertTrue(rV1.startsWith("CWR1:"))
         assertEquals(replay, ReplayCodec.decode(rV2))
-        assertEquals(replay, ReplayCodec.decode(rV1))
 
         val state = MatchEngine.createInitialState(
             matchId = "proto-turn-1",
@@ -160,16 +150,9 @@ class ProtoWireTest {
         )
         val bag = listOf(Tile(3, "C", 3))
         val tV3 = MessageTurnCodec.encode(state, bag)
-        val tV2 = MessageTurnCodec.encodeV2(state, bag)
-        val tV1 = MessageTurnCodec.encodeLegacyV1(state, bag)
         assertTrue(tV3.startsWith("CWT3:"))
-        assertTrue(tV2.startsWith("CWT2:"))
-        assertTrue(tV1.startsWith("CWT1:"))
         assertEquals(state.matchId, MessageTurnCodec.decode(tV3).state.matchId)
-        assertEquals(state.matchId, MessageTurnCodec.decode(tV2).state.matchId)
-        assertEquals(state.matchId, MessageTurnCodec.decode(tV1).state.matchId)
         assertEquals(bag, MessageTurnCodec.decode(tV3).remainingBagTiles)
-        assertEquals(bag, MessageTurnCodec.decode(tV2).remainingBagTiles)
     }
 
     @Test

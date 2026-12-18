@@ -83,7 +83,7 @@ internal object WasmModeHandlers {
         rng: Random,
         matchCounter: Int
     ): ActiveSession {
-        val gameMode = (cfg["gameMode"] ?: "CLASSIC").uppercase()
+        val gameMode = GameCatalog.normalizeModeId(cfg["gameMode"])
         val langCode = LanguageRegistry.get(cfg["language"] ?: "en").code
         val aiLevel = (cfg["aiLevel"]?.toIntOrNull() ?: 5).coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
         val aiStyle = AiStyle.entries.firstOrNull { it.name == cfg["aiStyle"] } ?: AiStyle.BALANCED
@@ -98,8 +98,8 @@ internal object WasmModeHandlers {
         }
 
         return when (gameMode) {
-            "CLASSIC" -> {
-                val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.CLASSIC.name
+            GameCatalog.MODE_ID_STANDARD -> {
+                val presetKey = cfg["preset"] ?: RulesetPresets.PresetId.STANDARD.name
                 val installedRefs = loadedLexicons.values.map { it.ref }
                 val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
                     ?: RulesetPresets.allPresets(installedRefs).first()
@@ -145,7 +145,7 @@ internal object WasmModeHandlers {
                     initialRackCounts = rackCounts,
                     remainingBagCount = bag.size
                 )
-                ActiveSession.Classic(state = state, bag = bag, lexicon = lex, languageCode = targetLangs.first())
+                ActiveSession.Standard(state = state, bag = bag, lexicon = lex, languageCode = targetLangs.first())
             }
 
             "DAILY_MATCH" -> {
@@ -183,7 +183,7 @@ internal object WasmModeHandlers {
                     initialRackCounts = counts,
                     remainingBagCount = bag.size
                 )
-                ActiveSession.Classic(
+                ActiveSession.Standard(
                     state = state,
                     bag = bag,
                     lexicon = lex,
@@ -544,7 +544,7 @@ internal object WasmModeHandlers {
         }
 
         val preview: MatchEngine.MovePreviewResult = when (active) {
-            is ActiveSession.Classic -> {
+            is ActiveSession.Standard -> {
                 val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
                 resolveLoopPreview(active.state, effSeat, TurnAction.PlayWords(placements), active.lexicon).second
             }
@@ -622,7 +622,7 @@ internal object WasmModeHandlers {
         val type = (actionMap["type"] ?: "").uppercase()
         return try {
             when (active) {
-                is ActiveSession.Classic -> {
+                is ActiveSession.Standard -> {
                     val state = active.state
                     val effSeat = if (seatIndex >= 0) seatIndex else state.activeSeatIndex
                     if (type != "RESIGN" && state.activeSeatIndex != effSeat) {
@@ -662,7 +662,7 @@ internal object WasmModeHandlers {
                             active.state = MatchEngine.applyResign(state, effSeat)
                             Result.success("Resigned match")
                         }
-                        else -> Result.failure(IllegalArgumentException("Unsupported action '$type' for Classic"))
+                        else -> Result.failure(IllegalArgumentException("Unsupported action '$type' for Standard"))
                     }
                 }
 
@@ -1204,7 +1204,7 @@ internal object WasmModeHandlers {
 
     fun suggestHint(active: ActiveSession, seatIndex: Int, budgetMs: Int, rng: Random): String {
         val synState: MatchState = when (active) {
-            is ActiveSession.Classic -> active.state
+            is ActiveSession.Standard -> active.state
             is ActiveSession.Duplicate -> DuplicateMatchEngine.asSyntheticMatchState(active.session)
             is ActiveSession.Special -> active.session.matchState
             is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(

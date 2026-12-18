@@ -18,7 +18,7 @@ import com.competitivewords.core.model.Ruleset
 object RulesetPresets {
 
     enum class PresetId(val rulesetId: String) {
-        CLASSIC(Ruleset.CLASSIC_ID),
+        STANDARD(Ruleset.CLASSIC_ID),
         QUICK_BLITZ("preset-quick-blitz-9x9"),
         TORUS_WRAP("preset-torus-15x15"),
         CYLINDER_WRAP("preset-cylinder-15x15"),
@@ -50,7 +50,7 @@ object RulesetPresets {
 
         return listOf(
             PresetDescriptor(
-                id = PresetId.CLASSIC,
+                id = PresetId.STANDARD,
                 ruleset = Ruleset.classic().copy(lexiconRefs = enLex)
             ),
             PresetDescriptor(

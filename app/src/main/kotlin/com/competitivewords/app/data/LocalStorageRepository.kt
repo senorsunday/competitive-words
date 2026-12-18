@@ -201,7 +201,6 @@ class LocalStorageRepository(
     private val rulesetsFile = File(rootDir, "rulesets.json")
     private val overridesFile = File(rootDir, "override_lists.json")
     private val historyFile = File(rootDir, "match_history.json")
-    private val legacyActiveMatchFile = File(rootDir, "active_match.json")
     private val activeMatchesDir = File(rootDir, "active_matches")
     private val quickPlayFile = File(rootDir, "quick_play_settings.json")
     private val networkFile = File(rootDir, "network_settings.json")
@@ -285,27 +284,21 @@ class LocalStorageRepository(
         if (profileFile.exists()) {
             try {
                 val o = JSONObject(readBoundedText(profileFile, MAX_SMALL_FILE_BYTES))
-                val legacyPriv = o.optString("privateKeyHex", "")
-                val privateKeyHex = secretPriv.ifBlank { legacyPriv }
                 val filePublicKey = o.optString("publicKeyHex", "")
                 val displayName = o.optString("displayName", defaultName.ifBlank { "Player" })
                 val avatarColorHex = o.optLong("avatarColorHex", 0xFF2E7D32L)
-                if (privateKeyHex.isNotBlank()) {
+                if (secretPriv.isNotBlank()) {
                     val authoritativePub = deriveAuthoritativePublicKeyHex(
-                        privateKeyHex,
+                        secretPriv,
                         secretPub.ifBlank { filePublicKey }
                     )
                     val loaded = PlayerProfile(
                         displayName = displayName,
                         avatarColorHex = avatarColorHex,
                         publicKeyHex = authoritativePub,
-                        privateKeyHex = privateKeyHex
+                        privateKeyHex = secretPriv
                     )
-                    // One-way migration: scrub legacy plaintext privateKeyHex from player_profile.json
-                    // ONLY when the encrypted secrets store is healthy; on failure keep legacy copy for retry.
-                    if ((legacyPriv.isNotBlank() || secretPriv.isBlank() || filePublicKey != authoritativePub) &&
-                        secretsRes !is SecretsLoadResult.Failed
-                    ) {
+                    if (filePublicKey != authoritativePub && secretsRes !is SecretsLoadResult.Failed) {
                         try { saveProfile(loaded) } catch (_: Throwable) {}
                     }
                     return loaded
@@ -733,7 +726,7 @@ class LocalStorageRepository(
     /** Deletes local stats and history. Returns the names of files that are still there afterwards. */
     fun clearLocalStatsAndHistory(): List<String> {
         val files = listOf(
-            historyFile, legacyActiveMatchFile, dailyProgressFile, achievementsFile, wordBankFile,
+            historyFile, dailyProgressFile, achievementsFile, wordBankFile,
             duplicateStatsFile, growingBoardStatsFile, itemModeProgressFile
         ) + activeMatchesDir.listFiles().orEmpty()
         return deleteAndListLeftovers(files)
@@ -1376,22 +1369,16 @@ class LocalStorageRepository(
             } ?: NetworkSettings().stunUrls
             val secretsRes = loadSecretsResult()
             val secretCred = (secretsRes as? SecretsLoadResult.Loaded)?.json?.optString(SECRET_TURN_CRED, "").orEmpty()
-            val legacyCred = o.optString("turnCred", "")
-            val resolvedCred = secretCred.ifBlank { legacyCred }
-            val loaded = NetworkSettings(
+            NetworkSettings(
                 signalingServerUrl = o.optString("signalingUrl", NetworkSettings().signalingServerUrl),
                 stunUrls = stuns,
                 turnUrl = o.optString("turnUrl", ""),
                 turnUsername = o.optString("turnUser", ""),
-                turnCredential = resolvedCred,
+                turnCredential = secretCred,
                 autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false),
-                useWebRedirectLinks = o.optBoolean("useWebRedirectLinks", false)
+                useWebRedirectLinks = o.optBoolean("useWebRedirectLinks", false),
+                serveWasmWebApp = o.optBoolean("serveWasmWebApp", false)
             )
-            // One-way migration: scrub legacy plaintext turnCred only when encrypted secrets store is healthy
-            if (legacyCred.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
-                try { saveNetworkSettings(loaded) } catch (_: Throwable) {}
-            }
-            loaded
         }.getOrDefault(NetworkSettings())
     }
 
@@ -1415,6 +1402,7 @@ class LocalStorageRepository(
             put("turnUser", settings.turnUsername)
             put("autoImportMessageTurns", settings.autoImportMessageTurns)
             put("useWebRedirectLinks", settings.useWebRedirectLinks)
+            put("serveWasmWebApp", settings.serveWasmWebApp)
         }
         writeAtomic(networkFile, o.toString(2), ownerOnly = true)
     }
@@ -1514,17 +1502,9 @@ class LocalStorageRepository(
             val boardTheme = runCatching {
                 BoardTheme.valueOf(o.optString("boardTheme", BoardTheme.CLASSIC_IVORY.name))
             }.getOrDefault(BoardTheme.CLASSIC_IVORY)
-            val tileTheme = if (o.has("tileTheme")) {
-                runCatching { TileTheme.valueOf(o.optString("tileTheme", TileTheme.CLASSIC_IVORY.name)) }
-                    .getOrDefault(TileTheme.CLASSIC_IVORY)
-            } else {
-                // Clean migration for legacy BoardTheme-only preferences (Issue #55)
-                when (boardTheme) {
-                    BoardTheme.WARM_WALNUT -> TileTheme.WARM_WOOD
-                    BoardTheme.MIDNIGHT_OBSIDIAN -> TileTheme.OCEAN_PORCELAIN
-                    else -> TileTheme.CLASSIC_IVORY
-                }
-            }
+            val tileTheme = runCatching {
+                TileTheme.valueOf(o.optString("tileTheme", TileTheme.CLASSIC_IVORY.name))
+            }.getOrDefault(TileTheme.CLASSIC_IVORY)
             AccessibilitySettings(
                 themePreference = runCatching {
                     ThemePreference.valueOf(o.optString("theme", ThemePreference.SYSTEM.name))
@@ -1674,23 +1654,7 @@ class LocalStorageRepository(
         return File(activeMatchesDir, "$safeName.json")
     }
 
-    private fun migrateLegacyActiveMatchIfNeeded() {
-        if (!legacyActiveMatchFile.exists()) return
-        try {
-            val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
-            if (snap != null) {
-                activeMatchesDir.mkdirs()
-                val target = matchSlotFile(snap.state.matchId)
-                if (!target.exists()) {
-                    writeAtomic(target, encodeActiveMatchSnapshot(snap).toString())
-                }
-            }
-            legacyActiveMatchFile.delete()
-        } catch (_: Throwable) {}
-    }
-
     fun saveInProgressMatch(snapshot: ActiveMatchSnapshot) {
-        migrateLegacyActiveMatchIfNeeded()
         val state = snapshot.state
         if (state.status == MatchStatus.FINISHED || state.status == MatchStatus.ABORTED) {
             deleteInProgressMatch(state.matchId)
@@ -1701,7 +1665,6 @@ class LocalStorageRepository(
     }
 
     fun loadInProgressMatches(localPlayerId: String? = null): List<ActiveMatchSnapshot> {
-        migrateLegacyActiveMatchIfNeeded()
         if (!activeMatchesDir.exists()) return emptyList()
         val files = activeMatchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         val snapshots = files.mapNotNull { file ->
@@ -1719,7 +1682,6 @@ class LocalStorageRepository(
     }
 
     fun loadInProgressMatch(matchId: String): ActiveMatchSnapshot? {
-        migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             return runCatching { decodeActiveMatchSnapshot(JSONObject(direct.readText())) }.getOrNull()
@@ -1729,21 +1691,11 @@ class LocalStorageRepository(
 
     /** Returns true when no saved copy of [matchId] remains on disk. */
     fun deleteInProgressMatch(matchId: String): Boolean {
-        migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             try { direct.delete() } catch (_: Throwable) {}
         }
-        var legacyStillHoldsMatch = false
-        if (legacyActiveMatchFile.exists()) {
-            try {
-                val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
-                if (snap == null || snap.state.matchId == matchId) {
-                    legacyStillHoldsMatch = !legacyActiveMatchFile.delete() && snap != null
-                }
-            } catch (_: Throwable) {}
-        }
-        return !direct.exists() && !legacyStillHoldsMatch
+        return !direct.exists()
     }
 
     fun isAtSavedMatchCapacity(excludingMatchId: String? = null): Boolean {
@@ -1789,9 +1741,7 @@ class LocalStorageRepository(
         if (matchId != null) {
             deleteInProgressMatch(matchId)
         } else {
-            migrateLegacyActiveMatchIfNeeded()
             activeMatchesDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
-            if (legacyActiveMatchFile.exists()) try { legacyActiveMatchFile.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -2449,9 +2399,7 @@ class LocalStorageRepository(
         val unlocks = LinkedHashMap<AchievementId, Long>()
         o.optJSONObject("unlocked")?.let { uo ->
             uo.keys().forEach { key ->
-                // Ignore legacy DAILY_STREAK_7 safely (or preserve earned timestamp on DAILY_CHALLENGES_7)
-                val mappedKey = if (key == "DAILY_STREAK_7") AchievementId.DAILY_CHALLENGES_7.name else key
-                runCatching { AchievementId.valueOf(mappedKey) }.getOrNull()?.let { id ->
+                runCatching { AchievementId.valueOf(key) }.getOrNull()?.let { id ->
                     unlocks.putIfAbsent(id, uo.optLong(key, 0L))
                 }
             }
@@ -2471,7 +2419,6 @@ class LocalStorageRepository(
             maxSingleWordScore = o.optInt("maxSingleWordScore", 0),
             fullRackBingos = o.optInt("fullRackBingos", 0),
             maxAiTierBeaten = o.optInt("maxAiTierBeaten", 0),
-            // Legacy bestDailyStreak field is ignored safely on load (Issue #54)
             dailyChallengesCompleted = o.optInt("dailyChallengesCompleted", 0),
             bestSolitaireScore = o.optInt("bestSolitaireScore", 0),
             wrappedBoardMatches = o.optInt("wrappedBoardMatches", 0),
@@ -2597,6 +2544,7 @@ class LocalStorageRepository(
                     }
                     put("autoImportMessageTurns", net.autoImportMessageTurns)
                     put("useWebRedirectLinks", net.useWebRedirectLinks)
+                    put("serveWasmWebApp", net.serveWasmWebApp)
                 })
             } catch (_: Throwable) {}
             if (accessibilityFile.exists()) try { put("accessibility", JSONObject(accessibilityFile.readText())) } catch (_: Throwable) {}
@@ -2726,7 +2674,8 @@ class LocalStorageRepository(
                 turnUsername = net.optString("turnUser", "").trim().take(128),
                 turnCredential = existingCred.take(256),
                 autoImportMessageTurns = net.optBoolean("autoImportMessageTurns", false),
-                useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false)
+                useWebRedirectLinks = net.optBoolean("useWebRedirectLinks", false),
+                serveWasmWebApp = net.optBoolean("serveWasmWebApp", false)
             )
             afterFiles += { saveNetworkSettings(restoredNetwork) }
             afterFileTargets += listOf(secretsFile, networkFile)

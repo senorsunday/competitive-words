@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Ο κωδικός επανάληψης αντιγράφηκε</string>
     <string name="replay_import_btn">Εισαγωγή επανάληψης</string>
     <string name="replay_import_dialog_title">Εισαγωγή κοινόχρηστης επανάληψης</string>
-    <string name="replay_import_dialog_desc">Επικολλήστε έναν κωδικό CWR1 ή σύνδεσμο competitivewords://replay.</string>
-    <string name="replay_import_placeholder">Επικολλήστε κωδικό CWR1:... ή σύνδεσμο</string>
+    <string name="replay_import_dialog_desc">Επικολλήστε έναν κωδικό CWR2 ή σύνδεσμο competitivewords://replay.</string>
+    <string name="replay_import_placeholder">Επικολλήστε κωδικό CWR2:... ή σύνδεσμο</string>
     <string name="replay_import_paste_btn">Επικόλληση από πρόχειρο</string>
-    <string name="replay_import_invalid_error">Αδυναμία ανάγνωσης κωδικού. Ελέγξτε ότι επικολλήσατε ολόκληρο τον κωδικό CWR1.</string>
+    <string name="replay_import_invalid_error">Αδυναμία ανάγνωσης κωδικού. Ελέγξτε ότι επικολλήσατε ολόκληρο τον κωδικό CWR2.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Κινούμενο GIF επανάληψης (.gif)</string>
     <string name="replay_export_gif_generating">Δημιουργία GIF επανάληψης…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Εισαγωγή γύρου από μήνυμα</string>
     <string name="sms_turn_import_short_btn">Φόρτωση</string>
     <string name="sms_turn_import_title">Εισαγωγή γύρου από μήνυμα</string>
-    <string name="sms_turn_import_desc">Επικολλήστε το μήνυμα, τον σύνδεσμο ή τον κωδικό CWT1 από τον αντίπαλό σας.</string>
+    <string name="sms_turn_import_desc">Επικολλήστε το μήνυμα, τον σύνδεσμο ή τον κωδικό CWT3 από τον αντίπαλό σας.</string>
     <string name="sms_turn_import_hint">Επικολλήστε κωδικό ή σύνδεσμο SMS / MMS / RCS</string>
     <string name="sms_turn_paste_clipboard_btn">Επικόλληση από το πρόχειρο</string>
     <string name="sms_turn_import_error">Δεν βρέθηκε έγκυρος κωδικός γύρου σε αυτό το κείμενο.</string>

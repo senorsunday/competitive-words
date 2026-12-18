@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Код повтора скопирован</string>
     <string name="replay_import_btn">Импорт повтора</string>
     <string name="replay_import_dialog_title">Импорт общего повтора</string>
-    <string name="replay_import_dialog_desc">Вставьте код CWR1 или ссылку competitivewords://replay для просмотра партии.</string>
-    <string name="replay_import_placeholder">Вставьте код CWR1:... или ссылку</string>
+    <string name="replay_import_dialog_desc">Вставьте код CWR2 или ссылку competitivewords://replay для просмотра партии.</string>
+    <string name="replay_import_placeholder">Вставьте код CWR2:... или ссылку</string>
     <string name="replay_import_paste_btn">Вставить из буфера</string>
-    <string name="replay_import_invalid_error">Не удалось прочитать код повтора. Проверьте, что вставлен полный код CWR1.</string>
+    <string name="replay_import_invalid_error">Не удалось прочитать код повтора. Проверьте, что вставлен полный код CWR2.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Анимированный GIF повтора (.gif)</string>
     <string name="replay_export_gif_generating">Создание GIF повтора…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Загрузить ход из сообщения</string>
     <string name="sms_turn_import_short_btn">Загрузить ответ</string>
     <string name="sms_turn_import_title">Загрузить ход из сообщения</string>
-    <string name="sms_turn_import_desc">Вставьте сообщение, ссылку или код CWT1, полученный от соперника.</string>
+    <string name="sms_turn_import_desc">Вставьте сообщение, ссылку или код CWT3, полученный от соперника.</string>
     <string name="sms_turn_import_hint">Вставьте код или ссылку SMS / MMS / RCS</string>
     <string name="sms_turn_paste_clipboard_btn">Вставить из буфера обмена</string>
     <string name="sms_turn_import_error">В тексте не найден корректный код хода.</string>

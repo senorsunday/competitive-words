@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import com.competitivewords.app.R
 import com.competitivewords.core.model.BonusSquareType
-import kotlin.math.pow
+import com.competitivewords.core.ui.BoardPaletteTokens
 
 enum class ThemePreference { SYSTEM, LIGHT, DARK }
 
@@ -386,38 +386,38 @@ val SeniorFriendlyTypography = Typography(
  * and achieves WCAG AAA (>= 7.0:1) for Bonus Squares, Tiles, and the Selected Square Spotlight.
  */
 object BoardPalette {
-    // Standard colorblind-safe palette (all >= 7.0:1 contrast with white text!)
-    const val TRIPLE_WORD_HEX = 0xFF9A2B00L   // Deep vermilion (7.7:1 vs white)
-    const val DOUBLE_WORD_HEX = 0xFF7A1F5CL   // Deep plum-magenta (8.9:1 vs white)
-    const val TRIPLE_LETTER_HEX = 0xFF004C8CL // Deep cobalt blue (8.6:1 vs white)
-    const val QUADRUPLE_LETTER_HEX = 0xFF2D1E8FL // Deep royal indigo (11.2:1 vs white)
-    const val DOUBLE_LETTER_HEX = 0xFF005A66L // Deep teal (7.8:1 vs white)
-    const val BLOCKED_SQUARE_HEX = 0xFF2B313BL // Deep slate obsidian (13.1:1 vs white)
-    const val MYSTERY_BONUS_HEX = 0xFF4A2574L  // Deep royal violet (10.7:1 vs white)
+    // Shared colorblind-safe palette tokens from :core (all >= 7.0:1 contrast with white text!)
+    const val TRIPLE_WORD_HEX = BoardPaletteTokens.TRIPLE_WORD_HEX
+    const val DOUBLE_WORD_HEX = BoardPaletteTokens.DOUBLE_WORD_HEX
+    const val TRIPLE_LETTER_HEX = BoardPaletteTokens.TRIPLE_LETTER_HEX
+    const val QUADRUPLE_LETTER_HEX = BoardPaletteTokens.QUADRUPLE_LETTER_HEX
+    const val DOUBLE_LETTER_HEX = BoardPaletteTokens.DOUBLE_LETTER_HEX
+    const val BLOCKED_SQUARE_HEX = BoardPaletteTokens.BLOCKED_SQUARE_HEX
+    const val MYSTERY_BONUS_HEX = BoardPaletteTokens.MYSTERY_BONUS_HEX
 
     // High-contrast AAA dark-surface / light-surface variants
-    const val HC_TRIPLE_WORD_HEX = 0xFF7F1D00L   // 9.8:1 vs white
-    const val HC_DOUBLE_WORD_HEX = 0xFF5E0D47L   // 11.4:1 vs white
-    const val HC_TRIPLE_LETTER_HEX = 0xFF003566L // 11.7:1 vs white
-    const val HC_QUADRUPLE_LETTER_HEX = 0xFF1A0F66L // 14.3:1 vs white
-    const val HC_DOUBLE_LETTER_HEX = 0xFF00444DL // 10.6:1 vs white
-    const val HC_BLOCKED_SQUARE_HEX = 0xFF14171CL // 17.8:1 vs white
-    const val HC_MYSTERY_BONUS_HEX = 0xFF331457L  // 14.2:1 vs white
+    const val HC_TRIPLE_WORD_HEX = BoardPaletteTokens.HC_TRIPLE_WORD_HEX
+    const val HC_DOUBLE_WORD_HEX = BoardPaletteTokens.HC_DOUBLE_WORD_HEX
+    const val HC_TRIPLE_LETTER_HEX = BoardPaletteTokens.HC_TRIPLE_LETTER_HEX
+    const val HC_QUADRUPLE_LETTER_HEX = BoardPaletteTokens.HC_QUADRUPLE_LETTER_HEX
+    const val HC_DOUBLE_LETTER_HEX = BoardPaletteTokens.HC_DOUBLE_LETTER_HEX
+    const val HC_BLOCKED_SQUARE_HEX = BoardPaletteTokens.HC_BLOCKED_SQUARE_HEX
+    const val HC_MYSTERY_BONUS_HEX = BoardPaletteTokens.HC_MYSTERY_BONUS_HEX
 
-    const val TILE_FACE_LIGHT_HEX = 0xFFFFF8E7L      // Warm ivory (17.8:1 vs #111111)
-    const val TILE_FACE_DRAFT_HEX = 0xFFFFE066L      // High-visibility gold (14.9:1 vs #111111)
-    const val TILE_FACE_LAST_MOVE_HEX = 0xFFDDF2FFL  // Pale sky ivory (16.5:1 vs #111111)
-    const val TILE_BORDER_LAST_MOVE_HEX = 0xFF005B8FL // Deep cobalt accent border for last move
-    const val TILE_TEXT_HEX = 0xFF111111L
+    const val TILE_FACE_LIGHT_HEX = BoardPaletteTokens.TILE_FACE_LIGHT_HEX
+    const val TILE_FACE_DRAFT_HEX = BoardPaletteTokens.TILE_FACE_DRAFT_HEX
+    const val TILE_FACE_LAST_MOVE_HEX = BoardPaletteTokens.TILE_FACE_LAST_MOVE_HEX
+    const val TILE_BORDER_LAST_MOVE_HEX = BoardPaletteTokens.TILE_BORDER_LAST_MOVE_HEX
+    const val TILE_TEXT_HEX = BoardPaletteTokens.TILE_TEXT_HEX
 
     // Selected-square dual-ring spotlight (17.4:1 black vs vivid yellow — visible on EVERY square color)
-    const val CURSOR_OUTER_RING_HEX = 0xFF000000L
-    const val CURSOR_INNER_RING_HEX = 0xFFFFEA00L
-    const val CURSOR_BADGE_BG_HEX = 0xFF000000L
-    const val CURSOR_BADGE_FG_HEX = 0xFFFFEA00L
+    const val CURSOR_OUTER_RING_HEX = BoardPaletteTokens.CURSOR_OUTER_RING_HEX
+    const val CURSOR_INNER_RING_HEX = BoardPaletteTokens.CURSOR_INNER_RING_HEX
+    const val CURSOR_BADGE_BG_HEX = BoardPaletteTokens.CURSOR_BADGE_BG_HEX
+    const val CURSOR_BADGE_FG_HEX = BoardPaletteTokens.CURSOR_BADGE_FG_HEX
 
-    const val START_ZONE_BORDER_HEX = 0xFFB86B00L
-    const val WRAP_SEAM_HEX = 0xFF007A5AL
+    const val START_ZONE_BORDER_HEX = BoardPaletteTokens.START_ZONE_BORDER_HEX
+    const val WRAP_SEAM_HEX = BoardPaletteTokens.WRAP_SEAM_HEX
 
     val TripleWordBg = Color(TRIPLE_WORD_HEX)
     val DoubleWordBg = Color(DOUBLE_WORD_HEX)
@@ -440,15 +440,7 @@ object BoardPalette {
         highContrast: Boolean = false,
         palette: ColorVisionPalette = ColorVisionPalette.STANDARD
     ): Long = when (palette) {
-        ColorVisionPalette.STANDARD -> when (type) {
-            BonusSquareType.TRIPLE_WORD -> if (highContrast) HC_TRIPLE_WORD_HEX else TRIPLE_WORD_HEX
-            BonusSquareType.DOUBLE_WORD -> if (highContrast) HC_DOUBLE_WORD_HEX else DOUBLE_WORD_HEX
-            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) HC_QUADRUPLE_LETTER_HEX else QUADRUPLE_LETTER_HEX
-            BonusSquareType.TRIPLE_LETTER -> if (highContrast) HC_TRIPLE_LETTER_HEX else TRIPLE_LETTER_HEX
-            BonusSquareType.DOUBLE_LETTER -> if (highContrast) HC_DOUBLE_LETTER_HEX else DOUBLE_LETTER_HEX
-            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else BLOCKED_SQUARE_HEX
-            BonusSquareType.NONE -> 0xFFECE9E1L
-        }
+        ColorVisionPalette.STANDARD -> BoardPaletteTokens.standardBonusHex(type, highContrast)
         // Okabe-Ito inspired Red-Green safe palette (all >= 7.5:1 WCAG AAA vs white)
         ColorVisionPalette.DEUTERANOPIA_PROTANOPIA -> when (type) {
             BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF6B3100L else 0xFF8C4300L
@@ -567,72 +559,60 @@ object BoardPalette {
 
     fun themePreviewSwatch(boardTheme: BoardTheme): Pair<Color, Color> = boardPreviewSwatch(boardTheme)
 
-    fun validBadgeBg(highContrast: Boolean): Color = if (highContrast) Color(0xFF0A5C1A) else Color(0xFF1B6B29)
-    fun warningBadgeBg(highContrast: Boolean): Color = if (highContrast) Color(0xFF8C3B00) else Color(0xFFA64500)
-    fun errorBadgeBg(highContrast: Boolean): Color = if (highContrast) Color(0xFF8E0000) else Color(0xFFB00020)
+    fun validBadgeBg(highContrast: Boolean): Color =
+        Color(if (highContrast) BoardPaletteTokens.VALID_BADGE_HC_HEX else BoardPaletteTokens.VALID_BADGE_HEX)
+    fun warningBadgeBg(highContrast: Boolean): Color =
+        Color(if (highContrast) BoardPaletteTokens.WARNING_BADGE_HC_HEX else BoardPaletteTokens.WARNING_BADGE_HEX)
+    fun errorBadgeBg(highContrast: Boolean): Color =
+        Color(if (highContrast) BoardPaletteTokens.ERROR_BADGE_HC_HEX else BoardPaletteTokens.ERROR_BADGE_HEX)
 
     /**
      * Exact WCAG 2.1 contrast ratio calculation for 0xAARRGGBB hex colors.
      */
-    fun wcagContrastRatio(argb1: Long, argb2: Long): Double {
-        val l1 = relativeLuminance(argb1)
-        val l2 = relativeLuminance(argb2)
-        val lighter = maxOf(l1, l2)
-        val darker = minOf(l1, l2)
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-
-    private fun relativeLuminance(argb: Long): Double {
-        val r = linearize(((argb shr 16) and 0xFF) / 255.0)
-        val g = linearize(((argb shr 8) and 0xFF) / 255.0)
-        val b = linearize((argb and 0xFF) / 255.0)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-
-    private fun linearize(channel: Double): Double =
-        if (channel <= 0.03928) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
+    fun wcagContrastRatio(argb1: Long, argb2: Long): Double =
+        BoardPaletteTokens.wcagContrastRatio(argb1, argb2)
 }
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF00527A),          // 8.2:1 vs white (AAA)
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD0ECFF),
-    onPrimaryContainer = Color(0xFF001E2E),
-    secondary = Color(0xFF1B5E20),        // 7.9:1 vs white (AAA)
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFC8E6C9),
-    onSecondaryContainer = Color(0xFF0B2E0E),
-    tertiary = Color(0xFF9A2B00),         // 7.7:1 vs white (AAA)
+    primary = Color(BoardPaletteTokens.LIGHT_PRIMARY_HEX),
+    onPrimary = Color(BoardPaletteTokens.LIGHT_ON_PRIMARY_HEX),
+    primaryContainer = Color(BoardPaletteTokens.LIGHT_PRIMARY_CONTAINER_HEX),
+    onPrimaryContainer = Color(BoardPaletteTokens.LIGHT_ON_PRIMARY_CONTAINER_HEX),
+    secondary = Color(BoardPaletteTokens.LIGHT_SECONDARY_HEX),
+    onSecondary = Color(BoardPaletteTokens.LIGHT_ON_SECONDARY_HEX),
+    secondaryContainer = Color(BoardPaletteTokens.LIGHT_SECONDARY_CONTAINER_HEX),
+    onSecondaryContainer = Color(BoardPaletteTokens.LIGHT_ON_SECONDARY_CONTAINER_HEX),
+    tertiary = Color(BoardPaletteTokens.LIGHT_TERTIARY_HEX),
     onTertiary = Color.White,
-    error = Color(0xFFB00020),            // 7.3:1 vs white (AAA)
+    error = Color(BoardPaletteTokens.LIGHT_ERROR_HEX),
     onError = Color.White,
-    background = Color(0xFFFAF9F5),
-    onBackground = Color(0xFF141414),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF141414),
-    onSurfaceVariant = Color(0xFF363A40), // 11.2:1 vs white (AAA)
-    outline = Color(0xFF5A5E66)
+    background = Color(BoardPaletteTokens.LIGHT_BACKGROUND_HEX),
+    onBackground = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_HEX),
+    surface = Color(BoardPaletteTokens.LIGHT_SURFACE_HEX),
+    onSurface = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_HEX),
+    onSurfaceVariant = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_VARIANT_HEX),
+    outline = Color(BoardPaletteTokens.LIGHT_OUTLINE_HEX)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF8CD3FF),          // 10.7:1 vs #121519 (AAA)
-    onPrimary = Color(0xFF001E2E),
-    primaryContainer = Color(0xFF003B59),
-    onPrimaryContainer = Color(0xFFE0F4FF),
-    secondary = Color(0xFF9CE3A0),        // 11.4:1 vs #121519 (AAA)
-    onSecondary = Color(0xFF08290A),
-    secondaryContainer = Color(0xFF1B4D20),
-    onSecondaryContainer = Color(0xFFE2F7E3),
-    tertiary = Color(0xFFFFB77C),
+    primary = Color(BoardPaletteTokens.DARK_PRIMARY_HEX),
+    onPrimary = Color(BoardPaletteTokens.DARK_ON_PRIMARY_HEX),
+    primaryContainer = Color(BoardPaletteTokens.DARK_PRIMARY_CONTAINER_HEX),
+    onPrimaryContainer = Color(BoardPaletteTokens.DARK_ON_PRIMARY_CONTAINER_HEX),
+    secondary = Color(BoardPaletteTokens.DARK_SECONDARY_HEX),
+    onSecondary = Color(BoardPaletteTokens.DARK_ON_SECONDARY_HEX),
+    secondaryContainer = Color(BoardPaletteTokens.DARK_SECONDARY_CONTAINER_HEX),
+    onSecondaryContainer = Color(BoardPaletteTokens.DARK_ON_SECONDARY_CONTAINER_HEX),
+    tertiary = Color(BoardPaletteTokens.DARK_TERTIARY_HEX),
     onTertiary = Color(0xFF361400),
-    error = Color(0xFFFF8A80),
+    error = Color(BoardPaletteTokens.DARK_ERROR_HEX),
     onError = Color(0xFF3D0006),
-    background = Color(0xFF121519),
-    onBackground = Color(0xFFF4F5F7),
-    surface = Color(0xFF1A1E24),
-    onSurface = Color(0xFFF4F5F7),
-    onSurfaceVariant = Color(0xFFD0D6DE),
-    outline = Color(0xFF8B94A2)
+    background = Color(BoardPaletteTokens.DARK_BACKGROUND_HEX),
+    onBackground = Color(BoardPaletteTokens.DARK_ON_SURFACE_HEX),
+    surface = Color(BoardPaletteTokens.DARK_SURFACE_HEX),
+    onSurface = Color(BoardPaletteTokens.DARK_ON_SURFACE_HEX),
+    onSurfaceVariant = Color(BoardPaletteTokens.DARK_ON_SURFACE_VARIANT_HEX),
+    outline = Color(BoardPaletteTokens.DARK_OUTLINE_HEX)
 )
 
 private val HighContrastLightColors = lightColorScheme(

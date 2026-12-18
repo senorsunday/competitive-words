@@ -129,7 +129,7 @@ This guide is also available **offline inside the app** from:
 - **Security & Past Vulnerabilities**:
   - **SMS & MMS are NOT end-to-end encrypted**: Plain SMS/MMS messages are readable by mobile carriers, SMS aggregators, law-enforcement wiretaps, and are historically vulnerable to **SS7/Diameter network interception** and **SIM-swapping**.
   - **Prefer E2E-encrypted apps**: Because Competitive Words hands off turn codes via Android's standard Share Sheet / Copy-Paste, you can send the turn code through an end-to-end encrypted messenger (e.g., Signal or E2E RCS) instead of plain SMS.
-  - **Clipboard note**: If you enable *Auto-import turn codes from clipboard* in Settings, the app inspects clipboard text on resume for `CWT2:`/`CWT1:` turn headers only (leave disabled if you prefer strict clipboard isolation).
+  - **Clipboard note**: If you enable *Auto-import turn codes from clipboard* in Settings, the app inspects clipboard text on resume for `CWT3:` turn headers only (leave disabled if you prefer strict clipboard isolation).
 - **Privacy & Permissions**: **Zero SMS permissions requested** (uses zero-permission Android Share Sheet). Carrier SMS/MMS charges may apply when sending via cellular texting.
 - **Elo & Sync**: Turn-by-turn manual transfer **freezes Elo**.
 

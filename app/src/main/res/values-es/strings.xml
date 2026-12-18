@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Código de repetición copiado</string>
     <string name="replay_import_btn">Importar repetición</string>
     <string name="replay_import_dialog_title">Importar repetición compartida</string>
-    <string name="replay_import_dialog_desc">Pega un código CWR1 o enlace competitivewords://replay para revisar la partida.</string>
-    <string name="replay_import_placeholder">Pega código CWR1:... o enlace</string>
+    <string name="replay_import_dialog_desc">Pega un código CWR2 o enlace competitivewords://replay para revisar la partida.</string>
+    <string name="replay_import_placeholder">Pega código CWR2:... o enlace</string>
     <string name="replay_import_paste_btn">Pegar del portapapeles</string>
-    <string name="replay_import_invalid_error">No se pudo leer el código. Comprueba que pegaste el código CWR1 completo.</string>
+    <string name="replay_import_invalid_error">No se pudo leer el código. Comprueba que pegaste el código CWR2 completo.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">GIF de repetición animado (.gif)</string>
     <string name="replay_export_gif_generating">Creando GIF de repetición…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Importar turno desde texto</string>
     <string name="sms_turn_import_short_btn">Cargar respuesta</string>
     <string name="sms_turn_import_title">Importar turno desde texto</string>
-    <string name="sms_turn_import_desc">Pega el mensaje, enlace o código CWT1 enviado por tu oponente.</string>
+    <string name="sms_turn_import_desc">Pega el mensaje, enlace o código CWT3 enviado por tu oponente.</string>
     <string name="sms_turn_import_hint">Pega el código o enlace SMS / MMS / RCS</string>
     <string name="sms_turn_paste_clipboard_btn">Pegar del portapapeles</string>
     <string name="sms_turn_import_error">No se encontró un código de turno válido en ese texto.</string>

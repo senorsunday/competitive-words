@@ -14,7 +14,7 @@ import com.competitivewords.core.tiles.LanguageRegistry
 internal object WasmStateSerializer {
 
     fun serialize(active: ActiveSession, viewerSeatIndex: Int? = null): String = when (active) {
-        is ActiveSession.Classic -> serializeClassic(active, viewerSeatIndex)
+        is ActiveSession.Standard -> serializeStandard(active, viewerSeatIndex)
         is ActiveSession.Duplicate -> serializeDuplicate(active)
         is ActiveSession.Special -> serializeSpecial(active, viewerSeatIndex)
         is ActiveSession.ItemMode -> serializeItemMode(active, viewerSeatIndex)
@@ -150,7 +150,7 @@ internal object WasmStateSerializer {
         }
     }
 
-    private fun serializeClassic(active: ActiveSession.Classic, viewerSeatIndex: Int?): String {
+    private fun serializeStandard(active: ActiveSession.Standard, viewerSeatIndex: Int?): String {
         val state = active.state
         val lex = active.lexicon
         val board = state.board
@@ -161,8 +161,8 @@ internal object WasmStateSerializer {
         val lastTurnCoords = (lastTurn?.action as? TurnAction.PlayWords)?.placements?.map { it.coord }?.toSet().orEmpty()
 
         return WasmJson.obj {
-            str("modeFamily", if (active.dailyIsoDate != null) "DAILY_MATCH" else "CLASSIC")
-            str("modeKind", if (active.dailyIsoDate != null) "DAILY_MATCH" else "CLASSIC")
+            str("modeFamily", if (active.dailyIsoDate != null) "DAILY_MATCH" else GameCatalog.MODE_ID_STANDARD)
+            str("modeKind", if (active.dailyIsoDate != null) "DAILY_MATCH" else GameCatalog.MODE_ID_STANDARD)
             str("matchId", state.matchId)
             str("status", state.status.name)
             str("endReason", state.endReason)
@@ -505,10 +505,13 @@ internal object WasmStateSerializer {
                 bool("bagRevealed", s.isBagRevealed())
                 arr("inventory") {
                     for (inst in s.heldItems(visibleSeat)) {
+                        val meta = GameCatalog.itemMetadata(inst.type)
                         obj {
                             int("instanceId", inst.instanceId)
                             str("id", inst.type.id)
                             str("type", inst.type.name)
+                            str("name", meta.name)
+                            str("description", meta.description)
                             str("glyph", inst.type.badgeGlyph)
                             str("rarity", inst.type.rarity.name)
                             str("targetKind", inst.type.targetKind.name)

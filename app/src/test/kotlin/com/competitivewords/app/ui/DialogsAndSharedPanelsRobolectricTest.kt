@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,14 @@ class DialogsAndSharedPanelsRobolectricTest {
     val composeRule = createComposeRule()
 
     private lateinit var app: Application
+
+    private fun setAppContent(content: @Composable () -> Unit) {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppResources provides app.resources) {
+                content()
+            }
+        }
+    }
 
     @Before
     fun setUp() {
@@ -107,7 +117,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var summary = ""
         var dismissed = false
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 summary = quickPlaySummaryText(uiState = state, viewModel = vm)
@@ -142,7 +152,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var bagClosed = false
         var raritiesChecked = false
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 if (!raritiesChecked) {
                     ItemRarity.entries.forEach { assertTrue(itemRarityLabel(it).isNotBlank()) }
@@ -226,7 +236,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var importedPayload: String? = null
         var importClosed = false
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 if (!showImport) {
                     MessageTurnSendDialog(
@@ -281,7 +291,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         val vm = createViewModel()
         var dismissed = false
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 FirstTimeOnboardingDialog(
@@ -315,7 +325,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var oversized by mutableStateOf(false)
         var scanClicked = false
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 Column {
                     QrCodeCard(
@@ -352,7 +362,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var lastRing = false
         var lastCenter = false
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 ShiftyModeSetupScreen(
@@ -393,7 +403,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         var signInClicked = false
         var launcherClicked = false
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     HomeHeroBannerHeader(

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Competitive Words — Play in Browser (WebAssembly)</title>
-  <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Classic, Item Mode, Free-for-All, Growing Board, Territory, Draft, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Rack Trainer) plus live browser multiplayer hosting.">
-  <meta name="theme-color" content="#14181e">
+  <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Standard, Item Mode, Free-for-All, Growing Board, Territory, Draft Mode, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Practice Tools) plus live browser multiplayer hosting.">
+  <meta name="theme-color" content="#121519">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d352a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23f5ead0'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='32' font-weight='700' fill='%231c1915'%3EW%3C/text%3E%3Ctext x='49' y='49' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='700' fill='%23785a28'%3E4%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -109,11 +109,7 @@
             <button id="btn-mp-open-lobby" class="btn btn-ghost btn-sm" type="button">Lobby</button>
           </div>
           <div id="mp-panel-meta" class="muted-label"></div>
-          <div class="reaction-bar" aria-label="Quick reactions">
-            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="👏" data-label="Nice play!">👏</button>
-            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🔥" data-label="Huge word!">🔥</button>
-            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🤔" data-label="Thinking…">🤔</button>
-            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🤝" data-label="Good game!">🤝</button>
+          <div id="mp-reaction-bar" class="reaction-bar" aria-label="Quick reactions">
             <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-copy-inline" title="Copy room invite link">Copy Link</button>
           </div>
           <div id="mp-chat-list" class="mp-chat-list"></div>
@@ -146,7 +142,7 @@
             <h2>Controls</h2>
           </div>
           <ul class="tips-list">
-            <li><strong>All Modes:</strong> Open <em>Game Modes</em> for Classic, Item Mode, Free-for-All, Growing Board, Special/Theme modes, Daily Challenges &amp; Rack Trainer.</li>
+            <li><strong>All Modes:</strong> Open <em>Game Modes</em> for Standard &amp; Board Variants, Item Mode, Free-for-All, Growing Board, Strategic Modes, Daily Challenges &amp; Practice Tools.</li>
             <li><strong>Type on board:</strong> Click any empty square to aim (click again for → / ↓), then type rack letters.</li>
             <li><strong>Multiplayer:</strong> Click <em>Multiplayer</em> to host a 2–4 player room and share the invite link.</li>
             <li><strong>Shortcuts:</strong> <kbd>Enter</kbd> play · <kbd>Backspace</kbd> undo · <kbd>Esc</kbd> recall · <kbd>Space</kbd> shuffle.</li>
@@ -173,12 +169,7 @@
         <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
       </div>
       <form id="new-match-form" class="modal-body">
-        <div class="mode-tabs" role="tablist" aria-label="Mode categories">
-          <button type="button" class="mode-tab active" data-cat="classic" role="tab">Classic &amp; Boards</button>
-          <button type="button" class="mode-tab" data-cat="live" role="tab">Live &amp; Competitive</button>
-          <button type="button" class="mode-tab" data-cat="special" role="tab">Special &amp; Theme</button>
-          <button type="button" class="mode-tab" data-cat="daily" role="tab">Daily &amp; Solo</button>
-        </div>
+        <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Mode categories"></div>
 
         <div id="mode-cards-grid" class="mode-cards-grid"></div>
 
@@ -222,12 +213,7 @@
 
           <label id="cfg-style-field" class="field">
             <span>AI Style</span>
-            <select id="cfg-ai-style">
-              <option value="BALANCED" selected>Balanced</option>
-              <option value="AGGRESSIVE">Aggressive</option>
-              <option value="DEFENSIVE">Defensive</option>
-              <option value="BINGO_HUNTER">Bingo Hunter</option>
-            </select>
+            <select id="cfg-ai-style"></select>
           </label>
 
           <label id="cfg-player-name-field" class="field">
@@ -238,12 +224,7 @@
           <!-- Mode-specific options -->
           <label id="cfg-board-size-field" class="field hidden">
             <span>Board Size</span>
-            <select id="cfg-board-size">
-              <option value="9">9×9 Quick</option>
-              <option value="11" selected>11×11 Standard</option>
-              <option value="13">13×13 Extended</option>
-              <option value="15">15×15 Full</option>
-            </select>
+            <select id="cfg-board-size"></select>
           </label>
 
           <label id="cfg-coop-target-field" class="field hidden">
@@ -278,21 +259,12 @@
 
           <label id="cfg-gridlock-size-field" class="field hidden">
             <span>Gridlock Size</span>
-            <select id="cfg-gridlock-size">
-              <option value="GRIDLOCK_SMALL">5×5 Quick</option>
-              <option value="GRIDLOCK_MEDIUM" selected>10×10 Classic</option>
-              <option value="GRIDLOCK_LARGE">15×15 Marathon</option>
-            </select>
+            <select id="cfg-gridlock-size"></select>
           </label>
 
           <label id="cfg-practice-sub-field" class="field hidden">
             <span>Trainer Drill</span>
-            <select id="cfg-practice-sub">
-              <option value="RACK" selected>Rack Anagrams</option>
-              <option value="HOOK">Hook Master</option>
-              <option value="LEAVE">Leave Coach Quiz</option>
-              <option value="DECK">Curated Study Decks</option>
-            </select>
+            <select id="cfg-practice-sub"></select>
           </label>
 
           <div class="field field-full">
@@ -338,20 +310,7 @@
               <p class="muted">Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.</p>
               <label class="field">
                 <span>Multiplayer Mode</span>
-                <select id="mp-host-mode">
-                  <option value="CLASSIC">Classic &amp; Board Variants</option>
-                  <option value="ITEM_MODE">Item Mode (29 Tactical Items)</option>
-                  <option value="FREE_FOR_ALL">Free-for-All (Real-Time)</option>
-                  <option value="FFA_GROWING">Free-for-All Growing Board</option>
-                  <option value="GROWING_COMPETITIVE">Growing Board (Competitive)</option>
-                  <option value="GROWING_COOPERATIVE">Growing Board (Co-op)</option>
-                  <option value="TERRITORY">Territory Control</option>
-                  <option value="DRAFT">Open Draft Market</option>
-                  <option value="BOMB_SQUARES">Bomb Squares</option>
-                  <option value="COOP_CROSSWORD">Co-op Crossword</option>
-                  <option value="KING_OF_THE_HILL">King of the Hill</option>
-                  <option value="THEME_MODE">Theme Mode</option>
-                </select>
+                <select id="mp-host-mode"></select>
               </label>
               <label id="mp-host-preset-field" class="field">
                 <span>Board Preset</span>
@@ -397,20 +356,7 @@
           <div id="mp-host-controls" class="form-grid hidden" style="margin-top:10px;">
             <label class="field">
               <span>Mode</span>
-              <select id="mp-lobby-mode">
-                <option value="CLASSIC">Classic &amp; Board Variants</option>
-                <option value="ITEM_MODE">Item Mode</option>
-                <option value="FREE_FOR_ALL">Free-for-All</option>
-                <option value="FFA_GROWING">FFA Growing</option>
-                <option value="GROWING_COMPETITIVE">Growing (Competitive)</option>
-                <option value="GROWING_COOPERATIVE">Growing (Co-op)</option>
-                <option value="TERRITORY">Territory</option>
-                <option value="DRAFT">Open Draft</option>
-                <option value="BOMB_SQUARES">Bomb Squares</option>
-                <option value="COOP_CROSSWORD">Co-op Crossword</option>
-                <option value="KING_OF_THE_HILL">King of the Hill</option>
-                <option value="THEME_MODE">Theme Mode</option>
-              </select>
+              <select id="mp-lobby-mode"></select>
             </label>
             <label class="field">
               <span>AI Bot Fill</span>

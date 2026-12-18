@@ -34,12 +34,12 @@ const (
 )
 
 type SignalEnvelope struct {
-	Type         string          `json:"type"`                   // create_room | join_room | relay | offer | answer | ice | room_created | room_joined | peer_joined | peer_left | error
+	Type         string          `json:"type"`                   // create_room | join_room | relay | room_created | room_joined | peer_joined | peer_left | error
 	Room         string          `json:"room,omitempty"`         // 6-char Room Code
 	PeerID       string          `json:"peerId,omitempty"`       // Sender's peer ID
 	Target       string          `json:"target,omitempty"`       // Destination peer ID (empty broadcasts to room)
 	HostToken    string          `json:"hostToken,omitempty"`    // Creator-only secret token required to reclaim vacated host peerId
-	Payload      json.RawMessage `json:"payload,omitempty"`      // Opaque E2E-encrypted relay payload or legacy SDP/ICE JSON
+	Payload      json.RawMessage `json:"payload,omitempty"`      // Opaque E2E-encrypted relay payload
 	Peers        []string        `json:"peers,omitempty"`        // Peer IDs currently in room
 	Capabilities []string        `json:"capabilities,omitempty"` // Server-supported features (e.g. ["relay"])
 	Error        string          `json:"error,omitempty"`
@@ -538,7 +538,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				s.flush(otherConn)
 			}
 
-		case "relay", "offer", "answer", "ice":
+		case "relay":
 			if currentRoom == "" || currentPeerID == "" {
 				s.sendEnvelope(conn, SignalEnvelope{Type: "error", Error: "must join a room first"})
 				preJoinErrors++

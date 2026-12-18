@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">已複製重播碼</string>
     <string name="replay_import_btn">匯入重播</string>
     <string name="replay_import_dialog_title">匯入分享重播</string>
-    <string name="replay_import_dialog_desc">貼上 CWR1 重播碼或者 competitivewords://replay 連結即可逐步睇返呢局。</string>
-    <string name="replay_import_placeholder">貼上 CWR1:... 代碼或連結</string>
+    <string name="replay_import_dialog_desc">貼上 CWR2 重播碼或者 competitivewords://replay 連結即可逐步睇返呢局。</string>
+    <string name="replay_import_placeholder">貼上 CWR2:... 代碼或連結</string>
     <string name="replay_import_paste_btn">由剪貼簿貼上</string>
-    <string name="replay_import_invalid_error">讀唔到呢個重播碼，請確認貼晒成段 CWR1 代碼。</string>
+    <string name="replay_import_invalid_error">讀唔到呢個重播碼，請確認貼晒成段 CWR2 代碼。</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">動態重播 GIF (.gif)</string>
     <string name="replay_export_gif_generating">製作緊重播 GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">從訊息匯入回合</string>
     <string name="sms_turn_import_short_btn">載入回覆</string>
     <string name="sms_turn_import_title">從訊息匯入回合</string>
-    <string name="sms_turn_import_desc">貼上對手傳來嘅訊息、連結或者 CWT1 回合代碼。</string>
+    <string name="sms_turn_import_desc">貼上對手傳來嘅訊息、連結或者 CWT3 回合代碼。</string>
     <string name="sms_turn_import_hint">貼上 SMS / MMS / RCS 回合代碼或連結</string>
     <string name="sms_turn_paste_clipboard_btn">從剪貼簿貼上</string>
     <string name="sms_turn_import_error">喺段文字入面搵唔到有效嘅回合代碼。</string>

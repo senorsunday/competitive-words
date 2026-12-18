@@ -1,99 +1,6 @@
 (() => {
   'use strict';
 
-  const SORT_MODES = [
-    { id: 'SHUFFLE', label: 'Shuffle' },
-    { id: 'ALPHABETICAL', label: 'Sort A–Z' },
-    { id: 'HIGH_POINTS', label: 'Sort Pts' },
-    { id: 'VOWELS_FIRST', label: 'Vowels' }
-  ];
-
-  const BUNDLED_LEXICONS = {
-    en: 'en-open.lex',
-    es: 'es-starter.lex',
-    fr: 'fr-starter.lex',
-    de: 'de-starter.lex',
-    it: 'it-starter.lex',
-    pt: 'pt-starter.lex',
-    nl: 'nl-starter.lex',
-    pl: 'pl-starter.lex',
-    sv: 'sv-starter.lex',
-    ru: 'ru-starter.lex',
-    el: 'el-starter.lex',
-    uk: 'uk-starter.lex',
-    'zh-pinyin': 'zh-pinyin-starter.lex',
-    'zh-hanzi': 'zh-hanzi-starter.lex',
-    'yue-jyutping': 'yue-jyutping-starter.lex',
-    'yue-hanzi': 'yue-hanzi-starter.lex'
-  };
-
-  const MODE_CATALOG = {
-    classic: [
-      { id: 'CLASSIC', title: 'Classic & Board Variants', desc: '15×15, Quick 9×9, Torus, Cylinder, Shifty, 4-Way, Palindromes, Mega 25×25.' }
-    ],
-    live: [
-      { id: 'ITEM_MODE', title: 'Item Mode', desc: '29 tactical items, board drops, Tile Stacker, Word Zapper & Blitz Frenzy.' },
-      { id: 'FREE_FOR_ALL', title: 'Free-for-All (Real-Time)', desc: 'No turns! Everyone plays simultaneously on a shared board.' },
-      { id: 'FFA_GROWING', title: 'FFA Growing Board', desc: 'Real-time simultaneous play on a board that expands as scores climb.' },
-      { id: 'GROWING_SOLO', title: 'Growing Board (Solo)', desc: 'Start at 5×5 and unlock expansions up to 15×15.' },
-      { id: 'GROWING_COOPERATIVE', title: 'Growing Board (Co-op)', desc: 'Team up to expand the shared growing board together.' },
-      { id: 'GROWING_COMPETITIVE', title: 'Growing Board (Competitive)', desc: 'Race opponents to unlock larger rings & high scores.' },
-      { id: 'DUPLICATE', title: 'Duplicate Mode', desc: 'Identical rack every round vs AI — chase 100% efficiency.' }
-    ],
-    special: [
-      { id: 'TERRITORY', title: 'Territory Control', desc: 'Claim board squares with your words for endgame territory bonuses.' },
-      { id: 'DRAFT', title: 'Open Draft Market', desc: 'Replenish from a 6-tile face-up market instead of a blind bag.' },
-      { id: 'BOMB_SQUARES', title: 'Bomb Squares', desc: 'Defuse ticking bomb tiles before they detonate and crater the board.' },
-      { id: 'COOP_CROSSWORD', title: 'Co-op Crossword', desc: 'Combine team score to hit the target — gift tiles to your partner.' },
-      { id: 'KING_OF_THE_HILL', title: 'King of the Hill', desc: 'Score bonus points inside a roaming 3×3 golden Crown Zone.' },
-      { id: 'THEME_MODE', title: 'Theme Mode', desc: 'Play themed word decks (Foods, Animals, Travel…) or your own custom list.' }
-    ],
-    daily: [
-      { id: 'DAILY_MATCH', title: 'Daily Match', desc: 'Same seeded board, bonuses & tile bag for everyone today.' },
-      { id: 'DAILY_PUZZLE', title: 'Daily Puzzle', desc: 'Find the highest-scoring single move on today’s frozen board.' },
-      { id: 'DAILY_BOARD_CLEAR', title: 'Daily Board Clear', desc: 'Peel valid words off the board to clear every tile.' },
-      { id: 'DAILY_BRIDGE', title: 'Daily Word Bridge', desc: 'Build a crossword bridge connecting the North & South anchor islands.' },
-      { id: 'GRIDLOCK_MEDIUM', title: 'Daily Gridlock', desc: 'Slide rows & columns cyclically to form overlapping words.' },
-      { id: 'CLEAR_BAG', title: 'Clear the Bag Solitaire', desc: 'Empty the entire tile bag solo in as few turns as possible.' },
-      { id: 'SPEED_BLITZ', title: 'Speed Blitz (2-Min)', desc: 'Fast-paced 2-minute time attack with streak multipliers.' },
-      { id: 'RACK_PRACTICE', title: 'Rack Trainer & Drills', desc: 'Anagrams, Hook Master, Rack-Leave Coach Quiz & Study Decks.' }
-    ]
-  };
-
-  const ITEM_META = {
-    OVERWRITE_TILE: { name: 'Tile Stacker', desc: 'Arm your next play to stack tiles on top of existing board letters.' },
-    PEEK_RACK: { name: 'Spyglass', desc: 'Reveal an opponent’s current rack for 2 turns.' },
-    REVEAL_BAG: { name: 'X-Ray Bag', desc: 'Reveal exact tile counts remaining in the bag.' },
-    FREE_MULLIGAN: { name: 'Free Mulligan', desc: 'Exchange chosen rack tiles without spending your turn.' },
-    ROTATE_90: { name: 'Board Spin', desc: 'Rotate the entire board 90° clockwise.' },
-    DOUBLE_WORD_NEXT: { name: 'Golden Word 2×', desc: 'Double the score of your next word play.' },
-    BAN_LETTER: { name: 'Letter Ban', desc: 'Ban a letter from being played for 2 turns.' },
-    UNBAN_LETTER: { name: 'Lift Ban', desc: 'Immediately lift an active letter ban.' },
-    TILE_THIEF: { name: 'Tile Thief', desc: 'Steal a random tile from an opponent’s rack.' },
-    SWAP_RACKS: { name: 'Rack Swap', desc: 'Trade your entire rack with a chosen opponent.' },
-    WORD_ZAPPER: { name: 'Word Zapper', desc: 'Erase a chosen word from the board.' },
-    CAGE_WORD: { name: 'Word Cage', desc: 'Cage your next play so opponents cannot overwrite it.' },
-    UNCAGE_TILE: { name: 'Cage Breaker', desc: 'Unlock a caged square on the board.' },
-    ISLAND_ANCHOR: { name: 'Island Anchor', desc: 'Play your next word anywhere without touching existing tiles.' },
-    VOWEL_CONSONANT_DRAFT: { name: 'Smart Draw', desc: 'Draw bonus vowels or consonants from the bag.' },
-    BONUS_HOTSPOT: { name: 'Hotspot Bomb', desc: 'Drop a high-value bonus multiplier on an empty square.' },
-    UPGRADE_TILE_WILD: { name: 'Wild Alchemy', desc: 'Turn a rack tile into a Blank wildcard.' },
-    HYPER_BLITZ_FRENZY: { name: 'Blitz Frenzy', desc: 'Trigger 25 seconds of simultaneous Free-for-All chaos!' }
-  };
-
-  function itemDisplayName(typeName) {
-    if (ITEM_META[typeName]?.name) return ITEM_META[typeName].name;
-    return String(typeName || 'Item')
-      .toLowerCase()
-      .split('_')
-      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-      .join(' ');
-  }
-
-  function itemDescription(typeName) {
-    return ITEM_META[typeName]?.desc || 'Activate this tactical item.';
-  }
-
   let wasm = null;
   let catalog = null;
   let manifestPacks = new Map();
@@ -118,15 +25,15 @@
   let practiceDraftText = '';
   let hookSelectedLetters = new Set();
 
-  // Mode Hub UI state
-  let hubCategory = 'classic';
-  let hubSelectedMode = 'CLASSIC';
+  // Mode Hub UI state (populated from catalog.modeCategories & catalog.modes)
+  let hubCategory = 'standard';
+  let hubSelectedMode = 'STANDARD';
 
   let lastMatchConfig = {
-    gameMode: 'CLASSIC',
+    gameMode: 'STANDARD',
     mode: 'SOLO_AI',
     playerCount: 2,
-    preset: 'CLASSIC',
+    preset: 'STANDARD',
     language: 'en',
     aiLevel: 5,
     aiStyle: 'BALANCED',
@@ -147,6 +54,74 @@
 
   const el = (id) => document.getElementById(id);
 
+  function normalizeModeId(raw) {
+    return String(raw || '').trim().toUpperCase() || 'STANDARD';
+  }
+
+  function catalogMode(modeId) {
+    const norm = normalizeModeId(modeId);
+    if (!catalog?.modes) return null;
+    if (norm.startsWith('GRIDLOCK')) {
+      return catalog.modes.find((m) => m.id === 'GRIDLOCK_MEDIUM') || null;
+    }
+    return catalog.modes.find((m) => m.id === norm) || null;
+  }
+
+  function catalogItem(typeName) {
+    return catalog?.items?.find((it) => it.type === typeName) || null;
+  }
+
+  function catalogSortModes() {
+    return catalog?.sortModes?.length
+      ? catalog.sortModes
+      : [{ id: 'SHUFFLE', label: 'Shuffle' }];
+  }
+
+  function itemDisplayName(itemOrType) {
+    if (itemOrType && typeof itemOrType === 'object' && itemOrType.name) return itemOrType.name;
+    const typeName = typeof itemOrType === 'string' ? itemOrType : itemOrType?.type;
+    const meta = catalogItem(typeName);
+    if (meta?.name) return meta.name;
+    return String(typeName || 'Item')
+      .toLowerCase()
+      .split('_')
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(' ');
+  }
+
+  function itemDescription(itemOrType) {
+    if (itemOrType && typeof itemOrType === 'object' && itemOrType.description) return itemOrType.description;
+    const typeName = typeof itemOrType === 'string' ? itemOrType : itemOrType?.type;
+    return catalogItem(typeName)?.description || 'Activate this tactical item.';
+  }
+
+  function applyThemeTokens(themeName) {
+    const tokens = catalog?.themeTokens;
+    if (!tokens) return;
+    const rootStyle = document.documentElement.style;
+    const palette = themeName === 'light' ? tokens.light : tokens.dark;
+    if (palette) {
+      rootStyle.setProperty('--bg', palette.bg);
+      rootStyle.setProperty('--bg-panel', palette.panel);
+      rootStyle.setProperty('--bg-cell', palette.cell);
+      rootStyle.setProperty('--text', palette.text);
+      rootStyle.setProperty('--text-muted', palette.textMuted);
+      rootStyle.setProperty('--danger', palette.danger);
+    }
+    if (tokens.bonus) {
+      rootStyle.setProperty('--bonus-tw', tokens.bonus.tw);
+      rootStyle.setProperty('--bonus-dw', tokens.bonus.dw);
+      rootStyle.setProperty('--bonus-tl', tokens.bonus.tl);
+      rootStyle.setProperty('--bonus-dl', tokens.bonus.dl);
+      rootStyle.setProperty('--bonus-ql', tokens.bonus.ql);
+      rootStyle.setProperty('--bonus-blocked', tokens.bonus.blocked);
+      rootStyle.setProperty('--bonus-start', tokens.bonus.start);
+    }
+    if (tokens.tile) {
+      rootStyle.setProperty('--tile-ink', tokens.tile.ink);
+    }
+  }
+
   function callJson(fn, ...args) {
     return JSON.parse(fn(...args));
   }
@@ -166,7 +141,8 @@
   }
 
   async function fetchLexiconText(langCode) {
-    const bundled = BUNDLED_LEXICONS[langCode];
+    const langEntry = catalog?.languages?.find((l) => l.code === langCode);
+    const bundled = langEntry?.lexiconFile;
     const candidates = [];
     if (bundled) candidates.push({ url: `lexicons/bundled/${bundled}` });
     const manifestEntry = manifestPacks.get(langCode);
@@ -298,45 +274,105 @@
     }, desiredMs);
   }
 
+  function populateSelectOptions(sel, items, valueKey, labelFn, defaultValue) {
+    if (!sel || !Array.isArray(items)) return;
+    sel.textContent = '';
+    for (const item of items) {
+      const opt = document.createElement('option');
+      opt.value = item[valueKey];
+      opt.textContent = labelFn(item);
+      if (defaultValue !== undefined && opt.value === String(defaultValue)) {
+        opt.selected = true;
+      }
+      sel.appendChild(opt);
+    }
+  }
+
   function populateSetupForm() {
+    if (catalog.modeCategories?.length) {
+      hubCategory = catalog.modeCategories[0].id;
+    }
+    if (catalog.defaultModeId) {
+      hubSelectedMode = catalog.defaultModeId;
+      lastMatchConfig.gameMode = catalog.defaultModeId;
+    }
+
+    // Sync multiplayer supported modes directly from core GameCatalog
+    const mpModes = (catalog.modes || []).filter((m) => m.supportsMultiplayer);
+    if (window.CwMultiplayerManager?.setMultiplayerModes && mpModes.length) {
+      window.CwMultiplayerManager.setMultiplayerModes(mpModes.map((m) => m.id));
+    }
+
+    // Mode Hub category tabs
+    const tabsEl = el('mode-tabs');
+    if (tabsEl && Array.isArray(catalog.modeCategories)) {
+      tabsEl.textContent = '';
+      for (const cat of catalog.modeCategories) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cat.id === hubCategory ? 'mode-tab active' : 'mode-tab';
+        btn.dataset.cat = cat.id;
+        btn.setAttribute('role', 'tab');
+        btn.textContent = cat.title;
+        btn.addEventListener('click', () => {
+          hubCategory = cat.id;
+          tabsEl.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === btn));
+          const first = (catalog.modes || []).find((m) => m.categoryId === hubCategory);
+          if (first) hubSelectedMode = first.id;
+          renderModeCards();
+          updateSetupFieldVisibility();
+        });
+        tabsEl.appendChild(btn);
+      }
+    }
+
+    // Multiplayer mode dropdowns
+    populateSelectOptions(el('mp-host-mode'), mpModes, 'id', (m) => m.title, catalog.defaultModeId || 'STANDARD');
+    populateSelectOptions(el('mp-lobby-mode'), mpModes, 'id', (m) => m.shortTitle || m.title, catalog.defaultModeId || 'STANDARD');
+
+    // Quick reactions bar in live multiplayer panel
+    const reactBar = el('mp-reaction-bar');
+    if (reactBar && Array.isArray(catalog.quickReactions)) {
+      const copyBtn = el('btn-mp-copy-inline');
+      reactBar.textContent = '';
+      for (const qr of catalog.quickReactions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-ghost btn-sm react-btn';
+        btn.title = qr.label;
+        btn.setAttribute('aria-label', qr.label);
+        btn.textContent = qr.emoji;
+        btn.addEventListener('click', () => mp?.sendReaction(qr.emoji, qr.label));
+        reactBar.appendChild(btn);
+      }
+      if (copyBtn) reactBar.appendChild(copyBtn);
+    }
+
     const presetTargets = [el('cfg-preset'), el('mp-host-preset')];
     for (const sel of presetTargets) {
-      if (!sel) continue;
-      sel.textContent = '';
-      for (const p of catalog.presets) {
-        const opt = document.createElement('option');
-        opt.value = p.id;
-        const tags = [];
-        if (p.wrapH && p.wrapV) tags.push('Torus');
-        else if (p.wrapH) tags.push('Cylinder');
-        if (p.shifty) tags.push('Shifty');
-        if (p.fourWay) tags.push('4-Way');
-        opt.textContent = tags.length ? `${p.name} · ${tags.join(', ')}` : p.name;
-        sel.appendChild(opt);
-      }
+      populateSelectOptions(sel, catalog.presets, 'id', (p) => p.name, 'STANDARD');
     }
 
     const langTargets = [el('cfg-language'), el('mp-host-language')];
     for (const sel of langTargets) {
-      if (!sel) continue;
-      sel.textContent = '';
-      for (const l of catalog.languages) {
-        const opt = document.createElement('option');
-        opt.value = l.code;
-        opt.textContent = l.displayName;
-        sel.appendChild(opt);
-      }
+      populateSelectOptions(sel, catalog.languages, 'code', (l) => l.displayName, 'en');
     }
 
-    const themeSel = el('cfg-theme-category');
-    if (themeSel && Array.isArray(catalog.themeCategories)) {
-      themeSel.textContent = '';
-      for (const tc of catalog.themeCategories) {
-        const opt = document.createElement('option');
-        opt.value = tc.id;
-        opt.textContent = `${tc.name} (${tc.wordCount} words)`;
-        themeSel.appendChild(opt);
-      }
+    populateSelectOptions(el('cfg-ai-style'), catalog.aiStyles, 'id', (s) => s.label, 'BALANCED');
+    populateSelectOptions(el('cfg-board-size'), catalog.boardSizes, 'id', (b) => b.label, '11');
+    populateSelectOptions(el('cfg-gridlock-size'), catalog.gridlockSizes, 'id', (g) => g.label, 'GRIDLOCK_MEDIUM');
+    populateSelectOptions(el('cfg-practice-sub'), catalog.practiceSubModes, 'id', (s) => s.label, 'RACK');
+    populateSelectOptions(
+      el('cfg-theme-category'),
+      catalog.themeCategories,
+      'id',
+      (tc) => `${tc.name} (${tc.wordCount} words)`,
+      'FOODS'
+    );
+
+    const sortModes = catalogSortModes();
+    if (el('btn-sort') && sortModes.length) {
+      el('btn-sort').textContent = sortModes[0].label;
     }
 
     renderModeCards();
@@ -348,7 +384,7 @@
     const grid = el('mode-cards-grid');
     if (!grid) return;
     grid.textContent = '';
-    const list = MODE_CATALOG[hubCategory] || [];
+    const list = (catalog?.modes || []).filter((m) => m.categoryId === hubCategory);
     for (const item of list) {
       const card = document.createElement('button');
       card.type = 'button';
@@ -359,7 +395,7 @@
       title.textContent = item.title;
       const desc = document.createElement('div');
       desc.className = 'mode-card-desc';
-      desc.textContent = item.desc;
+      desc.textContent = item.description;
       card.appendChild(title);
       card.appendChild(desc);
       card.addEventListener('click', () => {
@@ -372,33 +408,36 @@
   }
 
   function updateSetupFieldVisibility() {
-    const m = hubSelectedMode;
-    const isSoloOnly = ['DAILY_MATCH', 'DUPLICATE', 'GROWING_SOLO', 'CLEAR_BAG', 'SPEED_BLITZ',
-      'DAILY_PUZZLE', 'DAILY_BOARD_CLEAR', 'DAILY_BRIDGE', 'GRIDLOCK_MEDIUM', 'RACK_PRACTICE'].includes(m);
-    const isClassic = m === 'CLASSIC';
-    const isTheme = m === 'THEME_MODE';
-    const isCoop = m === 'COOP_CROSSWORD';
-    const isGrowing = m.startsWith('GROWING_');
-    const isSized = m === 'ITEM_MODE' || m === 'FREE_FOR_ALL';
-    const isGridlock = m.startsWith('GRIDLOCK');
-    const isPractice = m === 'RACK_PRACTICE';
-    const needsAi = m === 'DUPLICATE' || m === 'FREE_FOR_ALL' || m === 'FFA_GROWING' ||
-      (!isSoloOnly && el('cfg-mode').value === 'SOLO_AI');
+    const meta = catalogMode(hubSelectedMode) || {
+      isSoloOnly: false,
+      usesPresets: true,
+      usesBoardSize: false,
+      usesCoopTarget: false,
+      usesGrowingDecay: false,
+      usesThemeOptions: false,
+      usesGridlockSize: false,
+      usesPracticeOptions: false,
+      usesLanguage: true,
+      alwaysNeedsAi: false,
+      supportsAiStyle: true
+    };
+    const isSoloOnly = Boolean(meta.isSoloOnly);
+    const needsAi = Boolean(meta.alwaysNeedsAi) || (!isSoloOnly && el('cfg-mode').value === 'SOLO_AI');
 
     el('cfg-match-type-field').classList.toggle('hidden', isSoloOnly);
     el('cfg-players-field').classList.toggle('hidden', isSoloOnly || el('cfg-mode').value === 'SOLO_SOLITAIRE');
-    el('cfg-preset-field').classList.toggle('hidden', !isClassic);
-    el('cfg-language-field').classList.toggle('hidden', isTheme);
+    el('cfg-preset-field').classList.toggle('hidden', !meta.usesPresets);
+    el('cfg-language-field').classList.toggle('hidden', !meta.usesLanguage);
     el('cfg-ai-section').classList.toggle('hidden', !needsAi);
-    el('cfg-style-field').classList.toggle('hidden', !needsAi || m === 'DUPLICATE');
-    el('cfg-board-size-field').classList.toggle('hidden', !isSized);
-    el('cfg-coop-target-field').classList.toggle('hidden', !isCoop);
-    el('cfg-growing-decay-field').classList.toggle('hidden', !isGrowing);
-    el('cfg-theme-cat-field').classList.toggle('hidden', !isTheme);
-    el('cfg-theme-rack-field').classList.toggle('hidden', !isTheme);
-    el('cfg-theme-custom-field').classList.toggle('hidden', !isTheme);
-    el('cfg-gridlock-size-field').classList.toggle('hidden', !isGridlock);
-    el('cfg-practice-sub-field').classList.toggle('hidden', !isPractice);
+    el('cfg-style-field').classList.toggle('hidden', !needsAi || !meta.supportsAiStyle);
+    el('cfg-board-size-field').classList.toggle('hidden', !meta.usesBoardSize);
+    el('cfg-coop-target-field').classList.toggle('hidden', !meta.usesCoopTarget);
+    el('cfg-growing-decay-field').classList.toggle('hidden', !meta.usesGrowingDecay);
+    el('cfg-theme-cat-field').classList.toggle('hidden', !meta.usesThemeOptions);
+    el('cfg-theme-rack-field').classList.toggle('hidden', !meta.usesThemeOptions);
+    el('cfg-theme-custom-field').classList.toggle('hidden', !meta.usesThemeOptions);
+    el('cfg-gridlock-size-field').classList.toggle('hidden', !meta.usesGridlockSize);
+    el('cfg-practice-sub-field').classList.toggle('hidden', !meta.usesPracticeOptions);
   }
 
   function updateAiDifficultyPreview(level) {
@@ -413,25 +452,29 @@
       mp.leaveRoom();
     }
     stopTicker();
-    lastMatchConfig = { ...lastMatchConfig, ...config };
+    const normalizedConfig = {
+      ...config,
+      gameMode: normalizeModeId(config.gameMode)
+    };
+    lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
     el('board-loading').classList.remove('hidden');
     el('board-grid').classList.add('hidden');
     el('gridlock-stage').classList.add('hidden');
     el('practice-stage').classList.add('hidden');
     el('board-frame').classList.remove('hidden');
-    setLoadingMessage(`Loading ${(config.language || 'en').toUpperCase()} dictionary…`);
+    setLoadingMessage(`Loading ${(normalizedConfig.language || 'en').toUpperCase()} dictionary…`);
 
     try {
-      const lang = config.language || 'en';
-      if (config.gameMode !== 'THEME_MODE') {
+      const lang = normalizedConfig.language || 'en';
+      if (normalizedConfig.gameMode !== 'THEME_MODE') {
         await ensureLanguageLoaded(lang);
-        if (config.gameMode === 'CLASSIC' && config.preset === 'BILINGUAL_EN_ES' && lang === 'en') {
+        if (normalizedConfig.gameMode === 'STANDARD' && normalizedConfig.preset === 'BILINGUAL_EN_ES' && lang === 'en') {
           await ensureLanguageLoaded('es').catch(() => {});
         }
       }
       const payload = {
-        ...config,
-        seed: config.seed || Date.now()
+        ...normalizedConfig,
+        seed: normalizedConfig.seed || Date.now()
       };
       const res = callJson(wasm.startMode, JSON.stringify(payload));
       if (!res.ok) {
@@ -468,20 +511,8 @@
   }
 
   function defaultModeWelcome(st) {
-    switch (st.modeFamily) {
-      case 'ITEM_MODE': return 'Claim ✦ item drop squares on the board and unleash 29 tactical items!';
-      case 'FREE_FOR_ALL': return 'Real-time Free-for-All! Draft and play words anytime — no waiting for turns.';
-      case 'GROWING_BOARD': return 'Score points to expand the board from 5×5 all the way to 15×15.';
-      case 'DUPLICATE': return 'You and the AI share the exact same rack every round. Match or beat the AI!';
-      case 'CLEAR_BAG': return 'Solo challenge: play every tile in the bag in as few turns as possible.';
-      case 'SPEED_BLITZ': return '2-minute clock is ticking! Build streaks for score multipliers & bonus seconds.';
-      case 'DAILY_PUZZLE': return 'Find the highest-scoring single move on today’s frozen board.';
-      case 'DAILY_BOARD_CLEAR': return 'Click tiles on the board to peel valid words and clear the entire grid.';
-      case 'DAILY_BRIDGE': return 'Connect the blue North anchor island to the gold South anchor island!';
-      case 'GRIDLOCK': return 'Use the ◀ ▶ ▲ ▼ arrows to cyclically slide rows & columns and form overlapping words.';
-      case 'RACK_PRACTICE': return 'Practice anagrams, hooks, rack-leave equity, and curated study decks.';
-      default: return 'Play your opening word through the ★ start square.';
-    }
+    const byKind = catalogMode(st.modeKind) || catalogMode(st.modeFamily);
+    return byKind?.welcomeMessage || 'Play your opening word through the ★ start square.';
   }
 
   function setCommentary(speaker, text) {
@@ -638,7 +669,7 @@
     hud.textContent = '';
     const fam = matchState.modeFamily;
 
-    if (fam === 'CLASSIC' && !matchState.dailyIsoDate) {
+    if (fam === 'STANDARD' && !matchState.dailyIsoDate) {
       hud.classList.add('hidden');
       return;
     }
@@ -928,13 +959,13 @@
         btn.type = 'button';
         btn.className = `item-card-btn rarity-${item.rarity}`;
         btn.disabled = !(im.canUseItemThisTurn && item.canUse && canHumanAct());
-        btn.title = itemDescription(item.type);
+        btn.title = itemDescription(item);
 
         const g = document.createElement('span');
         g.className = 'item-glyph';
         g.textContent = item.glyph || '✦';
         const n = document.createElement('span');
-        n.textContent = itemDisplayName(item.type);
+        n.textContent = itemDisplayName(item);
 
         btn.appendChild(g);
         btn.appendChild(n);
@@ -957,14 +988,14 @@
   }
 
   function openItemTargetModal(item) {
-    el('item-target-title').textContent = `${item.glyph || '✦'} ${itemDisplayName(item.type)}`;
+    el('item-target-title').textContent = `${item.glyph || '✦'} ${itemDisplayName(item)}`;
     const body = el('item-target-body');
     body.textContent = '';
 
     const desc = document.createElement('p');
     desc.className = 'muted';
     desc.style.margin = '0 0 12px';
-    desc.textContent = itemDescription(item.type);
+    desc.textContent = itemDescription(item);
     body.appendChild(desc);
 
     const list = document.createElement('div');
@@ -1376,15 +1407,10 @@
     if (!rp) return;
     stage.textContent = '';
 
-    // Sub-mode tabs
+    // Sub-mode tabs (from shared core GameCatalog)
     const tabs = document.createElement('div');
     tabs.className = 'practice-tabs';
-    const subModes = [
-      { id: 'RACK', label: 'Rack Anagrams' },
-      { id: 'HOOK', label: 'Hook Master' },
-      { id: 'LEAVE', label: 'Leave Coach Quiz' },
-      { id: 'DECK', label: 'Study Decks' }
-    ];
+    const subModes = catalog?.practiceSubModes || [];
     for (const sm of subModes) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -2140,7 +2166,7 @@
     el('btn-sort').classList.toggle('hidden', isGridlock || isBoardClear || isLiveMultiplayerGuest());
     el('btn-sort').disabled = !human;
 
-    const hintSupported = ['CLASSIC', 'DAILY_MATCH', 'DUPLICATE', 'SPECIAL', 'ITEM_MODE', 'FREE_FOR_ALL', 'GROWING_BOARD', 'CLEAR_BAG', 'SPEED_BLITZ', 'DAILY_BRIDGE'].includes(fam) && !isLiveMultiplayerGuest();
+    const hintSupported = ['STANDARD', 'DAILY_MATCH', 'DUPLICATE', 'SPECIAL', 'ITEM_MODE', 'FREE_FOR_ALL', 'GROWING_BOARD', 'CLEAR_BAG', 'SPEED_BLITZ', 'DAILY_BRIDGE'].includes(fam) && !isLiveMultiplayerGuest();
     el('btn-hint').classList.toggle('hidden', !hintSupported);
     el('btn-hint').disabled = !(human && !swapMode && !giftMode);
 
@@ -2282,12 +2308,13 @@
 
   function cycleSortRack() {
     if (!canHumanAct() || isLiveMultiplayerGuest()) return;
-    const mode = SORT_MODES[sortModeIndex % SORT_MODES.length];
-    sortModeIndex = (sortModeIndex + 1) % SORT_MODES.length;
+    const sortModes = catalogSortModes();
+    const mode = sortModes[sortModeIndex % sortModes.length];
+    sortModeIndex = (sortModeIndex + 1) % sortModes.length;
     const res = callJson(wasm.sortRack, mode.id);
     if (res.ok) {
       matchState = res.state;
-      const next = SORT_MODES[sortModeIndex % SORT_MODES.length];
+      const next = sortModes[sortModeIndex % sortModes.length];
       el('btn-sort').textContent = next.label;
       renderRack();
     }
@@ -2555,13 +2582,15 @@
     el('btn-mp-ready').classList.toggle('hidden', isHost);
 
     if (isHost) {
-      el('mp-lobby-mode').value = view.matchConfig.gameMode || 'CLASSIC';
+      el('mp-lobby-mode').value = normalizeModeId(view.matchConfig.gameMode);
       el('mp-lobby-bots').value = String(view.aiFillCount || 0);
       el('btn-mp-start').disabled = !view.canStart;
       el('btn-mp-start').textContent = view.status === 'IN_MATCH' ? 'Restart Match' : 'Start Match';
     } else {
+      const guestModeDesc = catalogMode(view.matchConfig.gameMode);
+      const guestModeName = guestModeDesc?.title || normalizeModeId(view.matchConfig.gameMode).replace(/_/g, ' ');
       el('mp-guest-summary').textContent =
-        `Host selected: ${(view.matchConfig.gameMode || 'CLASSIC').replace(/_/g, ' ')} · ${(view.matchConfig.language || 'en').toUpperCase()}`;
+        `Host selected: ${guestModeName} · ${(view.matchConfig.language || 'en').toUpperCase()}`;
       el('btn-mp-ready').textContent = view.guestReady ? '✓ Ready (Click to Unready)' : 'Mark Ready';
     }
 
@@ -2633,19 +2662,8 @@
       const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
       root.dataset.theme = next;
       el('btn-theme').textContent = next === 'dark' ? '☀' : '☾';
+      applyThemeTokens(next);
       try { localStorage.setItem('cw-theme', next); } catch {}
-    });
-
-    // Mode Hub category tabs
-    document.querySelectorAll('.mode-tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        hubCategory = tab.dataset.cat;
-        document.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
-        const first = (MODE_CATALOG[hubCategory] || [])[0];
-        if (first) hubSelectedMode = first.id;
-        renderModeCards();
-        updateSetupFieldVisibility();
-      });
     });
 
     el('btn-play').addEventListener('click', commitPlay);
@@ -2746,7 +2764,8 @@
 
     // Multiplayer buttons
     el('mp-host-mode').addEventListener('change', (ev) => {
-      el('mp-host-preset-field').classList.toggle('hidden', ev.target.value !== 'CLASSIC');
+      const desc = catalogMode(ev.target.value);
+      el('mp-host-preset-field').classList.toggle('hidden', !desc?.usesPresets);
     });
     el('btn-mp-host').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
@@ -2755,7 +2774,7 @@
           displayName: el('mp-display-name').value.trim() || 'Host',
           relayUrl: el('mp-relay-url').value.trim(),
           matchConfig: {
-            gameMode: el('mp-host-mode').value,
+            gameMode: normalizeModeId(el('mp-host-mode').value),
             preset: el('mp-host-preset').value,
             language: el('mp-host-language').value,
             aiLevel: lastMatchConfig.aiLevel || 5,
@@ -2780,7 +2799,7 @@
         el('mp-error-box').classList.remove('hidden');
       }
     });
-    el('mp-lobby-mode').addEventListener('change', (ev) => mp.updateMatchConfig({ gameMode: ev.target.value }));
+    el('mp-lobby-mode').addEventListener('change', (ev) => mp.updateMatchConfig({ gameMode: normalizeModeId(ev.target.value) }));
     el('mp-lobby-bots').addEventListener('change', (ev) => mp.setAiFillCount(Number(ev.target.value)));
     el('btn-mp-ready').addEventListener('click', () => mp.toggleReady());
     el('btn-mp-start').addEventListener('click', async () => {
@@ -2799,10 +2818,6 @@
     el('btn-mp-copy-code').addEventListener('click', () => copyText(mp.roomCode || '', 'room code'));
     el('btn-mp-copy-link').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
     el('btn-mp-copy-inline').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
-
-    document.querySelectorAll('.react-btn').forEach((btn) => {
-      btn.addEventListener('click', () => mp?.sendReaction(btn.dataset.emoji, btn.dataset.label));
-    });
     el('mp-chat-form').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const inp = el('mp-chat-input');
@@ -2870,6 +2885,7 @@
     initMultiplayer();
     bindUiEvents();
     catalog = callJson(wasm.init, Date.now());
+    applyThemeTokens(document.documentElement.dataset.theme || 'dark');
     populateSetupForm();
     await loadManifestCatalog();
     await startModeSession(lastMatchConfig);

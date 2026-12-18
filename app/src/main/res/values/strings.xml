@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Replay code copied to clipboard</string>
     <string name="replay_import_btn">Import Replay</string>
     <string name="replay_import_dialog_title">Import Shared Replay</string>
-    <string name="replay_import_dialog_desc">Paste a CWR1 replay code or competitivewords://replay link to step through someone\'s game.</string>
-    <string name="replay_import_placeholder">Paste CWR1:... code or link</string>
+    <string name="replay_import_dialog_desc">Paste a CWR2 replay code or competitivewords://replay link to step through someone\'s game.</string>
+    <string name="replay_import_placeholder">Paste CWR2:... code or link</string>
     <string name="replay_import_paste_btn">Paste from Clipboard</string>
-    <string name="replay_import_invalid_error">Could not read that replay code. Check that you pasted the full CWR1 code.</string>
+    <string name="replay_import_invalid_error">Could not read that replay code. Check that you pasted the full CWR2 code.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Animated Replay GIF (.gif)</string>
     <string name="replay_export_gif_generating">Creating Replay GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Import Turn from Text</string>
     <string name="sms_turn_import_short_btn">Load Reply</string>
     <string name="sms_turn_import_title">Import Turn from Text</string>
-    <string name="sms_turn_import_desc">Paste the message, link, or CWT1 turn code sent by your opponent.</string>
+    <string name="sms_turn_import_desc">Paste the message, link, or CWT3 turn code sent by your opponent.</string>
     <string name="sms_turn_import_hint">Paste SMS / MMS / RCS turn code or link</string>
     <string name="sms_turn_paste_clipboard_btn">Paste from Clipboard</string>
     <string name="sms_turn_import_error">Could not read a valid turn code from that text.</string>
@@ -2455,6 +2455,25 @@
     <string name="mode_setup_mp_card_title">Play with Friends</string>
     <string name="mode_setup_mp_card_desc">Create or join a live room via Cloud Online, Same-Room Wi-Fi, Browser, Nearby, USB, QR/NFC, or SMS with your settings pre-selected.</string>
     <string name="mode_setup_mp_open_lobby_btn">Open Multiplayer Lobby</string>
+    <string name="wasm_host_title">Serve WebAssembly web app</string>
+    <string name="wasm_host_desc">Download the full browser version (~1.4 MB) so anyone on your Wi-Fi can play directly from this device without installing the app.</string>
+    <string name="wasm_host_status_installed">Installed · %1$d files (%2$s)</string>
+    <string name="wasm_host_status_not_installed">Not downloaded yet. Tap Download to fetch the latest WebAssembly build.</string>
+    <string name="wasm_host_downloading">Downloading WebAssembly build (%1$d/%2$d): %3$s</string>
+    <string name="wasm_host_downloading_manifest">Checking WebAssembly manifest…</string>
+    <string name="wasm_host_download_btn">Download</string>
+    <string name="wasm_host_update_btn">Update</string>
+    <string name="wasm_host_delete_btn">Delete</string>
+    <string name="wasm_host_start_btn">Start WebAssembly Server</string>
+    <string name="wasm_host_stop_btn">Stop WebAssembly Server</string>
+    <string name="wasm_host_running_title">WebAssembly server live on Wi-Fi</string>
+    <string name="wasm_host_scan_qr">Scan to open the full WebAssembly app in a browser</string>
+    <string name="wasm_host_share_text">Play Competitive Words in your browser on our Wi-Fi: %1$s</string>
+    <string name="wasm_host_share_chooser">Share WebAssembly App Link</string>
+    <string name="wasm_host_download_ok">WebAssembly build downloaded and verified (%1$s).</string>
+    <string name="wasm_host_download_failed">WebAssembly download failed: %1$s</string>
+    <string name="wasm_host_deleted">Downloaded WebAssembly build removed.</string>
+    <string name="wasm_host_lobby_also_available">Full WebAssembly app also available at %1$s/wasm/</string>
 </resources>
 
 

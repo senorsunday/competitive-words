@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets
 
 /**
  * In-memory handoff store shared between the foreground UI and [CompetitiveWordsNfcHceService].
- * Holding the active `CWJ2:` join invite or `CWT2:` turn packet here lets two modern Android
+ * Holding the active `CWJ2:` join invite or `CWT3:` turn packet here lets two modern Android
  * devices tap back-to-back via Host Card Emulation (HCE) + ReaderMode without deprecated Android Beam.
  *
  * Payloads automatically expire after [DEFAULT_TTL_MS] so an abandoned tap cannot be silently

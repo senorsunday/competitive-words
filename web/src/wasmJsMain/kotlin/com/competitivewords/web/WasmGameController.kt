@@ -10,6 +10,7 @@ import com.competitivewords.core.lexicon.SingleLexicon
 import com.competitivewords.core.model.*
 import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
+import com.competitivewords.core.ui.BoardPaletteTokens
 import kotlin.random.Random
 
 /**
@@ -32,12 +33,59 @@ internal object WasmGameController {
         return WasmJson.obj {
             bool("ok", true)
             str("todayIsoDate", CorePlatform.todayIsoDate())
+            str("defaultModeId", GameCatalog.MODE_ID_STANDARD)
+            arr("modeCategories") {
+                for (cat in GameCatalog.modeCategories) {
+                    obj {
+                        str("id", cat.id)
+                        str("title", cat.title)
+                    }
+                }
+            }
+            arr("modes") {
+                for (m in GameCatalog.modes) {
+                    obj {
+                        str("id", m.id)
+                        str("categoryId", m.categoryId)
+                        str("title", m.title)
+                        str("shortTitle", m.shortTitle)
+                        str("description", m.description)
+                        str("welcomeMessage", m.welcomeMessage)
+                        bool("supportsMultiplayer", m.supportsMultiplayer)
+                        bool("isSoloOnly", m.isSoloOnly)
+                        bool("usesPresets", m.usesPresets)
+                        bool("usesBoardSize", m.usesBoardSize)
+                        bool("usesCoopTarget", m.usesCoopTarget)
+                        bool("usesGrowingDecay", m.usesGrowingDecay)
+                        bool("usesThemeOptions", m.usesThemeOptions)
+                        bool("usesGridlockSize", m.usesGridlockSize)
+                        bool("usesPracticeOptions", m.usesPracticeOptions)
+                        bool("usesLanguage", m.usesLanguage)
+                        bool("alwaysNeedsAi", m.alwaysNeedsAi)
+                        bool("supportsAiStyle", m.supportsAiStyle)
+                    }
+                }
+            }
+            arr("items") {
+                for (meta in GameCatalog.allItemsMetadata) {
+                    val t = meta.type
+                    obj {
+                        str("id", t.id)
+                        str("type", t.name)
+                        str("name", meta.name)
+                        str("description", meta.description)
+                        str("glyph", t.badgeGlyph)
+                        str("rarity", t.rarity.name)
+                        str("targetKind", t.targetKind.name)
+                    }
+                }
+            }
             arr("presets") {
                 for (preset in RulesetPresets.allPresets()) {
                     val r = preset.ruleset
                     obj {
                         str("id", preset.id.name)
-                        str("name", r.name)
+                        str("name", GameCatalog.presetTitle(preset.id))
                         int("width", r.boardWidth)
                         int("height", r.boardHeight)
                         bool("wrapH", r.topology.wrapHorizontal)
@@ -57,6 +105,7 @@ internal object WasmGameController {
                     obj {
                         str("code", profile.code)
                         str("displayName", profile.displayName)
+                        str("lexiconFile", GameCatalog.bundledLexiconFiles[profile.code])
                         int("tileCount", profile.distribution.totalTiles)
                         bool("hasDigraphs", profile.digraphs.isNotEmpty())
                     }
@@ -72,12 +121,37 @@ internal object WasmGameController {
                     }
                 }
             }
+            arr("aiStyles") {
+                for (st in GameCatalog.aiStyles) {
+                    obj {
+                        str("id", st.id)
+                        str("label", st.label)
+                        str("summary", st.summary)
+                    }
+                }
+            }
+            arr("sortModes") {
+                for (sm in GameCatalog.rackSortModes) {
+                    obj {
+                        str("id", sm.id)
+                        str("label", sm.label)
+                    }
+                }
+            }
             arr("themeCategories") {
                 for (cat in ThemeModeEngine.ThemeCategory.entries) {
                     obj {
                         str("id", cat.name)
-                        str("name", cat.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                        str("name", GameCatalog.themeCategoryLabel(cat))
                         int("wordCount", ThemeModeEngine.wordsFor(cat).size)
+                    }
+                }
+            }
+            arr("practiceSubModes") {
+                for (sm in GameCatalog.practiceSubModes) {
+                    obj {
+                        str("id", sm.id)
+                        str("label", sm.label)
                     }
                 }
             }
@@ -85,7 +159,7 @@ internal object WasmGameController {
                 for (pm in RackPracticeEngine.PracticeMode.entries) {
                     obj {
                         str("id", pm.name)
-                        str("name", pm.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                        str("name", GameCatalog.practiceModeLabel(pm))
                     }
                 }
             }
@@ -93,8 +167,76 @@ internal object WasmGameController {
                 for (dk in RackPracticeEngine.CuratedDeckKind.entries) {
                     obj {
                         str("id", dk.name)
-                        str("name", dk.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                        str("name", GameCatalog.curatedDeckLabel(dk))
                     }
+                }
+            }
+            arr("gridlockSizes") {
+                for (gs in GameCatalog.gridlockSizes) {
+                    obj {
+                        str("id", gs.id)
+                        str("label", gs.label)
+                        str("summary", gs.summary)
+                    }
+                }
+            }
+            arr("boardSizes") {
+                for (bs in GameCatalog.boardSizeOptions) {
+                    obj {
+                        str("id", bs.id)
+                        str("label", bs.label)
+                    }
+                }
+            }
+            arr("quickReactions") {
+                for (qr in GameCatalog.quickReactions) {
+                    obj {
+                        str("id", qr.id)
+                        str("emoji", qr.emoji)
+                        str("label", qr.label)
+                    }
+                }
+            }
+            obj("themeTokens") {
+                obj("bonus") {
+                    str("tw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TRIPLE_WORD_HEX))
+                    str("dw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DOUBLE_WORD_HEX))
+                    str("tl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TRIPLE_LETTER_HEX))
+                    str("dl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DOUBLE_LETTER_HEX))
+                    str("ql", BoardPaletteTokens.toCssHex(BoardPaletteTokens.QUADRUPLE_LETTER_HEX))
+                    str("blocked", BoardPaletteTokens.toCssHex(BoardPaletteTokens.BLOCKED_SQUARE_HEX))
+                    str("start", BoardPaletteTokens.toCssHex(BoardPaletteTokens.START_ZONE_BORDER_HEX))
+                }
+                obj("tile") {
+                    str("face", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_LIGHT_HEX))
+                    str("draftFace", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_DRAFT_HEX))
+                    str("lastMoveFace", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_LAST_MOVE_HEX))
+                    str("lastMoveBorder", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_BORDER_LAST_MOVE_HEX))
+                    str("ink", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_TEXT_HEX))
+                }
+                obj("dark") {
+                    str("bg", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_BACKGROUND_HEX))
+                    str("panel", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_SURFACE_HEX))
+                    str("cell", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_EMPTY_CELL_HEX))
+                    str("text", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_ON_SURFACE_HEX))
+                    str("textMuted", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_ON_SURFACE_VARIANT_HEX))
+                    str("primary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_PRIMARY_HEX))
+                    str("onPrimary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_ON_PRIMARY_HEX))
+                    str("secondary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_SECONDARY_HEX))
+                    str("onSecondary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_ON_SECONDARY_HEX))
+                    str("danger", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_ERROR_HEX))
+                }
+                obj("light") {
+                    str("bg", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_BACKGROUND_HEX))
+                    str("panel", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_SURFACE_HEX))
+                    str("cell", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_EMPTY_CELL_HEX))
+                    str("text", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_ON_SURFACE_HEX))
+                    str("textMuted", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_ON_SURFACE_VARIANT_HEX))
+                    str("primary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_PRIMARY_HEX))
+                    str("onPrimary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_ON_PRIMARY_HEX))
+                    str("secondary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_SECONDARY_HEX))
+                    str("onSecondary", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_ON_SECONDARY_HEX))
+                    str("danger", BoardPaletteTokens.toCssHex(BoardPaletteTokens.LIGHT_ERROR_HEX))
                 }
             }
         }
@@ -118,11 +260,11 @@ internal object WasmGameController {
                 wordRanks = parsed.wordRanks
             )
             loadedLexicons[code] = single
-            (activeSession as? ActiveSession.Classic)?.let { classic ->
-                if (code in classic.state.ruleset.languageCodes) {
-                    val list = classic.state.ruleset.languageCodes.mapNotNull { loadedLexicons[it] }
-                    val split = classic.state.ruleset.splitDigraphsInMixedLanguage && classic.state.ruleset.languageCodes.size > 1
-                    classic.lexicon = CompositeLexicon(list, splitDigraphs = split, initialOverrides = classic.state.ruleset.wordOverrides)
+            (activeSession as? ActiveSession.Standard)?.let { std ->
+                if (code in std.state.ruleset.languageCodes) {
+                    val list = std.state.ruleset.languageCodes.mapNotNull { loadedLexicons[it] }
+                    val split = std.state.ruleset.splitDigraphsInMixedLanguage && std.state.ruleset.languageCodes.size > 1
+                    std.lexicon = CompositeLexicon(list, splitDigraphs = split, initialOverrides = std.state.ruleset.wordOverrides)
                 }
             }
             WasmJson.obj {
@@ -136,9 +278,6 @@ internal object WasmGameController {
             errorJson(e.message ?: "Failed to load dictionary")
         }
     }
-
-    /** Backwards-compatible Classic match entry point. */
-    fun newMatch(configJson: String): String = startMode(configJson)
 
     /** Unified entry point starting ANY of the 13 game mode families. */
     fun startMode(configJson: String): String {
@@ -183,7 +322,7 @@ internal object WasmGameController {
 
     fun previewSeatMove(seatIndex: Int, placementsJson: String): String {
         val active = activeSession ?: return errorJson("No active match")
-        if (active is ActiveSession.Classic) {
+        if (active is ActiveSession.Standard) {
             val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
             val placements = WasmModeHandlers.parsePlacements(placementsJson)
             if (placements.isEmpty()) {
@@ -220,15 +359,15 @@ internal object WasmGameController {
     fun applySeatAction(seatIndex: Int, actionJson: String): String {
         val active = activeSession ?: return errorJson("No active match")
         val actionMap = WasmJson.parseFlatObject(actionJson)
-        val prevClassic = (active as? ActiveSession.Classic)?.let { Triple(it.state.board, it.state.scores, it.state.turnHistory.size) }
+        val prevStandard = (active as? ActiveSession.Standard)?.let { Triple(it.state.board, it.state.scores, it.state.turnHistory.size) }
         val result = WasmModeHandlers.applySeatAction(active, seatIndex, actionMap, rng)
         return result.fold(
             onSuccess = { msg ->
-                if (active is ActiveSession.Classic && prevClassic != null && active.state.turnHistory.size > prevClassic.third) {
-                    maybeGenerateAiReaction(prevClassic.first, active.state, prevClassic.second, active.lexicon)
+                if (active is ActiveSession.Standard && prevStandard != null && active.state.turnHistory.size > prevStandard.third) {
+                    maybeGenerateAiReaction(prevStandard.first, active.state, prevStandard.second, active.lexicon)
                 }
                 val score = when (active) {
-                    is ActiveSession.Classic -> active.state.turnHistory.lastOrNull()?.scoreDelta ?: 0
+                    is ActiveSession.Standard -> active.state.turnHistory.lastOrNull()?.scoreDelta ?: 0
                     else -> 0
                 }
                 WasmJson.obj {
@@ -266,7 +405,7 @@ internal object WasmGameController {
 
     fun computeAiTurn(budgetMs: Int): String {
         val active = activeSession ?: return errorJson("No active match")
-        if (active !is ActiveSession.Classic) {
+        if (active !is ActiveSession.Standard) {
             return WasmModeHandlers.computeAiTurn(active, budgetMs, rng)
         }
         val state = active.state
@@ -342,7 +481,7 @@ internal object WasmGameController {
         val active = activeSession ?: return errorJson("No active match")
         val mode = RackSortMode.entries.firstOrNull { it.name == modeName } ?: RackSortMode.SHUFFLE
         when (active) {
-            is ActiveSession.Classic -> {
+            is ActiveSession.Standard -> {
                 val idx = active.state.activeSeatIndex
                 val rack = active.state.racks[idx] ?: return errorJson("No rack available")
                 active.state = active.state.copy(racks = active.state.racks + (idx to RackSorter.sort(rack, mode, rng)))
@@ -401,7 +540,7 @@ internal object WasmGameController {
     fun getBagTracker(): String {
         val active = activeSession ?: return errorJson("No active match")
         val state = when (active) {
-            is ActiveSession.Classic -> active.state
+            is ActiveSession.Standard -> active.state
             is ActiveSession.Special -> active.session.matchState
             is ActiveSession.Duplicate -> DuplicateMatchEngine.asSyntheticMatchState(active.session)
             is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(active.session, active.session.activeSeatIndex)
@@ -440,7 +579,7 @@ internal object WasmGameController {
     fun inspectSquare(x: Int, y: Int): String {
         val active = activeSession ?: return errorJson("No active match")
         val state = when (active) {
-            is ActiveSession.Classic -> active.state
+            is ActiveSession.Standard -> active.state
             is ActiveSession.Special -> active.session.matchState
             is ActiveSession.Duplicate -> DuplicateMatchEngine.asSyntheticMatchState(active.session)
             is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(active.session, active.session.activeSeatIndex)

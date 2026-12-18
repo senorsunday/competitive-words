@@ -81,7 +81,7 @@ object SeededTurnCodec {
     /**
      * Attempts to encode [state] into ultra-compact bit-packed shared-seed bytes + Zstd-22.
      * Returns `null` if [state] lacks a [MatchState.bagSeed], has an unresolved pending challenge,
-     * or fails exact verification (caller then falls back cleanly to `CWT2:`).
+     * or fails exact verification (caller then falls back cleanly to unseeded `CWT3:` protobuf).
      */
     fun tryEncodeCompressedBytes(state: MatchState, remainingBagTiles: List<Tile>): ByteArray? {
         val seed = state.bagSeed ?: return null
@@ -368,7 +368,7 @@ object SeededTurnCodec {
 
         val baseRuleset = if ((flags and FLAG_PRESET_RULESET) != 0) {
             val presetOrd = inp.readByte()
-            val presetId = RulesetPresets.PresetId.entries.getOrElse(presetOrd) { RulesetPresets.PresetId.CLASSIC }
+            val presetId = RulesetPresets.PresetId.entries.getOrElse(presetOrd) { RulesetPresets.PresetId.STANDARD }
             presetRuleset(presetId)
         } else {
             val len = inp.readVarInt()

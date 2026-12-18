@@ -109,9 +109,9 @@ class RemoteRelayTransportTest {
 
             try {
                 link.decodeToken("CW1:eyJwIjoiMSIsInQiOiJvZmZlciIsInMiOiJ2PTAifQ==")
-                fail("Legacy CW1 WebRTC SDP token should be rejected with a clear message")
-            } catch (e: IllegalStateException) {
-                assertTrue(e.message.orEmpty().contains("CW1"))
+                fail("Unrecognized token prefix should be rejected")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message.orEmpty().contains("Unrecognized invite token format"))
             }
         } finally {
             link.closeAll()
@@ -188,16 +188,11 @@ class RemoteRelayTransportTest {
 
     @Test
     fun relayTransportModernProtocolEncryptsAndChunksLargeMessages() {
-        runRelayRoundTripTest(advertiseRelayCapability = true, expectedWireType = "relay")
+        runRelayRoundTripTest()
     }
 
-    @Test
-    fun relayTransportLegacySignalingServerFallbackWorksEndToEnd() {
-        runRelayRoundTripTest(advertiseRelayCapability = false, expectedWireType = "ice")
-    }
-
-    private fun runRelayRoundTripTest(advertiseRelayCapability: Boolean, expectedWireType: String) {
-        val server = InProcessRelayWsServer(advertiseRelayCapability)
+    private fun runRelayRoundTripTest() {
+        val server = InProcessRelayWsServer()
         server.start()
 
         val settings = NetworkSettings(signalingServerUrl = "ws://127.0.0.1:${server.port}/ws", stunUrls = emptyList())
@@ -278,7 +273,7 @@ class RemoteRelayTransportTest {
             // Verify wire protocol type and E2E confidentiality: server must NEVER see plaintext strings!
             val observedFrames = server.observedRelayEnvelopes.toList()
             assertTrue("Expected relayed frames", observedFrames.isNotEmpty())
-            assertTrue(observedFrames.all { it.getString("type") == expectedWireType })
+            assertTrue(observedFrames.all { it.getString("type") == "relay" })
             // Check every inbound frame as received, before the fixture rewrites or filters it.
             val allServerTraffic = server.rawInboundText.joinToString("\n")
             assertFalse("Relay server must not see plaintext display name", allServerTraffic.contains("SECRET_HOST_DISPLAY_NAME"))
@@ -313,7 +308,7 @@ class RemoteRelayTransportTest {
     /**
      * Minimal RFC 6455 WebSocket signaling/relay test server mirroring `signaling-server/server.go`.
      */
-    private class InProcessRelayWsServer(private val advertiseRelayCapability: Boolean) {
+    private class InProcessRelayWsServer {
         private val serverSocket = ServerSocket(0)
         private val pool = Executors.newCachedThreadPool()
         private val rooms = ConcurrentHashMap<String, ConcurrentHashMap<String, WsClient>>()
@@ -405,7 +400,7 @@ class RemoteRelayTransportTest {
                                 put("room", code)
                                 put("peerId", pid)
                                 put("peers", JSONArray(listOf(pid)))
-                                if (advertiseRelayCapability) put("capabilities", JSONArray(listOf("relay")))
+                                put("capabilities", JSONArray(listOf("relay")))
                             }.toString())
                         }
                         "join_room" -> {
@@ -421,7 +416,7 @@ class RemoteRelayTransportTest {
                                 put("room", code)
                                 put("peerId", pid)
                                 put("peers", JSONArray(rm.keys.toList()))
-                                if (advertiseRelayCapability) put("capabilities", JSONArray(listOf("relay")))
+                                put("capabilities", JSONArray(listOf("relay")))
                             }.toString())
                             val joinedNotice = JSONObject().apply {
                                 put("type", "peer_joined")
@@ -430,11 +425,7 @@ class RemoteRelayTransportTest {
                             }.toString()
                             others.forEach { it.sendText(joinedNotice) }
                         }
-                        "relay", "offer", "answer", "ice" -> {
-                            if (type == "relay" && !advertiseRelayCapability) {
-                                client.sendText(JSONObject().put("type", "error").put("error", "unknown message type").toString())
-                                continue
-                            }
+                        "relay" -> {
                             val code = roomCode ?: continue
                             val pid = peerId ?: continue
                             val rm = rooms[code] ?: continue

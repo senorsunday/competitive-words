@@ -21,17 +21,52 @@ function j(str) {
   return JSON.parse(str);
 }
 
-test('Wasm bridge initializes full catalog with presets, 16 languages, 12 AI levels, themes & drills', () => {
+test('Wasm bridge initializes full unified catalog (modes, 29 items, presets, 16 languages, 12 AI levels, themes, drills & palette tokens) without Classic labels', () => {
   assert.ok(api, 'globalThis.cwWasm should be registered');
   const catalog = j(api.init(2026));
   assert.equal(catalog.ok, true);
-  assert.ok(catalog.presets.length >= 10);
+  assert.equal(catalog.defaultModeId, 'STANDARD');
+  assert.equal(catalog.modeCategories.length, 4);
+  assert.ok(catalog.modes.length >= 20);
+  assert.equal(catalog.items.length, 29, 'All 29 Android Item Mode items should be exported from core GameCatalog');
+  for (const it of catalog.items) {
+    assert.ok(it.name && it.name.length > 0, `Item ${it.type} missing name`);
+    assert.ok(it.description && it.description.length > 0, `Item ${it.type} missing description`);
+  }
+  assert.ok(catalog.presets.length >= 12);
+  assert.equal(catalog.presets[0].name, 'Standard 15×15');
   assert.equal(catalog.languages.length, 16);
+  for (const lang of catalog.languages) {
+    assert.ok(lang.lexiconFile && lang.lexiconFile.endsWith('.lex'), `Language ${lang.code} missing lexiconFile`);
+  }
   assert.equal(catalog.aiLevels.length, 12);
-  assert.ok(catalog.themeCategories.length >= 6);
-  assert.ok(catalog.practiceModes.length >= 3);
-  assert.ok(catalog.curatedDecks.length >= 4);
+  assert.equal(catalog.aiStyles.length, 4);
+  assert.ok(catalog.aiStyles.some((s) => s.id === 'WORDSMITH' && s.label === 'Wordsmith'));
+  assert.equal(catalog.sortModes.length, 4);
+  assert.equal(catalog.themeCategories.length, 6);
+  assert.equal(catalog.practiceSubModes.length, 4);
+  assert.equal(catalog.practiceModes.length, 4);
+  assert.equal(catalog.curatedDecks.length, 6);
+  assert.equal(catalog.gridlockSizes.length, 3);
+  assert.equal(catalog.boardSizes.length, 4);
+  assert.equal(catalog.quickReactions.length, 5);
+  assert.equal(catalog.themeTokens.bonus.tw, '#9a2b00');
   assert.match(catalog.todayIsoDate, /^\d{4}-\d{2}-\d{2}$/);
+
+  // Ensure zero user-facing "Classic" wording in unified catalog or web HTML/JS copy
+  const visibleCatalogStrings = [
+    ...catalog.modeCategories.map((c) => c.title),
+    ...catalog.modes.flatMap((m) => [m.title, m.shortTitle, m.description, m.welcomeMessage]),
+    ...catalog.presets.map((p) => p.name),
+    ...catalog.gridlockSizes.flatMap((g) => [g.label, g.summary]),
+    ...catalog.boardSizes.map((b) => b.label),
+    ...catalog.items.flatMap((i) => [i.name, i.description])
+  ];
+  for (const text of visibleCatalogStrings) {
+    assert.equal(/classic/i.test(text), false, `Found unwanted "Classic" wording in catalog: "${text}"`);
+  }
+  const indexHtml = fs.readFileSync('web/src/wasmJsMain/resources/index.html', 'utf8');
+  assert.equal(/classic/i.test(indexHtml), false, 'index.html must not refer to Standard mode as Classic');
 });
 
 test('Wasm engine loads ranked English & Spanish lexicons and validates words', () => {
@@ -47,13 +82,15 @@ test('Wasm engine loads ranked English & Spanish lexicons and validates words', 
   assert.ok(es.wordCount > 500);
 });
 
-test('Classic mode: human + AI turn cycle, hint, bag tracker, tile inspection, Shifty & Torus', () => {
+test('Standard mode: human + AI turn cycle, hint, bag tracker, tile inspection, Shifty & Torus', () => {
+  assert.equal(api.newMatch, undefined);
   const started = j(
-    api.newMatch(
+    api.startMode(
       JSON.stringify({
+        gameMode: 'STANDARD',
         mode: 'SOLO_AI',
         playerCount: 2,
-        preset: 'CLASSIC',
+        preset: 'STANDARD',
         language: 'en',
         aiLevel: 6,
         aiStyle: 'BALANCED',
@@ -63,6 +100,8 @@ test('Classic mode: human + AI turn cycle, hint, bag tracker, tile inspection, S
     )
   );
   assert.equal(started.ok, true);
+  assert.equal(started.state.modeFamily, 'STANDARD');
+  assert.equal(started.state.rulesetName, 'Standard 15×15');
   assert.equal(started.state.board.width, 15);
   assert.equal(started.state.rack.length, 7);
 
@@ -99,14 +138,16 @@ test('Classic mode: human + AI turn cycle, hint, bag tracker, tile inspection, S
   assert.equal(j(api.sortRack('ALPHABETICAL')).ok, true);
 
   const shifty = j(
-    api.startMode(JSON.stringify({ gameMode: 'CLASSIC', mode: 'PASS_AND_PLAY', preset: 'SHIFTY_BOARD', language: 'en', seed: 99 }))
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', preset: 'SHIFTY_BOARD', language: 'en', seed: 99 }))
   );
+  assert.equal(shifty.state.modeFamily, 'STANDARD');
   assert.equal(shifty.state.shiftyEnabled, true);
   assert.ok(shifty.state.pendingShift);
 
   const torus = j(
-    api.startMode(JSON.stringify({ gameMode: 'CLASSIC', preset: 'TORUS_WRAP', language: 'es', seed: 7 }))
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', preset: 'TORUS_WRAP', language: 'es', seed: 7 }))
   );
+  assert.equal(torus.state.modeFamily, 'STANDARD');
   assert.equal(torus.state.wrapH, true);
   assert.equal(torus.state.wrapV, true);
 });
@@ -192,6 +233,8 @@ test('Item Mode: start, play opening move, step AI turn, and arm starter Tile St
 
   const starter = ai.state.itemMode.inventory.find((i) => i.type === 'OVERWRITE_TILE' && i.canUse);
   assert.ok(starter, 'Starter Tile Stacker should be usable once tiles are on the board');
+  assert.equal(starter.name, 'Tile Stacker');
+  assert.ok(starter.description && starter.description.length > 0);
   const used = j(api.applySeatAction(0, JSON.stringify({ type: 'USE_ITEM', instanceId: starter.instanceId, targetKind: 'NONE' })));
   assert.equal(used.ok, true, `Item activation failed: ${used.error}`);
   assert.equal(used.state.itemMode.overwriteArmed, true);
@@ -380,7 +423,7 @@ test('Host-Authoritative Multiplayer: per-seat rack privacy, turn enforcement, a
 
   await host.hostRoom({
     displayName: 'Alice',
-    matchConfig: { gameMode: 'CLASSIC', preset: 'CLASSIC', language: 'en' }
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
   });
   assert.equal(host.roomCode, 'TEST99');
 

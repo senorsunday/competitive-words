@@ -97,17 +97,6 @@ func TestSignalingRoomLifecycleRelayCapacityAndTTL(t *testing.T) {
 		t.Fatalf("unexpected relayed frame: %+v", relayedAt2)
 	}
 
-	// Legacy targeted offer relay peer-1 -> peer-2 remains supported
-	mustSend(t, c1, SignalEnvelope{
-		Type:    "offer",
-		Target:  "peer-2",
-		Payload: json.RawMessage(`{"sdp":"v=0..."}`),
-	})
-	offerAt2 := mustRead(t, c2)
-	if offerAt2.Type != "offer" || offerAt2.PeerID != "peer-1" || string(offerAt2.Payload) != `{"sdp":"v=0..."}` {
-		t.Fatalf("unexpected relayed offer: %+v", offerAt2)
-	}
-
 	// Fill remaining 2 seats (peer-3, peer-4), then verify peer-5 is rejected (max 4 peers)
 	c3, _ := dialWebSocket(addr, "/ws")
 	defer c3.Close()

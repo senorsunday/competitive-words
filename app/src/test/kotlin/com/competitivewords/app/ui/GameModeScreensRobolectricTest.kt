@@ -1,6 +1,8 @@
 package com.competitivewords.app.ui
 
 import android.app.Application
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,13 +45,21 @@ class GameModeScreensRobolectricTest {
         authenticatedEmail = null
     )
 
+    private fun setAppContent(content: @Composable () -> Unit) {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppResources provides app.resources) {
+                content()
+            }
+        }
+    }
+
     @Test
     fun dailyPuzzle_duplicate_and_gridlock_screens_renderAndNavigateBack() {
         val vm = createViewModel()
         var route by mutableStateOf(0)
         var backCount = 0
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 when (route) {
@@ -81,7 +91,7 @@ class GameModeScreensRobolectricTest {
         var route by mutableStateOf(0)
         var backCount = 0
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 when (route) {
@@ -110,7 +120,7 @@ class GameModeScreensRobolectricTest {
         var backCount = 0
         var chosenBlank: String? = null
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 when (route) {

@@ -72,9 +72,13 @@ jobs:
           cp -R web/build/dist/wasmJs/productionExecutable/. _site/
           python3 scripts/build-lexicon-packs.py app/src/main/assets/lexicons _site/lexicons \
             "https://senorsunday.github.io/competitive-words/lexicons"
+          python3 scripts/build-wasm-manifest.py web/build/dist/wasmJs/productionExecutable \
+            _site/wasm-manifest.json \
+            "https://senorsunday.github.io/competitive-words"
           test -f _site/index.html
           test -f _site/competitive-words-wasm.js
           ls _site/*.wasm
+          test -f _site/wasm-manifest.json
           test -f _site/lexicons/manifest.json
 
       - name: Upload site artifact

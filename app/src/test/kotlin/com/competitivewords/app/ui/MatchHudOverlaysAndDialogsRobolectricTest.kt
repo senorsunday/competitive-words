@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -60,6 +62,15 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    private fun setAppContent(content: @Composable () -> Unit) {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppResources provides ctx.resources) {
+                content()
+            }
+        }
+    }
 
     private fun sampleBreakdown(word: String = "CAT", totalScore: Int = 10): WordScoreBreakdown =
         WordScoreBreakdown(
@@ -154,7 +165,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
             aiTier = 3,
             text = "Nice opening move!"
         )
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 Box(Modifier.fillMaxSize()) {
                     Column {
@@ -220,7 +231,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
             scoreDelta = 24
         )
         var dismissed = false
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 Column {
                     LastTurnClarityBanner(recap = recap)
@@ -252,7 +263,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
             words = listOf(sampleBreakdown("CAT", 10)),
             tileId = 1
         )
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 PlayedTileInspectionDialog(
                     inspection = inspection,
@@ -276,7 +287,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
     @Test
     fun draftScoreBreakdownDialog_showsMysteryNoteFullRackBonusAndCloses() {
         var closed = false
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 DraftScoreBreakdownDialog(
                     breakdowns = listOf(sampleBreakdown("CAT", 10)),
@@ -300,7 +311,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
     @Test
     fun bagAndHistoryDialog_switchesTabsAcrossBagHistoryAndRules() {
         val match = sampleMatch()
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 BagAndHistoryDialog(
                     match = match,
@@ -335,7 +346,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
         var breakdownSeat: Int? = null
         var returnedHome = false
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 MatchSummaryDialog(
                     match = match,
@@ -393,7 +404,7 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
             totalScore = 18
         )
 
-        composeRule.setContent {
+        setAppContent {
             darkLight = resolveDarkTheme(AccessibilitySettings(themePreference = ThemePreference.LIGHT))
             darkDark = resolveDarkTheme(AccessibilitySettings(themePreference = ThemePreference.DARK))
             CompetitiveWordsTheme {

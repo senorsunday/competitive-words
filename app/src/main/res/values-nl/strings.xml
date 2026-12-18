@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Replaycode gekopieerd</string>
     <string name="replay_import_btn">Replay importeren</string>
     <string name="replay_import_dialog_title">Gedeelde replay importeren</string>
-    <string name="replay_import_dialog_desc">Plak een CWR1-code of competitivewords://replay-link om het spel terug te kijken.</string>
-    <string name="replay_import_placeholder">Plak CWR1:... code of link</string>
+    <string name="replay_import_dialog_desc">Plak een CWR2-code of competitivewords://replay-link om het spel terug te kijken.</string>
+    <string name="replay_import_placeholder">Plak CWR2:... code of link</string>
     <string name="replay_import_paste_btn">Plakken vanaf klembord</string>
-    <string name="replay_import_invalid_error">Kon die replaycode niet lezen. Controleer of de volledige CWR1-code is geplakt.</string>
+    <string name="replay_import_invalid_error">Kon die replaycode niet lezen. Controleer of de volledige CWR2-code is geplakt.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Geanimeerde replay-GIF (.gif)</string>
     <string name="replay_export_gif_generating">Replay-GIF maken…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Beurt uit bericht laden</string>
     <string name="sms_turn_import_short_btn">Antwoord laden</string>
     <string name="sms_turn_import_title">Beurt uit bericht laden</string>
-    <string name="sms_turn_import_desc">Plak het bericht, de link of de CWT1-code van je tegenstander.</string>
+    <string name="sms_turn_import_desc">Plak het bericht, de link of de CWT3-code van je tegenstander.</string>
     <string name="sms_turn_import_hint">Plak SMS / MMS / RCS beurtcode of link</string>
     <string name="sms_turn_paste_clipboard_btn">Plakken vanaf klembord</string>
     <string name="sms_turn_import_error">Geen geldige beurtcode gevonden in deze tekst.</string>

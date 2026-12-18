@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">回放码已复制</string>
     <string name="replay_import_btn">导入回放</string>
     <string name="replay_import_dialog_title">导入分享的回放</string>
-    <string name="replay_import_dialog_desc">粘贴 CWR1 回放码或 competitivewords://replay 链接即可逐步观看对局。</string>
-    <string name="replay_import_placeholder">粘贴 CWR1:... 代码或链接</string>
+    <string name="replay_import_dialog_desc">粘贴 CWR2 回放码或 competitivewords://replay 链接即可逐步观看对局。</string>
+    <string name="replay_import_placeholder">粘贴 CWR2:... 代码或链接</string>
     <string name="replay_import_paste_btn">从剪贴板粘贴</string>
-    <string name="replay_import_invalid_error">无法解析该回放码，请确认粘贴了完整的 CWR1 代码。</string>
+    <string name="replay_import_invalid_error">无法解析该回放码，请确认粘贴了完整的 CWR2 代码。</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">动态回放 GIF (.gif)</string>
     <string name="replay_export_gif_generating">正在生成回放 GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">从消息导入回合</string>
     <string name="sms_turn_import_short_btn">载入回复</string>
     <string name="sms_turn_import_title">从消息导入回合</string>
-    <string name="sms_turn_import_desc">粘贴对手发来的消息、链接或 CWT1 回合代码。</string>
+    <string name="sms_turn_import_desc">粘贴对手发来的消息、链接或 CWT3 回合代码。</string>
     <string name="sms_turn_import_hint">粘贴 SMS / MMS / RCS 回合代码或链接</string>
     <string name="sms_turn_paste_clipboard_btn">从剪贴板粘贴</string>
     <string name="sms_turn_import_error">未在该文本中识别到有效的回合代码。</string>

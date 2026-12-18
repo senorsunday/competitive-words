@@ -1432,6 +1432,13 @@ fun LobbyScreen(
                                             }
                                         }
                                         WebHostCertificateNote(uiState.webHostCertFingerprint)
+                                        if (uiState.networkSettings.serveWasmWebApp && uiState.wasmBundleStatus.isInstalled) {
+                                            Text(
+                                                text = tr(R.string.wasm_host_lobby_also_available, basePrimaryUrl),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                         val webJoinedCount = uiState.lobbySeats.count { it.playerId.startsWith("web-") }
                                         Text(
                                             if (webJoinedCount == 0) tr(R.string.web_server_waiting)

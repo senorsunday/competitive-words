@@ -67,7 +67,7 @@ class TurnTransferCoordinator {
 
     /**
      * Classifies an incoming NFC, UHF, QR, or deep-link string payload into its concrete
-     * transfer envelope type (`CWT2:/CWT1:`, `CWIM1:`, `CWGB1:`, `CWJ2:`, `CWR2:/CWR1:`, or `CW2:/CW1:`).
+     * transfer envelope type (`CWT3:`, `CWIM1:`, `CWGB1:`, `CWJ2:`, `CWR2:`, or `CW2:`).
      */
     fun classifyIncomingPayload(
         rawPayload: String,
@@ -95,7 +95,7 @@ class TurnTransferCoordinator {
         if (ReplayCodec.extractCode(text) != null) {
             return ParsedTransferPayload.SharedReplay(rawText = text)
         }
-        if (text.contains("CW2:") || text.contains("CW1:")) {
+        if (text.contains("CW2:")) {
             return ParsedTransferPayload.SharedRuleset(rawText = text)
         }
         return null

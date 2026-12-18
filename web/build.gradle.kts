@@ -15,6 +15,8 @@ val syncCoreEngineSources = tasks.register<Sync>("syncCoreEngineSources") {
             "com/competitivewords/core/engine/MatchEngine.kt",
             "com/competitivewords/core/engine/ShiftyBoardEngine.kt",
             "com/competitivewords/core/engine/RulesetPresets.kt",
+            "com/competitivewords/core/engine/GameCatalog.kt",
+            "com/competitivewords/core/ui/BoardPaletteTokens.kt",
             "com/competitivewords/core/engine/TileBagTracker.kt",
             "com/competitivewords/core/engine/TileInspection.kt",
             "com/competitivewords/core/engine/RackSorter.kt",

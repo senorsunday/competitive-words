@@ -11,7 +11,7 @@ internal sealed class ActiveSession {
     abstract val lexicon: CompositeLexicon
     abstract val languageCode: String
 
-    data class Classic(
+    data class Standard(
         var state: MatchState,
         val bag: MutableList<Tile>,
         override var lexicon: CompositeLexicon,

@@ -93,6 +93,11 @@ data class WebActionResult(
     val invalidWords: List<String> = emptyList()
 )
 
+data class StaticHttpAsset(
+    val contentType: String,
+    val body: ByteArray
+)
+
 /**
  * Lightweight, zero-dependency embedded HTTP/1.1 server that lets other players on the same
  * local Wi-Fi network join and play Competitive Words directly from any web browser without
@@ -105,7 +110,18 @@ class LocalWebHostServer(
      * Serves HTTPS with this context when set, so the join PIN, seat tokens and racks are encrypted
      * on the network. Null serves plain HTTP (tests).
      */
-    private val tls: javax.net.ssl.SSLContext? = null
+    private val tls: javax.net.ssl.SSLContext? = null,
+    /**
+     * Optional static asset resolver for serving the downloaded Kotlin/Wasm web build directly
+     * over the local Wi-Fi network when enabled in Settings.
+     */
+    private val staticAssetProvider: ((String) -> StaticHttpAsset?)? = null,
+    /**
+     * When true (standalone WASM host mode), serves [staticAssetProvider] directly at `/`.
+     * When false (match host mode), serves the LAN match client at `/` and optionally exposes
+     * the full WASM build at `/wasm/` when [staticAssetProvider] is provided.
+     */
+    private val serveStaticAtRoot: Boolean = false
 ) {
     /** "https" when [tls] is set, else "http". */
     val scheme: String get() = if (tls != null) "https" else "http"
@@ -344,11 +360,14 @@ class LocalWebHostServer(
                 append("HTTP/1.1 ").append(response.status).append(' ').append(statusText(response.status)).append("\r\n")
                 append("Content-Type: ").append(response.contentType).append("\r\n")
                 append("Content-Length: ").append(response.body.size).append("\r\n")
+                response.locationHeader?.let { loc ->
+                    append("Location: ").append(loc).append("\r\n")
+                }
                 append("Cache-Control: no-store, no-cache, must-revalidate\r\n")
                 append("X-Content-Type-Options: nosniff\r\n")
                 append("X-Frame-Options: DENY\r\n")
                 append("Referrer-Policy: no-referrer\r\n")
-                append("Content-Security-Policy: ").append(CSP_HEADER).append("\r\n")
+                append("Content-Security-Policy: ").append(response.cspHeader).append("\r\n")
                 append("Connection: close\r\n\r\n")
             }
                 out.write(header.toByteArray(StandardCharsets.US_ASCII))
@@ -380,7 +399,9 @@ class LocalWebHostServer(
     private data class HttpResponse(
         val status: Int,
         val contentType: String,
-        val body: ByteArray
+        val body: ByteArray,
+        val cspHeader: String = CSP_HEADER,
+        val locationHeader: String? = null
     )
 
     private fun readHttpRequest(input: InputStream, remoteIp: String): ParsedHttpRequest {
@@ -539,7 +560,29 @@ class LocalWebHostServer(
         val requiredPin = bridge.requiredJoinPin()?.trim()?.takeIf { it.isNotEmpty() }
         return when {
             req.method == "GET" && (req.path == "/" || req.path == "/index.html") -> {
-                HttpResponse(200, "text/html; charset=utf-8", indexHtmlProvider())
+                if (serveStaticAtRoot && staticAssetProvider != null) {
+                    val asset = staticAssetProvider.invoke("index.html")
+                    if (asset != null) {
+                        HttpResponse(200, asset.contentType, asset.body, cspHeader = WASM_CSP_HEADER)
+                    } else {
+                        jsonResponse(503, JSONObject().put("ok", false).put("error", "WebAssembly bundle is not installed"))
+                    }
+                } else {
+                    HttpResponse(200, "text/html; charset=utf-8", indexHtmlProvider())
+                }
+            }
+            req.method == "GET" && req.path == "/wasm" && staticAssetProvider != null -> {
+                val target = if (serveStaticAtRoot) "/" else "/wasm/"
+                HttpResponse(302, "text/plain; charset=utf-8", ByteArray(0), locationHeader = target)
+            }
+            req.method == "GET" && req.path.startsWith("/wasm/") && staticAssetProvider != null -> {
+                val rel = req.path.removePrefix("/wasm/").ifEmpty { "index.html" }
+                val asset = staticAssetProvider.invoke(rel)
+                if (asset != null) {
+                    HttpResponse(200, asset.contentType, asset.body, cspHeader = WASM_CSP_HEADER)
+                } else {
+                    jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found"))
+                }
             }
             req.method == "GET" && req.path == "/api/info" -> {
                 val token = req.headerToken() ?: req.query["token"].orEmpty()
@@ -789,6 +832,15 @@ class LocalWebHostServer(
                 val inspection = bridge.inspectPlayedTile(Coord(x, y))
                     ?: return jsonResponse(404, JSONObject().put("ok", false).put("error", "No played tile at ($x,$y)"))
                 jsonResponse(200, encodeInspection(inspection))
+            }
+            req.method == "GET" && serveStaticAtRoot && staticAssetProvider != null && !req.path.startsWith("/api/") -> {
+                val rel = req.path.removePrefix("/")
+                val asset = staticAssetProvider.invoke(rel)
+                if (asset != null) {
+                    HttpResponse(200, asset.contentType, asset.body, cspHeader = WASM_CSP_HEADER)
+                } else {
+                    jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found"))
+                }
             }
             else -> jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found"))
         }
@@ -1147,6 +1199,7 @@ class LocalWebHostServer(
     private fun statusText(code: Int): String = when (code) {
         200 -> "OK"
         204 -> "No Content"
+        302 -> "Found"
         400 -> "Bad Request"
         403 -> "Forbidden"
         404 -> "Not Found"
@@ -1173,6 +1226,8 @@ class LocalWebHostServer(
         private const val TLS_HANDSHAKE_TIMEOUT_MS = 10_000
         private const val CSP_HEADER =
             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+        private const val WASM_CSP_HEADER =
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss: https:; img-src 'self' data:; frame-ancestors 'none'"
 
         /**
          * Returns true if [rawHost] is strictly a loopback address (`localhost`, `127.x.x.x`, `::1`)

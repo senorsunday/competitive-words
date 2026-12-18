@@ -17,8 +17,8 @@
 
   const DEFAULT_RELAY_URL = 'wss://competitive-words-signaling.fly.dev/ws';
 
-  const MULTIPLAYER_MODES = [
-    'CLASSIC',
+  let MULTIPLAYER_MODES = [
+    'STANDARD',
     'ITEM_MODE',
     'FREE_FOR_ALL',
     'FFA_GROWING',
@@ -31,6 +31,10 @@
     'KING_OF_THE_HILL',
     'THEME_MODE'
   ];
+
+  function normalizeGameMode(raw) {
+    return String(raw || '').trim().toUpperCase() || 'STANDARD';
+  }
 
   function randomId(prefix) {
     const bytes = new Uint8Array(8);
@@ -96,8 +100,8 @@
       this.displayName = 'You';
       this.mySeatIndex = 0;
       this.matchConfig = {
-        gameMode: 'CLASSIC',
-        preset: 'CLASSIC',
+        gameMode: 'STANDARD',
+        preset: 'STANDARD',
         language: 'en',
         aiLevel: 5,
         aiStyle: 'BALANCED',
@@ -263,6 +267,9 @@
       this.relayUrl = (relayUrl || DEFAULT_RELAY_URL).trim() || DEFAULT_RELAY_URL;
       if (matchConfig) {
         this.matchConfig = { ...this.matchConfig, ...matchConfig };
+        if (this.matchConfig.gameMode) {
+          this.matchConfig.gameMode = normalizeGameMode(this.matchConfig.gameMode);
+        }
       }
       this.mySeatIndex = 0;
       this.hostPeerId = this.peerId;
@@ -743,7 +750,9 @@
 
     async updateMatchConfig(partial) {
       if (this.role !== 'HOST') return;
-      this.matchConfig = { ...this.matchConfig, ...partial };
+      const next = { ...this.matchConfig, ...partial };
+      if (next.gameMode) next.gameMode = normalizeGameMode(next.gameMode);
+      this.matchConfig = next;
       await this.broadcastLobbyState();
     }
 
@@ -910,9 +919,16 @@
 
   CwMultiplayerManager.DEFAULT_RELAY_URL = DEFAULT_RELAY_URL;
   CwMultiplayerManager.MULTIPLAYER_MODES = MULTIPLAYER_MODES;
+  CwMultiplayerManager.normalizeGameMode = normalizeGameMode;
+  CwMultiplayerManager.setMultiplayerModes = (modes) => {
+    if (Array.isArray(modes) && modes.length > 0) {
+      MULTIPLAYER_MODES = modes.map((m) => normalizeGameMode(m));
+      CwMultiplayerManager.MULTIPLAYER_MODES = MULTIPLAYER_MODES;
+    }
+  };
 
   root.CwMultiplayerManager = CwMultiplayerManager;
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { CwMultiplayerManager, DEFAULT_RELAY_URL, MULTIPLAYER_MODES };
+    module.exports = { CwMultiplayerManager, DEFAULT_RELAY_URL, MULTIPLAYER_MODES, normalizeGameMode };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -1,6 +1,8 @@
 package com.competitivewords.app.ui
 
 import android.app.Application
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +59,21 @@ class CoreAppScreensRobolectricTest {
         authenticatedEmail = null
     )
 
+    private fun setAppContent(content: @Composable () -> Unit) {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppResources provides app.resources) {
+                content()
+            }
+        }
+    }
+
     @Test
     fun homeScreen_rendersMainHubAndFiresNavigationCallbacks() {
         val vm = createViewModel()
         var quickPlayClicked = false
         var settingsClicked = false
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 HomeScreen(
@@ -108,7 +118,7 @@ class CoreAppScreensRobolectricTest {
         )
         var exited = false
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 MatchScreen(
@@ -136,7 +146,7 @@ class CoreAppScreensRobolectricTest {
         var signInRequested = false
         var joinCode by mutableStateOf("")
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 if (!showCloudOnly) {
@@ -224,7 +234,7 @@ class CoreAppScreensRobolectricTest {
         var currentEntry by mutableStateOf<MatchHistoryEntry?>(null)
         var backClicks = 0
 
-        composeRule.setContent {
+        setAppContent {
             CompetitiveWordsTheme {
                 FinishedMatchBoardScreen(
                     entry = currentEntry,
@@ -250,7 +260,7 @@ class CoreAppScreensRobolectricTest {
         var route by mutableStateOf(0)
         var backCount = 0
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 when (route) {
@@ -307,7 +317,7 @@ class CoreAppScreensRobolectricTest {
         var route by mutableStateOf(0)
         var backCount = 0
 
-        composeRule.setContent {
+        setAppContent {
             val state by vm.uiState.collectAsState()
             CompetitiveWordsTheme {
                 when (route) {
