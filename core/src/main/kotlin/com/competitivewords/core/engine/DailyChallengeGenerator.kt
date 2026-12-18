@@ -1,9 +1,8 @@
 package com.competitivewords.core.engine
 
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
-import java.time.DayOfWeek
-import java.time.LocalDate
 import kotlin.random.Random
 
 /**
@@ -42,11 +41,11 @@ object DailyChallengeGenerator {
     }
 
     fun themeForDate(isoDate: String, seed: Long): DailyTheme {
-        val dow = runCatching { LocalDate.parse(isoDate).dayOfWeek }.getOrNull()
+        val dow = CorePlatform.isoDateDayOfWeek(isoDate)
         return when (dow) {
-            DayOfWeek.WEDNESDAY -> DailyTheme.BLITZ_9X9
-            DayOfWeek.FRIDAY -> DailyTheme.MIRROR_PALINDROMES
-            DayOfWeek.SUNDAY -> DailyTheme.TORUS_WRAP
+            3 -> DailyTheme.BLITZ_9X9 // Wednesday
+            5 -> DailyTheme.MIRROR_PALINDROMES // Friday
+            7 -> DailyTheme.TORUS_WRAP // Sunday
             else -> {
                 val rng = Random(seed)
                 if (rng.nextInt(3) == 0) DailyTheme.SYMMETRIC else DailyTheme.CLASSIC
@@ -55,7 +54,7 @@ object DailyChallengeGenerator {
     }
 
     fun buildDailySpec(
-        isoDate: String = LocalDate.now().toString(),
+        isoDate: String = CorePlatform.todayIsoDate(),
         languageCode: String = "en",
         lexiconRefs: List<LexiconRef> = emptyList()
     ): DailyChallengeSpec {

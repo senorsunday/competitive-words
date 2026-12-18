@@ -6,7 +6,7 @@ import com.competitivewords.core.model.LexiconRef
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TileDistribution
 import com.competitivewords.core.model.TileSpec
-import java.util.ArrayDeque
+import com.competitivewords.core.platform.CorePlatform
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -79,7 +79,6 @@ object ThemeModeEngine {
     private val distributionCache = HashMap<Pair<ThemeCategory, Int>, TileDistribution>()
 
     private val TOKEN_SPLIT_REGEX = Regex("[\\s,;|/]+")
-    private val EDGE_PUNCT_REGEX = Regex("^[^\\p{L}\\p{Nd}]+|[^\\p{L}\\p{Nd}]+$")
 
     fun sanitizeCustomName(raw: String): String =
         raw.trim().replace(Regex("\\s+"), " ").take(MAX_CUSTOM_NAME_LENGTH)
@@ -96,7 +95,7 @@ object ThemeModeEngine {
         var duplicates = 0
         for (rawTok in tokens) {
             if (rawTok.isBlank()) continue
-            val cleaned = rawTok.replace(EDGE_PUNCT_REGEX, "").uppercase()
+            val cleaned = rawTok.trim { !it.isLetterOrDigit() }.uppercase()
             val valid = cleaned.length in 2..BOARD_SIZE && cleaned.all { it in 'A'..'Z' }
             if (!valid) {
                 ignored++
@@ -188,7 +187,7 @@ object ThemeModeEngine {
      * Builds a standalone [CompositeLexicon] accepting ONLY the curated words for [category].
      */
     fun buildThemeLexicon(category: ThemeCategory): CompositeLexicon {
-        return synchronized(lexiconCache) {
+        return CorePlatform.synchronizedLock(lexiconCache) {
             lexiconCache.getOrPut(category) {
                 buildLexiconFromWords(
                     id = "theme_${category.name.lowercase()}",
@@ -315,7 +314,7 @@ object ThemeModeEngine {
         blankCount: Int = recommendedBlankCount(category)
     ): TileDistribution {
         val cacheKey = category to (totalBagTiles * 31 + blankCount)
-        return synchronized(distributionCache) {
+        return CorePlatform.synchronizedLock(distributionCache) {
             distributionCache.getOrPut(cacheKey) {
                 buildBalancedTileDistributionFromWords(
                     words = wordsFor(category),

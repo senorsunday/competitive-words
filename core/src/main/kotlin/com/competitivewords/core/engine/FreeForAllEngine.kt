@@ -3,6 +3,7 @@ package com.competitivewords.core.engine
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.math.roundToLong
 import kotlin.random.Random
@@ -97,7 +98,7 @@ object FreeForAllEngine {
         fun botCount(): Int = seats.count { it.kind == PlayerKind.AI }
         fun isMultiHuman(): Boolean = seats.count { it.kind == PlayerKind.HUMAN } > 1
         fun totalCombinedScore(): Int = scores.values.sum()
-        fun swapCooldownRemainingMs(seatIndex: Int, nowEpochMs: Long = System.currentTimeMillis()): Long {
+        fun swapCooldownRemainingMs(seatIndex: Int, nowEpochMs: Long = CorePlatform.currentTimeMillis()): Long {
             val last = seatLastSwapEpochMs[seatIndex] ?: return 0L
             return (HUMAN_SWAP_COOLDOWN_MS - (nowEpochMs - last)).coerceAtLeast(0L)
         }
@@ -597,7 +598,7 @@ object FreeForAllEngine {
         seatIndex: Int,
         tileIds: List<Int>,
         rng: Random = Random.Default,
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = CorePlatform.currentTimeMillis()
     ): FreeForAllSession? {
         if (session.isFinished || tileIds.isEmpty()) return null
         if (session.swapCooldownRemainingMs(seatIndex, nowEpochMs) > 0L) return null
@@ -609,7 +610,7 @@ object FreeForAllEngine {
         session: FreeForAllSession,
         tileIds: List<Int>,
         rng: Random = Random.Default,
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = CorePlatform.currentTimeMillis()
     ): FreeForAllSession? = applySwapForSeat(session, session.humanSeatIndex(), tileIds, rng, nowEpochMs)
 
     /**
@@ -962,7 +963,7 @@ object FreeForAllEngine {
             action = action,
             formedWords = preview.formedWords,
             scoreDelta = preview.totalScore,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         val events = session.recentEvents.toMutableList()
@@ -1176,7 +1177,7 @@ object FreeForAllEngine {
         seatIndex: Int,
         tileIds: List<Int>,
         rng: Random,
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = CorePlatform.currentTimeMillis()
     ): FreeForAllSession? {
         if (session.tileBag.isEmpty() || tileIds.isEmpty()) return null
         val rack = session.racks[seatIndex].orEmpty()

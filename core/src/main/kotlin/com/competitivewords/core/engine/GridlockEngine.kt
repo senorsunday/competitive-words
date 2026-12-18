@@ -3,8 +3,8 @@ package com.competitivewords.core.engine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.Axis
 import com.competitivewords.core.model.Coord
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
-import java.time.LocalDate
 import kotlin.math.floor
 import kotlin.random.Random
 
@@ -169,7 +169,7 @@ object GridlockEngine {
      * Returns null when the tiles can't be arranged without words for [lexicon].
      */
     fun generateDailySession(
-        isoDate: String = LocalDate.now().toString(),
+        isoDate: String = CorePlatform.todayIsoDate(),
         languageCode: String = "en",
         lexicon: CompositeLexicon,
         sizePreset: GridSizePreset = GridSizePreset.LARGE

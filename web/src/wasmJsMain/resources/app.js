@@ -8,7 +8,6 @@
     { id: 'VOWELS_FIRST', label: 'Vowels' }
   ];
 
-  // Maps language code -> bundled gzipped .lex filename copied from app/src/main/assets/lexicons/
   const BUNDLED_LEXICONS = {
     en: 'en-open.lex',
     es: 'es-starter.lex',
@@ -28,6 +27,73 @@
     'yue-hanzi': 'yue-hanzi-starter.lex'
   };
 
+  const MODE_CATALOG = {
+    classic: [
+      { id: 'CLASSIC', title: 'Classic & Board Variants', desc: '15×15, Quick 9×9, Torus, Cylinder, Shifty, 4-Way, Palindromes, Mega 25×25.' }
+    ],
+    live: [
+      { id: 'ITEM_MODE', title: 'Item Mode', desc: '29 tactical items, board drops, Tile Stacker, Word Zapper & Blitz Frenzy.' },
+      { id: 'FREE_FOR_ALL', title: 'Free-for-All (Real-Time)', desc: 'No turns! Everyone plays simultaneously on a shared board.' },
+      { id: 'FFA_GROWING', title: 'FFA Growing Board', desc: 'Real-time simultaneous play on a board that expands as scores climb.' },
+      { id: 'GROWING_SOLO', title: 'Growing Board (Solo)', desc: 'Start at 5×5 and unlock expansions up to 15×15.' },
+      { id: 'GROWING_COOPERATIVE', title: 'Growing Board (Co-op)', desc: 'Team up to expand the shared growing board together.' },
+      { id: 'GROWING_COMPETITIVE', title: 'Growing Board (Competitive)', desc: 'Race opponents to unlock larger rings & high scores.' },
+      { id: 'DUPLICATE', title: 'Duplicate Mode', desc: 'Identical rack every round vs AI — chase 100% efficiency.' }
+    ],
+    special: [
+      { id: 'TERRITORY', title: 'Territory Control', desc: 'Claim board squares with your words for endgame territory bonuses.' },
+      { id: 'DRAFT', title: 'Open Draft Market', desc: 'Replenish from a 6-tile face-up market instead of a blind bag.' },
+      { id: 'BOMB_SQUARES', title: 'Bomb Squares', desc: 'Defuse ticking bomb tiles before they detonate and crater the board.' },
+      { id: 'COOP_CROSSWORD', title: 'Co-op Crossword', desc: 'Combine team score to hit the target — gift tiles to your partner.' },
+      { id: 'KING_OF_THE_HILL', title: 'King of the Hill', desc: 'Score bonus points inside a roaming 3×3 golden Crown Zone.' },
+      { id: 'THEME_MODE', title: 'Theme Mode', desc: 'Play themed word decks (Foods, Animals, Travel…) or your own custom list.' }
+    ],
+    daily: [
+      { id: 'DAILY_MATCH', title: 'Daily Match', desc: 'Same seeded board, bonuses & tile bag for everyone today.' },
+      { id: 'DAILY_PUZZLE', title: 'Daily Puzzle', desc: 'Find the highest-scoring single move on today’s frozen board.' },
+      { id: 'DAILY_BOARD_CLEAR', title: 'Daily Board Clear', desc: 'Peel valid words off the board to clear every tile.' },
+      { id: 'DAILY_BRIDGE', title: 'Daily Word Bridge', desc: 'Build a crossword bridge connecting the North & South anchor islands.' },
+      { id: 'GRIDLOCK_MEDIUM', title: 'Daily Gridlock', desc: 'Slide rows & columns cyclically to form overlapping words.' },
+      { id: 'CLEAR_BAG', title: 'Clear the Bag Solitaire', desc: 'Empty the entire tile bag solo in as few turns as possible.' },
+      { id: 'SPEED_BLITZ', title: 'Speed Blitz (2-Min)', desc: 'Fast-paced 2-minute time attack with streak multipliers.' },
+      { id: 'RACK_PRACTICE', title: 'Rack Trainer & Drills', desc: 'Anagrams, Hook Master, Rack-Leave Coach Quiz & Study Decks.' }
+    ]
+  };
+
+  const ITEM_META = {
+    OVERWRITE_TILE: { name: 'Tile Stacker', desc: 'Arm your next play to stack tiles on top of existing board letters.' },
+    PEEK_RACK: { name: 'Spyglass', desc: 'Reveal an opponent’s current rack for 2 turns.' },
+    REVEAL_BAG: { name: 'X-Ray Bag', desc: 'Reveal exact tile counts remaining in the bag.' },
+    FREE_MULLIGAN: { name: 'Free Mulligan', desc: 'Exchange chosen rack tiles without spending your turn.' },
+    ROTATE_90: { name: 'Board Spin', desc: 'Rotate the entire board 90° clockwise.' },
+    DOUBLE_WORD_NEXT: { name: 'Golden Word 2×', desc: 'Double the score of your next word play.' },
+    BAN_LETTER: { name: 'Letter Ban', desc: 'Ban a letter from being played for 2 turns.' },
+    UNBAN_LETTER: { name: 'Lift Ban', desc: 'Immediately lift an active letter ban.' },
+    TILE_THIEF: { name: 'Tile Thief', desc: 'Steal a random tile from an opponent’s rack.' },
+    SWAP_RACKS: { name: 'Rack Swap', desc: 'Trade your entire rack with a chosen opponent.' },
+    WORD_ZAPPER: { name: 'Word Zapper', desc: 'Erase a chosen word from the board.' },
+    CAGE_WORD: { name: 'Word Cage', desc: 'Cage your next play so opponents cannot overwrite it.' },
+    UNCAGE_TILE: { name: 'Cage Breaker', desc: 'Unlock a caged square on the board.' },
+    ISLAND_ANCHOR: { name: 'Island Anchor', desc: 'Play your next word anywhere without touching existing tiles.' },
+    VOWEL_CONSONANT_DRAFT: { name: 'Smart Draw', desc: 'Draw bonus vowels or consonants from the bag.' },
+    BONUS_HOTSPOT: { name: 'Hotspot Bomb', desc: 'Drop a high-value bonus multiplier on an empty square.' },
+    UPGRADE_TILE_WILD: { name: 'Wild Alchemy', desc: 'Turn a rack tile into a Blank wildcard.' },
+    HYPER_BLITZ_FRENZY: { name: 'Blitz Frenzy', desc: 'Trigger 25 seconds of simultaneous Free-for-All chaos!' }
+  };
+
+  function itemDisplayName(typeName) {
+    if (ITEM_META[typeName]?.name) return ITEM_META[typeName].name;
+    return String(typeName || 'Item')
+      .toLowerCase()
+      .split('_')
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(' ');
+  }
+
+  function itemDescription(typeName) {
+    return ITEM_META[typeName]?.desc || 'Activate this tactical item.';
+  }
+
   let wasm = null;
   let catalog = null;
   let manifestPacks = new Map();
@@ -35,22 +101,49 @@
 
   let matchState = null;
   let draftPlacements = []; // [{ x, y, tileId, blank }]
+  let peelSelectedCoords = []; // [{ x, y }] for DAILY_BOARD_CLEAR
   let selectedRackTileId = null;
   let cursor = null; // { x, y, dir: 'H' | 'V' }
   let swapMode = false;
+  let giftMode = false;
   let swapSelectedIds = new Set();
   let sortModeIndex = 0;
   let aiBusy = false;
   let pendingBlankPlacement = null;
+  let tickerHandle = null;
+  let tickerIntervalMs = 0;
+  let reactionTimeout = null;
+
+  // Rack Practice transient UI state
+  let practiceDraftText = '';
+  let hookSelectedLetters = new Set();
+
+  // Mode Hub UI state
+  let hubCategory = 'classic';
+  let hubSelectedMode = 'CLASSIC';
+
   let lastMatchConfig = {
+    gameMode: 'CLASSIC',
     mode: 'SOLO_AI',
     playerCount: 2,
     preset: 'CLASSIC',
     language: 'en',
     aiLevel: 5,
     aiStyle: 'BALANCED',
-    playerName: 'You'
+    playerName: 'You',
+    boardSize: 11,
+    coopTarget: 400,
+    hardModeDecay: false,
+    themeCategory: 'FOODS',
+    themeRackSize: 7,
+    customThemeWords: '',
+    gridSize: 'MEDIUM',
+    subMode: 'RACK'
   };
+
+  let mp = null;
+  let lastPreviewValid = false;
+  let lastPreviewScore = 0;
 
   const el = (id) => document.getElementById(id);
 
@@ -69,24 +162,19 @@
       const stream = response.body.pipeThrough(ds);
       return await new Response(stream).text();
     }
-    // Fallback if browser already auto-decompressed Content-Encoding: gzip
     return await response.text();
   }
 
   async function fetchLexiconText(langCode) {
     const bundled = BUNDLED_LEXICONS[langCode];
     const candidates = [];
-    if (bundled) {
-      candidates.push({ url: `lexicons/bundled/${bundled}`, gzipped: true });
-    }
+    if (bundled) candidates.push({ url: `lexicons/bundled/${bundled}` });
     const manifestEntry = manifestPacks.get(langCode);
     if (manifestEntry) {
-      candidates.push({ url: `lexicons/${manifestEntry.id}.txt.gz`, gzipped: true });
-      if (manifestEntry.url) {
-        candidates.push({ url: manifestEntry.url, gzipped: true });
-      }
+      candidates.push({ url: `lexicons/${manifestEntry.id}.txt.gz` });
+      if (manifestEntry.url) candidates.push({ url: manifestEntry.url });
     }
-    candidates.push({ url: `lexicons/${langCode}-open.txt.gz`, gzipped: true });
+    candidates.push({ url: `lexicons/${langCode}-open.txt.gz` });
 
     let lastErr = null;
     for (const candidate of candidates) {
@@ -96,9 +184,7 @@
         const buf = await res.arrayBuffer();
         const bytes = new Uint8Array(buf);
         const isGzipMagic = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-        if (isGzipMagic) {
-          return await decompressGzip(new Response(buf));
-        }
+        if (isGzipMagic) return await decompressGzip(new Response(buf));
         return new TextDecoder('utf-8').decode(bytes);
       } catch (err) {
         lastErr = err;
@@ -129,37 +215,190 @@
           if (pack.languageCode) manifestPacks.set(pack.languageCode, pack);
         }
       }
-    } catch {
-      // Manifest is optional when bundled lexicons are present.
+    } catch {}
+  }
+
+  function localSeatIndex() {
+    if (mp && mp.isActive() && mp.status === 'IN_MATCH') {
+      return mp.mySeatIndex;
+    }
+    return matchState?.visibleRackSeat ?? 0;
+  }
+
+  function isLiveMultiplayerGuest() {
+    return Boolean(mp && mp.isGuest() && mp.status === 'IN_MATCH');
+  }
+
+  function isLiveMultiplayerHost() {
+    return Boolean(mp && mp.isHost() && mp.status === 'IN_MATCH');
+  }
+
+  function stopTicker() {
+    if (tickerHandle !== null) {
+      clearInterval(tickerHandle);
+      tickerHandle = null;
+      tickerIntervalMs = 0;
     }
   }
 
+  function ensureTickerRunning() {
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || isLiveMultiplayerGuest()) {
+      stopTicker();
+      return;
+    }
+    let desiredMs = 0;
+    if (matchState.modeFamily === 'FREE_FOR_ALL') {
+      desiredMs = 300;
+    } else if (matchState.modeFamily === 'SPEED_BLITZ' && !matchState.speedBlitz?.isPaused) {
+      desiredMs = 250;
+    } else if (matchState.modeFamily === 'ITEM_MODE' && matchState.itemMode?.isFrenzyActive) {
+      desiredMs = 300;
+    } else if (matchState.modeFamily === 'GROWING_BOARD' && matchState.growing?.hardModeDecay) {
+      desiredMs = 1000;
+    }
+
+    if (desiredMs === 0) {
+      stopTicker();
+      return;
+    }
+    if (tickerHandle !== null && tickerIntervalMs === desiredMs) return;
+    stopTicker();
+    tickerIntervalMs = desiredMs;
+    tickerHandle = setInterval(() => {
+      if (!matchState || matchState.status !== 'IN_PROGRESS' || isLiveMultiplayerGuest()) {
+        stopTicker();
+        return;
+      }
+      const res = callJson(wasm.tickSession, desiredMs);
+      if (res.ok && res.state) {
+        const hadBoardChange = res.changed;
+        if (isLiveMultiplayerHost()) {
+          if (hadBoardChange) {
+            mp.broadcastAllSeatStates();
+          }
+        } else {
+          // Prune any draft tile whose square was taken by a real-time bot
+          if (hadBoardChange && draftPlacements.length) {
+            const occupied = new Set(res.state.board.tiles.map((t) => `${t.x},${t.y}`));
+            const validIds = new Set(res.state.rack.map((t) => t.id));
+            draftPlacements = draftPlacements.filter((d) => !occupied.has(`${d.x},${d.y}`) && validIds.has(d.tileId));
+          }
+          matchState = res.state;
+          if (matchState.modeFamily === 'SPEED_BLITZ' || matchState.modeFamily === 'GROWING_BOARD') {
+            renderModeHud();
+            if (matchState.status === 'FINISHED') {
+              renderAll();
+              stopTicker();
+            }
+          } else if (hadBoardChange) {
+            renderAll();
+          }
+        }
+      }
+    }, desiredMs);
+  }
+
   function populateSetupForm() {
-    const presetSel = el('cfg-preset');
-    presetSel.textContent = '';
-    for (const p of catalog.presets) {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      const tags = [];
-      if (p.wrapH && p.wrapV) tags.push('Torus');
-      else if (p.wrapH) tags.push('Cylinder');
-      if (p.shifty) tags.push('Shifty');
-      if (p.fourWay) tags.push('4-Way');
-      const suffix = tags.length ? ` · ${tags.join(', ')}` : '';
-      opt.textContent = `${p.name}${suffix}`;
-      presetSel.appendChild(opt);
+    const presetTargets = [el('cfg-preset'), el('mp-host-preset')];
+    for (const sel of presetTargets) {
+      if (!sel) continue;
+      sel.textContent = '';
+      for (const p of catalog.presets) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        const tags = [];
+        if (p.wrapH && p.wrapV) tags.push('Torus');
+        else if (p.wrapH) tags.push('Cylinder');
+        if (p.shifty) tags.push('Shifty');
+        if (p.fourWay) tags.push('4-Way');
+        opt.textContent = tags.length ? `${p.name} · ${tags.join(', ')}` : p.name;
+        sel.appendChild(opt);
+      }
     }
 
-    const langSel = el('cfg-language');
-    langSel.textContent = '';
-    for (const l of catalog.languages) {
-      const opt = document.createElement('option');
-      opt.value = l.code;
-      opt.textContent = l.displayName;
-      langSel.appendChild(opt);
+    const langTargets = [el('cfg-language'), el('mp-host-language')];
+    for (const sel of langTargets) {
+      if (!sel) continue;
+      sel.textContent = '';
+      for (const l of catalog.languages) {
+        const opt = document.createElement('option');
+        opt.value = l.code;
+        opt.textContent = l.displayName;
+        sel.appendChild(opt);
+      }
     }
 
+    const themeSel = el('cfg-theme-category');
+    if (themeSel && Array.isArray(catalog.themeCategories)) {
+      themeSel.textContent = '';
+      for (const tc of catalog.themeCategories) {
+        const opt = document.createElement('option');
+        opt.value = tc.id;
+        opt.textContent = `${tc.name} (${tc.wordCount} words)`;
+        themeSel.appendChild(opt);
+      }
+    }
+
+    renderModeCards();
+    updateSetupFieldVisibility();
     updateAiDifficultyPreview(Number(el('cfg-ai-level').value));
+  }
+
+  function renderModeCards() {
+    const grid = el('mode-cards-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const list = MODE_CATALOG[hubCategory] || [];
+    for (const item of list) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'mode-card';
+      if (hubSelectedMode === item.id) card.classList.add('selected');
+      const title = document.createElement('div');
+      title.className = 'mode-card-title';
+      title.textContent = item.title;
+      const desc = document.createElement('div');
+      desc.className = 'mode-card-desc';
+      desc.textContent = item.desc;
+      card.appendChild(title);
+      card.appendChild(desc);
+      card.addEventListener('click', () => {
+        hubSelectedMode = item.id;
+        renderModeCards();
+        updateSetupFieldVisibility();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function updateSetupFieldVisibility() {
+    const m = hubSelectedMode;
+    const isSoloOnly = ['DAILY_MATCH', 'DUPLICATE', 'GROWING_SOLO', 'CLEAR_BAG', 'SPEED_BLITZ',
+      'DAILY_PUZZLE', 'DAILY_BOARD_CLEAR', 'DAILY_BRIDGE', 'GRIDLOCK_MEDIUM', 'RACK_PRACTICE'].includes(m);
+    const isClassic = m === 'CLASSIC';
+    const isTheme = m === 'THEME_MODE';
+    const isCoop = m === 'COOP_CROSSWORD';
+    const isGrowing = m.startsWith('GROWING_');
+    const isSized = m === 'ITEM_MODE' || m === 'FREE_FOR_ALL';
+    const isGridlock = m.startsWith('GRIDLOCK');
+    const isPractice = m === 'RACK_PRACTICE';
+    const needsAi = m === 'DUPLICATE' || m === 'FREE_FOR_ALL' || m === 'FFA_GROWING' ||
+      (!isSoloOnly && el('cfg-mode').value === 'SOLO_AI');
+
+    el('cfg-match-type-field').classList.toggle('hidden', isSoloOnly);
+    el('cfg-players-field').classList.toggle('hidden', isSoloOnly || el('cfg-mode').value === 'SOLO_SOLITAIRE');
+    el('cfg-preset-field').classList.toggle('hidden', !isClassic);
+    el('cfg-language-field').classList.toggle('hidden', isTheme);
+    el('cfg-ai-section').classList.toggle('hidden', !needsAi);
+    el('cfg-style-field').classList.toggle('hidden', !needsAi || m === 'DUPLICATE');
+    el('cfg-board-size-field').classList.toggle('hidden', !isSized);
+    el('cfg-coop-target-field').classList.toggle('hidden', !isCoop);
+    el('cfg-growing-decay-field').classList.toggle('hidden', !isGrowing);
+    el('cfg-theme-cat-field').classList.toggle('hidden', !isTheme);
+    el('cfg-theme-rack-field').classList.toggle('hidden', !isTheme);
+    el('cfg-theme-custom-field').classList.toggle('hidden', !isTheme);
+    el('cfg-gridlock-size-field').classList.toggle('hidden', !isGridlock);
+    el('cfg-practice-sub-field').classList.toggle('hidden', !isPractice);
   }
 
   function updateAiDifficultyPreview(level) {
@@ -169,45 +408,79 @@
     el('cfg-ai-summary').textContent = profile.summary;
   }
 
-  async function startNewMatch(config) {
-    lastMatchConfig = { ...config };
+  async function startModeSession(config, isMultiplayerHostStart = false) {
+    if (!isMultiplayerHostStart && mp && mp.isActive()) {
+      mp.leaveRoom();
+    }
+    stopTicker();
+    lastMatchConfig = { ...lastMatchConfig, ...config };
     el('board-loading').classList.remove('hidden');
     el('board-grid').classList.add('hidden');
-    setLoadingMessage(`Loading ${config.language.toUpperCase()} dictionary…`);
+    el('gridlock-stage').classList.add('hidden');
+    el('practice-stage').classList.add('hidden');
+    el('board-frame').classList.remove('hidden');
+    setLoadingMessage(`Loading ${(config.language || 'en').toUpperCase()} dictionary…`);
 
     try {
-      await ensureLanguageLoaded(config.language);
-      if (config.preset === 'BILINGUAL_EN_ES' && config.language === 'en') {
-        await ensureLanguageLoaded('es').catch(() => {});
+      const lang = config.language || 'en';
+      if (config.gameMode !== 'THEME_MODE') {
+        await ensureLanguageLoaded(lang);
+        if (config.gameMode === 'CLASSIC' && config.preset === 'BILINGUAL_EN_ES' && lang === 'en') {
+          await ensureLanguageLoaded('es').catch(() => {});
+        }
       }
-      const res = callJson(wasm.newMatch, JSON.stringify({
-        mode: config.mode,
-        playerCount: config.playerCount,
-        preset: config.preset,
-        language: config.language,
-        aiLevel: config.aiLevel,
-        aiStyle: config.aiStyle,
-        playerName: config.playerName || 'You',
-        seed: Date.now()
-      }));
+      const payload = {
+        ...config,
+        seed: config.seed || Date.now()
+      };
+      const res = callJson(wasm.startMode, JSON.stringify(payload));
       if (!res.ok) {
-        throw new Error(res.error || 'Could not start match');
+        throw new Error(res.error || 'Could not start mode');
       }
       matchState = res.state;
-      draftPlacements = [];
-      selectedRackTileId = null;
-      cursor = null;
-      swapMode = false;
-      swapSelectedIds.clear();
-      aiBusy = false;
+      clearTransientTurnUi();
 
       el('board-loading').classList.add('hidden');
-      el('board-grid').classList.remove('hidden');
-      setCommentary(null, 'Play your opening word through the ★ start square.');
+      setCommentary(null, defaultModeWelcome(matchState));
       renderAll();
-      maybeRunAiTurn();
+      if (!isMultiplayerHostStart) {
+        maybeRunAiTurn();
+        ensureTickerRunning();
+      }
+      return { ok: true, state: matchState };
     } catch (err) {
       setLoadingMessage(`Error: ${err.message}`);
+      return { ok: false, error: err.message };
+    }
+  }
+
+  function clearTransientTurnUi() {
+    draftPlacements = [];
+    peelSelectedCoords = [];
+    selectedRackTileId = null;
+    cursor = null;
+    swapMode = false;
+    giftMode = false;
+    swapSelectedIds.clear();
+    practiceDraftText = '';
+    hookSelectedLetters.clear();
+    aiBusy = false;
+  }
+
+  function defaultModeWelcome(st) {
+    switch (st.modeFamily) {
+      case 'ITEM_MODE': return 'Claim ✦ item drop squares on the board and unleash 29 tactical items!';
+      case 'FREE_FOR_ALL': return 'Real-time Free-for-All! Draft and play words anytime — no waiting for turns.';
+      case 'GROWING_BOARD': return 'Score points to expand the board from 5×5 all the way to 15×15.';
+      case 'DUPLICATE': return 'You and the AI share the exact same rack every round. Match or beat the AI!';
+      case 'CLEAR_BAG': return 'Solo challenge: play every tile in the bag in as few turns as possible.';
+      case 'SPEED_BLITZ': return '2-minute clock is ticking! Build streaks for score multipliers & bonus seconds.';
+      case 'DAILY_PUZZLE': return 'Find the highest-scoring single move on today’s frozen board.';
+      case 'DAILY_BOARD_CLEAR': return 'Click tiles on the board to peel valid words and clear the entire grid.';
+      case 'DAILY_BRIDGE': return 'Connect the blue North anchor island to the gold South anchor island!';
+      case 'GRIDLOCK': return 'Use the ◀ ▶ ▲ ▼ arrows to cyclically slide rows & columns and form overlapping words.';
+      case 'RACK_PRACTICE': return 'Practice anagrams, hooks, rack-leave equity, and curated study decks.';
+      default: return 'Play your opening word through the ★ start square.';
     }
   }
 
@@ -226,16 +499,51 @@
     container.appendChild(p);
   }
 
+  function showReactionToast(text) {
+    const toast = el('reaction-toast');
+    if (!toast) return;
+    toast.textContent = text;
+    toast.classList.remove('hidden');
+    if (reactionTimeout) clearTimeout(reactionTimeout);
+    reactionTimeout = setTimeout(() => toast.classList.add('hidden'), 3200);
+  }
+
   function renderAll() {
     if (!matchState) return;
+    const isPractice = matchState.modeFamily === 'RACK_PRACTICE';
+    const isGridlock = matchState.modeFamily === 'GRIDLOCK';
+    const isBoardClear = matchState.modeFamily === 'DAILY_BOARD_CLEAR';
+
+    el('board-frame').classList.toggle('hidden', isPractice);
+    el('practice-stage').classList.toggle('hidden', !isPractice);
+    el('board-grid').classList.toggle('hidden', isPractice || isGridlock);
+    el('gridlock-stage').classList.toggle('hidden', !isGridlock);
+    el('preview-bar').classList.toggle('hidden', isPractice || isGridlock);
+    el('rack-dock').classList.toggle('hidden', isPractice);
+    el('rack-row').classList.toggle('hidden', isBoardClear || isGridlock || isPractice);
+
     renderHeader();
     renderScoreboard();
+    renderModeHud();
+    renderDraftMarket();
+    renderItemTray();
     renderBanners();
-    renderBoard();
-    renderRack();
+
+    if (isPractice) {
+      renderPracticeStage();
+    } else if (isGridlock) {
+      renderGridlockStage();
+    } else {
+      renderBoard();
+    }
+
+    if (!isPractice) {
+      renderRack();
+      refreshPreview();
+      updateActionButtons();
+    }
+    renderSideFeeds();
     renderHistory();
-    refreshPreview();
-    updateActionButtons();
   }
 
   function renderHeader() {
@@ -244,17 +552,20 @@
       : matchState.wrapH
         ? ' · H-Wrap'
         : '';
-    el('active-ruleset-pill').textContent =
-      `${matchState.rulesetName} (${matchState.board.width}×${matchState.board.height}${topo})`;
+    const dims = matchState.board.width > 0 ? ` (${matchState.board.width}×${matchState.board.height}${topo})` : '';
+    el('active-ruleset-pill').textContent = `${matchState.rulesetName}${dims}`;
     el('bag-count-badge').textContent = String(matchState.remainingBagCount);
     el('dict-badge').textContent =
       `${matchState.languageCode.toUpperCase()} · ${matchState.dictionaryWordCount.toLocaleString()} words`;
-    el('turn-counter').textContent = `Turn ${matchState.turnNumber}`;
+    el('turn-counter').textContent = matchState.modeFamily === 'GRIDLOCK'
+      ? `Shifts: ${matchState.gridlock?.shiftsUsed || 0}`
+      : `Turn ${matchState.turnNumber}`;
   }
 
   function renderScoreboard() {
     const sb = el('scoreboard');
     sb.textContent = '';
+    const myIdx = localSeatIndex();
     for (const seat of matchState.seats) {
       const card = document.createElement('div');
       card.className = 'seat-card';
@@ -266,17 +577,24 @@
 
       const name = document.createElement('div');
       name.className = 'seat-name';
-      name.textContent = seat.displayName;
+      const youTag = (mp && mp.isActive() && seat.seatIndex === myIdx) ? ' (You)' : '';
+      name.textContent = `${seat.displayName}${youTag}`;
 
       const meta = document.createElement('div');
       meta.className = 'seat-meta';
-      const role = seat.kind === 'AI' ? `AI Lv.${seat.aiTier}` : 'Human';
-      const status = seat.resigned
-        ? 'Resigned'
-        : seat.isActive
-          ? (seat.kind === 'AI' ? 'Thinking…' : 'Your turn')
-          : `${seat.rackCount} tiles`;
-      meta.textContent = `${role} · ${status}`;
+      const parts = [];
+      parts.push(seat.kind === 'AI' ? `AI Lv.${seat.aiTier || 5}` : 'Human');
+      if (seat.resigned) parts.push('Resigned');
+      else if (seat.botPhase) parts.push(seat.botPhase.toLowerCase());
+      else if (seat.isActive && !matchState.simultaneousPlay) parts.push(seat.kind === 'AI' ? 'Thinking…' : 'Active');
+      else parts.push(`${seat.rackCount} tiles`);
+
+      if (matchState.special?.kind === 'TERRITORY') parts.push(`${seat.claimedTerritory || 0} sq`);
+      if (matchState.special?.kind === 'BOMB_SQUARES' && seat.bombsDefused > 0) parts.push(`💣${seat.bombsDefused}`);
+      if (matchState.modeFamily === 'ITEM_MODE') parts.push(`✦${seat.itemCount || 0}`);
+      if (matchState.modeFamily === 'GROWING_BOARD' && seat.unlockedSize) parts.push(`${seat.unlockedSize}×${seat.unlockedSize}`);
+
+      meta.textContent = parts.join(' · ');
 
       info.appendChild(name);
       info.appendChild(meta);
@@ -289,6 +607,514 @@
       card.appendChild(score);
       sb.appendChild(card);
     }
+  }
+
+  function makeChip(text, tone = '') {
+    const span = document.createElement('span');
+    span.className = tone ? `hud-chip ${tone}` : 'hud-chip';
+    span.textContent = text;
+    return span;
+  }
+
+  function makeProgress(percent, danger = false) {
+    const track = document.createElement('div');
+    track.className = 'hud-progress-track';
+    const fill = document.createElement('div');
+    fill.className = danger ? 'hud-progress-fill danger' : 'hud-progress-fill';
+    fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    track.appendChild(fill);
+    return track;
+  }
+
+  function formatClock(ms) {
+    const totalSec = Math.max(0, Math.ceil((ms || 0) / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function renderModeHud() {
+    const hud = el('mode-hud');
+    hud.textContent = '';
+    const fam = matchState.modeFamily;
+
+    if (fam === 'CLASSIC' && !matchState.dailyIsoDate) {
+      hud.classList.add('hidden');
+      return;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'hud-row';
+    const chips = document.createElement('div');
+    chips.className = 'hud-chips';
+
+    if (fam === 'DAILY_MATCH' || matchState.dailyIsoDate) {
+      chips.appendChild(makeChip(`Daily ${matchState.dailyIsoDate}`, 'accent'));
+      if (matchState.dailyTheme) chips.appendChild(makeChip(`Theme: ${matchState.dailyTheme}`, 'gold'));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'DUPLICATE' && matchState.duplicate) {
+      const d = matchState.duplicate;
+      chips.appendChild(makeChip(`Round ${d.roundNumber}`, 'accent'));
+      chips.appendChild(makeChip(`Efficiency: ${d.efficiencyPercent}%`, 'gold'));
+      if (d.lastOutcome) {
+        chips.appendChild(makeChip(`Last: You +${d.lastOutcome.humanScore} vs AI +${d.lastOutcome.aiScore}`));
+      }
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'SPECIAL' && matchState.special) {
+      const sp = matchState.special;
+      chips.appendChild(makeChip(sp.kind.replace(/_/g, ' '), 'accent'));
+      if (sp.kind === 'COOP_CROSSWORD') {
+        chips.appendChild(makeChip(`Team: ${sp.combinedTeamScore} / ${sp.coopTargetScore}`, 'gold'));
+        chips.appendChild(makeChip(`Gifts left: ${sp.giftsForViewer}`));
+        row.appendChild(chips);
+        hud.appendChild(row);
+        hud.appendChild(makeProgress((sp.combinedTeamScore / Math.max(1, sp.coopTargetScore)) * 100));
+        hud.classList.remove('hidden');
+        return;
+      }
+      if (sp.kind === 'KING_OF_THE_HILL') {
+        chips.appendChild(makeChip(`👑 Crown moves in ${sp.turnsUntilCrownMoves} turn(s)`, 'gold'));
+      } else if (sp.kind === 'BOMB_SQUARES') {
+        chips.appendChild(makeChip(`💣 Active Bombs: ${sp.bombs.length}`, sp.bombs.length ? 'danger' : ''));
+      } else if (sp.kind === 'THEME_MODE') {
+        chips.appendChild(makeChip(`Deck: ${sp.customThemeName || sp.themeCategory}`, 'gold'));
+      } else if (sp.kind === 'TERRITORY') {
+        chips.appendChild(makeChip(`Claimed: ${sp.territory.length} squares`));
+      }
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'ITEM_MODE' && matchState.itemMode) {
+      const im = matchState.itemMode;
+      chips.appendChild(makeChip('Item Mode', 'accent'));
+      if (im.isFrenzyActive) {
+        chips.appendChild(makeChip(`⚡ BLITZ FRENZY ${formatClock(im.frenzyRemainingMs)}`, 'danger'));
+      }
+      if (im.overwriteArmed) chips.appendChild(makeChip('⬆ Stacker Armed', 'gold'));
+      if (im.doubleWordArmed) chips.appendChild(makeChip('2× Golden Word Armed', 'gold'));
+      if (im.cagedWordsArmed) chips.appendChild(makeChip('🔒 Cage Armed', 'gold'));
+      if (im.islandAnchorArmed) chips.appendChild(makeChip('🏝 Island Anchor Armed', 'gold'));
+      for (const b of im.bannedLetters || []) {
+        chips.appendChild(makeChip(`🚫 ${b.letter} (${b.turns}t)`, 'danger'));
+      }
+      row.appendChild(chips);
+
+      if (im.hasBannedTilesOnRack && canHumanAct()) {
+        const freeExBtn = document.createElement('button');
+        freeExBtn.type = 'button';
+        freeExBtn.className = 'btn btn-accent-outline btn-sm';
+        freeExBtn.textContent = 'Free Swap Banned';
+        freeExBtn.addEventListener('click', () => dispatchAction({ type: 'FREE_EXCHANGE_BANNED' }));
+        row.appendChild(freeExBtn);
+      }
+      hud.appendChild(row);
+
+      if (im.isFrenzyActive) {
+        hud.appendChild(makeProgress((im.frenzyRemainingMs / 25000) * 100, true));
+      }
+      if (im.peekedSeat) {
+        const peekRow = document.createElement('div');
+        peekRow.className = 'muted-label';
+        const seatName = matchState.seats[im.peekedSeat.seatIndex]?.displayName || 'Opponent';
+        const letters = im.peekedSeat.tiles.map((t) => t.symbol).join(' ');
+        peekRow.textContent = `👁 Spyglass (${seatName}, ${im.peekedSeat.turnsRemaining}t left): ${letters}`;
+        hud.appendChild(peekRow);
+      }
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'FREE_FOR_ALL' && matchState.ffa) {
+      const f = matchState.ffa;
+      chips.appendChild(makeChip('⚡ Simultaneous Play', 'accent'));
+      if (f.growingBoard) chips.appendChild(makeChip(`Growing Stage ${f.growingStageIndex + 1}`, 'gold'));
+      if (f.swapCooldownMs > 0) {
+        chips.appendChild(makeChip(`Swap CD: ${Math.ceil(f.swapCooldownMs / 1000)}s`, 'danger'));
+      }
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'GROWING_BOARD' && matchState.growing) {
+      const g = matchState.growing;
+      chips.appendChild(makeChip(`Size ${g.currentSize}×${g.currentSize}`, 'accent'));
+      if (g.nextThreshold != null) {
+        chips.appendChild(makeChip(`Next: ${g.nextBoardSize}×${g.nextBoardSize} @ ${g.nextThreshold} pts`, 'gold'));
+      } else {
+        chips.appendChild(makeChip('Max Board Reached!', 'gold'));
+      }
+      if (g.hardModeDecay) {
+        chips.appendChild(makeChip(`Decay Timer: ${g.decaySeconds}s`, g.decaySeconds <= 15 ? 'danger' : ''));
+      }
+      row.appendChild(chips);
+      hud.appendChild(row);
+      if (g.nextThreshold) {
+        hud.appendChild(makeProgress((g.effectiveScore / Math.max(1, g.nextThreshold)) * 100));
+      }
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'CLEAR_BAG' && matchState.clearBag) {
+      const c = matchState.clearBag;
+      chips.appendChild(makeChip(`Tiles Left: ${c.tilesRemaining}`, 'accent'));
+      chips.appendChild(makeChip(`Turns: ${c.turnsTaken}`));
+      chips.appendChild(makeChip(`Swaps Left: ${c.swapsRemaining}`, 'gold'));
+      chips.appendChild(makeChip(`Stars: ${'★'.repeat(c.stars) || '—'}`, 'gold'));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'SPEED_BLITZ' && matchState.speedBlitz) {
+      const sb = matchState.speedBlitz;
+      chips.appendChild(makeChip(`⏱ ${formatClock(sb.remainingMillis)}`, sb.remainingMillis < 20000 ? 'danger' : 'accent'));
+      chips.appendChild(makeChip(`Streak ${sb.currentStreak} (×${sb.streakMultiplier})`, 'gold'));
+      chips.appendChild(makeChip(`Words: ${sb.wordsCount}`));
+      if (sb.isPaused) chips.appendChild(makeChip('PAUSED', 'danger'));
+      row.appendChild(chips);
+      const pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.className = 'btn btn-ghost btn-sm';
+      pauseBtn.textContent = sb.isPaused ? 'Resume' : 'Pause';
+      pauseBtn.addEventListener('click', () => dispatchAction({ type: 'BLITZ_PAUSE' }));
+      row.appendChild(pauseBtn);
+      hud.appendChild(row);
+      hud.appendChild(makeProgress((sb.remainingMillis / 120000) * 100, sb.remainingMillis < 20000));
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'DAILY_PUZZLE' && matchState.dailyPuzzle) {
+      const dp = matchState.dailyPuzzle;
+      chips.appendChild(makeChip(`Daily ${dp.isoDate}`, 'accent'));
+      chips.appendChild(makeChip(`★ ${dp.oneStar} · ★★ ${dp.twoStar} · ★★★ ${dp.threeStar}`, 'gold'));
+      if (dp.revealed) chips.appendChild(makeChip(`Optimal: ${dp.optimalScore} pts`, 'accent'));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'DAILY_BOARD_CLEAR' && matchState.boardClear) {
+      const bc = matchState.boardClear;
+      chips.appendChild(makeChip(`Cleared ${bc.clearedPercent}%`, 'accent'));
+      chips.appendChild(makeChip(`Moves Left: ${bc.movesRemaining}`, bc.movesRemaining <= 2 ? 'danger' : 'gold'));
+      chips.appendChild(makeChip(`Tiles Left: ${bc.remainingTiles}`));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.appendChild(makeProgress(bc.clearedPercent));
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'DAILY_BRIDGE' && matchState.bridge) {
+      const br = matchState.bridge;
+      chips.appendChild(makeChip(`North: ${br.northAnchorWord}`, 'accent'));
+      chips.appendChild(makeChip(`South: ${br.southAnchorWord}`, 'gold'));
+      chips.appendChild(makeChip(br.isConnected ? '✓ CONNECTED!' : `Plays: ${br.playsMade} · Swaps: ${br.swapsRemaining}`));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    if (fam === 'GRIDLOCK' && matchState.gridlock) {
+      const gl = matchState.gridlock;
+      chips.appendChild(makeChip(`Score ${gl.totalScore}`, 'accent'));
+      chips.appendChild(makeChip(`${gl.wordCount} Words`, 'gold'));
+      chips.appendChild(makeChip(`★ ${gl.oneStar} · ★★ ${gl.twoStar} · ★★★ ${gl.threeStar}`));
+      chips.appendChild(makeChip(`Shifts: ${gl.shiftsUsed}`));
+      row.appendChild(chips);
+      hud.appendChild(row);
+      hud.classList.remove('hidden');
+      return;
+    }
+
+    hud.classList.add('hidden');
+  }
+
+  function renderDraftMarket() {
+    const banner = el('draft-market-banner');
+    const sp = matchState.special;
+    if (matchState.modeFamily !== 'SPECIAL' || !sp || sp.kind !== 'DRAFT' || !sp.awaitingDraftPick || matchState.status !== 'IN_PROGRESS') {
+      banner.classList.add('hidden');
+      return;
+    }
+    const isMyDraft = sp.pendingDraftSeatIndex === localSeatIndex() && !matchState.seats[sp.pendingDraftSeatIndex]?.kind?.includes('AI');
+    banner.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'hud-row';
+    const title = document.createElement('span');
+    const drafter = matchState.seats[sp.pendingDraftSeatIndex]?.displayName || 'Player';
+    title.textContent = isMyDraft
+      ? `Open Draft Market — pick ${sp.pendingDraftCount} tile(s) for your rack:`
+      : `Waiting for ${drafter} to draft ${sp.pendingDraftCount} tile(s)…`;
+    head.appendChild(title);
+
+    if (isMyDraft) {
+      const autoBtn = document.createElement('button');
+      autoBtn.type = 'button';
+      autoBtn.className = 'btn btn-ghost btn-sm';
+      autoBtn.textContent = 'Auto-Pick';
+      autoBtn.addEventListener('click', () => dispatchAction({ type: 'DRAFT_AUTO' }));
+      head.appendChild(autoBtn);
+    }
+    banner.appendChild(head);
+
+    const tilesRow = document.createElement('div');
+    tilesRow.className = 'draft-market-tiles';
+    for (const tile of sp.marketTiles) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'draft-tile-btn';
+      btn.disabled = !isMyDraft;
+      const ltr = document.createElement('span');
+      ltr.className = 'tile-letter';
+      ltr.textContent = tile.isBlank ? '?' : tile.symbol;
+      const pts = document.createElement('span');
+      pts.className = 'tile-points';
+      pts.textContent = String(tile.points);
+      btn.appendChild(ltr);
+      btn.appendChild(pts);
+      btn.addEventListener('click', () => dispatchAction({ type: 'DRAFT_PICK', tileId: tile.id }));
+      tilesRow.appendChild(btn);
+    }
+    banner.appendChild(tilesRow);
+    banner.classList.remove('hidden');
+  }
+
+  function renderItemTray() {
+    const tray = el('item-tray');
+    if (matchState.modeFamily !== 'ITEM_MODE' || !matchState.itemMode || matchState.status !== 'IN_PROGRESS') {
+      tray.classList.add('hidden');
+      return;
+    }
+    const im = matchState.itemMode;
+    tray.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'hud-row';
+    const lbl = document.createElement('span');
+    lbl.className = 'muted-label';
+    lbl.textContent = im.inventory.length
+      ? `Held Tactical Items (${im.inventory.length}) — click to activate:`
+      : 'No items held yet — play over ✦ squares on the board to collect items!';
+    head.appendChild(lbl);
+    tray.appendChild(head);
+
+    if (im.inventory.length) {
+      const cards = document.createElement('div');
+      cards.className = 'item-tray-cards';
+      for (const item of im.inventory) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `item-card-btn rarity-${item.rarity}`;
+        btn.disabled = !(im.canUseItemThisTurn && item.canUse && canHumanAct());
+        btn.title = itemDescription(item.type);
+
+        const g = document.createElement('span');
+        g.className = 'item-glyph';
+        g.textContent = item.glyph || '✦';
+        const n = document.createElement('span');
+        n.textContent = itemDisplayName(item.type);
+
+        btn.appendChild(g);
+        btn.appendChild(n);
+        btn.addEventListener('click', () => handleUseItemClick(item));
+        cards.appendChild(btn);
+      }
+      tray.appendChild(cards);
+    }
+
+    tray.classList.remove('hidden');
+  }
+
+  function handleUseItemClick(item) {
+    if (!canHumanAct()) return;
+    if (item.targetKind === 'NONE') {
+      dispatchAction({ type: 'USE_ITEM', instanceId: item.instanceId, targetKind: 'NONE' });
+      return;
+    }
+    openItemTargetModal(item);
+  }
+
+  function openItemTargetModal(item) {
+    el('item-target-title').textContent = `${item.glyph || '✦'} ${itemDisplayName(item.type)}`;
+    const body = el('item-target-body');
+    body.textContent = '';
+
+    const desc = document.createElement('p');
+    desc.className = 'muted';
+    desc.style.margin = '0 0 12px';
+    desc.textContent = itemDescription(item.type);
+    body.appendChild(desc);
+
+    const list = document.createElement('div');
+    list.className = 'target-list';
+    const closeAndUse = (extra) => {
+      el('modal-item-target').classList.add('hidden');
+      dispatchAction({ type: 'USE_ITEM', instanceId: item.instanceId, targetKind: item.targetKind, ...extra });
+    };
+
+    const mySeat = localSeatIndex();
+    const im = matchState.itemMode;
+
+    switch (item.targetKind) {
+      case 'OPPONENT_SEAT':
+      case 'ANY_SEAT': {
+        const seats = matchState.seats.filter((s) => item.targetKind === 'ANY_SEAT' || s.seatIndex !== mySeat);
+        for (const s of seats) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.textContent = `${s.displayName} (${s.score} pts · ${s.rackCount} tiles)`;
+          b.addEventListener('click', () => closeAndUse({ targetSeat: s.seatIndex }));
+          list.appendChild(b);
+        }
+        break;
+      }
+      case 'LETTER_TO_BAN': {
+        const grid = document.createElement('div');
+        grid.className = 'blank-grid';
+        grid.style.padding = '0';
+        for (const sym of matchState.blankChoices) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'blank-choice-btn';
+          b.textContent = sym;
+          b.addEventListener('click', () => closeAndUse({ targetLetter: sym }));
+          grid.appendChild(b);
+        }
+        body.appendChild(grid);
+        el('modal-item-target').classList.remove('hidden');
+        return;
+      }
+      case 'BANNED_LETTER_TO_UNBAN': {
+        for (const ban of im.bannedLetters || []) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.textContent = `Unban "${ban.letter}" (${ban.turns}t left)`;
+          b.addEventListener('click', () => closeAndUse({ targetLetter: ban.letter }));
+          list.appendChild(b);
+        }
+        break;
+      }
+      case 'RACK_TILE': {
+        for (const tile of matchState.rack) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.textContent = `${tile.isBlank ? '?' : tile.symbol} (${tile.points} pts)`;
+          b.addEventListener('click', () => closeAndUse({ targetTileId: tile.id }));
+          list.appendChild(b);
+        }
+        break;
+      }
+      case 'RACK_TILES_MULTI': {
+        const picked = new Set();
+        const row = document.createElement('div');
+        row.className = 'hook-grid';
+        for (const tile of matchState.rack) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'hook-letter-btn';
+          b.textContent = tile.isBlank ? '?' : tile.symbol;
+          b.addEventListener('click', () => {
+            if (picked.has(tile.id)) picked.delete(tile.id);
+            else picked.add(tile.id);
+            b.classList.toggle('picked', picked.has(tile.id));
+            confirmBtn.disabled = picked.size === 0;
+          });
+          row.appendChild(b);
+        }
+        list.appendChild(row);
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'btn btn-primary';
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Confirm Selected Tiles';
+        confirmBtn.addEventListener('click', () => closeAndUse({ targetTileIds: Array.from(picked) }));
+        list.appendChild(confirmBtn);
+        break;
+      }
+      case 'VOWEL_OR_CONSONANT': {
+        const vBtn = document.createElement('button');
+        vBtn.type = 'button';
+        vBtn.className = 'btn btn-primary';
+        vBtn.textContent = 'Draw Vowels (A, E, I, O, U)';
+        vBtn.addEventListener('click', () => closeAndUse({ wantVowels: true }));
+        const cBtn = document.createElement('button');
+        cBtn.type = 'button';
+        cBtn.className = 'btn';
+        cBtn.textContent = 'Draw Consonants';
+        cBtn.addEventListener('click', () => closeAndUse({ wantVowels: false }));
+        list.appendChild(vBtn);
+        list.appendChild(cBtn);
+        break;
+      }
+      case 'HOTSPOT_COORD': {
+        const coords = (im.validHotspotCoords || []).slice(0, 20);
+        for (const c of coords) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-sm';
+          b.textContent = `Place Hotspot at (${c.x + 1}, ${c.y + 1})`;
+          b.addEventListener('click', () => closeAndUse({ x: c.x, y: c.y }));
+          list.appendChild(b);
+        }
+        break;
+      }
+      case 'CAGED_COORD': {
+        for (const c of im.cagedCoords || []) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-sm';
+          b.textContent = `Uncage (${c.x + 1}, ${c.y + 1})`;
+          b.addEventListener('click', () => closeAndUse({ x: c.x, y: c.y }));
+          list.appendChild(b);
+        }
+        break;
+      }
+      case 'BOARD_WORD': {
+        for (const w of im.zappableWords || []) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.textContent = `Zap "${w.word}" (${w.horizontal ? 'Across' : 'Down'})`;
+          b.addEventListener('click', () => closeAndUse({ coords: w.coords }));
+          list.appendChild(b);
+        }
+        break;
+      }
+    }
+
+    if (!list.childNodes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = 'No valid targets available right now.';
+      list.appendChild(empty);
+    }
+    body.appendChild(list);
+    el('modal-item-target').classList.remove('hidden');
   }
 
   function renderBanners() {
@@ -313,17 +1139,43 @@
       const sorted = [...matchState.seats].sort((a, b) => b.score - a.score);
       const leader = sorted[0];
       const tied = sorted.length > 1 && sorted[0].score === sorted[1].score;
-      const headline = tied ? `Draw (${leader.score} pts)` : `${leader.displayName} wins (${leader.score} pts)`;
-      msg.textContent = `Match Over — ${headline}. ${matchState.endReason || ''}`.trim();
+      const headline = sorted.length === 1
+        ? `Final Score: ${leader.score} pts`
+        : tied
+          ? `Draw (${leader.score} pts)`
+          : `${leader.displayName} wins (${leader.score} pts)`;
+      msg.textContent = `Finished — ${headline}. ${matchState.endReason || ''}`.trim();
 
-      const rematchBtn = document.createElement('button');
-      rematchBtn.type = 'button';
-      rematchBtn.className = 'btn btn-primary btn-sm';
-      rematchBtn.textContent = 'Play Again';
-      rematchBtn.addEventListener('click', () => startNewMatch(lastMatchConfig));
+      const btnBox = document.createElement('div');
+      btnBox.style.display = 'flex';
+      btnBox.style.gap = '6px';
+
+      if (matchState.modeFamily === 'DAILY_PUZZLE' && !matchState.dailyPuzzle?.revealed) {
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'btn btn-ghost btn-sm';
+        revBtn.textContent = 'Show Optimal';
+        revBtn.addEventListener('click', () => dispatchAction({ type: 'PUZZLE_REVEAL' }));
+        btnBox.appendChild(revBtn);
+      }
+
+      if (!isLiveMultiplayerGuest()) {
+        const rematchBtn = document.createElement('button');
+        rematchBtn.type = 'button';
+        rematchBtn.className = 'btn btn-primary btn-sm';
+        rematchBtn.textContent = isLiveMultiplayerHost() ? 'Rematch Room' : 'Play Again';
+        rematchBtn.addEventListener('click', () => {
+          if (isLiveMultiplayerHost()) {
+            mp.startMatch().catch((err) => setCommentary('Multiplayer', err.message));
+          } else {
+            startModeSession(lastMatchConfig);
+          }
+        });
+        btnBox.appendChild(rematchBtn);
+      }
 
       overBanner.appendChild(msg);
-      overBanner.appendChild(rematchBtn);
+      overBanner.appendChild(btnBox);
       overBanner.classList.remove('hidden');
     } else {
       overBanner.classList.add('hidden');
@@ -353,8 +1205,20 @@
     const startSet = new Set(b.startZone.map((c) => `${c.x},${c.y}`));
     const bonusMap = new Map(b.bonuses.map((bn) => [`${bn.x},${bn.y}`, bn]));
     const placedMap = new Map(b.tiles.map((t) => [`${t.x},${t.y}`, t]));
+    const ghostMap = new Map((b.ghostTiles || []).map((t) => [`${t.x},${t.y}`, t]));
     const draftMap = new Map(draftPlacements.map((d) => [`${d.x},${d.y}`, d]));
     const rackMap = new Map(matchState.rack.map((t) => [t.id, t]));
+    const peelSet = new Set(peelSelectedCoords.map((c) => `${c.x},${c.y}`));
+
+    const territoryMap = new Map((matchState.special?.territory || []).map((t) => [`${t.x},${t.y}`, t.owner]));
+    const bombMap = new Map((matchState.special?.bombs || []).map((bm) => [`${bm.x},${bm.y}`, bm.fuse]));
+    const blastSet = new Set((matchState.special?.lastBlastCoords || []).map((c) => `${c.x},${c.y}`));
+    const crownSet = new Set((matchState.special?.crownZone || []).map((c) => `${c.x},${c.y}`));
+    const itemDropSet = new Set((matchState.itemMode?.itemDropCoords || []).map((c) => `${c.x},${c.y}`));
+    const stackedSet = new Set((matchState.itemMode?.stackedCoords || []).map((c) => `${c.x},${c.y}`));
+    const cagedSet = new Set((matchState.itemMode?.cagedCoords || []).map((c) => `${c.x},${c.y}`));
+    const northSet = new Set((matchState.bridge?.northCoords || []).map((c) => `${c.x},${c.y}`));
+    const southSet = new Set((matchState.bridge?.southCoords || []).map((c) => `${c.x},${c.y}`));
 
     for (let y = 0; y < b.height; y++) {
       for (let x = 0; x < b.width; x++) {
@@ -369,14 +1233,18 @@
         if (bonus) cell.classList.add(`bonus-${bonus.type}`);
         if (startSet.has(key)) cell.classList.add('is-start');
         if (isInShiftHighlight(x, y)) cell.classList.add('shift-highlight');
+        if (territoryMap.has(key)) cell.classList.add(`territory-${territoryMap.get(key) % 4}`);
+        if (crownSet.has(key)) cell.classList.add('crown-zone');
+        if (itemDropSet.has(key)) cell.classList.add('item-drop');
+        if (blastSet.has(key)) cell.classList.add('blast-crater');
+        if (northSet.has(key)) cell.classList.add('bridge-north');
+        if (southSet.has(key)) cell.classList.add('bridge-south');
 
         const placed = placedMap.get(key);
         const draft = draftMap.get(key);
+        const ghost = ghostMap.get(key);
 
-        if (placed) {
-          cell.classList.add('has-tile');
-          cell.appendChild(createBoardTileNode(placed.symbol, placed.points, placed.isBlank, false, placed.isLastTurn));
-        } else if (draft) {
+        if (draft) {
           cell.classList.add('has-tile');
           const tileObj = rackMap.get(draft.tileId);
           const sym = tileObj?.isBlank ? (draft.blank || '?') : (tileObj?.symbol || '');
@@ -387,6 +1255,18 @@
             ev.dataTransfer.setData('text/plain', JSON.stringify({ from: 'board', x, y, tileId: draft.tileId }));
           });
           cell.appendChild(tileNode);
+        } else if (placed) {
+          cell.classList.add('has-tile');
+          const tileNode = createBoardTileNode(placed.symbol, placed.points, placed.isBlank, false, placed.isLastTurn);
+          if (peelSet.has(key)) tileNode.classList.add('is-peel-selected');
+          if (stackedSet.has(key)) tileNode.classList.add('is-stacked');
+          if (cagedSet.has(key)) tileNode.classList.add('is-caged');
+          cell.appendChild(tileNode);
+        } else if (ghost) {
+          cell.classList.add('has-tile');
+          const ghostNode = createBoardTileNode(ghost.symbol, ghost.points, ghost.isBlank, false, false);
+          ghostNode.classList.add('is-ghost');
+          cell.appendChild(ghostNode);
         } else {
           if (cursor && cursor.x === x && cursor.y === y) {
             cell.classList.add('cursor-active');
@@ -407,9 +1287,18 @@
           }
         }
 
+        if (bombMap.has(key)) {
+          cell.classList.add('bomb-cell');
+          const badge = document.createElement('span');
+          badge.className = 'cell-badge';
+          badge.textContent = `💣${bombMap.get(key)}`;
+          cell.appendChild(badge);
+        }
+
         cell.addEventListener('click', () => handleCellClick(x, y, bonus, placed, draft));
         cell.addEventListener('dragover', (ev) => {
-          if (!placed && bonus?.type !== 'BLOCKED') ev.preventDefault();
+          const canOverwrite = Boolean(matchState.itemMode?.overwriteArmed);
+          if ((!placed || canOverwrite) && bonus?.type !== 'BLOCKED') ev.preventDefault();
         });
         cell.addEventListener('drop', (ev) => {
           ev.preventDefault();
@@ -418,6 +1307,367 @@
 
         grid.appendChild(cell);
       }
+    }
+  }
+
+  function renderGridlockStage() {
+    const stage = el('gridlock-stage');
+    const gl = matchState.gridlock;
+    if (!gl) return;
+    const size = gl.size;
+    const locked = matchState.status === 'FINISHED';
+    stage.style.gridTemplateColumns = `auto repeat(${size}, minmax(0, 1fr)) auto`;
+    stage.textContent = '';
+
+    const tilesMap = new Map(matchState.board.tiles.map((t) => [`${t.x},${t.y}`, t]));
+    const hSet = new Set(gl.horizontalCells.map((c) => `${c.x},${c.y}`));
+    const vSet = new Set(gl.verticalCells.map((c) => `${c.x},${c.y}`));
+    const iSet = new Set(gl.intersectionCells.map((c) => `${c.x},${c.y}`));
+
+    const makeArrow = (label, aria, axis, index, delta) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gl-arrow-btn';
+      b.textContent = label;
+      b.setAttribute('aria-label', aria);
+      b.disabled = locked;
+      b.addEventListener('click', () => dispatchAction({ type: 'GRIDLOCK_SHIFT', axis, index, delta }));
+      return b;
+    };
+
+    // Top row: corner + column UP arrows + corner
+    stage.appendChild(document.createElement('div'));
+    for (let x = 0; x < size; x++) {
+      stage.appendChild(makeArrow('▲', `Shift column ${x + 1} up`, 'COLUMN', x, -1));
+    }
+    stage.appendChild(document.createElement('div'));
+
+    // Middle rows: left arrow + cells + right arrow
+    for (let y = 0; y < size; y++) {
+      stage.appendChild(makeArrow('◀', `Shift row ${y + 1} left`, 'ROW', y, -1));
+      for (let x = 0; x < size; x++) {
+        const key = `${x},${y}`;
+        const cell = document.createElement('div');
+        cell.className = 'cell has-tile';
+        const t = tilesMap.get(key);
+        if (t) {
+          const tileNode = createBoardTileNode(t.symbol, t.points, false, false, false);
+          if (iSet.has(key)) tileNode.classList.add('gl-both');
+          else if (hSet.has(key)) tileNode.classList.add('gl-horiz');
+          else if (vSet.has(key)) tileNode.classList.add('gl-vert');
+          cell.appendChild(tileNode);
+        }
+        stage.appendChild(cell);
+      }
+      stage.appendChild(makeArrow('▶', `Shift row ${y + 1} right`, 'ROW', y, 1));
+    }
+
+    // Bottom row: corner + column DOWN arrows + corner
+    stage.appendChild(document.createElement('div'));
+    for (let x = 0; x < size; x++) {
+      stage.appendChild(makeArrow('▼', `Shift column ${x + 1} down`, 'COLUMN', x, 1));
+    }
+    stage.appendChild(document.createElement('div'));
+  }
+
+  function renderPracticeStage() {
+    const stage = el('practice-stage');
+    const rp = matchState.rackPractice;
+    if (!rp) return;
+    stage.textContent = '';
+
+    // Sub-mode tabs
+    const tabs = document.createElement('div');
+    tabs.className = 'practice-tabs';
+    const subModes = [
+      { id: 'RACK', label: 'Rack Anagrams' },
+      { id: 'HOOK', label: 'Hook Master' },
+      { id: 'LEAVE', label: 'Leave Coach Quiz' },
+      { id: 'DECK', label: 'Study Decks' }
+    ];
+    for (const sm of subModes) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = rp.subMode === sm.id ? 'mode-tab active' : 'mode-tab';
+      b.textContent = sm.label;
+      b.addEventListener('click', () => {
+        practiceDraftText = '';
+        hookSelectedLetters.clear();
+        dispatchAction({ type: 'PRACTICE_NEXT', subMode: sm.id });
+      });
+      tabs.appendChild(b);
+    }
+    stage.appendChild(tabs);
+
+    if (rp.feedback) {
+      const fb = document.createElement('div');
+      fb.className = 'banner banner-shifty';
+      fb.textContent = rp.feedback;
+      stage.appendChild(fb);
+    }
+
+    if (rp.subMode === 'RACK') {
+      const controls = document.createElement('div');
+      controls.className = 'hud-row';
+
+      const pmSel = document.createElement('select');
+      pmSel.className = 'btn btn-sm';
+      for (const pm of catalog.practiceModes || [{ id: 'STANDARD', name: 'Standard' }]) {
+        const opt = document.createElement('option');
+        opt.value = pm.id;
+        opt.textContent = pm.name;
+        if (pm.id === rp.practiceMode) opt.selected = true;
+        pmSel.appendChild(opt);
+      }
+      pmSel.addEventListener('change', () => dispatchAction({ type: 'PRACTICE_NEXT', subMode: 'RACK', practiceMode: pmSel.value }));
+
+      const stats = document.createElement('span');
+      stats.className = 'muted';
+      stats.textContent = `Found ${rp.foundWords?.length || 0} / ${rp.totalPossibleWords || 0} · Best: ${rp.bestScore || 0} pts${rp.hasBingo ? ' · ★ Bingo possible' : ''}`;
+
+      controls.appendChild(pmSel);
+      controls.appendChild(stats);
+      stage.appendChild(controls);
+
+      // Rack tiles
+      const rackBox = document.createElement('div');
+      rackBox.className = 'rack-row';
+      for (const tile of matchState.rack) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rack-tile';
+        const l = document.createElement('span');
+        l.className = 'tile-letter';
+        l.textContent = tile.isBlank ? '?' : tile.symbol;
+        const p = document.createElement('span');
+        p.className = 'tile-points';
+        p.textContent = String(tile.points);
+        btn.appendChild(l);
+        btn.appendChild(p);
+        btn.addEventListener('click', () => {
+          if (!tile.isBlank) {
+            practiceDraftText += tile.symbol;
+            const inp = el('practice-guess-input');
+            if (inp) inp.value = practiceDraftText;
+          }
+        });
+        rackBox.appendChild(btn);
+      }
+      stage.appendChild(rackBox);
+
+      // Guess form
+      const form = document.createElement('form');
+      form.className = 'lookup-row';
+      const input = document.createElement('input');
+      input.id = 'practice-guess-input';
+      input.type = 'text';
+      input.value = practiceDraftText;
+      input.placeholder = 'Type or tap letters to guess a word…';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.addEventListener('input', () => { practiceDraftText = input.value; });
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'submit';
+      submitBtn.className = 'btn btn-primary';
+      submitBtn.textContent = 'Check';
+      form.appendChild(input);
+      form.appendChild(submitBtn);
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const w = input.value.trim();
+        if (!w) return;
+        practiceDraftText = '';
+        dispatchAction({ type: 'PRACTICE_GUESS', word: w });
+      });
+      stage.appendChild(form);
+
+      // Buttons
+      const actions = document.createElement('div');
+      actions.className = 'action-bar';
+      const revBtn = document.createElement('button');
+      revBtn.type = 'button';
+      revBtn.className = 'btn btn-ghost';
+      revBtn.textContent = rp.revealed ? 'Revealed' : 'Reveal Top Words';
+      revBtn.disabled = Boolean(rp.revealed);
+      revBtn.addEventListener('click', () => dispatchAction({ type: 'PRACTICE_REVEAL' }));
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn btn-primary';
+      nextBtn.textContent = 'New Rack';
+      nextBtn.addEventListener('click', () => {
+        practiceDraftText = '';
+        dispatchAction({ type: 'PRACTICE_NEXT', subMode: 'RACK' });
+      });
+      actions.appendChild(revBtn);
+      actions.appendChild(nextBtn);
+      stage.appendChild(actions);
+
+      if (rp.foundWords?.length) {
+        const chips = document.createElement('div');
+        chips.className = 'practice-word-chips';
+        for (const fw of rp.foundWords) {
+          const ch = document.createElement('span');
+          ch.className = fw.isBingo ? 'word-chip bingo' : 'word-chip found';
+          ch.textContent = `${fw.word} (+${fw.score})`;
+          chips.appendChild(ch);
+        }
+        stage.appendChild(chips);
+      }
+
+      if (rp.revealed && rp.allValidWords?.length) {
+        const hdr = document.createElement('div');
+        hdr.className = 'muted-label';
+        hdr.textContent = 'Top Valid Words:';
+        stage.appendChild(hdr);
+        const chips = document.createElement('div');
+        chips.className = 'practice-word-chips';
+        for (const w of rp.allValidWords) {
+          const ch = document.createElement('span');
+          ch.className = w.found ? 'word-chip found' : (w.isBingo ? 'word-chip bingo' : 'word-chip');
+          ch.textContent = `${w.word} (${w.score})`;
+          chips.appendChild(ch);
+        }
+        stage.appendChild(chips);
+      }
+    } else if (rp.subMode === 'HOOK' && rp.hookDrill) {
+      const hd = rp.hookDrill;
+      const prompt = document.createElement('h3');
+      prompt.style.margin = '0';
+      const slot = hd.direction === 'FRONT' ? `[ ? ] + ${hd.baseWord}` : `${hd.baseWord} + [ ? ]`;
+      prompt.textContent = `Hook Master: Which letters make a valid word with ${slot}?`;
+      stage.appendChild(prompt);
+
+      const grid = document.createElement('div');
+      grid.className = 'hook-grid';
+      const validSet = new Set(hd.validHooks || []);
+      const guessedSet = new Set(hd.checked ? (hd.guessed || []) : Array.from(hookSelectedLetters));
+
+      for (const letter of hd.candidates || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hook-letter-btn';
+        b.textContent = letter;
+        if (hd.checked) {
+          if (validSet.has(letter)) b.classList.add('correct');
+          else if (guessedSet.has(letter)) b.classList.add('wrong');
+          b.disabled = true;
+        } else {
+          if (hookSelectedLetters.has(letter)) b.classList.add('picked');
+          b.addEventListener('click', () => {
+            if (hookSelectedLetters.has(letter)) hookSelectedLetters.delete(letter);
+            else hookSelectedLetters.add(letter);
+            renderPracticeStage();
+          });
+        }
+        grid.appendChild(b);
+      }
+      stage.appendChild(grid);
+
+      const actions = document.createElement('div');
+      actions.className = 'action-bar';
+      if (!hd.checked) {
+        const checkBtn = document.createElement('button');
+        checkBtn.type = 'button';
+        checkBtn.className = 'btn btn-primary';
+        checkBtn.textContent = 'Check Hooks';
+        checkBtn.addEventListener('click', () => dispatchAction({ type: 'PRACTICE_HOOK', letters: Array.from(hookSelectedLetters) }));
+        actions.appendChild(checkBtn);
+      }
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn';
+      nextBtn.textContent = 'Next Hook Drill';
+      nextBtn.addEventListener('click', () => {
+        hookSelectedLetters.clear();
+        dispatchAction({ type: 'PRACTICE_NEXT', subMode: 'HOOK' });
+      });
+      actions.appendChild(nextBtn);
+      stage.appendChild(actions);
+    } else if (rp.subMode === 'LEAVE' && rp.leaveQuiz) {
+      const lq = rp.leaveQuiz;
+      const prompt = document.createElement('h3');
+      prompt.style.margin = '0';
+      prompt.textContent = 'Rack-Leave Coach: Which play gives the strongest combined score + rack leave?';
+      stage.appendChild(prompt);
+
+      const rackBox = document.createElement('div');
+      rackBox.className = 'rack-row';
+      for (const tile of lq.rack || []) {
+        const t = document.createElement('div');
+        t.className = 'rack-tile';
+        const l = document.createElement('span');
+        l.className = 'tile-letter';
+        l.textContent = tile.isBlank ? '?' : tile.symbol;
+        const p = document.createElement('span');
+        p.className = 'tile-points';
+        p.textContent = String(tile.points);
+        t.appendChild(l);
+        t.appendChild(p);
+        rackBox.appendChild(t);
+      }
+      stage.appendChild(rackBox);
+
+      const opts = document.createElement('div');
+      opts.className = 'target-list';
+      for (const opt of lq.options || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'leave-option-btn';
+        if (lq.chosenIndex != null) {
+          b.disabled = true;
+          if (opt.index === lq.bestIndex) b.classList.add('best');
+          else if (opt.index === lq.chosenIndex) b.classList.add('chosen-wrong');
+        }
+        const left = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = `${opt.word} (+${opt.score} pts)`;
+        const sub = document.createElement('div');
+        sub.className = 'muted';
+        sub.textContent = `Leave: ${(opt.leave || []).join(' ') || '(empty)'}`;
+        left.appendChild(strong);
+        left.appendChild(sub);
+
+        const right = document.createElement('div');
+        right.className = 'muted';
+        if (lq.chosenIndex != null) {
+          right.textContent = `Eq: ${opt.leaveEquity} · Total: ${opt.totalEquity}`;
+        }
+        b.appendChild(left);
+        b.appendChild(right);
+        b.addEventListener('click', () => dispatchAction({ type: 'PRACTICE_LEAVE', optionIndex: opt.index }));
+        opts.appendChild(b);
+      }
+      stage.appendChild(opts);
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn btn-primary';
+      nextBtn.textContent = 'Next Leave Quiz';
+      nextBtn.addEventListener('click', () => dispatchAction({ type: 'PRACTICE_NEXT', subMode: 'LEAVE' }));
+      stage.appendChild(nextBtn);
+    } else if (rp.subMode === 'DECK') {
+      const deckSel = document.createElement('select');
+      deckSel.className = 'btn';
+      for (const dk of catalog.curatedDecks || [{ id: 'TWO_LETTER', name: '2-Letter Words' }]) {
+        const opt = document.createElement('option');
+        opt.value = dk.id;
+        opt.textContent = dk.name;
+        if (dk.id === rp.deckKind) opt.selected = true;
+        deckSel.appendChild(opt);
+      }
+      deckSel.addEventListener('change', () => dispatchAction({ type: 'PRACTICE_NEXT', subMode: 'DECK', deckKind: deckSel.value }));
+      stage.appendChild(deckSel);
+
+      const chips = document.createElement('div');
+      chips.className = 'practice-word-chips';
+      for (const w of rp.deckWords || []) {
+        const ch = document.createElement('span');
+        ch.className = 'word-chip';
+        ch.textContent = w;
+        chips.appendChild(ch);
+      }
+      stage.appendChild(chips);
     }
   }
 
@@ -447,14 +1697,14 @@
     const draftIds = new Set(draftPlacements.map((d) => d.tileId));
     const humanCanAct = canHumanAct();
 
-    for (const tile of matchState.rack) {
+    for (const tile of matchState.rack || []) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'rack-tile';
       btn.setAttribute('role', 'listitem');
       const isPlaced = draftIds.has(tile.id);
       if (isPlaced) btn.classList.add('placed-draft');
-      if (!swapMode && selectedRackTileId === tile.id) btn.classList.add('selected');
+      if (!swapMode && !giftMode && selectedRackTileId === tile.id) btn.classList.add('selected');
       if (swapMode && swapSelectedIds.has(tile.id)) btn.classList.add('swap-picked');
 
       const letter = document.createElement('span');
@@ -469,7 +1719,7 @@
       btn.appendChild(letter);
       btn.appendChild(pts);
 
-      btn.draggable = humanCanAct && !isPlaced && !swapMode;
+      btn.draggable = humanCanAct && !isPlaced && !swapMode && !giftMode;
       btn.addEventListener('dragstart', (ev) => {
         ev.dataTransfer.setData('text/plain', JSON.stringify({ from: 'rack', tileId: tile.id }));
       });
@@ -478,14 +1728,97 @@
       row.appendChild(btn);
     }
 
-    el('swap-banner').classList.toggle('hidden', !swapMode);
-    el('btn-swap-confirm').disabled = swapSelectedIds.size === 0;
+    const banner = el('swap-banner');
+    if (giftMode) {
+      el('swap-banner-text').textContent = 'Co-op Gift: click any tile on your rack to send it to your partner.';
+      el('btn-swap-confirm').classList.add('hidden');
+      banner.classList.remove('hidden');
+    } else if (swapMode) {
+      el('swap-banner-text').textContent = 'Swap mode: select tiles to exchange, then confirm.';
+      el('btn-swap-confirm').classList.remove('hidden');
+      el('btn-swap-confirm').disabled = swapSelectedIds.size === 0;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
+  function renderSideFeeds() {
+    if (matchState.modeFamily === 'ITEM_MODE' && matchState.itemMode?.events?.length) {
+      el('commentary-heading').textContent = 'Item Arena Feed';
+      const body = el('commentary-body');
+      body.textContent = '';
+      for (const ev of matchState.itemMode.events.slice(0, 5)) {
+        const p = document.createElement('p');
+        p.style.margin = '0 0 6px';
+        p.textContent = `${ev.isItem ? '✦ ' : ''}${ev.actor}: ${ev.message}`;
+        body.appendChild(p);
+      }
+      return;
+    }
+    if (matchState.modeFamily === 'FREE_FOR_ALL' && matchState.ffa?.events?.length) {
+      el('commentary-heading').textContent = 'Live Arena Feed';
+      const body = el('commentary-body');
+      body.textContent = '';
+      for (const ev of matchState.ffa.events.slice(0, 5)) {
+        const p = document.createElement('p');
+        p.style.margin = '0 0 6px';
+        p.textContent = ev.expandedTo > 0
+          ? `Board expanded to ${ev.expandedTo}×${ev.expandedTo}!`
+          : `${ev.actor}: ${ev.word || ev.kind} ${ev.scoreDelta > 0 ? `(+${ev.scoreDelta})` : ''}`;
+        body.appendChild(p);
+      }
+      return;
+    }
+    if (matchState.modeFamily === 'GRIDLOCK' && matchState.gridlock) {
+      el('commentary-heading').textContent = 'Words Formed';
+      const body = el('commentary-body');
+      body.textContent = '';
+      const words = matchState.gridlock.words || [];
+      if (!words.length) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.style.margin = '0';
+        p.textContent = 'Shift rows & columns to align 3+ letter words.';
+        body.appendChild(p);
+      } else {
+        const chips = document.createElement('div');
+        chips.className = 'practice-word-chips';
+        for (const w of words) {
+          const c = document.createElement('span');
+          c.className = 'word-chip found';
+          c.textContent = `${w.word} (+${w.score})`;
+          chips.appendChild(c);
+        }
+        body.appendChild(chips);
+      }
+      return;
+    }
+    el('commentary-heading').textContent = 'Table Talk';
   }
 
   function renderHistory() {
     const list = el('history-list');
     list.textContent = '';
-    if (!matchState.history.length) {
+    if (matchState.modeFamily === 'DUPLICATE' && matchState.duplicate?.rounds?.length) {
+      el('history-heading').textContent = 'Duplicate Rounds';
+      for (const r of matchState.duplicate.rounds) {
+        const li = document.createElement('li');
+        li.className = 'history-item';
+        const left = document.createElement('div');
+        left.textContent = `R${r.roundNumber}: You (${r.humanWords.join(', ') || 'Pass'}) vs AI (${r.aiWords.join(', ') || 'Pass'})`;
+        const right = document.createElement('span');
+        right.className = 'history-pts';
+        right.textContent = `${r.humanScore} / ${r.aiScore}`;
+        li.appendChild(left);
+        li.appendChild(right);
+        list.appendChild(li);
+      }
+      return;
+    }
+
+    el('history-heading').textContent = 'Turn Log';
+    if (!matchState.history?.length) {
       const li = document.createElement('li');
       li.className = 'muted';
       li.textContent = 'No turns played yet.';
@@ -495,15 +1828,13 @@
     for (const item of matchState.history) {
       const li = document.createElement('li');
       li.className = 'history-item';
-
       const left = document.createElement('div');
       const who = document.createElement('span');
       who.className = 'muted';
       who.textContent = `#${item.turnNumber} ${item.playerName}: `;
-
       const what = document.createElement('span');
       what.className = 'history-words';
-      if (item.action === 'PLAY') {
+      if (item.action === 'PLAY' || item.action === 'PEEL') {
         what.textContent = item.words.map((w) => w.word).join(', ');
       } else if (item.action === 'SWAP') {
         what.textContent = 'Swapped tiles';
@@ -512,14 +1843,11 @@
       } else {
         what.textContent = 'Resigned';
       }
-
       left.appendChild(who);
       left.appendChild(what);
-
       const right = document.createElement('span');
       right.className = 'history-pts';
       right.textContent = item.scoreDelta > 0 ? `+${item.scoreDelta}` : '0';
-
       li.appendChild(left);
       li.appendChild(right);
       list.appendChild(li);
@@ -527,16 +1855,22 @@
   }
 
   function canHumanAct() {
-    return Boolean(
-      matchState &&
-      matchState.status === 'IN_PROGRESS' &&
-      !matchState.activeIsAi &&
-      !aiBusy
-    );
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy) return false;
+    if (matchState.special?.awaitingDraftPick) return false;
+    if (matchState.simultaneousPlay) return true;
+    if (mp && mp.isActive() && mp.status === 'IN_MATCH') {
+      return matchState.activeSeatIndex === mp.mySeatIndex;
+    }
+    return !matchState.activeIsAi;
   }
 
   function handleRackTileClick(tile, isPlaced) {
     if (!canHumanAct()) return;
+    if (giftMode) {
+      giftMode = false;
+      dispatchAction({ type: 'COOP_GIFT', tileId: tile.id });
+      return;
+    }
     if (swapMode) {
       if (swapSelectedIds.has(tile.id)) swapSelectedIds.delete(tile.id);
       else swapSelectedIds.add(tile.id);
@@ -544,7 +1878,6 @@
       return;
     }
     if (isPlaced) {
-      // Recall this tile from the board
       draftPlacements = draftPlacements.filter((d) => d.tileId !== tile.id);
       selectedRackTileId = tile.id;
       renderAll();
@@ -555,12 +1888,19 @@
   }
 
   function handleCellClick(x, y, bonus, placed, draft) {
-    if (placed) {
-      openTileInspector(x, y);
+    // Daily Board Clear: click occupied board tiles to toggle Peel selection
+    if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
+      if (!canHumanAct() || !placed) return;
+      const idx = peelSelectedCoords.findIndex((c) => c.x === x && c.y === y);
+      if (idx >= 0) peelSelectedCoords.splice(idx, 1);
+      else peelSelectedCoords.push({ x, y });
+      renderBoard();
+      refreshPreview();
+      updateActionButtons();
       return;
     }
-    if (!canHumanAct() || swapMode) return;
-    if (bonus?.type === 'BLOCKED') return;
+
+    const canOverwrite = Boolean(matchState.itemMode?.overwriteArmed);
 
     if (draft) {
       draftPlacements = draftPlacements.filter((d) => !(d.x === x && d.y === y));
@@ -569,13 +1909,19 @@
       return;
     }
 
+    if (placed && (!canOverwrite || selectedRackTileId === null)) {
+      if (!isLiveMultiplayerGuest()) openTileInspector(x, y);
+      return;
+    }
+    if (!canHumanAct() || swapMode || giftMode) return;
+    if (bonus?.type === 'BLOCKED') return;
+
     if (selectedRackTileId !== null) {
       placeTileAt(selectedRackTileId, x, y);
       selectedRackTileId = null;
       return;
     }
 
-    // Set or toggle typing cursor
     if (cursor && cursor.x === x && cursor.y === y) {
       cursor = { x, y, dir: cursor.dir === 'H' ? 'V' : 'H' };
     } else {
@@ -585,20 +1931,13 @@
   }
 
   function handleCellDrop(ev, x, y, bonus, placed, draft) {
-    if (!canHumanAct() || swapMode || placed || bonus?.type === 'BLOCKED') return;
+    const canOverwrite = Boolean(matchState.itemMode?.overwriteArmed);
+    if (!canHumanAct() || swapMode || giftMode || (placed && !canOverwrite) || bonus?.type === 'BLOCKED') return;
     let payload = null;
-    try {
-      payload = JSON.parse(ev.dataTransfer.getData('text/plain'));
-    } catch {
-      return;
-    }
+    try { payload = JSON.parse(ev.dataTransfer.getData('text/plain')); } catch { return; }
     if (!payload || typeof payload.tileId !== 'number') return;
-    if (draft) {
-      draftPlacements = draftPlacements.filter((d) => !(d.x === x && d.y === y));
-    }
-    if (payload.from === 'board') {
-      draftPlacements = draftPlacements.filter((d) => d.tileId !== payload.tileId);
-    }
+    if (draft) draftPlacements = draftPlacements.filter((d) => !(d.x === x && d.y === y));
+    if (payload.from === 'board') draftPlacements = draftPlacements.filter((d) => d.tileId !== payload.tileId);
     placeTileAt(payload.tileId, x, y);
   }
 
@@ -611,12 +1950,7 @@
       return;
     }
     draftPlacements = draftPlacements.filter((d) => d.tileId !== tileId && !(d.x === x && d.y === y));
-    draftPlacements.push({
-      x,
-      y,
-      tileId,
-      blank: tile.isBlank ? blankOverride : ''
-    });
+    draftPlacements.push({ x, y, tileId, blank: tile.isBlank ? blankOverride : '' });
     renderAll();
   }
 
@@ -643,27 +1977,26 @@
     return null;
   }
 
+  function anyModalOpen() {
+    return ['modal-new-match', 'modal-multiplayer', 'modal-item-target', 'modal-blank',
+      'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
+      .some((id) => !el(id).classList.contains('hidden'));
+  }
+
   function handleKeyDown(ev) {
-    if (!canHumanAct() || swapMode) return;
-    // Ignore typing inside modals or input fields
+    if (!canHumanAct() || swapMode || giftMode || anyModalOpen()) return;
     if (ev.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;
-    if (!el('modal-new-match').classList.contains('hidden') ||
-        !el('modal-blank').classList.contains('hidden') ||
-        !el('modal-lookup').classList.contains('hidden') ||
-        !el('modal-bag').classList.contains('hidden') ||
-        !el('modal-handoff').classList.contains('hidden')) {
-      return;
-    }
+    if (matchState.modeFamily === 'RACK_PRACTICE' || matchState.modeFamily === 'GRIDLOCK') return;
 
     if (ev.key === 'Escape') {
-      if (draftPlacements.length) {
+      if (draftPlacements.length || peelSelectedCoords.length) {
         recallDraft();
         ev.preventDefault();
       }
       return;
     }
     if (ev.key === 'Enter') {
-      if (draftPlacements.length && !el('btn-play').disabled) {
+      if (!el('btn-play').disabled) {
         commitPlay();
         ev.preventDefault();
       }
@@ -683,7 +2016,7 @@
       }
       return;
     }
-    if (!cursor) return;
+    if (!cursor || matchState.modeFamily === 'DAILY_BOARD_CLEAR') return;
 
     const typed = ev.key.toUpperCase();
     if (typed.length !== 1 || ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -708,9 +2041,6 @@
     renderBoard();
   }
 
-  let lastPreviewValid = false;
-  let lastPreviewScore = 0;
-
   function refreshPreview() {
     const bar = el('preview-bar');
     const textEl = el('preview-text');
@@ -721,19 +2051,53 @@
     lastPreviewScore = 0;
 
     if (!matchState || matchState.status !== 'IN_PROGRESS') {
-      textEl.textContent = matchState?.endReason || 'Match finished.';
+      textEl.textContent = matchState?.endReason || 'Finished.';
       return;
     }
-    if (matchState.activeIsAi) {
+    if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
+      if (!peelSelectedCoords.length) {
+        textEl.textContent = 'Click tiles on the board forming a valid horizontal or vertical word to peel them.';
+        return;
+      }
+      const res = callJson(wasm.previewSeatMove, 0, JSON.stringify(peelSelectedCoords));
+      if (res.valid) {
+        lastPreviewValid = true;
+        lastPreviewScore = res.totalScore;
+        bar.classList.add('is-valid');
+        textEl.textContent = `Peel: ${(res.words || []).map((w) => w.word).join(', ')}`;
+        scoreEl.textContent = `+${res.totalScore} pts`;
+        scoreEl.classList.remove('hidden');
+      } else {
+        bar.classList.add('is-invalid');
+        textEl.textContent = res.reason || 'Select a single straight word to peel.';
+      }
+      return;
+    }
+
+    if (mp && mp.isActive() && mp.status === 'IN_MATCH' && !matchState.simultaneousPlay && matchState.activeSeatIndex !== mp.mySeatIndex) {
+      const activeName = matchState.seats[matchState.activeSeatIndex]?.displayName || 'Opponent';
+      textEl.textContent = `Waiting for ${activeName}’s turn…`;
+      return;
+    }
+    if (matchState.activeIsAi && !matchState.simultaneousPlay) {
       textEl.textContent = 'AI is evaluating board plays in WebAssembly…';
       return;
     }
     if (!draftPlacements.length) {
-      textEl.textContent = 'Tap a rack tile then a square, drag tiles onto the board, or click a square and type.';
+      textEl.textContent = matchState.itemMode?.overwriteArmed
+        ? 'Tile Stacker armed! Select a rack tile and click an existing board tile or empty square.'
+        : 'Tap a rack tile then a square, drag tiles onto the board, or click a square and type.';
       return;
     }
 
-    const res = callJson(wasm.previewMove, JSON.stringify(draftPlacements));
+    if (isLiveMultiplayerGuest()) {
+      lastPreviewValid = true;
+      bar.classList.add('is-valid');
+      textEl.textContent = `Drafting ${draftPlacements.length} tile(s) — click Play to submit to host.`;
+      return;
+    }
+
+    const res = callJson(wasm.previewSeatMove, localSeatIndex(), JSON.stringify(draftPlacements));
     if (res.valid) {
       lastPreviewValid = true;
       lastPreviewScore = res.totalScore;
@@ -751,91 +2115,152 @@
 
   function updateActionButtons() {
     const human = canHumanAct();
-    const playBtn = el('btn-play');
-    playBtn.disabled = !(human && lastPreviewValid && !swapMode);
-    playBtn.textContent = lastPreviewValid ? `Play +${lastPreviewScore}` : 'Play';
+    const fam = matchState.modeFamily;
+    const isGridlock = fam === 'GRIDLOCK';
+    const isBoardClear = fam === 'DAILY_BOARD_CLEAR';
+    const isPuzzle = fam === 'DAILY_PUZZLE';
+    const isBlitz = fam === 'SPEED_BLITZ';
+    const isCoop = matchState.special?.kind === 'COOP_CROSSWORD';
+    const isGrowing = fam === 'GROWING_BOARD';
 
-    el('btn-recall').disabled = !(human && draftPlacements.length > 0);
+    const playBtn = el('btn-play');
+    playBtn.classList.toggle('hidden', isGridlock);
+    playBtn.disabled = !(human && lastPreviewValid && !swapMode && !giftMode);
+    if (isBoardClear) {
+      playBtn.textContent = lastPreviewValid ? `Peel +${lastPreviewScore}` : 'Peel';
+    } else if (isPuzzle) {
+      playBtn.textContent = lastPreviewValid ? `Submit +${lastPreviewScore}` : 'Submit';
+    } else {
+      playBtn.textContent = lastPreviewValid && lastPreviewScore > 0 ? `Play +${lastPreviewScore}` : 'Play';
+    }
+
+    el('btn-recall').classList.toggle('hidden', isGridlock);
+    el('btn-recall').disabled = !(human && (draftPlacements.length > 0 || peelSelectedCoords.length > 0));
+
+    el('btn-sort').classList.toggle('hidden', isGridlock || isBoardClear || isLiveMultiplayerGuest());
     el('btn-sort').disabled = !human;
-    el('btn-hint').disabled = !(human && !swapMode);
-    const canSwap = human && matchState.remainingBagCount >= matchState.minBagSizeForSwap;
-    el('btn-swap').disabled = !canSwap;
-    el('btn-pass').disabled = !(human && !swapMode);
+
+    const hintSupported = ['CLASSIC', 'DAILY_MATCH', 'DUPLICATE', 'SPECIAL', 'ITEM_MODE', 'FREE_FOR_ALL', 'GROWING_BOARD', 'CLEAR_BAG', 'SPEED_BLITZ', 'DAILY_BRIDGE'].includes(fam) && !isLiveMultiplayerGuest();
+    el('btn-hint').classList.toggle('hidden', !hintSupported);
+    el('btn-hint').disabled = !(human && !swapMode && !giftMode);
+
+    const hideSwap = isGridlock || isBoardClear || isPuzzle || fam === 'DUPLICATE';
+    el('btn-swap').classList.toggle('hidden', hideSwap);
+    if (isBlitz) {
+      el('btn-swap').textContent = 'Dump (-8s)';
+      el('btn-swap').disabled = !human;
+    } else {
+      el('btn-swap').textContent = 'Swap';
+      const growingAllow = isGrowing ? Boolean(matchState.growing?.canSwap) : true;
+      const ffaCd = fam === 'FREE_FOR_ALL' ? (matchState.ffa?.swapCooldownMs || 0) <= 0 : true;
+      const canSwap = human && growingAllow && ffaCd && matchState.remainingBagCount >= matchState.minBagSizeForSwap;
+      el('btn-swap').disabled = !canSwap;
+    }
+
+    const hidePass = isGridlock || isBoardClear || isPuzzle || isBlitz || fam === 'CLEAR_BAG' || fam === 'DAILY_BRIDGE' || fam === 'FREE_FOR_ALL' || isGrowing;
+    el('btn-pass').classList.toggle('hidden', hidePass);
+    el('btn-pass').disabled = !(human && !swapMode && !giftMode);
+
+    // Extra mode button (Co-op Gift / Puzzle Reveal / Submit Gridlock or Board Clear)
+    const extraBtn = el('btn-mode-extra');
+    if (isCoop) {
+      extraBtn.classList.remove('hidden');
+      extraBtn.textContent = `Gift Tile (${matchState.special?.giftsForViewer || 0})`;
+      extraBtn.disabled = !(human && !matchState.special?.giftedThisTurn && (matchState.special?.giftsForViewer || 0) > 0);
+    } else if (isPuzzle) {
+      extraBtn.classList.remove('hidden');
+      extraBtn.textContent = 'Reveal Optimal';
+      extraBtn.disabled = Boolean(matchState.dailyPuzzle?.revealed);
+    } else if (isGridlock || isBoardClear) {
+      extraBtn.classList.remove('hidden');
+      extraBtn.textContent = 'Submit Score';
+      extraBtn.disabled = matchState.status === 'FINISHED';
+    } else {
+      extraBtn.classList.add('hidden');
+    }
+
+    const canUndo = (isGridlock && matchState.gridlock?.canUndo) || (isBoardClear && matchState.boardClear?.canUndo);
+    el('btn-mode-undo').classList.toggle('hidden', !(isGridlock || isBoardClear));
+    el('btn-mode-undo').disabled = !canUndo;
+
+    const showReset = ['DAILY_PUZZLE', 'DAILY_BOARD_CLEAR', 'DAILY_BRIDGE', 'GRIDLOCK', 'CLEAR_BAG'].includes(fam);
+    el('btn-mode-reset').classList.toggle('hidden', !showReset);
+    el('btn-mode-reset').disabled = false;
+
+    el('btn-resign').classList.toggle('hidden', isGridlock || isBoardClear || isPuzzle);
     el('btn-resign').disabled = !human;
   }
 
   function recallDraft() {
     draftPlacements = [];
+    peelSelectedCoords = [];
     selectedRackTileId = null;
     renderAll();
+  }
+
+  async function dispatchAction(actionObj) {
+    if (isLiveMultiplayerGuest()) {
+      const res = await mp.sendGuestAction(actionObj);
+      if (!res.ok) setCommentary('Multiplayer', res.error);
+      if (actionObj.type === 'PLAY' || actionObj.type === 'SWAP') {
+        draftPlacements = [];
+        swapMode = false;
+        swapSelectedIds.clear();
+      }
+      return;
+    }
+
+    const prevSeat = matchState?.activeSeatIndex;
+    const seatIdx = localSeatIndex();
+    const res = callJson(wasm.applySeatAction, seatIdx, JSON.stringify(actionObj));
+    if (!res.ok) {
+      setCommentary(null, res.error || 'Action could not be applied.');
+      return;
+    }
+
+    if (isLiveMultiplayerHost()) {
+      draftPlacements = [];
+      swapMode = false;
+      giftMode = false;
+      swapSelectedIds.clear();
+      cursor = null;
+      await mp.broadcastAllSeatStates(res.message || null);
+      maybeRunAiTurn();
+      ensureTickerRunning();
+      return;
+    }
+
+    matchState = res.state;
+    draftPlacements = [];
+    peelSelectedCoords = [];
+    selectedRackTileId = null;
+    cursor = null;
+    swapMode = false;
+    giftMode = false;
+    swapSelectedIds.clear();
+    if (res.message) setCommentary(null, res.message);
+    renderAll();
+    maybePromptHandoff(prevSeat);
+    maybeRunAiTurn();
+    ensureTickerRunning();
   }
 
   function commitPlay() {
     if (!canHumanAct() || !lastPreviewValid) return;
-    const prevSeat = matchState.activeSeatIndex;
-    const res = callJson(wasm.playMove, JSON.stringify(draftPlacements));
-    if (!res.ok) {
-      setCommentary(null, res.error || 'Could not play move.');
+    if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
+      dispatchAction({ type: 'PEEL', coords: peelSelectedCoords });
       return;
     }
-    matchState = res.state;
-    draftPlacements = [];
-    selectedRackTileId = null;
-    cursor = null;
-    if (res.commentary) {
-      setCommentary(res.commentarySpeaker, res.commentary);
-    }
-    renderAll();
-    maybePromptHandoff(prevSeat);
-    maybeRunAiTurn();
+    dispatchAction({ type: 'PLAY', placements: draftPlacements });
   }
 
   function confirmSwap() {
     if (!canHumanAct() || swapSelectedIds.size === 0) return;
-    const prevSeat = matchState.activeSeatIndex;
-    const csv = Array.from(swapSelectedIds).join(',');
-    const res = callJson(wasm.swapTiles, csv);
-    if (!res.ok) {
-      setCommentary(null, res.error || 'Could not swap tiles.');
-      return;
-    }
-    swapMode = false;
-    swapSelectedIds.clear();
-    draftPlacements = [];
-    matchState = res.state;
-    if (res.commentary) setCommentary(res.commentarySpeaker, res.commentary);
-    renderAll();
-    maybePromptHandoff(prevSeat);
-    maybeRunAiTurn();
-  }
-
-  function passTurn() {
-    if (!canHumanAct()) return;
-    const prevSeat = matchState.activeSeatIndex;
-    const res = callJson(wasm.passTurn);
-    if (!res.ok) return;
-    draftPlacements = [];
-    selectedRackTileId = null;
-    cursor = null;
-    matchState = res.state;
-    if (res.commentary) setCommentary(res.commentarySpeaker, res.commentary);
-    renderAll();
-    maybePromptHandoff(prevSeat);
-    maybeRunAiTurn();
-  }
-
-  function resignMatch() {
-    if (!canHumanAct()) return;
-    if (!window.confirm('Resign the current match?')) return;
-    const res = callJson(wasm.resignMatch);
-    if (!res.ok) return;
-    draftPlacements = [];
-    matchState = res.state;
-    renderAll();
+    dispatchAction({ type: 'SWAP', tileIds: Array.from(swapSelectedIds) });
   }
 
   function requestHint() {
-    if (!canHumanAct()) return;
+    if (!canHumanAct() || isLiveMultiplayerGuest()) return;
     el('btn-hint').disabled = true;
     setTimeout(() => {
       const res = callJson(wasm.suggestHint, 900);
@@ -856,7 +2281,7 @@
   }
 
   function cycleSortRack() {
-    if (!canHumanAct()) return;
+    if (!canHumanAct() || isLiveMultiplayerGuest()) return;
     const mode = SORT_MODES[sortModeIndex % SORT_MODES.length];
     sortModeIndex = (sortModeIndex + 1) % SORT_MODES.length;
     const res = callJson(wasm.sortRack, mode.id);
@@ -869,6 +2294,7 @@
   }
 
   function maybePromptHandoff(prevSeat) {
+    if (mp && mp.isActive()) return;
     if (lastMatchConfig.mode !== 'PASS_AND_PLAY') return;
     if (!matchState || matchState.status !== 'IN_PROGRESS') return;
     if (matchState.activeSeatIndex === prevSeat) return;
@@ -880,33 +2306,41 @@
   }
 
   function maybeRunAiTurn() {
-    if (!matchState || matchState.status !== 'IN_PROGRESS' || !matchState.activeIsAi || aiBusy) return;
+    if (isLiveMultiplayerGuest()) return;
+    if (!matchState || matchState.status !== 'IN_PROGRESS' || aiBusy) return;
+    if (matchState.simultaneousPlay) return;
+
+    const specialAiDraft = matchState.special?.awaitingDraftPick &&
+      matchState.seats[matchState.special.pendingDraftSeatIndex]?.kind === 'AI';
+    if (!matchState.activeIsAi && !specialAiDraft) return;
+
     aiBusy = true;
     updateActionButtons();
     refreshPreview();
 
-    setTimeout(() => {
+    setTimeout(async () => {
       const res = callJson(wasm.computeAiTurn, 1100);
       aiBusy = false;
       if (res.ok && res.state) {
-        matchState = res.state;
-        if (res.decisionKind === 'PLAY' && res.words?.length) {
-          setCommentary(res.speaker, `Played ${res.words.join(', ')} for +${res.score} pts.`);
-        } else if (res.decisionKind === 'SWAP') {
-          setCommentary(res.speaker, 'Swapped tiles from the bag.');
+        const msg = res.decisionKind === 'PLAY' && res.words?.length
+          ? `${res.speaker}: Played ${res.words.join(', ')} for +${res.score} pts.`
+          : res.rationale || `${res.speaker}: ${res.decisionKind}`;
+        if (isLiveMultiplayerHost()) {
+          await mp.broadcastAllSeatStates(msg);
         } else {
-          setCommentary(res.speaker, 'Passed the turn.');
+          matchState = res.state;
+          setCommentary(res.speaker, msg);
+          renderAll();
         }
-        renderAll();
-        if (matchState.status === 'IN_PROGRESS' && matchState.activeIsAi) {
-          maybeRunAiTurn();
-        }
+        maybeRunAiTurn();
+        ensureTickerRunning();
       } else {
         renderAll();
       }
-    }, 180);
+    }, 200);
   }
 
+  // ---- Modals (Blank, Bag, Inspect) ----
   function openBlankPicker() {
     const grid = el('blank-grid');
     grid.textContent = '';
@@ -930,19 +2364,32 @@
 
   function openBagModal() {
     if (!matchState) return;
+    if (isLiveMultiplayerGuest()) {
+      const summary = el('bag-summary');
+      summary.textContent = '';
+      summary.appendChild(makeChip(`Remaining Tiles in Bag: ${matchState.remainingBagCount}`, 'accent'));
+      const grid = el('bag-grid');
+      grid.textContent = '';
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.style.gridColumn = '1 / -1';
+      p.textContent = 'Detailed unseen breakdown is kept authoritative on the room host.';
+      grid.appendChild(p);
+      el('modal-bag').classList.remove('hidden');
+      return;
+    }
     const data = callJson(wasm.getBagTracker);
     if (!data.ok) return;
 
     const summary = el('bag-summary');
     summary.textContent = '';
-    const stats = [
+    for (const s of [
       `Bag: ${data.bagCount}`,
       `Unseen Total: ${data.totalUnseen}`,
       `Vowels: ${data.vowelCount}`,
       `Consonants: ${data.consonantCount}`,
       `Blanks: ${data.blankCount}`
-    ];
-    for (const s of stats) {
+    ]) {
       const pill = document.createElement('span');
       pill.className = 'pill';
       pill.textContent = s;
@@ -955,15 +2402,12 @@
       const cell = document.createElement('div');
       cell.className = 'bag-cell';
       if (entry.remaining === 0) cell.classList.add('empty');
-
       const sym = document.createElement('div');
       sym.className = 'bag-cell-sym';
       sym.textContent = entry.symbol;
-
       const cnt = document.createElement('div');
       cnt.className = 'bag-cell-cnt';
       cnt.textContent = `${entry.remaining}/${entry.total}`;
-
       cell.appendChild(sym);
       cell.appendChild(cnt);
       grid.appendChild(cell);
@@ -995,13 +2439,189 @@
       box.appendChild(formula);
       body.appendChild(box);
     }
-
     el('modal-inspect').classList.remove('hidden');
+  }
+
+  // ---- Multiplayer UI Wiring ----
+  function initMultiplayer() {
+    if (typeof window.CwMultiplayerManager !== 'function') return;
+    mp = new window.CwMultiplayerManager({
+      onStatusChange: (st) => {
+        const pill = el('mp-status-pill');
+        const mpBtn = el('btn-multiplayer');
+        const sidePanel = el('mp-room-panel');
+        if (st.status === 'DISCONNECTED') {
+          pill.classList.add('hidden');
+          sidePanel.classList.add('hidden');
+          mpBtn.textContent = 'Multiplayer';
+        } else {
+          const roleLbl = st.role === 'HOST' ? 'Host' : `Seat ${(st.mySeatIndex || 0) + 1}`;
+          pill.textContent = `Room ${st.roomCode || '…'} · ${roleLbl}`;
+          pill.classList.remove('hidden');
+          sidePanel.classList.remove('hidden');
+          el('mp-panel-code').textContent = st.roomCode || '';
+          el('mp-panel-meta').textContent = st.encrypted
+            ? `🔒 E2E Encrypted (${st.safetyCode}) · ${roleLbl}`
+            : `Live WebSocket Relay · ${roleLbl}`;
+          mpBtn.textContent = `Room ${st.roomCode || '…'}`;
+        }
+        renderMultiplayerModal();
+      },
+      onLobbyUpdate: () => {
+        renderMultiplayerModal();
+      },
+      onHostStartMatch: async (fullConfig) => {
+        return await startModeSession(fullConfig, true);
+      },
+      onHostGetSeatState: (seatIndex) => {
+        const res = callJson(wasm.getStateForSeat, seatIndex);
+        return res.ok ? res.state : null;
+      },
+      onHostSeatAction: async (seatIndex, actionObj) => {
+        const res = callJson(wasm.applySeatAction, seatIndex, JSON.stringify(actionObj));
+        return res;
+      },
+      onMatchStarted: ({ state }) => {
+        el('modal-multiplayer').classList.add('hidden');
+        el('board-loading').classList.add('hidden');
+        if (state) {
+          matchState = state;
+          clearTransientTurnUi();
+          renderAll();
+          maybeRunAiTurn();
+          ensureTickerRunning();
+        }
+      },
+      onStateSync: (state, message) => {
+        el('board-loading').classList.add('hidden');
+        // Prune conflicting draft placements if real-time board changed
+        if (draftPlacements.length && state?.board?.tiles) {
+          const occ = new Set(state.board.tiles.map((t) => `${t.x},${t.y}`));
+          const rackIds = new Set((state.rack || []).map((t) => t.id));
+          draftPlacements = draftPlacements.filter((d) => !occ.has(`${d.x},${d.y}`) && rackIds.has(d.tileId));
+        }
+        matchState = state;
+        if (message) setCommentary('Room Update', message);
+        renderAll();
+      },
+      onChat: (entry) => {
+        appendChatMessage(entry);
+      },
+      onReaction: (ev) => {
+        showReactionToast(`${ev.emoji} ${ev.sender}: ${ev.label}`);
+      },
+      onError: (msg) => {
+        const box = el('mp-error-box');
+        if (box) {
+          box.textContent = msg;
+          box.classList.remove('hidden');
+        }
+        setCommentary('Multiplayer', msg);
+      }
+    });
+  }
+
+  function appendChatMessage(entry) {
+    const list = el('mp-chat-list');
+    if (!list) return;
+    const row = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = `${entry.sender}: `;
+    const span = document.createElement('span');
+    span.textContent = entry.text;
+    row.appendChild(strong);
+    row.appendChild(span);
+    list.appendChild(row);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function renderMultiplayerModal() {
+    if (!mp) return;
+    const inRoom = mp.isActive();
+    el('mp-setup-view').classList.toggle('hidden', inRoom);
+    el('mp-lobby-view').classList.toggle('hidden', !inRoom);
+    if (!inRoom) return;
+
+    const view = mp.getLobbyView();
+    el('mp-lobby-code').textContent = view.roomCode || '------';
+    el('mp-security-row').textContent = view.encrypted
+      ? `🔒 End-to-End Encrypted (ECDH P-256 + AES-256-GCM) · Safety Code: ${view.safetyCode}`
+      : 'Connected via WebSocket Relay · Per-seat rack privacy active (opponents never receive your rack).';
+
+    const isHost = view.role === 'HOST';
+    el('mp-host-controls').classList.toggle('hidden', !isHost);
+    el('mp-guest-summary').classList.toggle('hidden', isHost);
+    el('btn-mp-start').classList.toggle('hidden', !isHost);
+    el('btn-mp-ready').classList.toggle('hidden', isHost);
+
+    if (isHost) {
+      el('mp-lobby-mode').value = view.matchConfig.gameMode || 'CLASSIC';
+      el('mp-lobby-bots').value = String(view.aiFillCount || 0);
+      el('btn-mp-start').disabled = !view.canStart;
+      el('btn-mp-start').textContent = view.status === 'IN_MATCH' ? 'Restart Match' : 'Start Match';
+    } else {
+      el('mp-guest-summary').textContent =
+        `Host selected: ${(view.matchConfig.gameMode || 'CLASSIC').replace(/_/g, ' ')} · ${(view.matchConfig.language || 'en').toUpperCase()}`;
+      el('btn-mp-ready').textContent = view.guestReady ? '✓ Ready (Click to Unready)' : 'Mark Ready';
+    }
+
+    el('mp-seat-count').textContent = `${view.seats.length} / 4`;
+    const roster = el('mp-roster-list');
+    roster.textContent = '';
+    for (const seat of view.seats) {
+      const row = document.createElement('div');
+      row.className = 'mp-seat-row';
+
+      const left = document.createElement('div');
+      const badge = seat.isHost ? '👑 Host' : seat.kind === 'AI' ? '🤖 AI Bot' : 'Human';
+      left.textContent = `Seat ${seat.seatIndex + 1}: ${seat.displayName} · ${badge}`;
+
+      const right = document.createElement('div');
+      right.style.display = 'flex';
+      right.style.alignItems = 'center';
+      right.style.gap = '6px';
+
+      const statusPill = document.createElement('span');
+      statusPill.className = 'pill';
+      statusPill.textContent = seat.ready ? 'Ready' : 'Waiting';
+      right.appendChild(statusPill);
+
+      if (isHost && !seat.isHost && seat.kind === 'HUMAN' && seat.peerId) {
+        const kick = document.createElement('button');
+        kick.type = 'button';
+        kick.className = 'btn btn-danger-ghost btn-sm';
+        kick.textContent = 'Kick';
+        kick.addEventListener('click', () => mp.kickPeer(seat.peerId));
+        right.appendChild(kick);
+      }
+
+      row.appendChild(left);
+      row.appendChild(right);
+      roster.appendChild(row);
+    }
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showReactionToast(`✓ Copied ${label}`);
+    } catch {
+      window.prompt(`Copy ${label}:`, text);
+    }
   }
 
   function bindUiEvents() {
     el('btn-new-match').addEventListener('click', () => {
       el('modal-new-match').classList.remove('hidden');
+    });
+    el('btn-multiplayer').addEventListener('click', () => {
+      el('mp-error-box').classList.add('hidden');
+      renderMultiplayerModal();
+      el('modal-multiplayer').classList.remove('hidden');
+    });
+    el('btn-mp-open-lobby').addEventListener('click', () => {
+      renderMultiplayerModal();
+      el('modal-multiplayer').classList.remove('hidden');
     });
     el('btn-bag').addEventListener('click', openBagModal);
     el('btn-lookup').addEventListener('click', () => {
@@ -1016,40 +2636,73 @@
       try { localStorage.setItem('cw-theme', next); } catch {}
     });
 
+    // Mode Hub category tabs
+    document.querySelectorAll('.mode-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        hubCategory = tab.dataset.cat;
+        document.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        const first = (MODE_CATALOG[hubCategory] || [])[0];
+        if (first) hubSelectedMode = first.id;
+        renderModeCards();
+        updateSetupFieldVisibility();
+      });
+    });
+
     el('btn-play').addEventListener('click', commitPlay);
     el('btn-recall').addEventListener('click', recallDraft);
     el('btn-sort').addEventListener('click', cycleSortRack);
     el('btn-hint').addEventListener('click', requestHint);
     el('btn-swap').addEventListener('click', () => {
       if (!canHumanAct()) return;
+      if (matchState.modeFamily === 'SPEED_BLITZ') {
+        dispatchAction({ type: 'BLITZ_DUMP' });
+        return;
+      }
       draftPlacements = [];
       selectedRackTileId = null;
+      giftMode = false;
       swapMode = true;
       swapSelectedIds.clear();
       renderAll();
     });
     el('btn-swap-cancel').addEventListener('click', () => {
       swapMode = false;
+      giftMode = false;
       swapSelectedIds.clear();
       renderRack();
       updateActionButtons();
     });
     el('btn-swap-confirm').addEventListener('click', confirmSwap);
-    el('btn-pass').addEventListener('click', passTurn);
-    el('btn-resign').addEventListener('click', resignMatch);
+    el('btn-pass').addEventListener('click', () => {
+      if (canHumanAct()) dispatchAction({ type: 'PASS' });
+    });
+    el('btn-resign').addEventListener('click', () => {
+      if (!canHumanAct()) return;
+      if (!window.confirm('End / resign the current match?')) return;
+      dispatchAction({ type: 'RESIGN' });
+    });
+
+    el('btn-mode-extra').addEventListener('click', () => {
+      if (!matchState) return;
+      if (matchState.special?.kind === 'COOP_CROSSWORD') {
+        swapMode = false;
+        giftMode = !giftMode;
+        renderRack();
+      } else if (matchState.modeFamily === 'DAILY_PUZZLE') {
+        dispatchAction({ type: 'PUZZLE_REVEAL' });
+      } else if (matchState.modeFamily === 'GRIDLOCK' || matchState.modeFamily === 'DAILY_BOARD_CLEAR') {
+        dispatchAction({ type: 'FINISH' });
+      }
+    });
+    el('btn-mode-undo').addEventListener('click', () => dispatchAction({ type: 'UNDO' }));
+    el('btn-mode-reset').addEventListener('click', () => dispatchAction({ type: 'RESET' }));
 
     el('btn-handoff-reveal').addEventListener('click', () => {
       el('modal-handoff').classList.add('hidden');
     });
 
-    el('cfg-mode').addEventListener('change', (ev) => {
-      const isAi = ev.target.value === 'SOLO_AI';
-      el('cfg-ai-section').classList.toggle('hidden', !isAi);
-      el('cfg-style-field').classList.toggle('hidden', !isAi);
-    });
-    el('cfg-ai-level').addEventListener('input', (ev) => {
-      updateAiDifficultyPreview(Number(ev.target.value));
-    });
+    el('cfg-mode').addEventListener('change', updateSetupFieldVisibility);
+    el('cfg-ai-level').addEventListener('input', (ev) => updateAiDifficultyPreview(Number(ev.target.value)));
 
     el('cfg-custom-dict').addEventListener('change', async (ev) => {
       const file = ev.target.files?.[0];
@@ -1058,9 +2711,7 @@
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
       const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-      const text = isGzip
-        ? await decompressGzip(new Response(buf))
-        : new TextDecoder('utf-8').decode(bytes);
+      const text = isGzip ? await decompressGzip(new Response(buf)) : new TextDecoder('utf-8').decode(bytes);
       const res = callJson(wasm.loadLexicon, lang, file.name, text);
       if (res.ok) {
         loadedLanguages.add(res.languageCode);
@@ -1071,15 +2722,93 @@
     el('new-match-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       el('modal-new-match').classList.add('hidden');
-      await startNewMatch({
+      const selectedMode = hubSelectedMode === 'GRIDLOCK_MEDIUM'
+        ? el('cfg-gridlock-size').value
+        : hubSelectedMode;
+      await startModeSession({
+        gameMode: selectedMode,
         mode: el('cfg-mode').value,
         playerCount: Number(el('cfg-players').value),
         preset: el('cfg-preset').value,
         language: el('cfg-language').value,
         aiLevel: Number(el('cfg-ai-level').value),
         aiStyle: el('cfg-ai-style').value,
-        playerName: el('cfg-player-name').value.trim() || 'You'
+        playerName: el('cfg-player-name').value.trim() || 'You',
+        boardSize: Number(el('cfg-board-size').value),
+        coopTarget: Number(el('cfg-coop-target').value),
+        hardModeDecay: el('cfg-hard-decay').checked,
+        themeCategory: el('cfg-theme-category').value,
+        themeRackSize: Number(el('cfg-theme-rack').value),
+        customThemeWords: el('cfg-custom-theme-words').value.trim(),
+        subMode: el('cfg-practice-sub').value
       });
+    });
+
+    // Multiplayer buttons
+    el('mp-host-mode').addEventListener('change', (ev) => {
+      el('mp-host-preset-field').classList.toggle('hidden', ev.target.value !== 'CLASSIC');
+    });
+    el('btn-mp-host').addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      try {
+        await mp.hostRoom({
+          displayName: el('mp-display-name').value.trim() || 'Host',
+          relayUrl: el('mp-relay-url').value.trim(),
+          matchConfig: {
+            gameMode: el('mp-host-mode').value,
+            preset: el('mp-host-preset').value,
+            language: el('mp-host-language').value,
+            aiLevel: lastMatchConfig.aiLevel || 5,
+            aiStyle: lastMatchConfig.aiStyle || 'BALANCED'
+          }
+        });
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('btn-mp-join').addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      try {
+        await mp.joinRoom({
+          roomCode: el('mp-join-code').value.trim().toUpperCase(),
+          displayName: el('mp-display-name').value.trim() || 'Guest',
+          relayUrl: el('mp-relay-url').value.trim()
+        });
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('mp-lobby-mode').addEventListener('change', (ev) => mp.updateMatchConfig({ gameMode: ev.target.value }));
+    el('mp-lobby-bots').addEventListener('change', (ev) => mp.setAiFillCount(Number(ev.target.value)));
+    el('btn-mp-ready').addEventListener('click', () => mp.toggleReady());
+    el('btn-mp-start').addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      try {
+        await mp.startMatch();
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('btn-mp-leave').addEventListener('click', () => {
+      mp.leaveRoom();
+      el('modal-multiplayer').classList.add('hidden');
+    });
+    el('btn-mp-copy-code').addEventListener('click', () => copyText(mp.roomCode || '', 'room code'));
+    el('btn-mp-copy-link').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
+    el('btn-mp-copy-inline').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
+
+    document.querySelectorAll('.react-btn').forEach((btn) => {
+      btn.addEventListener('click', () => mp?.sendReaction(btn.dataset.emoji, btn.dataset.label));
+    });
+    el('mp-chat-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const inp = el('mp-chat-input');
+      if (!inp.value.trim()) return;
+      mp?.sendChat(inp.value.trim());
+      inp.value = '';
     });
 
     el('lookup-form').addEventListener('submit', (ev) => {
@@ -1115,6 +2844,19 @@
     window.addEventListener('keydown', handleKeyDown);
   }
 
+  function checkInviteUrlParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const room = params.get('room');
+      const relay = params.get('relay');
+      if (relay) el('mp-relay-url').value = relay;
+      if (room) {
+        el('mp-join-code').value = room.toUpperCase();
+        el('modal-multiplayer').classList.remove('hidden');
+      }
+    } catch {}
+  }
+
   async function boot(api) {
     wasm = api;
     try {
@@ -1125,11 +2867,13 @@
       }
     } catch {}
 
+    initMultiplayer();
     bindUiEvents();
     catalog = callJson(wasm.init, Date.now());
     populateSetupForm();
     await loadManifestCatalog();
-    await startNewMatch(lastMatchConfig);
+    await startModeSession(lastMatchConfig);
+    checkInviteUrlParams();
   }
 
   if (window.cwWasm) {

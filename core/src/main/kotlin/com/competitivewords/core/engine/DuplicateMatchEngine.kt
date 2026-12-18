@@ -4,6 +4,7 @@ import com.competitivewords.core.ai.AiDifficulty
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.random.Random
 
@@ -385,7 +386,7 @@ object DuplicateMatchEngine {
             action = chosenPlay,
             formedWords = chosenValid?.formedWords.orEmpty(),
             scoreDelta = chosenValid?.totalScore ?: 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
         return session.copy(
             board = nextBoard,

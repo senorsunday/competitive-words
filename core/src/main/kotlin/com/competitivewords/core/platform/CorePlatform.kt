@@ -49,4 +49,13 @@ internal object CorePlatform {
             signature = signatureHex.hexToBytes(),
             publicKey = publicKeyHex.hexToBytes()
         )
+
+    fun todayIsoDate(): String = java.time.LocalDate.now().toString()
+
+    /**
+     * Parses an ISO-8601 `YYYY-MM-DD` date string and returns ISO day of week (`1` = Monday .. `7` = Sunday),
+     * or `null` if invalid.
+     */
+    fun isoDateDayOfWeek(isoDate: String): Int? =
+        runCatching { java.time.LocalDate.parse(isoDate).dayOfWeek.value }.getOrNull()
 }

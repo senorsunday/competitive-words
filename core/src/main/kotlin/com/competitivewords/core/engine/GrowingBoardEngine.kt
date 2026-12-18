@@ -5,6 +5,7 @@ import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.random.Random
 
@@ -861,7 +862,7 @@ object GrowingBoardEngine {
             action = TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             formedWords = preview.formedWords,
             scoreDelta = preview.totalScore,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         slot = slot.copy(
@@ -1519,7 +1520,7 @@ object GrowingBoardEngine {
             action = TurnAction.TileSwap(toReturn.map { it.id }),
             formedWords = emptyList(),
             scoreDelta = 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         val updatedSlot = slot.copy(

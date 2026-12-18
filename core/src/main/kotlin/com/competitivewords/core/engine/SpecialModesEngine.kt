@@ -3,8 +3,8 @@ package com.competitivewords.core.engine
 import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
-import java.util.ArrayDeque
 import kotlin.random.Random
 
 /**
@@ -130,7 +130,7 @@ object SpecialModesEngine {
         themeCategory: ThemeModeEngine.ThemeCategory = ThemeModeEngine.ThemeCategory.FOODS,
         customTheme: ThemeModeEngine.CustomThemeDictionary? = null,
         themeRackSize: Int = ThemeModeEngine.DEFAULT_RACK_SIZE,
-        seed: Long = System.currentTimeMillis()
+        seed: Long = CorePlatform.currentTimeMillis()
     ): SpecialModeSession {
         val cleanLang = if (modeKind == SpecialModeKind.THEME_MODE) {
             "en"
@@ -951,7 +951,7 @@ object SpecialModesEngine {
                 action = TurnAction.TileSwap(toReturn.map { it.id }),
                 formedWords = emptyList(),
                 scoreDelta = 0,
-                timestampEpochMs = System.currentTimeMillis()
+                timestampEpochMs = CorePlatform.currentTimeMillis()
             )
             return session.copy(
                 matchState = session.matchState.copy(

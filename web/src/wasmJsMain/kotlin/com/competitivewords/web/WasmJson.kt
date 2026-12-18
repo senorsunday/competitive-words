@@ -57,6 +57,11 @@ internal object WasmJson {
             if (value == null) sb.append("null") else sb.append(value)
         }
 
+        fun double(key: String, value: Double?) {
+            sep(key)
+            if (value == null || !value.isFinite()) sb.append("null") else sb.append(value)
+        }
+
         fun bool(key: String, value: Boolean) {
             sep(key)
             sb.append(if (value) "true" else "false")
@@ -134,17 +139,69 @@ internal object WasmJson {
             if (i >= json.length || json[i] != ':') break
             i = skipWs(json, i + 1)
             if (i >= json.length) break
+            when (json[i]) {
+                '"' -> {
+                    val (value, afterVal) = readString(json, i)
+                    result[key] = value
+                    i = afterVal
+                }
+                '{' -> {
+                    val end = findMatchingDelimiter(json, i, '{', '}')
+                    if (end < 0) break
+                    result[key] = json.substring(i, end + 1)
+                    i = end + 1
+                }
+                '[' -> {
+                    val end = findMatchingDelimiter(json, i, '[', ']')
+                    if (end < 0) break
+                    result[key] = json.substring(i, end + 1)
+                    i = end + 1
+                }
+                else -> {
+                    val start = i
+                    while (i < json.length && json[i] != ',' && json[i] != '}' && !json[i].isWhitespace()) {
+                        i++
+                    }
+                    val token = json.substring(start, i)
+                    if (token != "null") result[key] = token
+                }
+            }
+        }
+        return result
+    }
+
+    fun parseIntArray(json: String): List<Int> {
+        val trimmed = json.trim()
+        val inner = if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            trimmed.substring(1, trimmed.length - 1)
+        } else {
+            trimmed
+        }
+        if (inner.isBlank()) return emptyList()
+        return inner.split(',').mapNotNull { it.trim().trim('"').toIntOrNull() }
+    }
+
+    fun parseStringArray(json: String): List<String> {
+        val result = ArrayList<String>()
+        var i = skipWs(json, 0)
+        if (i >= json.length || json[i] != '[') return result
+        i++
+        while (i < json.length) {
+            i = skipWs(json, i)
+            if (i >= json.length || json[i] == ']') break
+            if (json[i] == ',') {
+                i++
+                continue
+            }
             if (json[i] == '"') {
-                val (value, afterVal) = readString(json, i)
-                result[key] = value
-                i = afterVal
+                val (s, next) = readString(json, i)
+                result.add(s)
+                i = next
             } else {
                 val start = i
-                while (i < json.length && json[i] != ',' && json[i] != '}' && !json[i].isWhitespace()) {
-                    i++
-                }
-                val token = json.substring(start, i)
-                if (token != "null") result[key] = token
+                while (i < json.length && json[i] != ',' && json[i] != ']') i++
+                val tok = json.substring(start, i).trim()
+                if (tok.isNotEmpty() && tok != "null") result.add(tok)
             }
         }
         return result
@@ -163,12 +220,40 @@ internal object WasmJson {
                 continue
             }
             if (json[i] != '{') break
-            val end = findMatchingBrace(json, i)
+            val end = findMatchingDelimiter(json, i, '{', '}')
             if (end < 0) break
             result.add(parseFlatObject(json.substring(i, end + 1)))
             i = end + 1
         }
         return result
+    }
+
+    private fun findMatchingDelimiter(s: String, start: Int, open: Char, close: Char): Int {
+        var depth = 0
+        var inString = false
+        var escape = false
+        for (i in start until s.length) {
+            val ch = s[i]
+            if (inString) {
+                if (escape) {
+                    escape = false
+                } else if (ch == '\\') {
+                    escape = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    open -> depth++
+                    close -> {
+                        depth--
+                        if (depth == 0) return i
+                    }
+                }
+            }
+        }
+        return -1
     }
 
     private fun skipWs(s: String, start: Int): Int {

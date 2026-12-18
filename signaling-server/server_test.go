@@ -229,6 +229,17 @@ func TestSignalingServerSecurityHardening(t *testing.T) {
 	}
 	_ = originResp.Body.Close()
 
+	// 2b. Allow official GitHub Pages Wasm client and localhost dev origins
+	if !isAllowedBrowserOrigin("https://senorsunday.github.io") {
+		t.Fatalf("expected https://senorsunday.github.io to be allowed")
+	}
+	if !isAllowedBrowserOrigin("http://localhost:8080") {
+		t.Fatalf("expected http://localhost:8080 to be allowed")
+	}
+	if isAllowedBrowserOrigin("https://evil.example.com") {
+		t.Fatalf("expected https://evil.example.com to be rejected")
+	}
+
 	// 3. Reject control runes in peerId and active peerId hijacking
 	c1, err := dialWebSocket(addr, "/ws")
 	if err != nil {

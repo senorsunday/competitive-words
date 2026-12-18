@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Competitive Words — Play in Browser (WebAssembly)</title>
-  <meta name="description" content="Play Competitive Words directly in your browser via Kotlin/WebAssembly: 12-level strategic AI, Torus &amp; Shifty boards, Pass &amp; Play, and 16 languages.">
+  <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Classic, Item Mode, Free-for-All, Growing Board, Territory, Draft, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Rack Trainer) plus live browser multiplayer hosting.">
   <meta name="theme-color" content="#14181e">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d352a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23f5ead0'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='32' font-weight='700' fill='%231c1915'%3EW%3C/text%3E%3Ctext x='49' y='49' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='700' fill='%23785a28'%3E4%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -22,12 +22,14 @@
           <div class="brand-meta">
             <span class="pill pill-wasm">Kotlin/Wasm</span>
             <span id="active-ruleset-pill" class="pill">Loading engine…</span>
+            <span id="mp-status-pill" class="pill pill-mp hidden"></span>
           </div>
         </div>
       </div>
 
       <nav class="topbar-actions" aria-label="Match tools">
-        <button id="btn-new-match" class="btn btn-primary" type="button">New Match</button>
+        <button id="btn-new-match" class="btn btn-primary" type="button">Game Modes</button>
+        <button id="btn-multiplayer" class="btn btn-mp" type="button" title="Host or join a live online room">Multiplayer</button>
         <button id="btn-bag" class="btn btn-ghost" type="button" title="View unseen tile bag">
           Bag <span id="bag-count-badge" class="badge">0</span>
         </button>
@@ -40,49 +42,90 @@
       <section class="stage" aria-label="Game board and rack">
         <div id="scoreboard" class="scoreboard" aria-live="polite"></div>
 
+        <!-- Contextual Mode HUD (Item Mode, Co-op, Growing, Speed Blitz, Daily modes, Duplicate, FFA, Gridlock) -->
+        <div id="mode-hud" class="mode-hud hidden" aria-live="polite"></div>
+
+        <!-- Open Draft Market -->
+        <div id="draft-market-banner" class="banner banner-draft hidden" role="region" aria-label="Open Draft Market"></div>
+
+        <!-- Item Mode Held Items Tray -->
+        <div id="item-tray" class="item-tray hidden" role="region" aria-label="Held tactical items"></div>
+
+        <!-- Reaction Toast -->
+        <div id="reaction-toast" class="reaction-toast hidden" role="status"></div>
+
         <div id="shifty-banner" class="banner banner-shifty hidden" role="status"></div>
         <div id="gameover-banner" class="banner banner-gameover hidden" role="status"></div>
 
-        <div class="board-frame">
+        <!-- Board / Gridlock / Rack Practice Stage -->
+        <div id="board-frame" class="board-frame">
           <div id="board-loading" class="board-loading">
             <div class="spinner" aria-hidden="true"></div>
             <p id="loading-status">Compiling WebAssembly engine &amp; loading dictionary…</p>
           </div>
           <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+          <div id="gridlock-stage" class="gridlock-stage hidden" aria-label="Daily Gridlock matrix"></div>
         </div>
+
+        <!-- Rack Practice & Word Trainer View -->
+        <section id="practice-stage" class="practice-stage hidden" aria-label="Rack Practice and Word Trainer"></section>
 
         <div id="preview-bar" class="preview-bar" aria-live="polite">
           <span id="preview-text" class="preview-text">Tap a rack tile, then a board square — or click any square and type.</span>
           <span id="preview-score" class="preview-score hidden"></span>
         </div>
 
-        <div class="rack-dock">
+        <div id="rack-dock" class="rack-dock">
           <div id="swap-banner" class="swap-banner hidden">
-            <span>Swap mode: select tiles to exchange, then confirm.</span>
+            <span id="swap-banner-text">Swap mode: select tiles to exchange, then confirm.</span>
             <div class="swap-banner-actions">
-              <button id="btn-swap-confirm" class="btn btn-primary btn-sm" type="button" disabled>Confirm Swap</button>
+              <button id="btn-swap-confirm" class="btn btn-primary btn-sm" type="button" disabled>Confirm</button>
               <button id="btn-swap-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
             </div>
           </div>
 
           <div id="rack-row" class="rack-row" role="list" aria-label="Your tile rack"></div>
 
-          <div class="action-bar">
+          <div class="action-bar" id="action-bar">
             <button id="btn-play" class="btn btn-play" type="button" disabled>Play</button>
             <button id="btn-recall" class="btn btn-ghost" type="button" disabled>Recall</button>
             <button id="btn-sort" class="btn btn-ghost" type="button" title="Shuffle or sort rack">Shuffle</button>
             <button id="btn-hint" class="btn btn-ghost" type="button" title="Suggest a high-scoring move">Hint</button>
             <button id="btn-swap" class="btn btn-ghost" type="button">Swap</button>
             <button id="btn-pass" class="btn btn-ghost" type="button">Pass</button>
+            <button id="btn-mode-extra" class="btn btn-accent-outline hidden" type="button"></button>
+            <button id="btn-mode-undo" class="btn btn-ghost hidden" type="button">Undo</button>
+            <button id="btn-mode-reset" class="btn btn-ghost hidden" type="button">Reset</button>
             <button id="btn-resign" class="btn btn-danger-ghost" type="button">Resign</button>
           </div>
         </div>
       </section>
 
-      <aside class="side-rail" aria-label="Commentary and turn history">
+      <aside class="side-rail" aria-label="Multiplayer, commentary, and turn history">
+        <!-- Live Multiplayer Room Panel -->
+        <section class="panel panel-mp hidden" id="mp-room-panel">
+          <div class="panel-head">
+            <h2>Live Room <span id="mp-panel-code" class="code-chip"></span></h2>
+            <button id="btn-mp-open-lobby" class="btn btn-ghost btn-sm" type="button">Lobby</button>
+          </div>
+          <div id="mp-panel-meta" class="muted-label"></div>
+          <div class="reaction-bar" aria-label="Quick reactions">
+            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="👏" data-label="Nice play!">👏</button>
+            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🔥" data-label="Huge word!">🔥</button>
+            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🤔" data-label="Thinking…">🤔</button>
+            <button type="button" class="btn btn-ghost btn-sm react-btn" data-emoji="🤝" data-label="Good game!">🤝</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-copy-inline" title="Copy room invite link">Copy Link</button>
+          </div>
+          <div id="mp-chat-list" class="mp-chat-list"></div>
+          <form id="mp-chat-form" class="mp-chat-form">
+            <input id="mp-chat-input" type="text" maxlength="200" placeholder="Send room message…" autocomplete="off">
+            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+          </form>
+        </section>
+
         <section class="panel" id="commentary-panel">
           <div class="panel-head">
-            <h2>Table Talk</h2>
+            <h2 id="commentary-heading">Table Talk</h2>
             <span id="dict-badge" class="muted-label"></span>
           </div>
           <div id="commentary-body" class="commentary-body">
@@ -92,7 +135,7 @@
 
         <section class="panel panel-history">
           <div class="panel-head">
-            <h2>Turn Log</h2>
+            <h2 id="history-heading">Turn Log</h2>
             <span id="turn-counter" class="muted-label">Turn 1</span>
           </div>
           <ol id="history-list" class="history-list"></ol>
@@ -103,15 +146,15 @@
             <h2>Controls</h2>
           </div>
           <ul class="tips-list">
-            <li><strong>Type on board:</strong> Click any empty square to aim (click again to toggle → / ↓), then type letters from your rack.</li>
-            <li><strong>Tap or drag:</strong> Click a rack tile then a square, or drag tiles directly onto the board.</li>
-            <li><strong>Inspect:</strong> Click any played tile on the board to see its full word &amp; bonus score breakdown.</li>
+            <li><strong>All Modes:</strong> Open <em>Game Modes</em> for Classic, Item Mode, Free-for-All, Growing Board, Special/Theme modes, Daily Challenges &amp; Rack Trainer.</li>
+            <li><strong>Type on board:</strong> Click any empty square to aim (click again for → / ↓), then type rack letters.</li>
+            <li><strong>Multiplayer:</strong> Click <em>Multiplayer</em> to host a 2–4 player room and share the invite link.</li>
             <li><strong>Shortcuts:</strong> <kbd>Enter</kbd> play · <kbd>Backspace</kbd> undo · <kbd>Esc</kbd> recall · <kbd>Space</kbd> shuffle.</li>
           </ul>
         </section>
 
         <footer class="rail-footer">
-          <span>Runs 100% locally in your browser via WebAssembly.</span>
+          <span>Engine runs 100% in your browser via Kotlin/WebAssembly.</span>
           <div class="rail-links">
             <a href="privacy-policy.html">Privacy</a>
             <span>·</span>
@@ -122,75 +165,290 @@
     </main>
   </div>
 
-  <!-- New Match Modal -->
+  <!-- Game Modes Hub Modal -->
   <div id="modal-new-match" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
-    <div class="modal-card">
+    <div class="modal-card modal-card-lg">
       <div class="modal-head">
-        <h2 id="new-match-title">New Match</h2>
+        <h2 id="new-match-title">Game Modes &amp; Match Setup</h2>
         <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
       </div>
-      <form id="new-match-form" class="modal-body form-grid">
-        <label class="field">
-          <span>Mode</span>
-          <select id="cfg-mode">
-            <option value="SOLO_AI">Solo vs AI</option>
-            <option value="PASS_AND_PLAY">Pass &amp; Play (same device)</option>
-          </select>
-        </label>
+      <form id="new-match-form" class="modal-body">
+        <div class="mode-tabs" role="tablist" aria-label="Mode categories">
+          <button type="button" class="mode-tab active" data-cat="classic" role="tab">Classic &amp; Boards</button>
+          <button type="button" class="mode-tab" data-cat="live" role="tab">Live &amp; Competitive</button>
+          <button type="button" class="mode-tab" data-cat="special" role="tab">Special &amp; Theme</button>
+          <button type="button" class="mode-tab" data-cat="daily" role="tab">Daily &amp; Solo</button>
+        </div>
 
-        <label class="field">
-          <span>Players</span>
-          <select id="cfg-players">
-            <option value="2" selected>2 Players</option>
-            <option value="3">3 Players</option>
-            <option value="4">4 Players</option>
-          </select>
-        </label>
+        <div id="mode-cards-grid" class="mode-cards-grid"></div>
 
-        <label class="field field-full">
-          <span>Ruleset &amp; Board Preset</span>
-          <select id="cfg-preset"></select>
-        </label>
+        <div class="form-grid setup-fields">
+          <label id="cfg-match-type-field" class="field">
+            <span>Opponents</span>
+            <select id="cfg-mode">
+              <option value="SOLO_AI">Solo vs AI</option>
+              <option value="PASS_AND_PLAY">Pass &amp; Play (same device)</option>
+              <option value="SOLO_SOLITAIRE">Solo Solitaire (1P)</option>
+            </select>
+          </label>
 
-        <label class="field field-full">
-          <span>Language &amp; Dictionary</span>
-          <select id="cfg-language"></select>
-        </label>
+          <label id="cfg-players-field" class="field">
+            <span>Players</span>
+            <select id="cfg-players">
+              <option value="2" selected>2 Players</option>
+              <option value="3">3 Players</option>
+              <option value="4">4 Players</option>
+            </select>
+          </label>
 
-        <div id="cfg-ai-section" class="field field-full">
-          <div class="field-row">
-            <span>AI Difficulty</span>
-            <strong id="cfg-ai-label">Level 5 — Intermediate</strong>
+          <label id="cfg-preset-field" class="field field-full">
+            <span>Ruleset &amp; Board Preset</span>
+            <select id="cfg-preset"></select>
+          </label>
+
+          <label id="cfg-language-field" class="field field-full">
+            <span>Language &amp; Dictionary</span>
+            <select id="cfg-language"></select>
+          </label>
+
+          <div id="cfg-ai-section" class="field field-full">
+            <div class="field-row">
+              <span>AI Difficulty</span>
+              <strong id="cfg-ai-label">Level 5 — Intermediate</strong>
+            </div>
+            <input id="cfg-ai-level" type="range" min="1" max="12" value="5">
+            <small id="cfg-ai-summary" class="muted"></small>
           </div>
-          <input id="cfg-ai-level" type="range" min="1" max="12" value="5">
-          <small id="cfg-ai-summary" class="muted"></small>
-        </div>
 
-        <label id="cfg-style-field" class="field">
-          <span>AI Style</span>
-          <select id="cfg-ai-style">
-            <option value="BALANCED" selected>Balanced</option>
-            <option value="AGGRESSIVE">Aggressive</option>
-            <option value="DEFENSIVE">Defensive</option>
-            <option value="BINGO_HUNTER">Bingo Hunter</option>
-          </select>
-        </label>
+          <label id="cfg-style-field" class="field">
+            <span>AI Style</span>
+            <select id="cfg-ai-style">
+              <option value="BALANCED" selected>Balanced</option>
+              <option value="AGGRESSIVE">Aggressive</option>
+              <option value="DEFENSIVE">Defensive</option>
+              <option value="BINGO_HUNTER">Bingo Hunter</option>
+            </select>
+          </label>
 
-        <label class="field">
-          <span>Your Name</span>
-          <input id="cfg-player-name" type="text" maxlength="24" value="You" placeholder="You">
-        </label>
+          <label id="cfg-player-name-field" class="field">
+            <span>Your Name</span>
+            <input id="cfg-player-name" type="text" maxlength="24" value="You" placeholder="You">
+          </label>
 
-        <div class="field field-full">
-          <span>Optional Custom Word List (.txt / .lex)</span>
-          <input id="cfg-custom-dict" type="file" accept=".txt,.lex,.gz">
-        </div>
+          <!-- Mode-specific options -->
+          <label id="cfg-board-size-field" class="field hidden">
+            <span>Board Size</span>
+            <select id="cfg-board-size">
+              <option value="9">9×9 Quick</option>
+              <option value="11" selected>11×11 Standard</option>
+              <option value="13">13×13 Extended</option>
+              <option value="15">15×15 Full</option>
+            </select>
+          </label>
 
-        <div class="modal-actions field-full">
-          <button type="button" class="btn btn-ghost" data-close="modal-new-match">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="btn-start-match">Start Match</button>
+          <label id="cfg-coop-target-field" class="field hidden">
+            <span>Co-op Target Score</span>
+            <input id="cfg-coop-target" type="number" min="150" max="1200" step="50" value="400">
+          </label>
+
+          <label id="cfg-growing-decay-field" class="field field-checkbox field-full hidden">
+            <input id="cfg-hard-decay" type="checkbox">
+            <span>Hard Mode: Decaying Board (outer ring shrinks if timer hits 0)</span>
+          </label>
+
+          <label id="cfg-theme-cat-field" class="field hidden">
+            <span>Theme Category</span>
+            <select id="cfg-theme-category"></select>
+          </label>
+
+          <label id="cfg-theme-rack-field" class="field hidden">
+            <span>Theme Rack Size</span>
+            <select id="cfg-theme-rack">
+              <option value="7" selected>7 Tiles</option>
+              <option value="8">8 Tiles</option>
+              <option value="9">9 Tiles</option>
+              <option value="10">10 Tiles</option>
+            </select>
+          </label>
+
+          <label id="cfg-theme-custom-field" class="field field-full hidden">
+            <span>Optional Custom Theme Word List (15+ comma or newline separated words)</span>
+            <textarea id="cfg-custom-theme-words" rows="3" placeholder="Leave blank to use selected category, or paste your own custom word list…"></textarea>
+          </label>
+
+          <label id="cfg-gridlock-size-field" class="field hidden">
+            <span>Gridlock Size</span>
+            <select id="cfg-gridlock-size">
+              <option value="GRIDLOCK_SMALL">5×5 Quick</option>
+              <option value="GRIDLOCK_MEDIUM" selected>10×10 Classic</option>
+              <option value="GRIDLOCK_LARGE">15×15 Marathon</option>
+            </select>
+          </label>
+
+          <label id="cfg-practice-sub-field" class="field hidden">
+            <span>Trainer Drill</span>
+            <select id="cfg-practice-sub">
+              <option value="RACK" selected>Rack Anagrams</option>
+              <option value="HOOK">Hook Master</option>
+              <option value="LEAVE">Leave Coach Quiz</option>
+              <option value="DECK">Curated Study Decks</option>
+            </select>
+          </label>
+
+          <div class="field field-full">
+            <span>Optional Custom Word List (.txt / .lex / .gz)</span>
+            <input id="cfg-custom-dict" type="file" accept=".txt,.lex,.gz">
+          </div>
+
+          <div class="modal-actions field-full">
+            <button type="button" class="btn btn-ghost" data-close="modal-new-match">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-start-match">Start Mode</button>
+          </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Multiplayer Host & Join Modal -->
+  <div id="modal-multiplayer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mp-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="mp-modal-title">Browser Multiplayer (Host &amp; Join)</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-multiplayer" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="mp-error-box" class="banner banner-error hidden"></div>
+
+        <!-- Disconnected Setup View -->
+        <div id="mp-setup-view" class="mp-setup-view">
+          <div class="form-grid">
+            <label class="field">
+              <span>Your Display Name</span>
+              <input id="mp-display-name" type="text" maxlength="24" value="You" placeholder="Your name">
+            </label>
+            <label class="field">
+              <span>Relay Server URL</span>
+              <input id="mp-relay-url" type="text" value="wss://competitive-words-signaling.fly.dev/ws" spellcheck="false">
+            </label>
+          </div>
+
+          <div class="mp-split">
+            <div class="mp-card">
+              <h3>Host a Room</h3>
+              <p class="muted">Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.</p>
+              <label class="field">
+                <span>Multiplayer Mode</span>
+                <select id="mp-host-mode">
+                  <option value="CLASSIC">Classic &amp; Board Variants</option>
+                  <option value="ITEM_MODE">Item Mode (29 Tactical Items)</option>
+                  <option value="FREE_FOR_ALL">Free-for-All (Real-Time)</option>
+                  <option value="FFA_GROWING">Free-for-All Growing Board</option>
+                  <option value="GROWING_COMPETITIVE">Growing Board (Competitive)</option>
+                  <option value="GROWING_COOPERATIVE">Growing Board (Co-op)</option>
+                  <option value="TERRITORY">Territory Control</option>
+                  <option value="DRAFT">Open Draft Market</option>
+                  <option value="BOMB_SQUARES">Bomb Squares</option>
+                  <option value="COOP_CROSSWORD">Co-op Crossword</option>
+                  <option value="KING_OF_THE_HILL">King of the Hill</option>
+                  <option value="THEME_MODE">Theme Mode</option>
+                </select>
+              </label>
+              <label id="mp-host-preset-field" class="field">
+                <span>Board Preset</span>
+                <select id="mp-host-preset"></select>
+              </label>
+              <label class="field">
+                <span>Language</span>
+                <select id="mp-host-language"></select>
+              </label>
+              <button id="btn-mp-host" type="button" class="btn btn-primary" style="width:100%;margin-top:8px;">Host New Room</button>
+            </div>
+
+            <div class="mp-card">
+              <h3>Join a Room</h3>
+              <p class="muted">Enter the 6-character code from the host (or open their invite link directly).</p>
+              <label class="field">
+                <span>Room Code</span>
+                <input id="mp-join-code" type="text" maxlength="8" placeholder="e.g. K7M9PQ" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:700;">
+              </label>
+              <button id="btn-mp-join" type="button" class="btn btn-mp" style="width:100%;margin-top:8px;">Join Room</button>
+              <p class="muted" style="margin-top:12px;font-size:0.75rem;">
+                Each player only receives their own rack &amp; items from the host. End-to-end Web Crypto encryption activates automatically over HTTPS.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Lobby View -->
+        <div id="mp-lobby-view" class="mp-lobby-view hidden">
+          <div class="mp-room-banner">
+            <div>
+              <div class="muted-label">Room Code</div>
+              <div id="mp-lobby-code" class="mp-big-code">------</div>
+            </div>
+            <div class="mp-room-actions">
+              <button id="btn-mp-copy-code" type="button" class="btn btn-ghost btn-sm">Copy Code</button>
+              <button id="btn-mp-copy-link" type="button" class="btn btn-primary btn-sm">Copy Invite Link</button>
+            </div>
+          </div>
+
+          <div id="mp-security-row" class="mp-security-row muted"></div>
+
+          <div id="mp-host-controls" class="form-grid hidden" style="margin-top:10px;">
+            <label class="field">
+              <span>Mode</span>
+              <select id="mp-lobby-mode">
+                <option value="CLASSIC">Classic &amp; Board Variants</option>
+                <option value="ITEM_MODE">Item Mode</option>
+                <option value="FREE_FOR_ALL">Free-for-All</option>
+                <option value="FFA_GROWING">FFA Growing</option>
+                <option value="GROWING_COMPETITIVE">Growing (Competitive)</option>
+                <option value="GROWING_COOPERATIVE">Growing (Co-op)</option>
+                <option value="TERRITORY">Territory</option>
+                <option value="DRAFT">Open Draft</option>
+                <option value="BOMB_SQUARES">Bomb Squares</option>
+                <option value="COOP_CROSSWORD">Co-op Crossword</option>
+                <option value="KING_OF_THE_HILL">King of the Hill</option>
+                <option value="THEME_MODE">Theme Mode</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>AI Bot Fill</span>
+              <select id="mp-lobby-bots">
+                <option value="0">0 AI Bots</option>
+                <option value="1">1 AI Bot</option>
+                <option value="2">2 AI Bots</option>
+                <option value="3">3 AI Bots</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="mp-guest-summary" class="muted hidden" style="margin-top:10px;"></div>
+
+          <div class="mp-roster-head">
+            <h3>Players in Room</h3>
+            <span id="mp-seat-count" class="pill">0 / 4</span>
+          </div>
+          <div id="mp-roster-list" class="mp-roster-list"></div>
+
+          <div class="modal-actions" style="margin-top:14px;">
+            <button id="btn-mp-leave" type="button" class="btn btn-danger-ghost">Leave Room</button>
+            <button id="btn-mp-ready" type="button" class="btn btn-mp hidden">Mark Ready</button>
+            <button id="btn-mp-start" type="button" class="btn btn-primary hidden">Start Match</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Item Target Picker Modal -->
+  <div id="modal-item-target" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="item-target-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="item-target-title">Use Item</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-item-target" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="item-target-body" class="modal-body"></div>
     </div>
   </div>
 
@@ -257,6 +515,7 @@
   </div>
 
   <script src="competitive-words-wasm.js"></script>
+  <script src="multiplayer.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

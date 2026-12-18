@@ -11,6 +11,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -70,8 +72,8 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request, track func(*wsConn
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return nil, errors.New("method not allowed")
 	}
-	// Native mobile clients do not send browser Origin headers; reject cross-site browser upgrades (CSWSH).
-	if strings.TrimSpace(r.Header.Get("Origin")) != "" {
+	// Native mobile clients omit Origin; browser clients are permitted only from allowlisted web origins.
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !isAllowedBrowserOrigin(origin) {
 		http.Error(w, "origin header not allowed", http.StatusForbidden)
 		return nil, errors.New("disallowed browser Origin header")
 	}
@@ -417,6 +419,34 @@ func headerHasToken(h http.Header, name, token string) bool {
 	for _, value := range h.Values(name) {
 		for _, part := range strings.Split(value, ",") {
 			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAllowedBrowserOrigin permits WebSocket upgrades from the official GitHub Pages Wasm host,
+// local loopback development servers, or explicitly configured ALLOWED_ORIGINS entries.
+func isAllowedBrowserOrigin(rawOrigin string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawOrigin))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	normalized := scheme + "://" + strings.ToLower(u.Host)
+
+	if scheme == "https" && host == "senorsunday.github.io" {
+		return true
+	}
+	if (scheme == "http" || scheme == "https") && (host == "localhost" || host == "127.0.0.1" || host == "::1") {
+		return true
+	}
+	if extra := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); extra != "" {
+		for _, item := range strings.Split(extra, ",") {
+			candidate := strings.TrimRight(strings.ToLower(strings.TrimSpace(item)), "/")
+			if candidate != "" && candidate == normalized {
 				return true
 			}
 		}

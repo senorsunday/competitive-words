@@ -3,7 +3,6 @@ package com.competitivewords.core.engine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
 import com.competitivewords.core.tiles.LanguageRegistry
-import java.util.ArrayDeque
 import kotlin.random.Random
 
 /**

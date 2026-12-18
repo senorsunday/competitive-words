@@ -4,6 +4,7 @@ import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.board.BonusLayoutGenerator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.random.Random
 
@@ -938,7 +939,7 @@ object ItemModeEngine {
             action = TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             formedWords = preview.formedWords,
             scoreDelta = actorScoreDelta,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         val events = session.recentEvents.toMutableList()
@@ -1082,7 +1083,7 @@ object ItemModeEngine {
             action = TurnAction.TileSwap(toSwap.map { it.id }),
             formedWords = emptyList(),
             scoreDelta = 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
         val events = (session.recentEvents + ItemEvent(
             sequenceNumber = (session.recentEvents.lastOrNull()?.sequenceNumber ?: 0) + 1,
@@ -1115,7 +1116,7 @@ object ItemModeEngine {
             action = TurnAction.Pass,
             formedWords = emptyList(),
             scoreDelta = 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
         val scoreless = session.consecutiveScorelessTurns + 1
         val events = (session.recentEvents + ItemEvent(

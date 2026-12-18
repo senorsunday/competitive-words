@@ -5,7 +5,7 @@ import com.competitivewords.core.model.MatchState
 import com.competitivewords.core.model.MatchStatus
 import com.competitivewords.core.model.PlayerKind
 import com.competitivewords.core.model.TurnAction
-import java.util.Locale
+import com.competitivewords.core.platform.CorePlatform
 
 enum class AchievementCategory {
     FIRST_STEPS,
@@ -409,7 +409,7 @@ object AchievementEngine {
     fun evaluate(
         stats: AchievementStatsSnapshot,
         existingUnlocks: Map<AchievementId, Long> = emptyMap(),
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = CorePlatform.currentTimeMillis()
     ): EvaluationResult {
         val updatedUnlocks = LinkedHashMap<AchievementId, Long>(existingUnlocks)
         val newlyUnlocked = mutableListOf<AchievementProgress>()
@@ -442,7 +442,7 @@ object AchievementEngine {
     }
 
     fun normalizeLanguageFamily(code: String): String {
-        val clean = code.trim().lowercase(Locale.ROOT).replace('_', '-')
+        val clean = code.trim().lowercase().replace('_', '-')
         if (clean.isEmpty()) return "en"
         return clean.substringBefore('-')
     }
@@ -503,7 +503,7 @@ object AchievementEngine {
                     BidirectionalWordBonus.PALINDROME_TRIPLE -> palindromeTriples++
                     BidirectionalWordBonus.NONE -> Unit
                 }
-                val upper = fw.word.trim().uppercase(Locale.ROOT)
+                val upper = fw.word.trim().uppercase()
                 if (upper.length > longestWord) longestWord = upper.length
                 if (ItemUnlockFeatDetector.isPalindromeWord(upper)) palindromes++
                 if (ItemUnlockFeatDetector.hasDoubleLetter(upper)) turnDoubleLetter = true
@@ -657,7 +657,7 @@ object AchievementEngine {
         highestAiTierBeaten: Int = 0
     ): AchievementStatsSnapshot {
         val matchedTargets = observation?.playedWordsUpper
-            ?.map { it.trim().uppercase(Locale.ROOT) }
+            ?.map { it.trim().uppercase() }
             ?.filter { it in ALL_TARGET_WORDS }
             ?.toSet()
             .orEmpty()
