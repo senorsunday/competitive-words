@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Letras ocultas — pasa el dispositivo a %1$s</string>
     <string name="match_waiting_turn">Esperando el turno de %1$s… (Puedes ordenar tu atril o tocar fichas jugadas.)</string>
     <string name="match_swap_instructions">Toca las letras que quieres cambiar y luego toca Cambiar.</string>
-    <string name="match_hint_start_drag">Toca la estrella central (✦) o arrastra una letra allí. Arrastra de lado en el atril para ordenar.</string>
-    <string name="match_hint_start_tap">Paso 1: Toca la estrella central (✦) para empezar.</string>
+    <string name="match_hint_start_drag">Toca la casilla inicial central o arrastra una letra allí. Arrastra de lado en el atril para ordenar.</string>
+    <string name="match_hint_start_tap">Paso 1: Toca la casilla inicial central para empezar.</string>
     <string name="match_hint_any_drag">Toca una casilla o arrastra una letra al tablero (o de lado para ordenar).</string>
     <string name="match_hint_any_tap">Paso 1: Toca cualquier casilla del tablero para comenzar.</string>
     <string name="match_hint_cursor_drag">Toca una letra para el cuadro amarillo, arrástrala al tablero o ordénala en tu atril.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Elige una letra para tu ficha comodín</string>
     <string name="err_move_square_occupied">Esa casilla ya tiene una ficha</string>
     <string name="err_move_not_single_line">Coloca todas las fichas en una sola fila o columna</string>
-    <string name="err_move_first_start_zone">La primera palabra debe cubrir la estrella central (✦)</string>
+    <string name="err_move_first_start_zone">La primera palabra debe cubrir la casilla inicial central</string>
     <string name="err_move_first_min_two">La primera palabra debe tener al menos 2 fichas</string>
     <string name="err_move_must_connect">Las fichas nuevas deben conectarse con una palabra existente</string>
     <string name="err_move_must_contiguous">Las fichas deben formar una línea continua sin huecos</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Borde</string>
     <string name="bonus_tool_corners">Esquinas</string>
     <string name="bonus_tool_diagonals">Diagonales</string>
-    <string name="bonus_paint_hint">Toca o arrastra sobre el tablero para pintar casillas. La zona de inicio (✦) no se puede bloquear.</string>
+    <string name="bonus_paint_hint">Toca o arrastra sobre el tablero para pintar casillas. La zona de inicio no se puede bloquear.</string>
     <string name="bonus_coord_setter_label">Casilla seleccionada: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Fila</string>

@@ -6,7 +6,7 @@
   <title>Competitive Words — Play in Browser (WebAssembly)</title>
   <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Standard, Item Mode, Free-for-All, Growing Board, Territory, Draft Mode, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Practice Tools) plus live browser multiplayer hosting.">
   <meta name="theme-color" content="#121519">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d352a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23f5ead0'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='32' font-weight='700' fill='%231c1915'%3EW%3C/text%3E%3Ctext x='49' y='49' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='700' fill='%23785a28'%3E4%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2300527a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23fff8e7' stroke='%232b2318' stroke-width='2'/%3E%3Ctext x='31' y='43' text-anchor='middle' font-family='sans-serif' font-size='30' font-weight='800' fill='%23111111'%3EW%3C/text%3E%3Ctext x='50' y='50' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='800' fill='%23111111'%3E4%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -20,8 +20,8 @@
         <div class="brand-copy">
           <h1>Competitive Words</h1>
           <div class="brand-meta">
-            <span class="pill pill-wasm">Kotlin/Wasm</span>
-            <span id="active-ruleset-pill" class="pill">Loading engine…</span>
+            <span id="active-ruleset-pill" class="pill pill-ruleset">Loading engine…</span>
+            <span id="topbar-bag-text" class="topbar-subtext"></span>
             <span id="mp-status-pill" class="pill pill-mp hidden"></span>
           </div>
         </div>
@@ -29,12 +29,13 @@
 
       <nav class="topbar-actions" aria-label="Match tools">
         <button id="btn-new-match" class="btn btn-primary" type="button">Game Modes</button>
-        <button id="btn-multiplayer" class="btn btn-mp" type="button" title="Host or join a live online room">Multiplayer</button>
-        <button id="btn-bag" class="btn btn-ghost" type="button" title="View unseen tile bag">
+        <button id="btn-multiplayer" class="btn btn-tonal" type="button" title="Host or join a live online room">Multiplayer</button>
+        <button id="btn-display" class="btn btn-outlined" type="button" title="Board themes, tile styles, high contrast, color vision, and fonts">Display</button>
+        <button id="btn-bag" class="btn btn-outlined" type="button" title="View unseen tile bag">
           Bag <span id="bag-count-badge" class="badge">0</span>
         </button>
-        <button id="btn-lookup" class="btn btn-ghost" type="button" title="Check a word in the dictionary">Dictionary</button>
-        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">☀</button>
+        <button id="btn-lookup" class="btn btn-outlined" type="button" title="Check a word in the dictionary">Dictionary</button>
+        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light and dark theme" title="Toggle light / dark theme">☀</button>
       </nav>
     </header>
 
@@ -63,7 +64,13 @@
             <div class="spinner" aria-hidden="true"></div>
             <p id="loading-status">Compiling WebAssembly engine &amp; loading dictionary…</p>
           </div>
-          <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+          <div id="board-coord-shell" class="board-coord-shell">
+            <div id="board-col-headers" class="board-col-headers hidden" aria-hidden="true"></div>
+            <div class="board-coord-body">
+              <div id="board-row-headers" class="board-row-headers hidden" aria-hidden="true"></div>
+              <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+            </div>
+          </div>
           <div id="gridlock-stage" class="gridlock-stage hidden" aria-label="Daily Gridlock matrix"></div>
         </div>
 
@@ -76,27 +83,33 @@
         </div>
 
         <div id="rack-dock" class="rack-dock">
+          <!-- Compact Android-style board controls strip -->
+          <div class="board-controls-strip" aria-label="Rack and board tools">
+            <button id="btn-sort" class="btn btn-chip" type="button" title="Shuffle or sort rack">Shuffle</button>
+            <button id="btn-dir-toggle" class="btn btn-chip" type="button" title="Toggle typing direction">Dir: →</button>
+            <button id="btn-hint" class="btn btn-chip" type="button" title="Suggest a high-scoring move">Hint</button>
+            <button id="btn-mode-extra" class="btn btn-chip btn-accent-outline hidden" type="button"></button>
+            <button id="btn-mode-undo" class="btn btn-chip hidden" type="button">Undo</button>
+            <button id="btn-mode-reset" class="btn btn-chip hidden" type="button">Reset</button>
+            <button id="btn-resign" class="btn btn-chip btn-danger-ghost" type="button">Resign</button>
+          </div>
+
           <div id="swap-banner" class="swap-banner hidden">
             <span id="swap-banner-text">Swap mode: select tiles to exchange, then confirm.</span>
             <div class="swap-banner-actions">
               <button id="btn-swap-confirm" class="btn btn-primary btn-sm" type="button" disabled>Confirm</button>
-              <button id="btn-swap-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+              <button id="btn-swap-cancel" class="btn btn-outlined btn-sm" type="button">Cancel</button>
             </div>
           </div>
 
           <div id="rack-row" class="rack-row" role="list" aria-label="Your tile rack"></div>
 
+          <!-- Android-matched MatchActionButtons row: tonal action buttons + prominent primary Play pill -->
           <div class="action-bar" id="action-bar">
+            <button id="btn-recall" class="btn btn-tonal-action" type="button" disabled title="Recall draft tiles">Recall</button>
+            <button id="btn-swap" class="btn btn-tonal-action" type="button" title="Swap rack tiles">Swap</button>
+            <button id="btn-pass" class="btn btn-tonal-action" type="button" title="Pass turn">Pass</button>
             <button id="btn-play" class="btn btn-play" type="button" disabled>Play</button>
-            <button id="btn-recall" class="btn btn-ghost" type="button" disabled>Recall</button>
-            <button id="btn-sort" class="btn btn-ghost" type="button" title="Shuffle or sort rack">Shuffle</button>
-            <button id="btn-hint" class="btn btn-ghost" type="button" title="Suggest a high-scoring move">Hint</button>
-            <button id="btn-swap" class="btn btn-ghost" type="button">Swap</button>
-            <button id="btn-pass" class="btn btn-ghost" type="button">Pass</button>
-            <button id="btn-mode-extra" class="btn btn-accent-outline hidden" type="button"></button>
-            <button id="btn-mode-undo" class="btn btn-ghost hidden" type="button">Undo</button>
-            <button id="btn-mode-reset" class="btn btn-ghost hidden" type="button">Reset</button>
-            <button id="btn-resign" class="btn btn-danger-ghost" type="button">Resign</button>
           </div>
         </div>
       </section>
@@ -106,11 +119,11 @@
         <section class="panel panel-mp hidden" id="mp-room-panel">
           <div class="panel-head">
             <h2>Live Room <span id="mp-panel-code" class="code-chip"></span></h2>
-            <button id="btn-mp-open-lobby" class="btn btn-ghost btn-sm" type="button">Lobby</button>
+            <button id="btn-mp-open-lobby" class="btn btn-outlined btn-sm" type="button">Lobby</button>
           </div>
           <div id="mp-panel-meta" class="muted-label"></div>
           <div id="mp-reaction-bar" class="reaction-bar" aria-label="Quick reactions">
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-copy-inline" title="Copy room invite link">Copy Link</button>
+            <button type="button" class="btn btn-outlined btn-sm" id="btn-mp-copy-inline" title="Copy room invite link">Copy Link</button>
           </div>
           <div id="mp-chat-list" class="mp-chat-list"></div>
           <form id="mp-chat-form" class="mp-chat-form">
@@ -125,7 +138,7 @@
             <span id="dict-badge" class="muted-label"></span>
           </div>
           <div id="commentary-body" class="commentary-body">
-            <p class="muted">Play your opening word through the ★ start square.</p>
+            <p class="muted">Play your opening word through the center Start Zone.</p>
           </div>
         </section>
 
@@ -143,14 +156,14 @@
           </div>
           <ul class="tips-list">
             <li><strong>All Modes:</strong> Open <em>Game Modes</em> for Standard &amp; Board Variants, Item Mode, Free-for-All, Growing Board, Strategic Modes, Daily Challenges &amp; Practice Tools.</li>
+            <li><strong>Display &amp; Accessibility:</strong> Click <em>Display</em> for Android's 6 Board Themes, 5 Tile Styles, High Contrast (AAA), Color Vision palettes, and Reading Fonts.</li>
             <li><strong>Type on board:</strong> Click any empty square to aim (click again for → / ↓), then type rack letters.</li>
-            <li><strong>Multiplayer:</strong> Click <em>Multiplayer</em> to host a 2–4 player room and share the invite link.</li>
             <li><strong>Shortcuts:</strong> <kbd>Enter</kbd> play · <kbd>Backspace</kbd> undo · <kbd>Esc</kbd> recall · <kbd>Space</kbd> shuffle.</li>
           </ul>
         </section>
 
         <footer class="rail-footer">
-          <span>Engine runs 100% in your browser via Kotlin/WebAssembly.</span>
+          <span>Shared Kotlin engine &amp; Material 3 design tokens · 100% in-browser WebAssembly.</span>
           <div class="rail-links">
             <a href="privacy-policy.html">Privacy</a>
             <span>·</span>
@@ -169,6 +182,33 @@
         <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
       </div>
       <form id="new-match-form" class="modal-body">
+        <!-- Android-matched Corporate Memphis Tabletop Hero Banner (zero center star) -->
+        <div class="memphis-hero-banner" aria-hidden="true">
+          <svg class="memphis-wave" viewBox="0 0 600 120" preserveAspectRatio="none">
+            <path d="M0,78 C110,36 220,110 340,62 C445,20 530,86 600,44 L600,120 L0,120 Z" fill="currentColor" opacity="0.14"/>
+            <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
+          </svg>
+          <div class="memphis-hero-copy">
+            <span class="memphis-eyebrow">ALL ANDROID MODES · 16 LANGUAGES</span>
+            <h3>Tabletop Strategy, Anywhere</h3>
+            <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room directly from your browser.</p>
+          </div>
+          <div class="memphis-hero-art">
+            <div class="memphis-mini-board">
+              <span class="mm-cell mm-tw">3W</span><span class="mm-cell"></span><span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span>
+              <span class="mm-cell"></span><span class="mm-cell mm-dw">2W</span><span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span>
+              <span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span><span class="mm-cell mm-start">◎</span><span class="mm-cell"></span>
+              <span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span><span class="mm-cell"></span><span class="mm-cell mm-tw">3W</span>
+            </div>
+            <div class="memphis-mini-rack">
+              <span class="mm-tile">P<b>3</b></span>
+              <span class="mm-tile">L<b>1</b></span>
+              <span class="mm-tile">A<b>1</b></span>
+              <span class="mm-tile">Y<b>4</b></span>
+            </div>
+          </div>
+        </div>
+
         <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Mode categories"></div>
 
         <div id="mode-cards-grid" class="mode-cards-grid"></div>
@@ -273,11 +313,82 @@
           </div>
 
           <div class="modal-actions field-full">
-            <button type="button" class="btn btn-ghost" data-close="modal-new-match">Cancel</button>
+            <button type="button" class="btn btn-outlined" data-close="modal-new-match">Cancel</button>
             <button type="submit" class="btn btn-primary" id="btn-start-match">Start Mode</button>
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Display & Accessibility Modal (unified with Android DisplaySettingsSheet) -->
+  <div id="modal-display" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="display-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="display-modal-title">Display &amp; Accessibility</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-display" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body display-modal-body">
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Color Mode &amp; Contrast</h3>
+          </div>
+          <div class="display-toggle-row">
+            <div class="segmented-group" role="group" aria-label="Color mode">
+              <button id="display-theme-light" type="button" class="btn btn-chip">Light</button>
+              <button id="display-theme-dark" type="button" class="btn btn-chip">Dark</button>
+            </div>
+            <label class="field field-checkbox">
+              <input id="display-high-contrast" type="checkbox">
+              <span>High Contrast (WCAG AAA)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Board Theme</h3>
+            <span class="muted-label">Shared with Android</span>
+          </div>
+          <div id="display-board-themes" class="swatch-grid"></div>
+        </div>
+
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Tile Style</h3>
+            <span class="muted-label">AAA letter legibility</span>
+          </div>
+          <div id="display-tile-themes" class="swatch-grid"></div>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Color Vision Palette</span>
+            <select id="display-color-vision"></select>
+          </label>
+
+          <label class="field">
+            <span>Reading Font</span>
+            <select id="display-reading-font"></select>
+          </label>
+        </div>
+
+        <div class="display-section display-checkboxes">
+          <label class="field field-checkbox">
+            <input id="display-show-coords" type="checkbox">
+            <span>Show Board Coordinates (A–O, 1–15)</span>
+          </label>
+          <label class="field field-checkbox">
+            <input id="display-bonus-patterns" type="checkbox">
+            <span>Colorblind Bonus Patterns (distinct geometric borders on 3W / 2W / 3L / 2L)</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-display-reset" type="button" class="btn btn-outlined">Reset Defaults</button>
+          <button type="button" class="btn btn-primary modal-close" data-close="modal-display">Done</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -330,7 +441,7 @@
                 <span>Room Code</span>
                 <input id="mp-join-code" type="text" maxlength="8" placeholder="e.g. K7M9PQ" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:700;">
               </label>
-              <button id="btn-mp-join" type="button" class="btn btn-mp" style="width:100%;margin-top:8px;">Join Room</button>
+              <button id="btn-mp-join" type="button" class="btn btn-tonal" style="width:100%;margin-top:8px;">Join Room</button>
               <p class="muted" style="margin-top:12px;font-size:0.75rem;">
                 Each player only receives their own rack &amp; items from the host. End-to-end Web Crypto encryption activates automatically over HTTPS.
               </p>
@@ -346,7 +457,7 @@
               <div id="mp-lobby-code" class="mp-big-code">------</div>
             </div>
             <div class="mp-room-actions">
-              <button id="btn-mp-copy-code" type="button" class="btn btn-ghost btn-sm">Copy Code</button>
+              <button id="btn-mp-copy-code" type="button" class="btn btn-outlined btn-sm">Copy Code</button>
               <button id="btn-mp-copy-link" type="button" class="btn btn-primary btn-sm">Copy Invite Link</button>
             </div>
           </div>
@@ -379,7 +490,7 @@
 
           <div class="modal-actions" style="margin-top:14px;">
             <button id="btn-mp-leave" type="button" class="btn btn-danger-ghost">Leave Room</button>
-            <button id="btn-mp-ready" type="button" class="btn btn-mp hidden">Mark Ready</button>
+            <button id="btn-mp-ready" type="button" class="btn btn-tonal hidden">Mark Ready</button>
             <button id="btn-mp-start" type="button" class="btn btn-primary hidden">Start Match</button>
           </div>
         </div>

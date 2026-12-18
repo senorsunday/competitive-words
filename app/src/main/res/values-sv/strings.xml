@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Bokstäver dolda — lämna över enheten till %1$s</string>
     <string name="match_waiting_turn">Väntar på %1$s… (Du kan ordna ditt ställ eller inspektera lagda brickor.)</string>
     <string name="match_swap_instructions">Tryck på bokstäverna nedan som du vill byta och tryck sedan Byt.</string>
-    <string name="match_hint_start_drag">Tryck på mittstjärnan (✦) eller dra en bokstav dit. Dra i sidled på stället för att sortera.</string>
-    <string name="match_hint_start_tap">Steg 1: Tryck på rutan med mittstjärnan (✦) för att börja.</string>
+    <string name="match_hint_start_drag">Tryck på startrutan i mitten eller dra en bokstav dit. Dra i sidled på stället för att sortera.</string>
+    <string name="match_hint_start_tap">Steg 1: Tryck på startrutan i mitten för att börja.</string>
     <string name="match_hint_any_drag">Tryck på en ruta eller dra valfri bokstav till brädet (eller i sidled för att sortera).</string>
     <string name="match_hint_any_tap">Steg 1: Tryck på en ruta på brädet för att börja.</string>
     <string name="match_hint_cursor_drag">Tryck en bokstav för gul ruta, dra till valfri ruta eller sortera i stället.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Välj en bokstav för din blankbricka</string>
     <string name="err_move_square_occupied">Den rutan har redan en bricka</string>
     <string name="err_move_not_single_line">Lägg alla brickor i samma rad eller kolumn</string>
-    <string name="err_move_first_start_zone">Första ordet måste täcka mittstjärnan (✦)</string>
+    <string name="err_move_first_start_zone">Första ordet måste täcka startrutan i mitten</string>
     <string name="err_move_first_min_two">Första ordet måste vara minst 2 brickor långt</string>
     <string name="err_move_must_connect">Nya brickor måste ansluta till ett befintligt ord</string>
     <string name="err_move_must_contiguous">Brickorna måste ligga i en obruten linje utan glapp</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Kant</string>
     <string name="bonus_tool_corners">Hörn</string>
     <string name="bonus_tool_diagonals">Diagonaler</string>
-    <string name="bonus_paint_hint">Tryck eller dra på brädet för att måla rutor. Startzonen (✦) kan inte blockeras.</string>
+    <string name="bonus_paint_hint">Tryck eller dra på brädet för att måla rutor. Startzonen kan inte blockeras.</string>
     <string name="bonus_coord_setter_label">Vald ruta: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Kol</string>
     <string name="bonus_coord_row_label">Rad</string>

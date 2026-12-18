@@ -57,6 +57,13 @@ val syncWebLexicons = tasks.register<Sync>("syncWebLexicons") {
     into(layout.buildDirectory.dir("generated-web-lexicons/lexicons/bundled"))
 }
 
+val syncWebFonts = tasks.register<Sync>("syncWebFonts") {
+    from(rootProject.file("app/src/main/res/font")) {
+        include("*.ttf")
+    }
+    into(layout.buildDirectory.dir("generated-web-fonts/fonts"))
+}
+
 kotlin {
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
@@ -76,10 +83,11 @@ kotlin {
         named("wasmJsMain") {
             kotlin.srcDir(syncCoreEngineSources.map { it.destinationDir })
             resources.srcDir(layout.buildDirectory.dir("generated-web-lexicons"))
+            resources.srcDir(layout.buildDirectory.dir("generated-web-fonts"))
         }
     }
 }
 
 tasks.named("wasmJsProcessResources") {
-    dependsOn(syncWebLexicons)
+    dependsOn(syncWebLexicons, syncWebFonts)
 }

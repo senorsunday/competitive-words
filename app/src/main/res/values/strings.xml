@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Letters hidden — pass device to %1$s</string>
     <string name="match_waiting_turn">Waiting for %1$s\'s turn… (You can still rearrange your tray or inspect played tiles.)</string>
     <string name="match_swap_instructions">Tap the letters below that you want to trade, then tap Swap.</string>
-    <string name="match_hint_start_drag">Tap the Start Zone (✦), or drag a letter onto it. Drag sideways in tray to rearrange.</string>
-    <string name="match_hint_start_tap">Step 1: Tap the Start Zone (✦) square to begin.</string>
+    <string name="match_hint_start_drag">Tap the center Start Zone, or drag a letter onto it. Drag sideways in tray to rearrange.</string>
+    <string name="match_hint_start_tap">Step 1: Tap the center Start Zone square to begin.</string>
     <string name="match_hint_any_drag">Tap a square, or drag any letter onto the board (or sideways to rearrange).</string>
     <string name="match_hint_any_tap">Step 1: Tap any square on the board to start.</string>
     <string name="match_hint_cursor_drag">Tap a letter for yellow, drag onto any square, or drag sideways to rearrange.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Pick a letter for your blank tile</string>
     <string name="err_move_square_occupied">That square already has a tile</string>
     <string name="err_move_not_single_line">Place all tiles in a single row or column</string>
-    <string name="err_move_first_start_zone">First word must cover the Start Zone (✦)</string>
+    <string name="err_move_first_start_zone">First word must cover the center Start Zone</string>
     <string name="err_move_first_min_two">First word must be at least 2 tiles long</string>
     <string name="err_move_must_connect">New tiles must connect to an existing word</string>
     <string name="err_move_must_contiguous">Tiles must form one connected line without gaps</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Border</string>
     <string name="bonus_tool_corners">Corners</string>
     <string name="bonus_tool_diagonals">Diagonals</string>
-    <string name="bonus_paint_hint">Tap or drag on the board to paint squares. Start Zone (✦) cannot be blocked.</string>
+    <string name="bonus_paint_hint">Tap or drag on the board to paint squares. Start Zone cannot be blocked.</string>
     <string name="bonus_coord_setter_label">Selected square: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Row</string>

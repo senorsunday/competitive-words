@@ -205,7 +205,41 @@ internal object WasmGameController {
                     str("dl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DOUBLE_LETTER_HEX))
                     str("ql", BoardPaletteTokens.toCssHex(BoardPaletteTokens.QUADRUPLE_LETTER_HEX))
                     str("blocked", BoardPaletteTokens.toCssHex(BoardPaletteTokens.BLOCKED_SQUARE_HEX))
+                    str("mystery", BoardPaletteTokens.toCssHex(BoardPaletteTokens.MYSTERY_BONUS_HEX))
                     str("start", BoardPaletteTokens.toCssHex(BoardPaletteTokens.START_ZONE_BORDER_HEX))
+                    str("wrapSeam", BoardPaletteTokens.toCssHex(BoardPaletteTokens.WRAP_SEAM_HEX))
+                }
+                arr("bonusPalettes") {
+                    for (palette in BoardPaletteTokens.COLOR_VISION_PALETTES) {
+                        obj {
+                            str("id", palette.id)
+                            str("label", palette.label)
+                            obj("standard") {
+                                str("tw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.TRIPLE_WORD, false, palette.id)))
+                                str("dw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.DOUBLE_WORD, false, palette.id)))
+                                str("tl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.TRIPLE_LETTER, false, palette.id)))
+                                str("dl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.DOUBLE_LETTER, false, palette.id)))
+                                str("ql", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.QUADRUPLE_LETTER, false, palette.id)))
+                                str("blocked", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.BLOCKED, false, palette.id)))
+                                str("mystery", BoardPaletteTokens.toCssHex(BoardPaletteTokens.MYSTERY_BONUS_HEX))
+                                str("start", BoardPaletteTokens.toCssHex(BoardPaletteTokens.START_ZONE_BORDER_HEX))
+                                str("emptyLight", BoardPaletteTokens.toCssHex(BoardPaletteTokens.boardEmptyCellHex(BoardPaletteTokens.BOARD_THEME_WARM_IVORY, false, false, palette.id)))
+                                str("emptyDark", BoardPaletteTokens.toCssHex(BoardPaletteTokens.boardEmptyCellHex(BoardPaletteTokens.BOARD_THEME_WARM_IVORY, true, false, palette.id)))
+                            }
+                            obj("highContrast") {
+                                str("tw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.TRIPLE_WORD, true, palette.id)))
+                                str("dw", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.DOUBLE_WORD, true, palette.id)))
+                                str("tl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.TRIPLE_LETTER, true, palette.id)))
+                                str("dl", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.DOUBLE_LETTER, true, palette.id)))
+                                str("ql", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.QUADRUPLE_LETTER, true, palette.id)))
+                                str("blocked", BoardPaletteTokens.toCssHex(BoardPaletteTokens.bonusHex(BonusSquareType.BLOCKED, true, palette.id)))
+                                str("mystery", BoardPaletteTokens.toCssHex(BoardPaletteTokens.HC_MYSTERY_BONUS_HEX))
+                                str("start", BoardPaletteTokens.toCssHex(BoardPaletteTokens.START_ZONE_BORDER_HEX))
+                                str("emptyLight", BoardPaletteTokens.toCssHex(BoardPaletteTokens.boardEmptyCellHex(BoardPaletteTokens.BOARD_THEME_WARM_IVORY, false, true, palette.id)))
+                                str("emptyDark", BoardPaletteTokens.toCssHex(BoardPaletteTokens.boardEmptyCellHex(BoardPaletteTokens.BOARD_THEME_WARM_IVORY, true, true, palette.id)))
+                            }
+                        }
+                    }
                 }
                 obj("tile") {
                     str("face", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_LIGHT_HEX))
@@ -213,6 +247,90 @@ internal object WasmGameController {
                     str("lastMoveFace", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_LAST_MOVE_HEX))
                     str("lastMoveBorder", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_BORDER_LAST_MOVE_HEX))
                     str("ink", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_TEXT_HEX))
+                    str("border", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_BORDER_DEFAULT_HEX))
+                }
+                obj("cursor") {
+                    str("outerRing", BoardPaletteTokens.toCssHex(BoardPaletteTokens.CURSOR_OUTER_RING_HEX))
+                    str("innerRing", BoardPaletteTokens.toCssHex(BoardPaletteTokens.CURSOR_INNER_RING_HEX))
+                    str("badgeBg", BoardPaletteTokens.toCssHex(BoardPaletteTokens.CURSOR_BADGE_BG_HEX))
+                    str("badgeFg", BoardPaletteTokens.toCssHex(BoardPaletteTokens.CURSOR_BADGE_FG_HEX))
+                }
+                obj("badges") {
+                    str("valid", BoardPaletteTokens.toCssHex(BoardPaletteTokens.VALID_BADGE_HEX))
+                    str("validHc", BoardPaletteTokens.toCssHex(BoardPaletteTokens.VALID_BADGE_HC_HEX))
+                    str("warning", BoardPaletteTokens.toCssHex(BoardPaletteTokens.WARNING_BADGE_HEX))
+                    str("warningHc", BoardPaletteTokens.toCssHex(BoardPaletteTokens.WARNING_BADGE_HC_HEX))
+                    str("error", BoardPaletteTokens.toCssHex(BoardPaletteTokens.ERROR_BADGE_HEX))
+                    str("errorHc", BoardPaletteTokens.toCssHex(BoardPaletteTokens.ERROR_BADGE_HC_HEX))
+                }
+                obj("rackWood") {
+                    str("base", BoardPaletteTokens.toCssHex(BoardPaletteTokens.RACK_WOOD_HEX))
+                    str("lip", BoardPaletteTokens.toCssHex(BoardPaletteTokens.RACK_LIP_HEX))
+                }
+                arr("boardThemes") {
+                    for (bt in BoardPaletteTokens.BOARD_THEMES) {
+                        obj {
+                            str("id", bt.id)
+                            str("label", bt.label)
+                            str("emptyCellLight", BoardPaletteTokens.toCssHex(bt.emptyCellLight))
+                            str("emptyCellDark", BoardPaletteTokens.toCssHex(bt.emptyCellDark))
+                            str("gridLineLight", BoardPaletteTokens.toCssHex(bt.gridLineLight))
+                            str("gridLineDark", BoardPaletteTokens.toCssHex(bt.gridLineDark))
+                            str("swatchPrimary", BoardPaletteTokens.toCssHex(bt.swatchPrimary))
+                            str("swatchSecondary", BoardPaletteTokens.toCssHex(bt.swatchSecondary))
+                        }
+                    }
+                }
+                arr("tileThemes") {
+                    for (tt in BoardPaletteTokens.TILE_THEMES) {
+                        obj {
+                            str("id", tt.id)
+                            str("label", tt.label)
+                            str("face", BoardPaletteTokens.toCssHex(tt.faceHex))
+                            str("ink", BoardPaletteTokens.toCssHex(tt.textHex))
+                            str("border", BoardPaletteTokens.toCssHex(tt.borderHex))
+                        }
+                    }
+                }
+                arr("readingFonts") {
+                    for (rf in BoardPaletteTokens.READING_FONTS) {
+                        obj {
+                            str("id", rf.id)
+                            str("label", rf.label)
+                            str("displayStack", rf.cssDisplayStack)
+                            str("bodyStack", rf.cssBodyStack)
+                            double("letterSpacingEm", rf.letterSpacingEm)
+                        }
+                    }
+                }
+                obj("schemes") {
+                    for (sc in BoardPaletteTokens.ALL_SCHEMES) {
+                        obj(sc.id) {
+                            str("primary", BoardPaletteTokens.toCssHex(sc.primary))
+                            str("onPrimary", BoardPaletteTokens.toCssHex(sc.onPrimary))
+                            str("primaryContainer", BoardPaletteTokens.toCssHex(sc.primaryContainer))
+                            str("onPrimaryContainer", BoardPaletteTokens.toCssHex(sc.onPrimaryContainer))
+                            str("secondary", BoardPaletteTokens.toCssHex(sc.secondary))
+                            str("onSecondary", BoardPaletteTokens.toCssHex(sc.onSecondary))
+                            str("secondaryContainer", BoardPaletteTokens.toCssHex(sc.secondaryContainer))
+                            str("onSecondaryContainer", BoardPaletteTokens.toCssHex(sc.onSecondaryContainer))
+                            str("tertiary", BoardPaletteTokens.toCssHex(sc.tertiary))
+                            str("onTertiary", BoardPaletteTokens.toCssHex(sc.onTertiary))
+                            str("error", BoardPaletteTokens.toCssHex(sc.error))
+                            str("onError", BoardPaletteTokens.toCssHex(sc.onError))
+                            str("bg", BoardPaletteTokens.toCssHex(sc.background))
+                            str("panel", BoardPaletteTokens.toCssHex(sc.surface))
+                            str("surfaceVariant", BoardPaletteTokens.toCssHex(sc.surfaceVariant))
+                            str("text", BoardPaletteTokens.toCssHex(sc.onSurface))
+                            str("textMuted", BoardPaletteTokens.toCssHex(sc.onSurfaceVariant))
+                            str("outline", BoardPaletteTokens.toCssHex(sc.outline))
+                            str("outlineVariant", BoardPaletteTokens.toCssHex(sc.outlineVariant))
+                            str("boardBackdrop", BoardPaletteTokens.toCssHex(sc.boardBackdrop))
+                            str("cell", BoardPaletteTokens.toCssHex(sc.emptyCell))
+                            str("gridLine", BoardPaletteTokens.toCssHex(sc.gridLine))
+                            str("danger", BoardPaletteTokens.toCssHex(sc.error))
+                        }
+                    }
                 }
                 obj("dark") {
                     str("bg", BoardPaletteTokens.toCssHex(BoardPaletteTokens.DARK_BACKGROUND_HEX))

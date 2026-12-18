@@ -84,7 +84,7 @@ class WasmBundleRepository internal constructor(
         )
 
         private val ALLOWED_STATIC_EXTENSIONS = setOf(
-            ".html", ".js", ".mjs", ".css", ".wasm", ".json", ".svg", ".png", ".ico", ".txt"
+            ".html", ".js", ".mjs", ".css", ".wasm", ".json", ".svg", ".png", ".ico", ".txt", ".ttf"
         )
 
         private val BUNDLED_LEXICON_FILENAMES = setOf(
@@ -138,6 +138,7 @@ class WasmBundleRepository internal constructor(
                 lower.endsWith(".svg") -> "image/svg+xml"
                 lower.endsWith(".png") -> "image/png"
                 lower.endsWith(".ico") -> "image/x-icon"
+                lower.endsWith(".ttf") -> "font/ttf"
                 lower.endsWith(".lex") || lower.endsWith(".gz") -> "application/octet-stream"
                 else -> "text/plain; charset=utf-8"
             }

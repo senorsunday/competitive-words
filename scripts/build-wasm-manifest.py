@@ -20,6 +20,7 @@ ALLOWED_EXTENSIONS = {
     ".svg",
     ".png",
     ".ico",
+    ".ttf",
 }
 
 EXCLUDED_NAMES = {

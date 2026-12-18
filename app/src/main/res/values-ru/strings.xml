@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Буквы скрыты — передайте устройство игроку %1$s</string>
     <string name="match_waiting_turn">Ожидание хода игрока %1$s… (Можно сортировать подставку или смотреть сыгранные фишки.)</string>
     <string name="match_swap_instructions">Выберите буквы ниже для обмена и нажмите Обменять.</string>
-    <string name="match_hint_start_drag">Коснитесь центральной звезды (✦) или перетащите букву. Тяните вбок на подставке для сортировки.</string>
-    <string name="match_hint_start_tap">Шаг 1: Коснитесь клетки с центральной звездой (✦), чтобы начать.</string>
+    <string name="match_hint_start_drag">Коснитесь центральной стартовой клетки или перетащите букву. Тяните вбок на подставке для сортировки.</string>
+    <string name="match_hint_start_tap">Шаг 1: Коснитесь центральной стартовой клетки, чтобы начать.</string>
     <string name="match_hint_any_drag">Коснитесь клетки или перетащите букву на поле (или вбок для сортировки).</string>
     <string name="match_hint_any_tap">Шаг 1: Коснитесь любой клетки на поле, чтобы начать.</string>
     <string name="match_hint_cursor_drag">Коснитесь буквы для жёлтой клетки, перетащите на поле или отсортируйте подставку.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Выберите букву для пустой фишки</string>
     <string name="err_move_square_occupied">Эта клетка уже занята</string>
     <string name="err_move_not_single_line">Выкладывайте фишки в одну строку или столбец</string>
-    <string name="err_move_first_start_zone">Первое слово должно закрывать центральную звезду (✦)</string>
+    <string name="err_move_first_start_zone">Первое слово должно закрывать центральную стартовую клетку</string>
     <string name="err_move_first_min_two">Первое слово должно состоять минимум из 2 фишек</string>
     <string name="err_move_must_connect">Новые фишки должны примыкать к существующему слову</string>
     <string name="err_move_must_contiguous">Фишки должны образовывать сплошную линию без разрывов</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Края</string>
     <string name="bonus_tool_corners">Углы</string>
     <string name="bonus_tool_diagonals">Диагонали</string>
-    <string name="bonus_paint_hint">Нажимайте или проводите по полю, чтобы рисовать клетки. Стартовую зону (✦) нельзя заблокировать.</string>
+    <string name="bonus_paint_hint">Нажимайте или проводите по полю, чтобы рисовать клетки. Стартовую зону нельзя заблокировать.</string>
     <string name="bonus_coord_setter_label">Выбранная клетка: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Стлб</string>
     <string name="bonus_coord_row_label">Стр</string>

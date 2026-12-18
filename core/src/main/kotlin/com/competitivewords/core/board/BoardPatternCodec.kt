@@ -621,7 +621,7 @@ object BoardPatternCodec {
             "2L", "DL" -> BonusSquareType.DOUBLE_LETTER
             "3L", "TL" -> BonusSquareType.TRIPLE_LETTER
             "4L", "QL" -> BonusSquareType.QUADRUPLE_LETTER
-            "2W", "DW", "START", "✦", "★" -> BonusSquareType.DOUBLE_WORD
+            "2W", "DW", "START", "◎" -> BonusSquareType.DOUBLE_WORD
             "3W", "TW" -> BonusSquareType.TRIPLE_WORD
             "BLOCK", "BLOCKED", "WALL", "##", "■" -> BonusSquareType.BLOCKED
             else -> null

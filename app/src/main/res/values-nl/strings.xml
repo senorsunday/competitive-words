@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Letters verborgen — geef apparaat aan %1$s</string>
     <string name="match_waiting_turn">Wachten op de beurt van %1$s… (Je kunt je plankje ordenen of stenen bekijken.)</string>
     <string name="match_swap_instructions">Tik op de letters die je wilt ruilen en tik daarna op Ruilen.</string>
-    <string name="match_hint_start_drag">Tik op de ster (✦) in het midden of sleep er een letter op. Sleep zijwaarts om te ordenen.</string>
-    <string name="match_hint_start_tap">Stap 1: Tik op het stervakje (✦) in het midden om te beginnen.</string>
+    <string name="match_hint_start_drag">Tik op het startvak in het midden of sleep er een letter op. Sleep zijwaarts om te ordenen.</string>
+    <string name="match_hint_start_tap">Stap 1: Tik op het centrale startvak om te beginnen.</string>
     <string name="match_hint_any_drag">Tik op een vakje of sleep een letter naar het bord (of zijwaarts om te ordenen).</string>
     <string name="match_hint_any_tap">Stap 1: Tik op een vakje op het bord om te starten.</string>
     <string name="match_hint_cursor_drag">Tik op een letter voor het gele vakje, sleep naar het bord of orden je plankje.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Kies een letter voor je blanco steen</string>
     <string name="err_move_square_occupied">Dit vakje is al bezet</string>
     <string name="err_move_not_single_line">Leg alle stenen in één rij of kolom</string>
-    <string name="err_move_first_start_zone">Het eerste woord moet de middelste ster (✦) bedekken</string>
+    <string name="err_move_first_start_zone">Het eerste woord moet het centrale startvak bedekken</string>
     <string name="err_move_first_min_two">Het eerste woord moet minstens 2 stenen lang zijn</string>
     <string name="err_move_must_connect">Nieuwe stenen moeten aansluiten op een bestaand woord</string>
     <string name="err_move_must_contiguous">Stenen moeten één aangesloten lijn zonder gaten vormen</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Rand</string>
     <string name="bonus_tool_corners">Hoeken</string>
     <string name="bonus_tool_diagonals">Diagonalen</string>
-    <string name="bonus_paint_hint">Tik of sleep op het bord om vakjes te tekenen. De startzone (✦) kan niet worden geblokkeerd.</string>
+    <string name="bonus_paint_hint">Tik of sleep op het bord om vakjes te tekenen. De startzone kan niet worden geblokkeerd.</string>
     <string name="bonus_coord_setter_label">Geselecteerd vak: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Kol</string>
     <string name="bonus_coord_row_label">Rij</string>

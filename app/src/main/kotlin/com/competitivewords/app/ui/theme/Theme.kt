@@ -439,39 +439,7 @@ object BoardPalette {
         type: BonusSquareType,
         highContrast: Boolean = false,
         palette: ColorVisionPalette = ColorVisionPalette.STANDARD
-    ): Long = when (palette) {
-        ColorVisionPalette.STANDARD -> BoardPaletteTokens.standardBonusHex(type, highContrast)
-        // Okabe-Ito inspired Red-Green safe palette (all >= 7.5:1 WCAG AAA vs white)
-        ColorVisionPalette.DEUTERANOPIA_PROTANOPIA -> when (type) {
-            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF6B3100L else 0xFF8C4300L
-            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF4F3800L else 0xFF664800L
-            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF101452L else 0xFF1A1F71L
-            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF00335EL else 0xFF004B87L
-            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF1A3A52L else 0xFF244F6EL
-            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else 0xFF262A30L
-            BonusSquareType.NONE -> 0xFFECE9E1L
-        }
-        // Blue-Yellow safe palette (crimson / plum / deep petrol-teal; all >= 7.5:1 WCAG AAA vs white)
-        ColorVisionPalette.TRITANOPIA -> when (type) {
-            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF7A001AL else 0xFF9E0B28L
-            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF5C0F3BL else 0xFF7D1951L
-            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF003338L else 0xFF00474FL
-            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF004545L else 0xFF005C5CL
-            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF1D3D35L else 0xFF2A544AL
-            BonusSquareType.BLOCKED -> if (highContrast) HC_BLOCKED_SQUARE_HEX else 0xFF262A30L
-            BonusSquareType.NONE -> 0xFFECE9E1L
-        }
-        // Luminance-stepped achromatopsia grayscale palette (all >= 7.5:1 WCAG AAA vs white)
-        ColorVisionPalette.MONOCHROME -> when (type) {
-            BonusSquareType.TRIPLE_WORD -> if (highContrast) 0xFF0A0A0AL else 0xFF141414L
-            BonusSquareType.DOUBLE_WORD -> if (highContrast) 0xFF212121L else 0xFF2E2E2EL
-            BonusSquareType.QUADRUPLE_LETTER -> if (highContrast) 0xFF141414L else 0xFF1F1F1FL
-            BonusSquareType.TRIPLE_LETTER -> if (highContrast) 0xFF333333L else 0xFF424242L
-            BonusSquareType.DOUBLE_LETTER -> if (highContrast) 0xFF454545L else 0xFF545454L
-            BonusSquareType.BLOCKED -> 0xFF0A0A0AL
-            BonusSquareType.NONE -> 0xFFECE9E1L
-        }
-    }
+    ): Long = BoardPaletteTokens.bonusHex(type, highContrast, palette.name)
 
     fun bonusColor(
         type: BonusSquareType,
@@ -480,19 +448,14 @@ object BoardPalette {
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY,
         palette: ColorVisionPalette = ColorVisionPalette.STANDARD
     ): Color = when (type) {
-        BonusSquareType.NONE -> when {
-            palette == ColorVisionPalette.MONOCHROME && dark -> Color(0xFF1A1A1A)
-            palette == ColorVisionPalette.MONOCHROME && !dark -> Color(0xFFF2F2F2)
-            highContrast && dark -> Color(0xFF0A0A0A)
-            highContrast && !dark -> Color(0xFFFFFFFF)
-            boardTheme == BoardTheme.TOURNAMENT_EMERALD -> if (dark) Color(0xFF133024) else Color(0xFFD5E9DC)
-            boardTheme == BoardTheme.WARM_WALNUT -> if (dark) Color(0xFF2D2118) else Color(0xFFE7D8C4)
-            boardTheme == BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF141824)
-            boardTheme == BoardTheme.ROYAL_SLATE -> if (dark) Color(0xFF1D2238) else Color(0xFFDFE3F0)
-            boardTheme == BoardTheme.MIRROR_PRISM -> if (dark) Color(0xFF172234) else Color(0xFFE3ECFA)
-            dark -> Color(0xFF1E232A)
-            else -> Color(0xFFECE9E1)
-        }
+        BonusSquareType.NONE -> Color(
+            BoardPaletteTokens.boardEmptyCellHex(
+                boardThemeId = boardTheme.name,
+                dark = dark,
+                highContrast = highContrast,
+                paletteId = palette.name
+            )
+        )
         else -> Color(bonusHex(type, highContrast, palette))
     }
 
@@ -503,41 +466,22 @@ object BoardPalette {
         dark: Boolean,
         highContrast: Boolean,
         boardTheme: BoardTheme = BoardTheme.CLASSIC_IVORY
-    ): Color = when {
-        highContrast && dark -> Color(0xFFC4CCD8)
-        highContrast && !dark -> Color(0xFF1F1F1F)
-        boardTheme == BoardTheme.TOURNAMENT_EMERALD -> if (dark) Color(0xFF2E6B52) else Color(0xFF5A8A70)
-        boardTheme == BoardTheme.WARM_WALNUT -> if (dark) Color(0xFF6B503B) else Color(0xFF8A6B52)
-        boardTheme == BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF3E4A6B)
-        boardTheme == BoardTheme.ROYAL_SLATE -> if (dark) Color(0xFF4F5A88) else Color(0xFF6A739C)
-        boardTheme == BoardTheme.MIRROR_PRISM -> if (dark) Color(0xFF4E78A8) else Color(0xFF5B73A8)
-        dark -> Color(0xFF4A5362)
-        else -> Color(0xFF8C867A)
-    }
+    ): Color = Color(
+        BoardPaletteTokens.boardGridLineHex(
+            boardThemeId = boardTheme.name,
+            dark = dark,
+            highContrast = highContrast
+        )
+    )
 
-    fun tileFaceHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long = when (tileTheme) {
-        TileTheme.CLASSIC_IVORY -> TILE_FACE_LIGHT_HEX
-        TileTheme.WARM_WOOD -> 0xFFF4D59BL       // Warm maple wood (13.3:1 vs #1A1108)
-        TileTheme.HIGH_CONTRAST_PURE -> 0xFFFFFFFFL // Pure white (21.0:1 vs #000000)
-        TileTheme.SLATE_DARK -> 0xFF1F2736L      // Deep slate (14.2:1 vs #F7F9FC)
-        TileTheme.OCEAN_PORCELAIN -> 0xFFE6F3FFL // Crisp porcelain (15.1:1 vs #0A1F38)
-    }
+    fun tileFaceHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long =
+        BoardPaletteTokens.tileThemeSpec(tileTheme.name).faceHex
 
-    fun tileTextHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long = when (tileTheme) {
-        TileTheme.CLASSIC_IVORY -> TILE_TEXT_HEX
-        TileTheme.WARM_WOOD -> 0xFF1A1108L
-        TileTheme.HIGH_CONTRAST_PURE -> 0xFF000000L
-        TileTheme.SLATE_DARK -> 0xFFF7F9FCL
-        TileTheme.OCEAN_PORCELAIN -> 0xFF0A1F38L
-    }
+    fun tileTextHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long =
+        BoardPaletteTokens.tileThemeSpec(tileTheme.name).textHex
 
-    fun tileBorderHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long = when (tileTheme) {
-        TileTheme.CLASSIC_IVORY -> 0xFF2B2318L
-        TileTheme.WARM_WOOD -> 0xFF5A3B1EL
-        TileTheme.HIGH_CONTRAST_PURE -> 0xFF000000L
-        TileTheme.SLATE_DARK -> 0xFF7B8CA8L
-        TileTheme.OCEAN_PORCELAIN -> 0xFF1E4C7AL
-    }
+    fun tileBorderHex(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Long =
+        BoardPaletteTokens.tileThemeSpec(tileTheme.name).borderHex
 
     fun tileFaceColor(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Color = Color(tileFaceHex(tileTheme))
 
@@ -545,13 +489,9 @@ object BoardPalette {
 
     fun tileBorderColor(tileTheme: TileTheme = TileTheme.CLASSIC_IVORY): Color = Color(tileBorderHex(tileTheme))
 
-    fun boardPreviewSwatch(boardTheme: BoardTheme): Pair<Color, Color> = when (boardTheme) {
-        BoardTheme.CLASSIC_IVORY -> Color(0xFFECE9E1) to Color(0xFF8C867A)
-        BoardTheme.TOURNAMENT_EMERALD -> Color(0xFF1D5B42) to Color(0xFFD5E9DC)
-        BoardTheme.WARM_WALNUT -> Color(0xFF785134) to Color(0xFFE7D8C4)
-        BoardTheme.MIDNIGHT_OBSIDIAN -> Color(0xFF141824) to Color(0xFF3E4A6B)
-        BoardTheme.ROYAL_SLATE -> Color(0xFF394375) to Color(0xFFDFE3F0)
-        BoardTheme.MIRROR_PRISM -> Color(0xFF2E5B9A) to Color(0xFFE3ECFA)
+    fun boardPreviewSwatch(boardTheme: BoardTheme): Pair<Color, Color> {
+        val spec = BoardPaletteTokens.boardThemeSpec(boardTheme.name)
+        return Color(spec.swatchPrimary) to Color(spec.swatchSecondary)
     }
 
     fun tilePreviewSwatch(tileTheme: TileTheme): Pair<Color, Color> =
@@ -573,89 +513,56 @@ object BoardPalette {
         BoardPaletteTokens.wcagContrastRatio(argb1, argb2)
 }
 
-private val LightColors = lightColorScheme(
-    primary = Color(BoardPaletteTokens.LIGHT_PRIMARY_HEX),
-    onPrimary = Color(BoardPaletteTokens.LIGHT_ON_PRIMARY_HEX),
-    primaryContainer = Color(BoardPaletteTokens.LIGHT_PRIMARY_CONTAINER_HEX),
-    onPrimaryContainer = Color(BoardPaletteTokens.LIGHT_ON_PRIMARY_CONTAINER_HEX),
-    secondary = Color(BoardPaletteTokens.LIGHT_SECONDARY_HEX),
-    onSecondary = Color(BoardPaletteTokens.LIGHT_ON_SECONDARY_HEX),
-    secondaryContainer = Color(BoardPaletteTokens.LIGHT_SECONDARY_CONTAINER_HEX),
-    onSecondaryContainer = Color(BoardPaletteTokens.LIGHT_ON_SECONDARY_CONTAINER_HEX),
-    tertiary = Color(BoardPaletteTokens.LIGHT_TERTIARY_HEX),
-    onTertiary = Color.White,
-    error = Color(BoardPaletteTokens.LIGHT_ERROR_HEX),
-    onError = Color.White,
-    background = Color(BoardPaletteTokens.LIGHT_BACKGROUND_HEX),
-    onBackground = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_HEX),
-    surface = Color(BoardPaletteTokens.LIGHT_SURFACE_HEX),
-    onSurface = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_HEX),
-    onSurfaceVariant = Color(BoardPaletteTokens.LIGHT_ON_SURFACE_VARIANT_HEX),
-    outline = Color(BoardPaletteTokens.LIGHT_OUTLINE_HEX)
+private fun com.competitivewords.core.ui.ColorSchemeTokens.toLightColorScheme() = lightColorScheme(
+    primary = Color(primary),
+    onPrimary = Color(onPrimary),
+    primaryContainer = Color(primaryContainer),
+    onPrimaryContainer = Color(onPrimaryContainer),
+    secondary = Color(secondary),
+    onSecondary = Color(onSecondary),
+    secondaryContainer = Color(secondaryContainer),
+    onSecondaryContainer = Color(onSecondaryContainer),
+    tertiary = Color(tertiary),
+    onTertiary = Color(onTertiary),
+    error = Color(error),
+    onError = Color(onError),
+    background = Color(background),
+    onBackground = Color(onSurface),
+    surface = Color(surface),
+    surfaceVariant = Color(surfaceVariant),
+    onSurface = Color(onSurface),
+    onSurfaceVariant = Color(onSurfaceVariant),
+    outline = Color(outline),
+    outlineVariant = Color(outlineVariant)
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(BoardPaletteTokens.DARK_PRIMARY_HEX),
-    onPrimary = Color(BoardPaletteTokens.DARK_ON_PRIMARY_HEX),
-    primaryContainer = Color(BoardPaletteTokens.DARK_PRIMARY_CONTAINER_HEX),
-    onPrimaryContainer = Color(BoardPaletteTokens.DARK_ON_PRIMARY_CONTAINER_HEX),
-    secondary = Color(BoardPaletteTokens.DARK_SECONDARY_HEX),
-    onSecondary = Color(BoardPaletteTokens.DARK_ON_SECONDARY_HEX),
-    secondaryContainer = Color(BoardPaletteTokens.DARK_SECONDARY_CONTAINER_HEX),
-    onSecondaryContainer = Color(BoardPaletteTokens.DARK_ON_SECONDARY_CONTAINER_HEX),
-    tertiary = Color(BoardPaletteTokens.DARK_TERTIARY_HEX),
-    onTertiary = Color(0xFF361400),
-    error = Color(BoardPaletteTokens.DARK_ERROR_HEX),
-    onError = Color(0xFF3D0006),
-    background = Color(BoardPaletteTokens.DARK_BACKGROUND_HEX),
-    onBackground = Color(BoardPaletteTokens.DARK_ON_SURFACE_HEX),
-    surface = Color(BoardPaletteTokens.DARK_SURFACE_HEX),
-    onSurface = Color(BoardPaletteTokens.DARK_ON_SURFACE_HEX),
-    onSurfaceVariant = Color(BoardPaletteTokens.DARK_ON_SURFACE_VARIANT_HEX),
-    outline = Color(BoardPaletteTokens.DARK_OUTLINE_HEX)
+private fun com.competitivewords.core.ui.ColorSchemeTokens.toDarkColorScheme() = darkColorScheme(
+    primary = Color(primary),
+    onPrimary = Color(onPrimary),
+    primaryContainer = Color(primaryContainer),
+    onPrimaryContainer = Color(onPrimaryContainer),
+    secondary = Color(secondary),
+    onSecondary = Color(onSecondary),
+    secondaryContainer = Color(secondaryContainer),
+    onSecondaryContainer = Color(onSecondaryContainer),
+    tertiary = Color(tertiary),
+    onTertiary = Color(onTertiary),
+    error = Color(error),
+    onError = Color(onError),
+    background = Color(background),
+    onBackground = Color(onSurface),
+    surface = Color(surface),
+    surfaceVariant = Color(surfaceVariant),
+    onSurface = Color(onSurface),
+    onSurfaceVariant = Color(onSurfaceVariant),
+    outline = Color(outline),
+    outlineVariant = Color(outlineVariant)
 )
 
-private val HighContrastLightColors = lightColorScheme(
-    primary = Color(0xFF003355),          // 12.8:1 vs white
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6EEFF),
-    onPrimaryContainer = Color(0xFF000000),
-    secondary = Color(0xFF0A4712),        // 11.1:1 vs white
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD2F5D6),
-    onSecondaryContainer = Color(0xFF000000),
-    tertiary = Color(0xFF7F1D00),
-    onTertiary = Color.White,
-    error = Color(0xFF8E0000),
-    onError = Color.White,
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF000000),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF000000),
-    onSurfaceVariant = Color(0xFF1A1A1A),
-    outline = Color(0xFF000000)
-)
-
-private val HighContrastDarkColors = darkColorScheme(
-    primary = Color(0xFFB3E5FF),          // 14.9:1 vs black
-    onPrimary = Color(0xFF000000),
-    primaryContainer = Color(0xFF002B45),
-    onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Color(0xFFB9F6CA),        // 15.8:1 vs black
-    onSecondary = Color(0xFF000000),
-    secondaryContainer = Color(0xFF0E3D16),
-    onSecondaryContainer = Color(0xFFFFFFFF),
-    tertiary = Color(0xFFFFD180),
-    onTertiary = Color(0xFF000000),
-    error = Color(0xFFFF9E9E),
-    onError = Color(0xFF000000),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF0D0D0D),
-    onSurface = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFFEDEDED),
-    outline = Color(0xFFFFFFFF)
-)
+private val LightColors = BoardPaletteTokens.LIGHT_SCHEME.toLightColorScheme()
+private val DarkColors = BoardPaletteTokens.DARK_SCHEME.toDarkColorScheme()
+private val HighContrastLightColors = BoardPaletteTokens.HC_LIGHT_SCHEME.toLightColorScheme()
+private val HighContrastDarkColors = BoardPaletteTokens.HC_DARK_SCHEME.toDarkColorScheme()
 
 @Composable
 fun CompetitiveWordsTheme(

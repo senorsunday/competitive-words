@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">手牌已隐藏 — 请将设备交给 %1$s</string>
     <string name="match_waiting_turn">正在等待 %1$s 出牌…（您仍可整理牌架或查看棋盘上的字牌。）</string>
     <string name="match_swap_instructions">请点选下方想要更换的牌，然后点击“换牌”。</string>
-    <string name="match_hint_start_drag">点击中心星格（✦）或将牌拖到上面。在牌架左右拖动可整理顺序。</string>
-    <string name="match_hint_start_tap">第 1 步：点击中心星格（✦）开始出牌。</string>
+    <string name="match_hint_start_drag">点击中心起始格或将牌拖到上面。在牌架左右拖动可整理顺序。</string>
+    <string name="match_hint_start_tap">第 1 步：点击中心起始格开始出牌。</string>
     <string name="match_hint_any_drag">点选格子，或直接拖动任意牌放到棋盘上（左右拖动可排序）。</string>
     <string name="match_hint_any_tap">第 1 步：点击棋盘上任意格子开始。</string>
     <string name="match_hint_cursor_drag">点选牌放到黄格，或直接拖到任意格，也可在牌架左右拖动排序。</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">请为万能牌选择一个字面</string>
     <string name="err_move_square_occupied">该格已有棋牌</string>
     <string name="err_move_not_single_line">所有字牌必须放在同一行或同一列</string>
-    <string name="err_move_first_start_zone">首个词必须覆盖中心星格（✦）</string>
+    <string name="err_move_first_start_zone">首个词必须覆盖中心起始格</string>
     <string name="err_move_first_min_two">首个词至少需要 2 张牌</string>
     <string name="err_move_must_connect">新放的牌必须与棋盘上已有词汇相连</string>
     <string name="err_move_must_contiguous">所放字牌必须连成一条没有空隙的直线</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">边框</string>
     <string name="bonus_tool_corners">四角</string>
     <string name="bonus_tool_diagonals">对角线</string>
-    <string name="bonus_paint_hint">点击或拖动棋盘来绘制格子。起始区 (✦) 无法设为障碍格。</string>
+    <string name="bonus_paint_hint">点击或拖动棋盘来绘制格子。起始区无法设为障碍格。</string>
     <string name="bonus_coord_setter_label">已选格：%1$s（%2$s）</string>
     <string name="bonus_coord_col_label">列</string>
     <string name="bonus_coord_row_label">行</string>

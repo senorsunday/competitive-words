@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Letras ocultas — passe o aparelho para %1$s</string>
     <string name="match_waiting_turn">Aguardando a vez de %1$s… (Você pode organizar sua bandeja ou ver peças jogadas.)</string>
     <string name="match_swap_instructions">Toque nas letras abaixo que deseja trocar e depois toque em Trocar.</string>
-    <string name="match_hint_start_drag">Toque na estrela central (✦) ou arraste uma letra até ela. Arraste de lado para organizar.</string>
-    <string name="match_hint_start_tap">Passo 1: Toque na estrela central (✦) para começar.</string>
+    <string name="match_hint_start_drag">Toque na zona inicial central ou arraste uma letra até ela. Arraste de lado para organizar.</string>
+    <string name="match_hint_start_tap">Passo 1: Toque na zona inicial central para começar.</string>
     <string name="match_hint_any_drag">Toque numa casa ou arraste qualquer letra ao tabuleiro (ou de lado para organizar).</string>
     <string name="match_hint_any_tap">Passo 1: Toque em qualquer casa do tabuleiro para começar.</string>
     <string name="match_hint_cursor_drag">Toque numa letra para o quadrado amarelo, arraste ao tabuleiro ou organize sua bandeja.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Escolha uma letra para o curinga</string>
     <string name="err_move_square_occupied">Esta casa já tem uma peça</string>
     <string name="err_move_not_single_line">Coloque todas as peças na mesma linha ou coluna</string>
-    <string name="err_move_first_start_zone">A primeira palavra deve cobrir a estrela central (✦)</string>
+    <string name="err_move_first_start_zone">A primeira palavra deve cobrir a zona inicial central</string>
     <string name="err_move_first_min_two">A primeira palavra deve ter pelo menos 2 peças</string>
     <string name="err_move_must_connect">As novas peças devem conectar-se a uma palavra existente</string>
     <string name="err_move_must_contiguous">As peças devem formar uma linha contínua sem espaços</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Borda</string>
     <string name="bonus_tool_corners">Cantos</string>
     <string name="bonus_tool_diagonals">Diagonais</string>
-    <string name="bonus_paint_hint">Toque ou arraste no tabuleiro para pintar casas. A zona inicial (✦) não pode ser bloqueada.</string>
+    <string name="bonus_paint_hint">Toque ou arraste no tabuleiro para pintar casas. A zona inicial não pode ser bloqueada.</string>
     <string name="bonus_coord_setter_label">Casa selecionada: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Lin</string>

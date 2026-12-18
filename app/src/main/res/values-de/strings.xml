@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Buchstaben verborgen — Gerät an %1$s weitergeben</string>
     <string name="match_waiting_turn">Warte auf den Zug von %1$s… (Du kannst deine Bank sortieren oder Steine prüfen.)</string>
     <string name="match_swap_instructions">Tippe unten auf die Steine, die du tauschen möchtest, und dann auf Tauschen.</string>
-    <string name="match_hint_start_drag">Tippe auf den Stern (✦) in der Mitte oder ziehe einen Stein darauf. Seitwärts ziehen zum Sortieren.</string>
-    <string name="match_hint_start_tap">Schritt 1: Tippe auf das Sternfeld (✦) in der Mitte.</string>
+    <string name="match_hint_start_drag">Tippe auf das Startfeld in der Mitte oder ziehe einen Stein darauf. Seitwärts ziehen zum Sortieren.</string>
+    <string name="match_hint_start_tap">Schritt 1: Tippe auf das Startfeld in der Mitte.</string>
     <string name="match_hint_any_drag">Tippe auf ein Feld oder ziehe einen Buchstaben aufs Brett (oder seitwärts zum Sortieren).</string>
     <string name="match_hint_any_tap">Schritt 1: Tippe auf ein beliebiges Feld auf dem Brett.</string>
     <string name="match_hint_cursor_drag">Tippe einen Buchstaben fürs gelbe Feld, ziehe ihn aufs Brett oder sortiere deine Bank.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Wähle einen Buchstaben für den Joker</string>
     <string name="err_move_square_occupied">Dieses Feld ist bereits belegt</string>
     <string name="err_move_not_single_line">Lege alle Steine in einer Reihe oder Spalte</string>
-    <string name="err_move_first_start_zone">Das erste Wort muss den mittleren Stern (✦) abdecken</string>
+    <string name="err_move_first_start_zone">Das erste Wort muss das mittlere Startfeld abdecken</string>
     <string name="err_move_first_min_two">Das erste Wort muss mindestens 2 Steine lang sein</string>
     <string name="err_move_must_connect">Neue Steine müssen an ein bestehendes Wort anlegen</string>
     <string name="err_move_must_contiguous">Steine müssen eine durchgehende Linie ohne Lücken bilden</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Rand</string>
     <string name="bonus_tool_corners">Ecken</string>
     <string name="bonus_tool_diagonals">Diagonalen</string>
-    <string name="bonus_paint_hint">Tippe oder ziehe über das Brett zum Bemalen. Die Startzone (✦) kann nicht blockiert werden.</string>
+    <string name="bonus_paint_hint">Tippe oder ziehe über das Brett zum Bemalen. Die Startzone kann nicht blockiert werden.</string>
     <string name="bonus_coord_setter_label">Gewähltes Feld: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Spalte</string>
     <string name="bonus_coord_row_label">Zeile</string>

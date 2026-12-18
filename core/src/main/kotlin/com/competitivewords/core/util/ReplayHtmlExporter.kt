@@ -183,7 +183,7 @@ function render() {
       const isStart = startSet.has(k);
       cell.className = "cell" + (bonus ? " b-" + bonus : (isStart ? " b-S" : ""));
       if (!tileMap.has(k)) {
-        cell.textContent = isStart ? "★" : (bonus === "X" ? "" : bonus);
+        cell.textContent = (bonus && bonus !== "X") ? bonus : (isStart ? "◎" : "");
       } else {
         const t = tileMap.get(k);
         const tile = document.createElement("div");

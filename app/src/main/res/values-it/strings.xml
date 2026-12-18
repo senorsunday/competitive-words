@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Lettere nascoste — passa il dispositivo a %1$s</string>
     <string name="match_waiting_turn">In attesa del turno di %1$s… (Puoi riordinare il leggio o ispezionare le tessere.)</string>
     <string name="match_swap_instructions">Tocca le lettere qui sotto che vuoi cambiare, poi tocca Cambia.</string>
-    <string name="match_hint_start_drag">Tocca la stella centrale (✦) o trascina una lettera sopra. Trascina di lato nel leggio per ordinare.</string>
-    <string name="match_hint_start_tap">Passo 1: Tocca la casella con la stella centrale (✦) per iniziare.</string>
+    <string name="match_hint_start_drag">Tocca la casella centrale di partenza o trascina una lettera sopra. Trascina di lato nel leggio per ordinare.</string>
+    <string name="match_hint_start_tap">Passo 1: Tocca la casella centrale di partenza per iniziare.</string>
     <string name="match_hint_any_drag">Tocca una casella o trascina una lettera sul tabellone (o di lato per ordinare).</string>
     <string name="match_hint_any_tap">Passo 1: Tocca una casella sul tabellone per iniziare.</string>
     <string name="match_hint_cursor_drag">Tocca una lettera per la casella gialla, trascinala sul tabellone o riordina il leggio.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Scegli una lettera per la tessera jolly</string>
     <string name="err_move_square_occupied">Quella casella ha già una tessera</string>
     <string name="err_move_not_single_line">Posiziona tutte le tessere in una sola riga o colonna</string>
-    <string name="err_move_first_start_zone">La prima parola deve coprire la stella centrale (✦)</string>
+    <string name="err_move_first_start_zone">La prima parola deve coprire la casella centrale di partenza</string>
     <string name="err_move_first_min_two">La prima parola deve avere almeno 2 tessere</string>
     <string name="err_move_must_connect">Le nuove tessere devono collegarsi a una parola esistente</string>
     <string name="err_move_must_contiguous">Le tessere devono formare una linea continua senza spazi</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Bordo</string>
     <string name="bonus_tool_corners">Angoli</string>
     <string name="bonus_tool_diagonals">Diagonali</string>
-    <string name="bonus_paint_hint">Tocca o trascina sul tabellone per dipingere le caselle. La zona iniziale (✦) non può essere bloccata.</string>
+    <string name="bonus_paint_hint">Tocca o trascina sul tabellone per dipingere le caselle. La zona iniziale non può essere bloccata.</string>
     <string name="bonus_coord_setter_label">Casella selezionata: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Riga</string>

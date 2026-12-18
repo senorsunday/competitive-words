@@ -52,6 +52,17 @@
   let lastPreviewValid = false;
   let lastPreviewScore = 0;
 
+  const DEFAULT_DISPLAY_PREFS = {
+    highContrast: false,
+    boardTheme: 'CLASSIC_IVORY',
+    tileTheme: 'CLASSIC_IVORY',
+    colorVision: 'STANDARD',
+    readingFont: 'DEFAULT',
+    showCoords: false,
+    bonusPatterns: false
+  };
+  let displayPrefs = { ...DEFAULT_DISPLAY_PREFS };
+
   const el = (id) => document.getElementById(id);
 
   function normalizeModeId(raw) {
@@ -95,30 +106,280 @@
     return catalogItem(typeName)?.description || 'Activate this tactical item.';
   }
 
+  function loadDisplayPrefs() {
+    try {
+      const raw = localStorage.getItem('cw-display-prefs');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        displayPrefs = {
+          highContrast: Boolean(parsed.highContrast),
+          boardTheme: String(parsed.boardTheme || DEFAULT_DISPLAY_PREFS.boardTheme),
+          tileTheme: String(parsed.tileTheme || DEFAULT_DISPLAY_PREFS.tileTheme),
+          colorVision: String(parsed.colorVision || DEFAULT_DISPLAY_PREFS.colorVision),
+          readingFont: String(parsed.readingFont || DEFAULT_DISPLAY_PREFS.readingFont),
+          showCoords: Boolean(parsed.showCoords),
+          bonusPatterns: Boolean(parsed.bonusPatterns)
+        };
+      }
+    } catch {}
+  }
+
+  function saveDisplayPrefs() {
+    try {
+      localStorage.setItem('cw-display-prefs', JSON.stringify(displayPrefs));
+    } catch {}
+  }
+
+  function setColorMode(mode) {
+    const next = mode === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    const themeBtn = el('btn-theme');
+    if (themeBtn) themeBtn.textContent = next === 'dark' ? '☀' : '☾';
+    applyThemeTokens(next);
+    try { localStorage.setItem('cw-theme', next); } catch {}
+  }
+
   function applyThemeTokens(themeName) {
     const tokens = catalog?.themeTokens;
     if (!tokens) return;
-    const rootStyle = document.documentElement.style;
-    const palette = themeName === 'light' ? tokens.light : tokens.dark;
-    if (palette) {
-      rootStyle.setProperty('--bg', palette.bg);
-      rootStyle.setProperty('--bg-panel', palette.panel);
-      rootStyle.setProperty('--bg-cell', palette.cell);
-      rootStyle.setProperty('--text', palette.text);
-      rootStyle.setProperty('--text-muted', palette.textMuted);
-      rootStyle.setProperty('--danger', palette.danger);
+    const isDark = themeName !== 'light';
+    const hc = Boolean(displayPrefs.highContrast);
+    const root = document.documentElement;
+    const rootStyle = root.style;
+
+    root.dataset.highContrast = hc ? 'true' : 'false';
+    root.dataset.bonusPatterns = displayPrefs.bonusPatterns ? 'true' : 'false';
+    root.dataset.boardTheme = displayPrefs.boardTheme;
+    root.dataset.tileTheme = displayPrefs.tileTheme;
+
+    const schemeKey = hc ? (isDark ? 'hcDark' : 'hcLight') : (isDark ? 'dark' : 'light');
+    const scheme = tokens.schemes?.[schemeKey] || (isDark ? tokens.dark : tokens.light);
+    if (scheme) {
+      rootStyle.setProperty('--primary', scheme.primary);
+      rootStyle.setProperty('--on-primary', scheme.onPrimary);
+      if (scheme.primaryContainer) rootStyle.setProperty('--primary-container', scheme.primaryContainer);
+      if (scheme.onPrimaryContainer) rootStyle.setProperty('--on-primary-container', scheme.onPrimaryContainer);
+      rootStyle.setProperty('--secondary', scheme.secondary);
+      rootStyle.setProperty('--on-secondary', scheme.onSecondary);
+      if (scheme.secondaryContainer) rootStyle.setProperty('--secondary-container', scheme.secondaryContainer);
+      if (scheme.onSecondaryContainer) rootStyle.setProperty('--on-secondary-container', scheme.onSecondaryContainer);
+      if (scheme.tertiary) rootStyle.setProperty('--tertiary', scheme.tertiary);
+      if (scheme.onTertiary) rootStyle.setProperty('--on-tertiary', scheme.onTertiary);
+      rootStyle.setProperty('--danger', scheme.danger || scheme.error);
+      if (scheme.onError) rootStyle.setProperty('--on-danger', scheme.onError);
+      rootStyle.setProperty('--bg', scheme.bg);
+      rootStyle.setProperty('--bg-panel', scheme.panel);
+      if (scheme.surfaceVariant) {
+        rootStyle.setProperty('--bg-elevated', scheme.surfaceVariant);
+        rootStyle.setProperty('--surface-variant', scheme.surfaceVariant);
+      }
+      if (scheme.boardBackdrop) rootStyle.setProperty('--board-backdrop', scheme.boardBackdrop);
+      rootStyle.setProperty('--text', scheme.text);
+      rootStyle.setProperty('--text-muted', scheme.textMuted);
+      if (scheme.outline) rootStyle.setProperty('--outline', scheme.outline);
+      if (scheme.outlineVariant) {
+        rootStyle.setProperty('--outline-variant', scheme.outlineVariant);
+        rootStyle.setProperty('--border', scheme.outlineVariant);
+      }
     }
-    if (tokens.bonus) {
-      rootStyle.setProperty('--bonus-tw', tokens.bonus.tw);
-      rootStyle.setProperty('--bonus-dw', tokens.bonus.dw);
-      rootStyle.setProperty('--bonus-tl', tokens.bonus.tl);
-      rootStyle.setProperty('--bonus-dl', tokens.bonus.dl);
-      rootStyle.setProperty('--bonus-ql', tokens.bonus.ql);
-      rootStyle.setProperty('--bonus-blocked', tokens.bonus.blocked);
-      rootStyle.setProperty('--bonus-start', tokens.bonus.start);
+
+    // Board Theme + Monochrome / High Contrast empty-cell & grid-line resolution (mirrors Android BoardPalette)
+    const boardSpec = tokens.boardThemes?.find((b) => b.id === displayPrefs.boardTheme) || tokens.boardThemes?.[0];
+    let emptyCellHex = scheme?.cell || (isDark ? '#1e232a' : '#ece9e1');
+    let gridLineHex = scheme?.gridLine || (isDark ? '#4a5362' : '#8c867a');
+    if (displayPrefs.colorVision === 'MONOCHROME') {
+      emptyCellHex = isDark ? '#1a1a1a' : '#f2f2f2';
+    } else if (!hc && boardSpec) {
+      emptyCellHex = isDark ? boardSpec.emptyCellDark : boardSpec.emptyCellLight;
+    }
+    if (!hc && boardSpec) {
+      gridLineHex = isDark ? boardSpec.gridLineDark : boardSpec.gridLineLight;
+    }
+    rootStyle.setProperty('--bg-cell', emptyCellHex);
+    rootStyle.setProperty('--grid-line', gridLineHex);
+
+    // Bonus square palette (Color Vision + High Contrast)
+    const paletteEntry = tokens.bonusPalettes?.find((p) => p.id === displayPrefs.colorVision) || tokens.bonusPalettes?.[0];
+    const bonusSet = paletteEntry ? (hc ? paletteEntry.highContrast : paletteEntry.standard) : tokens.bonus;
+    if (bonusSet) {
+      rootStyle.setProperty('--bonus-tw', bonusSet.tw);
+      rootStyle.setProperty('--bonus-dw', bonusSet.dw);
+      rootStyle.setProperty('--bonus-tl', bonusSet.tl);
+      rootStyle.setProperty('--bonus-dl', bonusSet.dl);
+      rootStyle.setProperty('--bonus-ql', bonusSet.ql);
+      rootStyle.setProperty('--bonus-blocked', bonusSet.blocked);
+      if (bonusSet.mystery) rootStyle.setProperty('--bonus-mystery', bonusSet.mystery);
+      rootStyle.setProperty('--bonus-start', bonusSet.start);
+    }
+
+    // Tile Theme + Draft / Last-Move shared tokens
+    const tileSpec = tokens.tileThemes?.find((t) => t.id === displayPrefs.tileTheme) || tokens.tileThemes?.[0];
+    if (tileSpec) {
+      rootStyle.setProperty('--tile-face', tileSpec.face);
+      rootStyle.setProperty('--tile-ink', tileSpec.ink);
+      rootStyle.setProperty('--tile-border', tileSpec.border);
+    } else if (tokens.tile) {
+      rootStyle.setProperty('--tile-face', tokens.tile.face);
+      rootStyle.setProperty('--tile-ink', tokens.tile.ink);
+      if (tokens.tile.border) rootStyle.setProperty('--tile-border', tokens.tile.border);
     }
     if (tokens.tile) {
-      rootStyle.setProperty('--tile-ink', tokens.tile.ink);
+      rootStyle.setProperty('--tile-draft-face', tokens.tile.draftFace);
+      rootStyle.setProperty('--tile-last-face', tokens.tile.lastMoveFace);
+      rootStyle.setProperty('--tile-last-border', tokens.tile.lastMoveBorder);
+    }
+
+    // Cursor dual-ring spotlight & status badges & rack wood
+    if (tokens.cursor) {
+      rootStyle.setProperty('--cursor-outer', tokens.cursor.outerRing);
+      rootStyle.setProperty('--cursor-inner', tokens.cursor.innerRing);
+      rootStyle.setProperty('--cursor-badge-bg', tokens.cursor.badgeBg);
+      rootStyle.setProperty('--cursor-badge-fg', tokens.cursor.badgeFg);
+    }
+    if (tokens.badges) {
+      rootStyle.setProperty('--badge-valid', hc ? tokens.badges.validHc : tokens.badges.valid);
+      rootStyle.setProperty('--badge-warning', hc ? tokens.badges.warningHc : tokens.badges.warning);
+      rootStyle.setProperty('--badge-error', hc ? tokens.badges.errorHc : tokens.badges.error);
+    }
+    if (tokens.rackWood) {
+      rootStyle.setProperty('--rack-wood', tokens.rackWood.base);
+      rootStyle.setProperty('--rack-lip', tokens.rackWood.lip);
+    }
+
+    // Reading font stack (Fraunces + Plus Jakarta Sans / Atkinson Hyperlegible / Lexend)
+    const fontSpec = tokens.readingFonts?.find((f) => f.id === displayPrefs.readingFont) || tokens.readingFonts?.[0];
+    if (fontSpec) {
+      rootStyle.setProperty('--font-display', fontSpec.displayStack);
+      rootStyle.setProperty('--font-body', fontSpec.bodyStack);
+      rootStyle.setProperty('--reading-letter-spacing', `${fontSpec.letterSpacingEm || 0}em`);
+    }
+
+    syncDisplayModalUi();
+  }
+
+  function populateDisplayModal() {
+    const tokens = catalog?.themeTokens;
+    if (!tokens) return;
+
+    const boardHost = el('display-board-themes');
+    if (boardHost && Array.isArray(tokens.boardThemes)) {
+      boardHost.textContent = '';
+      for (const bt of tokens.boardThemes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch-card';
+        btn.dataset.boardThemeId = bt.id;
+
+        const swatch = document.createElement('span');
+        swatch.className = 'board-swatch-preview';
+        const leftHalf = document.createElement('span');
+        leftHalf.style.background = bt.swatchPrimary;
+        const rightHalf = document.createElement('span');
+        rightHalf.style.background = bt.swatchSecondary;
+        swatch.appendChild(leftHalf);
+        swatch.appendChild(rightHalf);
+
+        const lbl = document.createElement('span');
+        lbl.textContent = bt.label;
+
+        btn.appendChild(swatch);
+        btn.appendChild(lbl);
+        btn.addEventListener('click', () => {
+          displayPrefs.boardTheme = bt.id;
+          saveDisplayPrefs();
+          applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+        });
+        boardHost.appendChild(btn);
+      }
+    }
+
+    const tileHost = el('display-tile-themes');
+    if (tileHost && Array.isArray(tokens.tileThemes)) {
+      tileHost.textContent = '';
+      for (const tt of tokens.tileThemes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch-card';
+        btn.dataset.tileThemeId = tt.id;
+
+        const preview = document.createElement('span');
+        preview.className = 'tile-swatch-preview';
+        preview.style.background = tt.face;
+        preview.style.color = tt.ink;
+        preview.style.borderColor = tt.border;
+        preview.textContent = 'W';
+
+        const lbl = document.createElement('span');
+        lbl.textContent = tt.label;
+
+        btn.appendChild(preview);
+        btn.appendChild(lbl);
+        btn.addEventListener('click', () => {
+          displayPrefs.tileTheme = tt.id;
+          saveDisplayPrefs();
+          applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+        });
+        tileHost.appendChild(btn);
+      }
+    }
+
+    const cvSelect = el('display-color-vision');
+    if (cvSelect && Array.isArray(tokens.bonusPalettes)) {
+      cvSelect.textContent = '';
+      for (const p of tokens.bonusPalettes) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.label;
+        cvSelect.appendChild(opt);
+      }
+    }
+
+    const fontSelect = el('display-reading-font');
+    if (fontSelect && Array.isArray(tokens.readingFonts)) {
+      fontSelect.textContent = '';
+      for (const f of tokens.readingFonts) {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.label;
+        fontSelect.appendChild(opt);
+      }
+    }
+
+    syncDisplayModalUi();
+  }
+
+  function syncDisplayModalUi() {
+    const theme = document.documentElement.dataset.theme || 'dark';
+    el('display-theme-light')?.classList.toggle('active', theme === 'light');
+    el('display-theme-dark')?.classList.toggle('active', theme === 'dark');
+
+    const hcCheck = el('display-high-contrast');
+    if (hcCheck) hcCheck.checked = Boolean(displayPrefs.highContrast);
+
+    const coordsCheck = el('display-show-coords');
+    if (coordsCheck) coordsCheck.checked = Boolean(displayPrefs.showCoords);
+
+    const patCheck = el('display-bonus-patterns');
+    if (patCheck) patCheck.checked = Boolean(displayPrefs.bonusPatterns);
+
+    const cvSelect = el('display-color-vision');
+    if (cvSelect) cvSelect.value = displayPrefs.colorVision;
+
+    const fontSelect = el('display-reading-font');
+    if (fontSelect) fontSelect.value = displayPrefs.readingFont;
+
+    const boardHost = el('display-board-themes');
+    if (boardHost) {
+      for (const btn of boardHost.children) {
+        btn.classList.toggle('selected', btn.dataset?.boardThemeId === displayPrefs.boardTheme);
+      }
+    }
+    const tileHost = el('display-tile-themes');
+    if (tileHost) {
+      for (const btn of tileHost.children) {
+        btn.classList.toggle('selected', btn.dataset?.tileThemeId === displayPrefs.tileTheme);
+      }
     }
   }
 
@@ -476,6 +737,9 @@
         ...normalizedConfig,
         seed: normalizedConfig.seed || Date.now()
       };
+      if (!catalogMode(normalizedConfig.gameMode)?.usesBoardSize) {
+        delete payload.boardSize;
+      }
       const res = callJson(wasm.startMode, JSON.stringify(payload));
       if (!res.ok) {
         throw new Error(res.error || 'Could not start mode');
@@ -512,7 +776,7 @@
 
   function defaultModeWelcome(st) {
     const byKind = catalogMode(st.modeKind) || catalogMode(st.modeFamily);
-    return byKind?.welcomeMessage || 'Play your opening word through the ★ start square.';
+    return byKind?.welcomeMessage || 'Play your opening word through the center Start Zone.';
   }
 
   function setCommentary(speaker, text) {
@@ -585,6 +849,10 @@
         : '';
     const dims = matchState.board.width > 0 ? ` (${matchState.board.width}×${matchState.board.height}${topo})` : '';
     el('active-ruleset-pill').textContent = `${matchState.rulesetName}${dims}`;
+    const bagSub = el('topbar-bag-text');
+    if (bagSub) {
+      bagSub.textContent = matchState.board.width > 0 ? `${matchState.remainingBagCount} tiles left` : '';
+    }
     el('bag-count-badge').textContent = String(matchState.remainingBagCount);
     el('dict-badge').textContent =
       `${matchState.languageCode.toUpperCase()} · ${matchState.dictionaryWordCount.toLocaleString()} words`;
@@ -606,10 +874,20 @@
       const info = document.createElement('div');
       info.className = 'seat-info';
 
+      const nameRow = document.createElement('div');
+      nameRow.className = 'seat-name-row';
+      if (seat.isActive) {
+        const dot = document.createElement('span');
+        dot.className = 'seat-active-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        nameRow.appendChild(dot);
+      }
+
       const name = document.createElement('div');
       name.className = 'seat-name';
       const youTag = (mp && mp.isActive() && seat.seatIndex === myIdx) ? ' (You)' : '';
       name.textContent = `${seat.displayName}${youTag}`;
+      nameRow.appendChild(name);
 
       const meta = document.createElement('div');
       meta.className = 'seat-meta';
@@ -622,12 +900,12 @@
 
       if (matchState.special?.kind === 'TERRITORY') parts.push(`${seat.claimedTerritory || 0} sq`);
       if (matchState.special?.kind === 'BOMB_SQUARES' && seat.bombsDefused > 0) parts.push(`💣${seat.bombsDefused}`);
-      if (matchState.modeFamily === 'ITEM_MODE') parts.push(`✦${seat.itemCount || 0}`);
+      if (matchState.modeFamily === 'ITEM_MODE') parts.push(`◆${seat.itemCount || 0}`);
       if (matchState.modeFamily === 'GROWING_BOARD' && seat.unlockedSize) parts.push(`${seat.unlockedSize}×${seat.unlockedSize}`);
 
       meta.textContent = parts.join(' · ');
 
-      info.appendChild(name);
+      info.appendChild(nameRow);
       info.appendChild(meta);
 
       const score = document.createElement('div');
@@ -1226,12 +1504,41 @@
     return s.axis === 'HORIZONTAL' ? y === s.index : x === s.index;
   }
 
+  function renderBoardCoordinates(width, height) {
+    const colEl = el('board-col-headers');
+    const rowEl = el('board-row-headers');
+    if (!colEl || !rowEl) return;
+    const show = Boolean(displayPrefs.showCoords) && width > 0 && height > 0;
+    colEl.classList.toggle('hidden', !show);
+    rowEl.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    colEl.style.setProperty('--cols', String(width));
+    rowEl.style.setProperty('--rows', String(height));
+    colEl.textContent = '';
+    rowEl.textContent = '';
+
+    for (let x = 0; x < width; x++) {
+      const span = document.createElement('span');
+      span.className = 'coord-label';
+      span.textContent = String.fromCharCode(65 + (x % 26));
+      colEl.appendChild(span);
+    }
+    for (let y = 0; y < height; y++) {
+      const span = document.createElement('span');
+      span.className = 'coord-label';
+      span.textContent = String(y + 1);
+      rowEl.appendChild(span);
+    }
+  }
+
   function renderBoard() {
     const grid = el('board-grid');
     const b = matchState.board;
     grid.style.setProperty('--cols', String(b.width));
     grid.style.setProperty('--rows', String(b.height));
     grid.textContent = '';
+    renderBoardCoordinates(b.width, b.height);
 
     const startSet = new Set(b.startZone.map((c) => `${c.x},${c.y}`));
     const bonusMap = new Map(b.bonuses.map((bn) => [`${bn.x},${bn.y}`, bn]));
@@ -1305,15 +1612,15 @@
             arrow.className = 'cursor-arrow';
             arrow.textContent = cursor.dir === 'H' ? '→' : '↓';
             cell.appendChild(arrow);
-          } else if (startSet.has(key)) {
-            const lbl = document.createElement('span');
-            lbl.className = 'cell-bonus-label';
-            lbl.textContent = '★';
-            cell.appendChild(lbl);
           } else if (bonus) {
             const lbl = document.createElement('span');
             lbl.className = 'cell-bonus-label';
             lbl.textContent = bonus.code;
+            cell.appendChild(lbl);
+          } else if (startSet.has(key)) {
+            const lbl = document.createElement('span');
+            lbl.className = 'cell-bonus-label';
+            lbl.textContent = '◎';
             cell.appendChild(lbl);
           }
         }
@@ -2153,11 +2460,17 @@
     playBtn.classList.toggle('hidden', isGridlock);
     playBtn.disabled = !(human && lastPreviewValid && !swapMode && !giftMode);
     if (isBoardClear) {
-      playBtn.textContent = lastPreviewValid ? `Peel +${lastPreviewScore}` : 'Peel';
+      playBtn.textContent = lastPreviewValid ? `Peel (+${lastPreviewScore})` : 'Peel';
     } else if (isPuzzle) {
-      playBtn.textContent = lastPreviewValid ? `Submit +${lastPreviewScore}` : 'Submit';
+      playBtn.textContent = lastPreviewValid ? `Submit (+${lastPreviewScore})` : 'Submit';
     } else {
-      playBtn.textContent = lastPreviewValid && lastPreviewScore > 0 ? `Play +${lastPreviewScore}` : 'Play';
+      playBtn.textContent = lastPreviewValid && lastPreviewScore > 0 ? `Play Word (+${lastPreviewScore})` : 'Play';
+    }
+
+    const dirBtn = el('btn-dir-toggle');
+    if (dirBtn) {
+      dirBtn.classList.toggle('hidden', isGridlock || isBoardClear);
+      dirBtn.textContent = cursor?.dir === 'V' ? 'Dir: ↓' : 'Dir: →';
     }
 
     el('btn-recall').classList.toggle('hidden', isGridlock);
@@ -2657,13 +2970,59 @@
       el('modal-lookup').classList.remove('hidden');
       el('lookup-input').focus();
     });
+    el('btn-display')?.addEventListener('click', () => {
+      syncDisplayModalUi();
+      el('modal-display')?.classList.remove('hidden');
+    });
+    el('display-theme-light')?.addEventListener('click', () => setColorMode('light'));
+    el('display-theme-dark')?.addEventListener('click', () => setColorMode('dark'));
+    el('display-high-contrast')?.addEventListener('change', (ev) => {
+      displayPrefs.highContrast = Boolean(ev.target.checked);
+      saveDisplayPrefs();
+      applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+    });
+    el('display-color-vision')?.addEventListener('change', (ev) => {
+      displayPrefs.colorVision = String(ev.target.value || 'STANDARD');
+      saveDisplayPrefs();
+      applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+    });
+    el('display-reading-font')?.addEventListener('change', (ev) => {
+      displayPrefs.readingFont = String(ev.target.value || 'DEFAULT');
+      saveDisplayPrefs();
+      applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+    });
+    el('display-show-coords')?.addEventListener('change', (ev) => {
+      displayPrefs.showCoords = Boolean(ev.target.checked);
+      saveDisplayPrefs();
+      if (matchState?.board) renderBoardCoordinates(matchState.board.width, matchState.board.height);
+    });
+    el('display-bonus-patterns')?.addEventListener('change', (ev) => {
+      displayPrefs.bonusPatterns = Boolean(ev.target.checked);
+      saveDisplayPrefs();
+      applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+    });
+    el('btn-display-reset')?.addEventListener('click', () => {
+      displayPrefs = { ...DEFAULT_DISPLAY_PREFS };
+      saveDisplayPrefs();
+      applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+      if (matchState?.board) renderBoardCoordinates(matchState.board.width, matchState.board.height);
+    });
+    el('btn-dir-toggle')?.addEventListener('click', () => {
+      if (!matchState?.board) return;
+      if (!cursor) {
+        const cx = Math.floor(matchState.board.width / 2);
+        const cy = Math.floor(matchState.board.height / 2);
+        cursor = { x: cx, y: cy, dir: 'V' };
+      } else {
+        cursor = { ...cursor, dir: cursor.dir === 'H' ? 'V' : 'H' };
+      }
+      renderBoard();
+      updateActionButtons();
+    });
+
     el('btn-theme').addEventListener('click', () => {
-      const root = document.documentElement;
-      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      root.dataset.theme = next;
-      el('btn-theme').textContent = next === 'dark' ? '☀' : '☾';
-      applyThemeTokens(next);
-      try { localStorage.setItem('cw-theme', next); } catch {}
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      setColorMode(next);
     });
 
     el('btn-play').addEventListener('click', commitPlay);
@@ -2882,9 +3241,11 @@
       }
     } catch {}
 
+    loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
     catalog = callJson(wasm.init, Date.now());
+    populateDisplayModal();
     applyThemeTokens(document.documentElement.dataset.theme || 'dark');
     populateSetupForm();
     await loadManifestCatalog();

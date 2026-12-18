@@ -711,7 +711,7 @@ object AiCommentaryEngine {
             "First word on the board: \"${v.primaryWord}\"! Here we go."
         },
         CommentaryTemplate("open_7", CommentaryCategory.OPENING_MOVE) { v ->
-            "Right on the center star with \"${v.primaryWord}\" — nice start!"
+            "Right on the Start Zone with \"${v.primaryWord}\" — nice start!"
         },
         CommentaryTemplate("open_8", CommentaryCategory.OPENING_MOVE) { v ->
             "Love that opener! Let's see where \"${v.primaryWord}\" takes us."

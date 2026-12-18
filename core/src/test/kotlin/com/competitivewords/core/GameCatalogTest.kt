@@ -97,5 +97,45 @@ class GameCatalogTest {
         assertTrue("Tile contrast $tileRatio should be >= 7.0", tileRatio >= 7.0)
         assertEquals("#9a2b00", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TRIPLE_WORD_HEX))
         assertEquals("#fff8e7", BoardPaletteTokens.toCssHex(BoardPaletteTokens.TILE_FACE_LIGHT_HEX))
+
+        // Verify all 4 color-vision palettes x standard & high-contrast meet WCAG AAA (>= 7.0) vs white
+        assertEquals(4, BoardPaletteTokens.COLOR_VISION_PALETTES.size)
+        for (palette in BoardPaletteTokens.COLOR_VISION_PALETTES) {
+            for (hc in listOf(false, true)) {
+                for (bonus in listOf(
+                    BonusSquareType.TRIPLE_WORD,
+                    BonusSquareType.DOUBLE_WORD,
+                    BonusSquareType.TRIPLE_LETTER,
+                    BonusSquareType.QUADRUPLE_LETTER,
+                    BonusSquareType.DOUBLE_LETTER,
+                    BonusSquareType.BLOCKED
+                )) {
+                    val ratio = BoardPaletteTokens.wcagContrastRatio(
+                        BoardPaletteTokens.bonusHex(bonus, hc, palette.id),
+                        white
+                    )
+                    assertTrue(
+                        "${palette.id} hc=$hc $bonus contrast $ratio should be >= 7.0 (WCAG AAA)",
+                        ratio >= 7.0
+                    )
+                }
+            }
+        }
+
+        // Verify all 5 tile themes meet WCAG AAA (>= 7.0) and have no user-facing "Classic" label
+        assertEquals(5, BoardPaletteTokens.TILE_THEMES.size)
+        for (tt in BoardPaletteTokens.TILE_THEMES) {
+            val ratio = BoardPaletteTokens.wcagContrastRatio(tt.faceHex, tt.textHex)
+            assertTrue("Tile theme ${tt.id} contrast $ratio should be >= 7.0", ratio >= 7.0)
+            assertFalse("Tile theme label must not say Classic: ${tt.label}", tt.label.contains("classic", ignoreCase = true))
+        }
+
+        // Verify all 6 board themes, 4 M3 schemes, and 3 reading fonts exist with clean labels
+        assertEquals(6, BoardPaletteTokens.BOARD_THEMES.size)
+        for (bt in BoardPaletteTokens.BOARD_THEMES) {
+            assertFalse("Board theme label must not say Classic: ${bt.label}", bt.label.contains("classic", ignoreCase = true))
+        }
+        assertEquals(4, BoardPaletteTokens.ALL_SCHEMES.size)
+        assertEquals(3, BoardPaletteTokens.READING_FONTS.size)
     }
 }

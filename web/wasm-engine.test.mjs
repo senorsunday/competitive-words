@@ -476,3 +476,678 @@ test('Host-Authoritative Multiplayer: per-seat rack privacy, turn enforcement, a
   host.leaveRoom();
   guest.leaveRoom();
 });
+
+test('Wasm bridge edge cases: getState, previewSeatMove, swapTiles, passTurn, resignMatch, blank tiles & error handling', () => {
+  const started = j(
+    api.startMode(
+      JSON.stringify({
+        gameMode: 'STANDARD',
+        mode: 'PASS_AND_PLAY',
+        playerCount: 2,
+        preset: 'STANDARD',
+        language: 'en',
+        playerName: 'P1',
+        seed: 12345
+      })
+    )
+  );
+  assert.equal(started.ok, true);
+
+  // Direct getState matches active session
+  const snap = j(api.getState());
+  assert.equal(snap.ok, true);
+  assert.equal(snap.state.turnNumber, 1);
+  assert.equal(snap.state.rack.length, 7);
+
+  // Out-of-bounds square inspection safely returns hasTile: false
+  const oobInspect = j(api.inspectSquare(99, 99));
+  assert.equal(oobInspect.ok, true);
+  assert.equal(oobInspect.hasTile, false);
+
+  // Empty preview returns valid: false without crashing
+  const emptyPreview = j(api.previewSeatMove(0, '[]'));
+  assert.equal(emptyPreview.ok, true);
+  assert.equal(emptyPreview.valid, false);
+
+  // Invalid single-tile placement off center star rejected cleanly
+  const firstTile = snap.state.rack[0];
+  const badPreview = j(
+    api.previewSeatMove(0, JSON.stringify([{ tileId: firstTile.id, x: 0, y: 0 }]))
+  );
+  assert.equal(badPreview.ok, true);
+  assert.equal(badPreview.valid, false);
+
+  // Swap 2 tiles on seat 0 -> advances to seat 1 and refreshes seat 0 rack
+  const swapIds = snap.state.rack.slice(0, 2).map((t) => t.id).join(',');
+  const swapped = j(api.swapTiles(swapIds));
+  assert.equal(swapped.ok, true, `swapTiles failed: ${swapped.error}`);
+  assert.equal(swapped.state.activeSeatIndex, 1);
+  assert.equal(swapped.state.turnNumber, 2);
+
+  // Invalid swap with empty IDs fails cleanly
+  const badSwap = j(api.swapTiles(''));
+  assert.equal(badSwap.ok, false);
+
+  // Seat 1 passes turn -> returns to seat 0
+  const passed = j(api.passTurn());
+  assert.equal(passed.ok, true);
+  assert.equal(passed.state.activeSeatIndex, 0);
+  assert.equal(passed.state.turnNumber, 3);
+
+  // Resigning ends the match and blocks further plays
+  const resigned = j(api.resignMatch());
+  assert.equal(resigned.ok, true);
+  assert.notEqual(resigned.state.status, 'IN_PROGRESS');
+  const afterResign = j(api.passTurn());
+  assert.equal(afterResign.ok, false);
+
+  // Verify blank tile assignment works end-to-end when a blank tile is drawn
+  let blankTested = false;
+  for (let seed = 1; seed <= 80 && !blankTested; seed++) {
+    const s = j(
+      api.startMode(
+        JSON.stringify({
+          gameMode: 'STANDARD',
+          mode: 'PASS_AND_PLAY',
+          playerCount: 2,
+          preset: 'STANDARD',
+          language: 'en',
+          seed
+        })
+      )
+    );
+    const blankTile = s.state.rack.find((t) => t.isBlank);
+    const letterTile = s.state.rack.find((t) => !t.isBlank);
+    if (!blankTile || !letterTile) continue;
+    // Try every A-Z assignment paired with letterTile at center (7,7)-(8,7)
+    for (const ch of 'AEIOURSTLN') {
+      const placements = [
+        { tileId: letterTile.id, x: 7, y: 7 },
+        { tileId: blankTile.id, x: 8, y: 7, blank: ch }
+      ];
+      const prev = j(api.previewMove(JSON.stringify(placements)));
+      if (prev.valid) {
+        const playRes = j(api.playMove(JSON.stringify(placements)));
+        assert.equal(playRes.ok, true);
+        const inspectedBlank = j(api.inspectSquare(8, 7));
+        assert.equal(inspectedBlank.hasTile, true);
+        assert.equal(inspectedBlank.isBlank, true);
+        assert.equal(inspectedBlank.symbol, ch);
+        blankTested = true;
+        break;
+      }
+    }
+  }
+  assert.equal(blankTested, true, 'Should find a seeded rack with a blank tile and validate blank placement');
+
+  // Unknown mode falls back cleanly or fails without throwing into JS
+  const unknown = j(api.startMode(JSON.stringify({ gameMode: 'NON_EXISTENT_MODE_XYZ', language: 'en' })));
+  assert.equal(typeof unknown.ok, 'boolean');
+});
+
+function createMockRelayHub() {
+  const rooms = new Map();
+  const wireRelayLog = [];
+  let roomSeq = 1;
+
+  class MockRelayWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1;
+      this._room = null;
+      this._peerId = null;
+      queueMicrotask(() => {
+        if (this.onopen) this.onopen();
+      });
+    }
+    send(raw) {
+      const env = JSON.parse(raw);
+      if (env.type === 'create_room') {
+        const code = `ROOM${String(roomSeq++).padStart(2, '0')}`;
+        this._room = code;
+        this._peerId = env.peerId;
+        rooms.set(code, new Map([[env.peerId, this]]));
+        this._deliver({ type: 'room_created', room: code, peerId: env.peerId, hostToken: 'tok-1', peers: [env.peerId] });
+      } else if (env.type === 'join_room') {
+        const peersMap = rooms.get(env.room);
+        if (!peersMap) {
+          this._deliver({ type: 'error', error: 'Room not found' });
+          return;
+        }
+        this._room = env.room;
+        this._peerId = env.peerId;
+        const existing = Array.from(peersMap.keys());
+        peersMap.set(env.peerId, this);
+        this._deliver({ type: 'room_joined', room: env.room, peerId: env.peerId, peers: [...existing, env.peerId] });
+        for (const [pid, sock] of peersMap) {
+          if (pid !== env.peerId) sock._deliver({ type: 'peer_joined', room: env.room, peerId: env.peerId });
+        }
+      } else if (env.type === 'relay') {
+        wireRelayLog.push({ from: env.peerId, target: env.target, payload: env.payload });
+        const peersMap = rooms.get(env.room);
+        if (!peersMap) return;
+        for (const [pid, sock] of peersMap) {
+          if (pid === env.peerId) continue;
+          if (env.target && pid !== env.target) continue;
+          sock._deliver({ type: 'relay', room: env.room, peerId: env.peerId, target: env.target, payload: env.payload });
+        }
+      }
+    }
+    _deliver(obj) {
+      queueMicrotask(() => {
+        if (this.onmessage) this.onmessage({ data: JSON.stringify(obj) });
+      });
+    }
+    close() {
+      this.readyState = 3;
+      if (this._room && rooms.has(this._room)) {
+        const peersMap = rooms.get(this._room);
+        peersMap.delete(this._peerId);
+        for (const [, sock] of peersMap) {
+          sock._deliver({ type: 'peer_left', room: this._room, peerId: this._peerId });
+        }
+      }
+    }
+  }
+
+  return { MockRelayWebSocket, wireRelayLog };
+}
+
+test('Multiplayer E2E encryption (ECDH P-256 + AES-256-GCM): wire ciphertext, matching safety codes & encrypted play/chat/reactions', async () => {
+  const { MockRelayWebSocket, wireRelayLog } = createMockRelayHub();
+
+  let hostState = null;
+  let guestState = null;
+  const hostChats = [];
+  const guestReactions = [];
+
+  const host = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true,
+    onHostStartMatch: async (fullConfig) => j(api.startMode(JSON.stringify({ ...fullConfig, seed: 707 }))),
+    onHostGetSeatState: (seatIdx) => j(api.getStateForSeat(seatIdx)).state,
+    onHostSeatAction: async (seatIdx, action) => j(api.applySeatAction(seatIdx, JSON.stringify(action))),
+    onMatchStarted: ({ state }) => { hostState = state; },
+    onStateSync: (state) => { hostState = state; },
+    onChat: (c) => hostChats.push(c)
+  });
+
+  const guest = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true,
+    onMatchStarted: ({ state }) => { guestState = state; },
+    onStateSync: (state) => { guestState = state; },
+    onReaction: (r) => guestReactions.push(r)
+  });
+
+  await host.hostRoom({
+    displayName: 'HostEnc',
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
+  });
+  await guest.joinRoom({ roomCode: host.roomCode, displayName: 'GuestEnc' });
+  await new Promise((r) => setTimeout(r, 80));
+
+  // Verify E2E key exchange completed and safety codes match on both sides
+  const hostLobby = host.getLobbyView();
+  const guestLobby = guest.getLobbyView();
+  assert.equal(hostLobby.encrypted, true, 'Host should establish E2E peer key');
+  assert.equal(guestLobby.encrypted, true, 'Guest should establish E2E peer key');
+  assert.ok(hostLobby.safetyCode && hostLobby.safetyCode.length >= 6);
+  assert.equal(hostLobby.safetyCode, guestLobby.safetyCode, 'Host and guest safety codes must match');
+
+  const logIndexBeforeMatch = wireRelayLog.length;
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 60));
+
+  assert.ok(hostState && guestState);
+  assert.equal(guestState.visibleRackSeat, 1);
+
+  const secretChat = 'SECRET_CIPHERTEXT_CHECK_42';
+  await guest.sendChat(secretChat);
+  await host.sendReaction('🔥', 'Nice play!');
+  await new Promise((r) => setTimeout(r, 60));
+
+  assert.equal(hostChats.some((c) => c.text === secretChat), true);
+  assert.equal(guestReactions.some((r) => r.emoji === '🔥' && r.label === 'Nice play!'), true);
+
+  // Every post-handshake relay packet must be AES-GCM encrypted with zero plaintext leakage
+  const postHandshake = wireRelayLog.slice(logIndexBeforeMatch);
+  assert.ok(postHandshake.length >= 3, 'Expected encrypted match_started, chat, and reaction frames');
+  for (const frame of postHandshake) {
+    assert.equal(frame.payload.cwEnc, 1, 'Expected encrypted envelope { cwEnc: 1 }');
+    assert.equal(typeof frame.payload.iv, 'string');
+    assert.equal(typeof frame.payload.ct, 'string');
+    assert.equal(JSON.stringify(frame.payload).includes(secretChat), false, 'Plaintext chat leaked onto wire!');
+    assert.equal(JSON.stringify(frame.payload).includes('match_started'), false, 'Plaintext kind leaked onto wire!');
+  }
+
+  host.leaveRoom();
+  guest.leaveRoom();
+});
+
+test('Multiplayer 3-player room, AI fill clamping, reactions fan-out, kick, disconnect/resync, Free-for-All & invite URLs', async () => {
+  const { MockRelayWebSocket } = createMockRelayHub();
+
+  let hostState = null;
+  let guest1State = null;
+  let guest2State = null;
+  const g1Reactions = [];
+  const g2Reactions = [];
+  let g2Error = null;
+
+  const host = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false,
+    onHostStartMatch: async (fullConfig) => j(api.startMode(JSON.stringify({ ...fullConfig, seed: 808 }))),
+    onHostGetSeatState: (seatIdx) => j(api.getStateForSeat(seatIdx)).state,
+    onHostSeatAction: async (seatIdx, action) => j(api.applySeatAction(seatIdx, JSON.stringify(action))),
+    onMatchStarted: ({ state }) => { hostState = state; },
+    onStateSync: (state) => { hostState = state; }
+  });
+
+  const guest1 = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false,
+    onMatchStarted: ({ state }) => { guest1State = state; },
+    onStateSync: (state) => { guest1State = state; },
+    onReaction: (r) => g1Reactions.push(r)
+  });
+
+  const guest2 = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false,
+    onMatchStarted: ({ state }) => { guest2State = state; },
+    onStateSync: (state) => { guest2State = state; },
+    onReaction: (r) => g2Reactions.push(r),
+    onError: (e) => { g2Error = e; }
+  });
+
+  // Invalid room code rejected before connecting
+  await assert.rejects(() => guest1.joinRoom({ roomCode: '!!', displayName: 'G1' }), /valid 6-character room code/i);
+
+  // Host starts with default config; update to FREE_FOR_ALL and test AI fill clamping
+  await host.hostRoom({
+    displayName: 'Host3P',
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
+  });
+  assert.equal(host.getLobbyView().canStart, false, 'Cannot start with only 1 player');
+
+  await guest1.joinRoom({ roomCode: host.roomCode, displayName: 'GuestOne' });
+  await guest2.joinRoom({ roomCode: host.roomCode, displayName: 'GuestTwo' });
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Request 5 AI bots -> clamped to 1 (since 3 humans already occupy seats 0..2, max 4 total)
+  await host.setAiFillCount(5);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(host.getLobbyView().aiFillCount, 1);
+  assert.equal(host.getLobbyView().seats.length, 4);
+
+  // Kick GuestTwo from lobby
+  await host.kickPeer(guest2.peerId);
+  await new Promise((r) => setTimeout(r, 35));
+  assert.match(String(g2Error), /removed from the lobby/i);
+  assert.equal(host.getLobbyView().seats.filter((s) => s.kind === 'HUMAN').length, 2);
+
+  // Re-join GuestTwo, clear AI bots, switch to FREE_FOR_ALL simultaneous mode
+  g2Error = null;
+  await guest2.joinRoom({ roomCode: host.roomCode, displayName: 'GuestTwoBack' });
+  await host.setAiFillCount(0);
+  await host.updateMatchConfig({ gameMode: 'FREE_FOR_ALL' });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(host.getLobbyView().seats.length, 3);
+  assert.equal(host.getLobbyView().matchConfig.gameMode, 'FREE_FOR_ALL');
+
+  // Reactions from GuestOne fan out to GuestTwo as well
+  await guest1.sendReaction('👏', 'GG');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(g2Reactions.some((r) => r.sender === 'GuestOne' && r.emoji === '👏'), true);
+
+  // Start 3-player FREE_FOR_ALL match and verify disjoint racks across all 3 seats
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(hostState && guest1State && guest2State);
+  assert.equal(hostState.simultaneousPlay, true);
+  const allIds = [
+    ...hostState.rack.map((t) => t.id),
+    ...guest1State.rack.map((t) => t.id),
+    ...guest2State.rack.map((t) => t.id)
+  ];
+  assert.equal(new Set(allIds).size, allIds.length, 'All 3 players must have disjoint racks');
+
+  // Guest 1 requests manual resync and receives updated state
+  const prevG1State = guest1State;
+  guest1State = null;
+  await guest1.sendRelay(guest1.hostPeerId, { kind: 'request_sync' });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(guest1State, 'Host should respond to request_sync with state_sync');
+  assert.equal(guest1State.visibleRackSeat, prevG1State.visibleRackSeat);
+
+  // Verify buildInviteUrl with Node fallback, baseHref, and custom relay URL
+  assert.equal(
+    host.buildInviteUrl(),
+    `https://senorsunday.github.io/competitive-words/play/?room=${host.roomCode}`
+  );
+  assert.equal(
+    host.buildInviteUrl('https://192.168.1.42:8080/wasm/'),
+    `https://192.168.1.42:8080/wasm/?room=${host.roomCode}`
+  );
+  const prevWindow = globalThis.window;
+  try {
+    globalThis.window = {
+      location: { href: 'https://senorsunday.github.io/competitive-words/' }
+    };
+    assert.equal(
+      host.buildInviteUrl(),
+      `https://senorsunday.github.io/competitive-words/?room=${host.roomCode}`
+    );
+    host.relayUrl = 'wss://custom.relay.example/ws';
+    assert.equal(
+      host.buildInviteUrl(),
+      `https://senorsunday.github.io/competitive-words/?room=${host.roomCode}&relay=${encodeURIComponent('wss://custom.relay.example/ws')}`
+    );
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+
+  // Host leaves room -> guest receives host-disconnected error
+  let g1Error = null;
+  guest1.callbacks.onError = (e) => { g1Error = e; };
+  host.leaveRoom();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(String(g1Error), /host disconnected/i);
+
+  guest1.leaveRoom();
+  guest2.leaveRoom();
+});
+
+test('All 16 bundled Android lexicons load natively in Wasm, plus Bilingual EN+ES, Solitaire, Shifty shift & Rack Practice drills', () => {
+  const catalog = j(api.init(2026));
+  assert.equal(catalog.languages.length, 16);
+
+  for (const lang of catalog.languages) {
+    const lexPath = `app/src/main/assets/lexicons/${lang.lexiconFile}`;
+    assert.equal(fs.existsSync(lexPath), true, `Missing bundled lexicon asset on disk: ${lexPath}`);
+    const text = zlib.gunzipSync(fs.readFileSync(lexPath)).toString('utf8');
+    const loaded = j(api.loadLexicon(lang.code, lang.displayName, text));
+    assert.equal(loaded.ok, true, `Failed loading ${lang.code}: ${loaded.error}`);
+    assert.equal(loaded.languageCode, lang.code);
+    assert.ok(loaded.wordCount >= 100, `Expected >=100 words for ${lang.code}, got ${loaded.wordCount}`);
+  }
+
+  // Bilingual EN+ES preset (omit explicit language so both en & es load)
+  const bilingual = j(
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', preset: 'BILINGUAL_EN_ES', mode: 'PASS_AND_PLAY', seed: 111 }))
+  );
+  assert.equal(bilingual.ok, true, `Bilingual failed: ${bilingual.error}`);
+  assert.equal(j(api.lookupWord('quartz')).valid, true);
+
+  // Solo Solitaire (1 seat)
+  const solitaire = j(
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', mode: 'SOLO_SOLITAIRE', playerCount: 1, language: 'en', seed: 112 }))
+  );
+  assert.equal(solitaire.ok, true);
+  assert.equal(solitaire.state.seats.length, 1);
+  const solHint = j(api.suggestHint(800));
+  assert.equal(solHint.found, true);
+  const solPlay = j(api.playMove(JSON.stringify(solHint.placements)));
+  assert.equal(solPlay.ok, true);
+  assert.equal(solPlay.state.activeSeatIndex, 0);
+
+  // Shifty Board: playing a real move advances shift state
+  const shifty = j(
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', preset: 'SHIFTY_BOARD', language: 'en', seed: 113 }))
+  );
+  assert.equal(shifty.ok, true);
+  const shiftyHint = j(api.suggestHint(800));
+  assert.equal(shiftyHint.found, true);
+  const shiftyPlay = j(api.playMove(JSON.stringify(shiftyHint.placements)));
+  assert.equal(shiftyPlay.ok, true);
+  assert.equal(shiftyPlay.state.turnNumber, 2);
+  assert.ok(shiftyPlay.state.pendingShift);
+
+  // Rack Practice: guess a real valid word + reject invalid guess + hook drill submission
+  const rp = j(api.startMode(JSON.stringify({ gameMode: 'RACK_PRACTICE', language: 'en', subMode: 'RACK', seed: 114 })));
+  assert.equal(rp.ok, true);
+  const revealed = j(api.applySeatAction(0, JSON.stringify({ type: 'PRACTICE_REVEAL' })));
+  const firstEntry = revealed.state.rackPractice.allValidWords[0];
+  const validWord = typeof firstEntry === 'string' ? firstEntry : firstEntry?.word;
+  assert.ok(validWord && validWord.length >= 2);
+
+  // Restart with same seed so word is not yet revealed/guessed, then submit valid & invalid guesses
+  const rp2 = j(api.startMode(JSON.stringify({ gameMode: 'RACK_PRACTICE', language: 'en', subMode: 'RACK', seed: 114 })));
+  assert.equal(rp2.ok, true);
+  const goodGuess = j(api.applySeatAction(0, JSON.stringify({ type: 'PRACTICE_GUESS', word: validWord })));
+  assert.equal(goodGuess.ok, true);
+  assert.equal(
+    goodGuess.state.rackPractice.foundWords.some((w) => (typeof w === 'string' ? w : w.word) === validWord),
+    true
+  );
+
+  const badGuess = j(api.applySeatAction(0, JSON.stringify({ type: 'PRACTICE_GUESS', word: 'ZZZZQQQ' })));
+  assert.equal(badGuess.ok, false);
+
+  const hook = j(api.applySeatAction(0, JSON.stringify({ type: 'PRACTICE_NEXT', subMode: 'HOOK' })));
+  assert.equal(hook.ok, true);
+  const hookSubmit = j(api.applySeatAction(0, JSON.stringify({ type: 'PRACTICE_HOOK', letters: 'S,E' })));
+  assert.equal(hookSubmit.ok, true);
+});
+
+test('Multiplayer non-Standard modes: Item Mode & Growing Board host-guest plays and Free-for-All simultaneous guest play', async () => {
+  const { MockRelayWebSocket } = createMockRelayHub();
+
+  let hostState = null;
+  let guestState = null;
+
+  const host = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false,
+    onHostStartMatch: async (fullConfig) => j(api.startMode(JSON.stringify({ ...fullConfig, seed: 909 }))),
+    onHostGetSeatState: (seatIdx) => j(api.getStateForSeat(seatIdx)).state,
+    onHostSeatAction: async (seatIdx, action) => j(api.applySeatAction(seatIdx, JSON.stringify(action))),
+    onMatchStarted: ({ state }) => { hostState = state; },
+    onStateSync: (state) => { hostState = state; }
+  });
+
+  const guest = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false,
+    onMatchStarted: ({ state }) => { guestState = state; },
+    onStateSync: (state) => { guestState = state; }
+  });
+
+  // 1. ITEM_MODE multiplayer: host plays opening move, guest plays & arms starter item
+  await host.hostRoom({
+    displayName: 'ItemHost',
+    matchConfig: { gameMode: 'ITEM_MODE', language: 'en', boardSize: 11, starterItemsOnly: true }
+  });
+  await guest.joinRoom({ roomCode: host.roomCode, displayName: 'ItemGuest' });
+  await new Promise((r) => setTimeout(r, 35));
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(hostState.modeFamily, 'ITEM_MODE');
+  assert.equal(guestState.modeFamily, 'ITEM_MODE');
+  assert.equal(guestState.visibleRackSeat, 1);
+  assert.ok(guestState.itemMode.inventory.length >= 1);
+
+  const hostHint = j(api.suggestHint(800));
+  assert.equal(hostHint.found, true);
+  assert.equal(j(api.applySeatAction(0, JSON.stringify({ type: 'PLAY', placements: hostHint.placements }))).ok, true);
+  await host.broadcastAllSeatStates('Host played');
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(guestState.activeSeatIndex, 1);
+
+  const guestStarter = guestState.itemMode.inventory.find((i) => i.type === 'OVERWRITE_TILE' && i.canUse);
+  assert.ok(guestStarter, 'Guest starter Tile Stacker should be usable after host opening play');
+  await guest.sendGuestAction({ type: 'USE_ITEM', instanceId: guestStarter.instanceId, targetKind: 'NONE' });
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(guestState.itemMode.overwriteArmed, true);
+
+  // Guest passes turn -> returns to host
+  await guest.sendGuestAction({ type: 'PASS' });
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(hostState.activeSeatIndex, 0);
+
+  host.leaveRoom();
+  guest.leaveRoom();
+
+  // 2. GROWING_COMPETITIVE multiplayer
+  hostState = null;
+  guestState = null;
+  await host.hostRoom({
+    displayName: 'GrowHost',
+    matchConfig: { gameMode: 'GROWING_COMPETITIVE', language: 'en' }
+  });
+  await guest.joinRoom({ roomCode: host.roomCode, displayName: 'GrowGuest' });
+  await new Promise((r) => setTimeout(r, 35));
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(hostState.modeFamily, 'GROWING_BOARD');
+  assert.equal(guestState.modeFamily, 'GROWING_BOARD');
+  assert.equal(guestState.visibleRackSeat, 1);
+
+  host.leaveRoom();
+  guest.leaveRoom();
+
+  // 3. FREE_FOR_ALL simultaneous guest play (guest plays before host makes any move)
+  hostState = null;
+  guestState = null;
+  await host.hostRoom({
+    displayName: 'FfaHost',
+    matchConfig: { gameMode: 'FREE_FOR_ALL', language: 'en' }
+  });
+  await guest.joinRoom({ roomCode: host.roomCode, displayName: 'FfaGuest' });
+  await new Promise((r) => setTimeout(r, 35));
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(guestState.simultaneousPlay, true);
+
+  // Find a valid 2-letter opening play from guest's rack at board center
+  const centerX = Math.floor(guestState.board.width / 2);
+  const centerY = Math.floor(guestState.board.height / 2);
+  let guestMove = null;
+  const rack = guestState.rack.filter((t) => !t.isBlank);
+  outer: for (let a = 0; a < rack.length; a++) {
+    for (let b = 0; b < rack.length; b++) {
+      if (a === b) continue;
+      const cand = [
+        { tileId: rack[a].id, x: centerX, y: centerY },
+        { tileId: rack[b].id, x: centerX + 1, y: centerY }
+      ];
+      const prev = j(api.previewSeatMove(1, JSON.stringify(cand)));
+      if (prev.valid) {
+        guestMove = cand;
+        break outer;
+      }
+    }
+  }
+  assert.ok(guestMove, 'Should find a valid opening 2-letter play for FFA guest');
+  await guest.sendGuestAction({ type: 'PLAY', placements: guestMove });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(hostState.seats[1].score > 0, 'Host should see FFA guest score increase immediately');
+  assert.ok(guestState.seats[1].score > 0, 'Guest should see their own FFA score increase immediately');
+
+  host.leaveRoom();
+  guest.leaveRoom();
+});
+
+test('Multiplayer security & resilience: AES-GCM tamper drop, encrypted rejection, chat limits, in-match disconnect & WS error', async () => {
+  const { MockRelayWebSocket } = createMockRelayHub();
+
+  let guestError = null;
+  const hostChats = [];
+
+  const host = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true,
+    onHostStartMatch: async (fullConfig) => j(api.startMode(JSON.stringify({ ...fullConfig, seed: 950 }))),
+    onHostGetSeatState: (seatIdx) => j(api.getStateForSeat(seatIdx)).state,
+    onHostSeatAction: async (seatIdx, action) => j(api.applySeatAction(seatIdx, JSON.stringify(action))),
+    onChat: (c) => hostChats.push(c)
+  });
+
+  const guest = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true,
+    onError: (e) => { guestError = e; }
+  });
+
+  await host.hostRoom({
+    displayName: 'SecHost',
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
+  });
+  await guest.joinRoom({ roomCode: host.roomCode, displayName: 'SecGuest' });
+  await new Promise((r) => setTimeout(r, 80));
+  await host.startMatch();
+  await new Promise((r) => setTimeout(r, 60));
+
+  // 1. Encrypted out-of-turn guest action -> encrypted action_rejected -> guest onError called
+  await guest.sendGuestAction({ type: 'PASS' });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(guestError, 'Encrypted out-of-turn move must trigger onError on guest');
+
+  // 2. Tampered AES-GCM ciphertext injected onto relay MUST be dropped silently (never crashes or applies)
+  const chatCountBefore = hostChats.length;
+  const tamperedPayload = {
+    cwEnc: 1,
+    iv: Buffer.from(new Uint8Array(12).fill(7)).toString('base64'),
+    ct: Buffer.from('THIS_IS_FORGED_CIPHERTEXT_PAYLOAD_0000').toString('base64')
+  };
+  host.ws.onmessage({
+    data: JSON.stringify({
+      type: 'relay',
+      room: host.roomCode,
+      peerId: guest.peerId,
+      target: host.peerId,
+      payload: tamperedPayload
+    })
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(hostChats.length, chatCountBefore, 'Forged ciphertext must not trigger chat handler');
+
+  // 3. Chat sanitization: whitespace-only ignored, >200 chars truncated to 200
+  await guest.sendChat('     ');
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(hostChats.length, chatCountBefore, 'Whitespace-only chat must be ignored');
+
+  const longMsg = 'A'.repeat(350);
+  await guest.sendChat(longMsg);
+  await new Promise((r) => setTimeout(r, 50));
+  const receivedLong = hostChats[hostChats.length - 1];
+  assert.ok(receivedLong);
+  assert.equal(receivedLong.text.length, 200, 'Overlong chat message must be truncated to 200 chars');
+
+  // 4. In-match guest disconnect keeps host match running and marks seat disconnected (does not delete seat)
+  guest.ws.close();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(host.status, 'IN_MATCH');
+  assert.equal(host.matchSeats.length, 2, 'In-match disconnect must preserve match seats for reconnect');
+  const guestPeerRecord = host.humanPeers.find((p) => p.peerId === guest.peerId);
+  assert.ok(guestPeerRecord);
+  assert.equal(guestPeerRecord.connected, false);
+
+  host.leaveRoom();
+  guest.leaveRoom();
+
+  // 5. WebSocket connection failure rejects hostRoom cleanly instead of hanging
+  class FailingWebSocket {
+    constructor() {
+      this.readyState = 3;
+      queueMicrotask(() => {
+        if (this.onerror) this.onerror(new Error('ECONNREFUSED'));
+      });
+    }
+    close() {}
+  }
+  const failingHost = new CwMultiplayerManager({
+    webSocketFactory: () => new FailingWebSocket(),
+    enableEncryption: false
+  });
+  await assert.rejects(
+    () => failingHost.hostRoom({ displayName: 'Fail', matchConfig: { gameMode: 'STANDARD' } }),
+    /Connection failed/i
+  );
+});
+
+

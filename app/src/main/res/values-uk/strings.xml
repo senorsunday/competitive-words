@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Літери приховано — передайте пристрій гравцю %1$s</string>
     <string name="match_waiting_turn">Очікуємо хід гравця %1$s… (Ви можете переставляти свої фішки або переглядати зіграні.)</string>
     <string name="match_swap_instructions">Торкніться літер нижче, які хочете обміняти, а потім натисніть «Обмін».</string>
-    <string name="match_hint_start_drag">Торкніться центральної зірочки (✦) або перетягніть на неї літеру. Перетягуйте вбік на підставці для впорядкування.</string>
-    <string name="match_hint_start_tap">Крок 1: торкніться центральної клітинки із зірочкою (✦), щоб почати.</string>
+    <string name="match_hint_start_drag">Торкніться центральної стартової клітинки або перетягніть на неї літеру. Перетягуйте вбік на підставці для впорядкування.</string>
+    <string name="match_hint_start_tap">Крок 1: торкніться центральної стартової клітинки, щоб почати.</string>
     <string name="match_hint_any_drag">Торкніться клітинки або перетягніть літеру на поле (чи вбік для перестановки).</string>
     <string name="match_hint_any_tap">Крок 1: торкніться будь-якої клітинки на полі, щоб почати.</string>
     <string name="match_hint_cursor_drag">Торкніться літери для жовтої клітинки, перетягніть на поле або вбік для перестановки.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Оберіть літеру для порожньої фішки</string>
     <string name="err_move_square_occupied">Ця клітинка вже зайнята</string>
     <string name="err_move_not_single_line">Викладайте фішки в одному рядку або стовпці</string>
-    <string name="err_move_first_start_zone">Перше слово має закривати центральну зірочку (✦)</string>
+    <string name="err_move_first_start_zone">Перше слово має закривати центральну стартову клітинку</string>
     <string name="err_move_first_min_two">Перше слово має містити щонайменше 2 фішки</string>
     <string name="err_move_must_connect">Нові фішки мають прилягати до вже викладеного слова</string>
     <string name="err_move_must_contiguous">Фішки мають утворювати суцільну лінію без пропусків</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Межа</string>
     <string name="bonus_tool_corners">Кути</string>
     <string name="bonus_tool_diagonals">Діагоналі</string>
-    <string name="bonus_paint_hint">Торкайтесь або ведіть по полю, щоб малювати клітинки. Стартову зону (✦) не можна заблокувати.</string>
+    <string name="bonus_paint_hint">Торкайтесь або ведіть по полю, щоб малювати клітинки. Стартову зону не можна заблокувати.</string>
     <string name="bonus_coord_setter_label">Обрана клітинка: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Ствп</string>
     <string name="bonus_coord_row_label">Ряд</string>

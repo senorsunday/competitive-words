@@ -340,7 +340,7 @@ internal object AiCommentaryLocalizations {
         t("fr_open_1", CommentaryCategory.OPENING_MOVE) { "« ${it.primaryWord} » pour lancer la partie ! Bon jeu !" },
         t("fr_open_2", CommentaryCategory.OPENING_MOVE) { "C'est parti ! Belle ouverture avec « ${it.primaryWord} »." },
         t("fr_open_3", CommentaryCategory.OPENING_MOVE) { "Bon départ avec « ${it.primaryWord} » (+${it.scoreDelta}) — à nous deux !" },
-        t("fr_open_4", CommentaryCategory.OPENING_MOVE) { "Premier mot sur l'étoile centrale : « ${it.primaryWord} » !" },
+        t("fr_open_4", CommentaryCategory.OPENING_MOVE) { "Premier mot sur la zone de départ centrale : « ${it.primaryWord} » !" },
 
         t("fr_close_1", CommentaryCategory.CLOSE_GAME) { "Au coude-à-coude ! Chaque point compte maintenant." },
         t("fr_close_2", CommentaryCategory.CLOSE_GAME) { "Quelle partie serrée — tout reste possible !" },
@@ -446,7 +446,7 @@ internal object AiCommentaryLocalizations {
         t("de_open_1", CommentaryCategory.OPENING_MOVE) { "„${it.primaryWord}“ zum Auftakt! Viel Spaß beim Spiel!" },
         t("de_open_2", CommentaryCategory.OPENING_MOVE) { "Los geht's! Solide Eröffnung mit „${it.primaryWord}“." },
         t("de_open_3", CommentaryCategory.OPENING_MOVE) { "Starker Start mit „${it.primaryWord}“ (+${it.scoreDelta}) — legen wir los!" },
-        t("de_open_4", CommentaryCategory.OPENING_MOVE) { "Erstes Wort auf dem Stern: „${it.primaryWord}“! Mein Zug folgt." },
+        t("de_open_4", CommentaryCategory.OPENING_MOVE) { "Erstes Wort auf dem Startfeld: „${it.primaryWord}“! Mein Zug folgt." },
 
         t("de_close_1", CommentaryCategory.CLOSE_GAME) { "Kopf an Kopf! Jetzt zählt jeder einzelne Punkt." },
         t("de_close_2", CommentaryCategory.CLOSE_GAME) { "Was für ein enges Match — das kann in beide Richtungen gehen!" },
@@ -552,7 +552,7 @@ internal object AiCommentaryLocalizations {
         t("it_open_1", CommentaryCategory.OPENING_MOVE) { "«${it.primaryWord}» per iniziare! Buona partita!" },
         t("it_open_2", CommentaryCategory.OPENING_MOVE) { "Si parte! Ottima apertura con «${it.primaryWord}»." },
         t("it_open_3", CommentaryCategory.OPENING_MOVE) { "Partenza forte con «${it.primaryWord}» (+${it.scoreDelta}) — giochiamo!" },
-        t("it_open_4", CommentaryCategory.OPENING_MOVE) { "Prima parola sulla stella centrale: «${it.primaryWord}»!" },
+        t("it_open_4", CommentaryCategory.OPENING_MOVE) { "Prima parola sulla casella centrale di partenza: «${it.primaryWord}»!" },
 
         t("it_close_1", CommentaryCategory.CLOSE_GAME) { "Testa a testa! Adesso ogni singolo punto conta." },
         t("it_close_2", CommentaryCategory.CLOSE_GAME) { "Che partita combattuta — può vincere chiunque!" },
@@ -658,7 +658,7 @@ internal object AiCommentaryLocalizations {
         t("pt_open_1", CommentaryCategory.OPENING_MOVE) { "«${it.primaryWord}» para começar! Bom jogo!" },
         t("pt_open_2", CommentaryCategory.OPENING_MOVE) { "Começamos! Ótima abertura com «${it.primaryWord}»." },
         t("pt_open_3", CommentaryCategory.OPENING_MOVE) { "Largada forte com «${it.primaryWord}» (+${it.scoreDelta}) — vamos lá!" },
-        t("pt_open_4", CommentaryCategory.OPENING_MOVE) { "Primeira palavra na estrela central: «${it.primaryWord}»!" },
+        t("pt_open_4", CommentaryCategory.OPENING_MOVE) { "Primeira palavra na zona inicial central: «${it.primaryWord}»!" },
 
         t("pt_close_1", CommentaryCategory.CLOSE_GAME) { "Ponto a ponto! Agora cada detalhe faz diferença." },
         t("pt_close_2", CommentaryCategory.CLOSE_GAME) { "Que partida equilibrada — qualquer um pode levar!" },
@@ -764,7 +764,7 @@ internal object AiCommentaryLocalizations {
         t("nl_open_1", CommentaryCategory.OPENING_MOVE) { "„${it.primaryWord}” als aftrap! Veel speelplezier!" },
         t("nl_open_2", CommentaryCategory.OPENING_MOVE) { "We zijn begonnen! Sterke opening met „${it.primaryWord}”." },
         t("nl_open_3", CommentaryCategory.OPENING_MOVE) { "Goed begin met „${it.primaryWord}” (+${it.scoreDelta}) — laat het spel beginnen!" },
-        t("nl_open_4", CommentaryCategory.OPENING_MOVE) { "Eerste woord op de middelste ster: „${it.primaryWord}”!" },
+        t("nl_open_4", CommentaryCategory.OPENING_MOVE) { "Eerste woord op het centrale startvak: „${it.primaryWord}”!" },
 
         t("nl_close_1", CommentaryCategory.CLOSE_GAME) { "Nek aan nek! Elk puntje telt nu." },
         t("nl_close_2", CommentaryCategory.CLOSE_GAME) { "Wat een spannende partij — het kan alle kanten op!" },
@@ -870,7 +870,7 @@ internal object AiCommentaryLocalizations {
         t("pl_open_1", CommentaryCategory.OPENING_MOVE) { "„${it.primaryWord}” na początek! Powodzenia w grze!" },
         t("pl_open_2", CommentaryCategory.OPENING_MOVE) { "Zaczynamy! Solidne otwarcie ze słowem „${it.primaryWord}”." },
         t("pl_open_3", CommentaryCategory.OPENING_MOVE) { "Mocny start z „${it.primaryWord}” (+${it.scoreDelta} pkt) — gramy!" },
-        t("pl_open_4", CommentaryCategory.OPENING_MOVE) { "Pierwsze słowo na gwiazdce: „${it.primaryWord}”! Zaczynamy." },
+        t("pl_open_4", CommentaryCategory.OPENING_MOVE) { "Pierwsze słowo na polu startowym: „${it.primaryWord}”! Zaczynamy." },
 
         t("pl_close_1", CommentaryCategory.CLOSE_GAME) { "Łeb w łeb! Teraz liczy się każdy punkt." },
         t("pl_close_2", CommentaryCategory.CLOSE_GAME) { "Ale zacięty mecz — wszystko może się zdarzyć!" },
@@ -976,7 +976,7 @@ internal object AiCommentaryLocalizations {
         t("sv_open_1", CommentaryCategory.OPENING_MOVE) { "”${it.primaryWord}” för att dra igång! Ha ett fint parti!" },
         t("sv_open_2", CommentaryCategory.OPENING_MOVE) { "Nu är vi igång! Stabil öppning med ”${it.primaryWord}”." },
         t("sv_open_3", CommentaryCategory.OPENING_MOVE) { "Stark start med ”${it.primaryWord}” (+${it.scoreDelta}) — nu kör vi!" },
-        t("sv_open_4", CommentaryCategory.OPENING_MOVE) { "Första ordet på mittstjärnan: ”${it.primaryWord}”!" },
+        t("sv_open_4", CommentaryCategory.OPENING_MOVE) { "Första ordet på startrutan i mitten: ”${it.primaryWord}”!" },
 
         t("sv_close_1", CommentaryCategory.CLOSE_GAME) { "Helt jämnt! Nu räknas varenda poäng." },
         t("sv_close_2", CommentaryCategory.CLOSE_GAME) { "Vilken rysare — det här kan gå hur som helst!" },
@@ -1082,7 +1082,7 @@ internal object AiCommentaryLocalizations {
         t("ru_open_1", CommentaryCategory.OPENING_MOVE) { "«${it.primaryWord}» для начала! Приятной игры!" },
         t("ru_open_2", CommentaryCategory.OPENING_MOVE) { "Поехали! Уверенный старт со словом «${it.primaryWord}»." },
         t("ru_open_3", CommentaryCategory.OPENING_MOVE) { "Бодрое начало: «${it.primaryWord}» (+${it.scoreDelta}) — погнали!" },
-        t("ru_open_4", CommentaryCategory.OPENING_MOVE) { "Первое слово на центральной звезде: «${it.primaryWord}»!" },
+        t("ru_open_4", CommentaryCategory.OPENING_MOVE) { "Первое слово на центральной стартовой клетке: «${it.primaryWord}»!" },
 
         t("ru_close_1", CommentaryCategory.CLOSE_GAME) { "Ноздря в ноздрю! Сейчас важно каждое очко." },
         t("ru_close_2", CommentaryCategory.CLOSE_GAME) { "Какая плотная партия — победить может любой!" },
@@ -1188,7 +1188,7 @@ internal object AiCommentaryLocalizations {
         t("el_open_1", CommentaryCategory.OPENING_MOVE) { "«${it.primaryWord}» για αρχή! Καλό παιχνίδι!" },
         t("el_open_2", CommentaryCategory.OPENING_MOVE) { "Ξεκινήσαμε! Πολύ ωραίο άνοιγμα με το «${it.primaryWord}»." },
         t("el_open_3", CommentaryCategory.OPENING_MOVE) { "Δυνατή αρχή με το «${it.primaryWord}» (+${it.scoreDelta}) — πάμε!" },
-        t("el_open_4", CommentaryCategory.OPENING_MOVE) { "Πρώτη λέξη στο κεντρικό αστέρι: «${it.primaryWord}»!" },
+        t("el_open_4", CommentaryCategory.OPENING_MOVE) { "Πρώτη λέξη στο κεντρικό τετράγωνο εκκίνησης: «${it.primaryWord}»!" },
 
         t("el_close_1", CommentaryCategory.CLOSE_GAME) { "Πόντο με πόντο! Τώρα μετράει κάθε λεπτομέρεια." },
         t("el_close_2", CommentaryCategory.CLOSE_GAME) { "Τι αμφίρροπο παιχνίδι — όλα είναι ανοιχτά!" },
@@ -1294,7 +1294,7 @@ internal object AiCommentaryLocalizations {
         t("uk_open_1", CommentaryCategory.OPENING_MOVE) { "«${it.primaryWord}» на старті! Бажаю гарної гри!" },
         t("uk_open_2", CommentaryCategory.OPENING_MOVE) { "Поїхали! Дуже приємний початок зі словом «${it.primaryWord}»." },
         t("uk_open_3", CommentaryCategory.OPENING_MOVE) { "Упевнений старт: «${it.primaryWord}» (+${it.scoreDelta}) — погнали!" },
-        t("uk_open_4", CommentaryCategory.OPENING_MOVE) { "Перше слово на центральній зірочці: «${it.primaryWord}»!" },
+        t("uk_open_4", CommentaryCategory.OPENING_MOVE) { "Перше слово на центральній стартовій клітинці: «${it.primaryWord}»!" },
 
         t("uk_close_1", CommentaryCategory.CLOSE_GAME) { "Ідемо ніздря в ніздрю! Тепер важливий кожен бал." },
         t("uk_close_2", CommentaryCategory.CLOSE_GAME) { "Яка напружена партія — усе ще попереду!" },
@@ -1404,7 +1404,7 @@ internal object AiCommentaryLocalizations {
         t("zh_open_1", CommentaryCategory.OPENING_MOVE) { "“${it.primaryWord}”漂亮开局！祝你玩得开心！" },
         t("zh_open_2", CommentaryCategory.OPENING_MOVE) { "开战啦！用“${it.primaryWord}”起手非常顺畅。" },
         t("zh_open_3", CommentaryCategory.OPENING_MOVE) { "扎实的开局，“${it.primaryWord}”（+${it.scoreDelta} 分），我们开始吧！" },
-        t("zh_open_4", CommentaryCategory.OPENING_MOVE) { "第一词稳稳落在中心星格：“${it.primaryWord}”！" },
+        t("zh_open_4", CommentaryCategory.OPENING_MOVE) { "第一词稳稳落在中心起始格：“${it.primaryWord}”！" },
 
         t("zh_close_1", CommentaryCategory.CLOSE_GAME) { "比分咬得真紧！现在每一分都很关键。" },
         t("zh_close_2", CommentaryCategory.CLOSE_GAME) { "好胶着的一局，胜负完全难料！" },
@@ -1507,7 +1507,7 @@ internal object AiCommentaryLocalizations {
         t("yue_open_1", CommentaryCategory.OPENING_MOVE) { "「${it.primaryWord}」開個好頭！玩得開心啲！" },
         t("yue_open_2", CommentaryCategory.OPENING_MOVE) { "開波啦！用「${it.primaryWord}」起手夠晒順。" },
         t("yue_open_3", CommentaryCategory.OPENING_MOVE) { "好穩陣嘅開局，「${it.primaryWord}」（+${it.scoreDelta} 分），一齊嚟！" },
-        t("yue_open_4", CommentaryCategory.OPENING_MOVE) { "第一個字穩陣落喺中間星格：「${it.primaryWord}」！" },
+        t("yue_open_4", CommentaryCategory.OPENING_MOVE) { "第一個字穩陣落喺中間起始格：「${it.primaryWord}」！" },
 
         t("yue_close_1", CommentaryCategory.CLOSE_GAME) { "比分咬得好緊！而家每一分都好關鍵。" },
         t("yue_close_2", CommentaryCategory.CLOSE_GAME) { "呢局真係叮噹馬頭，鹿死誰手都未知！" },

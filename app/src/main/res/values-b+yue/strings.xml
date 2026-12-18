@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">手牌已經收埋 — 請交部機畀 %1$s</string>
     <string name="match_waiting_turn">等緊 %1$s 出牌…（你仲可以執吓牌架或者㩒棋盤啲牌睇分。）</string>
     <string name="match_swap_instructions">㩒下面你想換走嘅牌，再㩒「換牌」。</string>
-    <string name="match_hint_start_drag">㩒中間星格（✦）或者拖隻牌上去。喺牌架左右拖可以排過次序。</string>
-    <string name="match_hint_start_tap">第 1 步：㩒中間星格（✦）開始。</string>
+    <string name="match_hint_start_drag">㩒中間起始格或者拖隻牌上去。喺牌架左右拖可以排過次序。</string>
+    <string name="match_hint_start_tap">第 1 步：㩒中間起始格開始。</string>
     <string name="match_hint_any_drag">㩒一格，或者直接拖隻牌上棋盤（左右拖可以排位）。</string>
     <string name="match_hint_any_tap">第 1 步：㩒棋盤上任何一格開始。</string>
     <string name="match_hint_cursor_drag">㩒隻牌放落黃格，或者拖去任何一格，亦可左右拖排位。</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">請揀一隻字做萬能牌</string>
     <string name="err_move_square_occupied">呢格已經有牌</string>
     <string name="err_move_not_single_line">所有牌一定要擺喺同一行或者同一列</string>
-    <string name="err_move_first_start_zone">第一個詞一定要踩住中間星格（✦）</string>
+    <string name="err_move_first_start_zone">第一個詞一定要踩住中間起始格</string>
     <string name="err_move_first_min_two">第一個詞最少要 2 隻牌</string>
     <string name="err_move_must_connect">新擺嘅牌要連住棋盤上面原有嘅詞</string>
     <string name="err_move_must_contiguous">啲牌要連成一條冇空隙嘅直線</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">邊框</string>
     <string name="bonus_tool_corners">四角</string>
     <string name="bonus_tool_diagonals">對角線</string>
-    <string name="bonus_paint_hint">點擊或者拖拉棋盤去畫格。起始區 (✦) 唔可以設成障礙格。</string>
+    <string name="bonus_paint_hint">點擊或者拖拉棋盤去畫格。起始區唔可以設成障礙格。</string>
     <string name="bonus_coord_setter_label">已揀格：%1$s（%2$s）</string>
     <string name="bonus_coord_col_label">欄</string>
     <string name="bonus_coord_row_label">行</string>

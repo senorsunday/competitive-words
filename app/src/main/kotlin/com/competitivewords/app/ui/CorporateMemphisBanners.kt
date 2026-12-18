@@ -79,7 +79,7 @@ fun AuthCorporateMemphisBanner(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Flat Corporate Memphis tabletop composition on the right half:
-            // soft organic backdrop + miniature crossword board with bonus squares & star + tile rack rail
+            // soft organic backdrop + miniature crossword board with bonus squares & start zone + tile rack rail
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
@@ -124,7 +124,7 @@ fun AuthCorporateMemphisBanner(
                             (0 to 3) to BoardPalette.TripleLetterBg,
                             (3 to 3) to BoardPalette.DoubleWordBg
                         ),
-                        starCell = 2 to 2
+                        startCell = 2 to 2
                     )
                 }
 
@@ -318,7 +318,7 @@ internal fun HomeCorporateMemphisBanner(
                             (1 to 1) to BoardPalette.StartZoneBorder,
                             (0 to 2) to BoardPalette.DoubleWordBg
                         ),
-                        starCell = 1 to 1
+                        startCell = 1 to 1
                     )
                 }
             }
@@ -373,7 +373,7 @@ internal fun HomeCorporateMemphisBanner(
  * 3-step Corporate Memphis board-game illustrations for the first-launch Onboarding dialog.
  * - Step 0: Multilingual tiles on a wooden rack beside a mini crossword board.
  * - Step 1: Zoomed high-contrast board cells with a 2W bonus square, oversized Q-10 tile, and cursor ring.
- * - Step 2: Crossword board with star center, tile rack below, dashed placement arc, and +24 score badge.
+ * - Step 2: Crossword board with start zone center, tile rack below, dashed placement arc, and +24 score badge.
  */
 @Composable
 internal fun OnboardingCorporateMemphisHero(
@@ -434,7 +434,7 @@ internal fun OnboardingCorporateMemphisHero(
                                     (1 to 1) to BoardPalette.StartZoneBorder,
                                     (2 to 2) to BoardPalette.DoubleLetterBg
                                 ),
-                                starCell = 1 to 1
+                                startCell = 1 to 1
                             )
                         }
                     }
@@ -454,7 +454,7 @@ internal fun OnboardingCorporateMemphisHero(
                                 (2 to 0) to BoardPalette.TripleLetterBg,
                                 (1 to 1) to BoardPalette.StartZoneBorder
                             ),
-                            starCell = 1 to 1
+                            startCell = 1 to 1
                         )
                     }
 
@@ -475,7 +475,7 @@ internal fun OnboardingCorporateMemphisHero(
                                 (1 to 1) to BoardPalette.StartZoneBorder,
                                 (2 to 1) to BoardPalette.DoubleWordBg
                             ),
-                            starCell = 1 to 1
+                            startCell = 1 to 1
                         )
                         // Dotted drag-and-drop arc from the tile rack to the board
                         val arc = Path().apply {
@@ -592,7 +592,7 @@ internal fun OnboardingCorporateMemphisHero(
 
 /**
  * Friendly Corporate Memphis empty-state illustration featuring a clean 5x5 crossword board with
- * bonus squares & center star above a wooden tile rack holding letter tiles.
+ * bonus squares & start zone above a wooden tile rack holding letter tiles.
  */
 @Composable
 internal fun EmptyStateBoardIllustration(
@@ -668,7 +668,7 @@ internal fun EmptyStateBoardIllustration(
                             (2 to 4) to BoardPalette.DoubleLetterBg,
                             (2 to 2) to BoardPalette.StartZoneBorder
                         ),
-                        starCell = 2 to 2
+                        startCell = 2 to 2
                     )
                 }
             }
@@ -697,7 +697,7 @@ internal fun EmptyStateBoardIllustration(
 
 /**
  * Draws a flat Corporate Memphis miniature crossword board with outer bezel, grid cells,
- * colored bonus squares, and an optional center star emblem.
+ * colored bonus squares, and an optional Start Zone ring emblem.
  */
 private fun DrawScope.drawMiniCrosswordBoard(
     topLeft: Offset,
@@ -707,7 +707,7 @@ private fun DrawScope.drawMiniCrosswordBoard(
     cellColor: Color,
     gridLineColor: Color,
     bonusCells: Map<Pair<Int, Int>, Color>,
-    starCell: Pair<Int, Int>? = null
+    startCell: Pair<Int, Int>? = null
 ) {
     val framePad = boardSize * 0.06f
     val innerSize = boardSize - framePad * 2f
@@ -752,10 +752,10 @@ private fun DrawScope.drawMiniCrosswordBoard(
                 size = Size(cellSize, cellSize),
                 cornerRadius = cellCorner
             )
-            if (starCell == (col to row)) {
-                drawCenterStar(
+            if (startCell == (col to row)) {
+                drawStartRing(
                     center = Offset(cx + cellSize / 2f, cy + cellSize / 2f),
-                    outerRadius = cellSize * 0.34f,
+                    radius = cellSize * 0.25f,
                     color = Color.White
                 )
             }
@@ -763,18 +763,18 @@ private fun DrawScope.drawMiniCrosswordBoard(
     }
 }
 
-private fun DrawScope.drawCenterStar(center: Offset, outerRadius: Float, color: Color) {
-    val innerRadius = outerRadius * 0.45f
-    val path = Path()
-    for (i in 0 until 10) {
-        val r = if (i % 2 == 0) outerRadius else innerRadius
-        val angleRad = Math.toRadians((i * 36.0) - 90.0)
-        val x = center.x + (r * kotlin.math.cos(angleRad)).toFloat()
-        val y = center.y + (r * kotlin.math.sin(angleRad)).toFloat()
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path = path, color = color)
+private fun DrawScope.drawStartRing(center: Offset, radius: Float, color: Color) {
+    drawCircle(
+        color = color,
+        radius = radius,
+        center = center,
+        style = Stroke(width = (radius * 0.34f).coerceAtLeast(1.4f))
+    )
+    drawCircle(
+        color = color,
+        radius = (radius * 0.28f).coerceAtLeast(1.2f),
+        center = center
+    )
 }
 
 /**

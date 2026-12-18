@@ -78,7 +78,7 @@ object GameCatalog {
             title = "Standard & Board Variants",
             shortTitle = "Standard",
             description = "15×15 Standard, Quick Blitz 9×9, Full Wrap, Side Wrap, Shifty 11×11, 4-Way Words, Mirror & Palindromes, Mega 25×25.",
-            welcomeMessage = "Play your opening word through the ★ start square.",
+            welcomeMessage = "Play your opening word through the center Start Zone.",
             supportsMultiplayer = true,
             usesPresets = true
         ),

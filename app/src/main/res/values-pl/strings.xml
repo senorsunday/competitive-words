@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Litery ukryte — przekaż urządzenie graczowi %1$s</string>
     <string name="match_waiting_turn">Oczekiwanie na ruch gracza %1$s… (Możesz układać swój stojak lub sprawdzać zagrane płytki.)</string>
     <string name="match_swap_instructions">Stuknij litery poniżej, które chcesz wymienić, a potem stuknij Wymień.</string>
-    <string name="match_hint_start_drag">Stuknij środkową gwiazdkę (✦) lub przeciągnij na nią literę. Przeciągaj na boki, aby porządkować stojak.</string>
-    <string name="match_hint_start_tap">Krok 1: Stuknij pole ze środkową gwiazdką (✦), aby rozpocząć.</string>
+    <string name="match_hint_start_drag">Stuknij środkowe pole startowe lub przeciągnij na nie literę. Przeciągaj na boki, aby porządkować stojak.</string>
+    <string name="match_hint_start_tap">Krok 1: Stuknij środkowe pole startowe, aby rozpocząć.</string>
     <string name="match_hint_any_drag">Stuknij pole lub przeciągnij literę na planszę (lub na boki, by przestawić).</string>
     <string name="match_hint_any_tap">Krok 1: Stuknij dowolne pole na planszy, aby zacząć.</string>
     <string name="match_hint_cursor_drag">Stuknij literę dla żółtego pola, przeciągnij na planszę lub przesuwaj w stojaku.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Wybierz literę dla pustej płytki</string>
     <string name="err_move_square_occupied">To pole jest już zajęte</string>
     <string name="err_move_not_single_line">Ułóż wszystkie płytki w jednym wierszu lub kolumnie</string>
-    <string name="err_move_first_start_zone">Pierwsze słowo musi zakryć środkową gwiazdkę (✦)</string>
+    <string name="err_move_first_start_zone">Pierwsze słowo musi zakryć środkowe pole startowe</string>
     <string name="err_move_first_min_two">Pierwsze słowo musi mieć co najmniej 2 płytki</string>
     <string name="err_move_must_connect">Nowe płytki muszą łączyć się z istniejącym słowem</string>
     <string name="err_move_must_contiguous">Płytki muszą tworzyć jedną ciągłą linię bez przerw</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Ramka</string>
     <string name="bonus_tool_corners">Narożniki</string>
     <string name="bonus_tool_diagonals">Przekątne</string>
-    <string name="bonus_paint_hint">Stuknij lub przeciągnij po planszy, aby malować pola. Strefy startowej (✦) nie można zablokować.</string>
+    <string name="bonus_paint_hint">Stuknij lub przeciągnij po planszy, aby malować pola. Strefy startowej nie można zablokować.</string>
     <string name="bonus_coord_setter_label">Wybrane pole: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Kol</string>
     <string name="bonus_coord_row_label">Wiersz</string>

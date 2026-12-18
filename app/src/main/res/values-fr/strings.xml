@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Lettres masquées — passez l\'appareil à %1$s</string>
     <string name="match_waiting_turn">En attente du tour de %1$s… (Vous pouvez trier votre chevalet ou inspecter les lettres posées.)</string>
     <string name="match_swap_instructions">Touchez les lettres à échanger ci-dessous puis touchez Échanger.</string>
-    <string name="match_hint_start_drag">Touchez l\'étoile centrale (✦) ou glissez une lettre dessus. Glissez sur le côté pour trier.</string>
-    <string name="match_hint_start_tap">Étape 1 : Touchez l\'étoile centrale (✦) pour commencer.</string>
+    <string name="match_hint_start_drag">Touchez la zone de départ centrale ou glissez une lettre dessus. Glissez sur le côté pour trier.</string>
+    <string name="match_hint_start_tap">Étape 1 : Touchez la zone de départ centrale pour commencer.</string>
     <string name="match_hint_any_drag">Touchez une case ou glissez une lettre sur le plateau (ou de côté pour trier).</string>
     <string name="match_hint_any_tap">Étape 1 : Touchez une case du plateau pour commencer.</string>
     <string name="match_hint_cursor_drag">Touchez une lettre pour la case jaune, glissez-la sur le plateau ou triez votre chevalet.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Choisissez une lettre pour votre joker</string>
     <string name="err_move_square_occupied">Cette case contient déjà une tuile</string>
     <string name="err_move_not_single_line">Placez toutes les tuiles sur une même ligne ou colonne</string>
-    <string name="err_move_first_start_zone">Le premier mot doit couvrir l\'étoile centrale (✦)</string>
+    <string name="err_move_first_start_zone">Le premier mot doit couvrir la zone de départ centrale</string>
     <string name="err_move_first_min_two">Le premier mot doit compter au moins 2 tuiles</string>
     <string name="err_move_must_connect">Les nouvelles tuiles doivent toucher un mot existant</string>
     <string name="err_move_must_contiguous">Les tuiles doivent former une ligne continue sans trou</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Bordure</string>
     <string name="bonus_tool_corners">Coins</string>
     <string name="bonus_tool_diagonals">Diagonales</string>
-    <string name="bonus_paint_hint">Touchez ou glissez sur le plateau pour peindre les cases. La zone de départ (✦) ne peut pas être bloquée.</string>
+    <string name="bonus_paint_hint">Touchez ou glissez sur le plateau pour peindre les cases. La zone de départ ne peut pas être bloquée.</string>
     <string name="bonus_coord_setter_label">Case sélectionnée : %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Ligne</string>
