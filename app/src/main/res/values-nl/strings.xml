@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Letters verborgen — geef apparaat aan %1$s</string>
     <string name="match_waiting_turn">Wachten op de beurt van %1$s… (Je kunt je plankje ordenen of stenen bekijken.)</string>
     <string name="match_swap_instructions">Tik op de letters die je wilt ruilen en tik daarna op Ruilen.</string>
-    <string name="match_hint_start_drag">Tik op de ster (✦) in het midden of sleep er een letter op. Sleep zijwaarts om te ordenen.</string>
-    <string name="match_hint_start_tap">Stap 1: Tik op het stervakje (✦) in het midden om te beginnen.</string>
+    <string name="match_hint_start_drag">Tik op het startvak in het midden of sleep er een letter op. Sleep zijwaarts om te ordenen.</string>
+    <string name="match_hint_start_tap">Stap 1: Tik op het centrale startvak om te beginnen.</string>
     <string name="match_hint_any_drag">Tik op een vakje of sleep een letter naar het bord (of zijwaarts om te ordenen).</string>
     <string name="match_hint_any_tap">Stap 1: Tik op een vakje op het bord om te starten.</string>
     <string name="match_hint_cursor_drag">Tik op een letter voor het gele vakje, sleep naar het bord of orden je plankje.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Kies een letter voor je blanco steen</string>
     <string name="err_move_square_occupied">Dit vakje is al bezet</string>
     <string name="err_move_not_single_line">Leg alle stenen in één rij of kolom</string>
-    <string name="err_move_first_start_zone">Het eerste woord moet de middelste ster (✦) bedekken</string>
+    <string name="err_move_first_start_zone">Het eerste woord moet het centrale startvak bedekken</string>
     <string name="err_move_first_min_two">Het eerste woord moet minstens 2 stenen lang zijn</string>
     <string name="err_move_must_connect">Nieuwe stenen moeten aansluiten op een bestaand woord</string>
     <string name="err_move_must_contiguous">Stenen moeten één aangesloten lijn zonder gaten vormen</string>
@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Replaycode gekopieerd</string>
     <string name="replay_import_btn">Replay importeren</string>
     <string name="replay_import_dialog_title">Gedeelde replay importeren</string>
-    <string name="replay_import_dialog_desc">Plak een CWR1-code of competitivewords://replay-link om het spel terug te kijken.</string>
-    <string name="replay_import_placeholder">Plak CWR1:... code of link</string>
+    <string name="replay_import_dialog_desc">Plak een CWR2-code of competitivewords://replay-link om het spel terug te kijken.</string>
+    <string name="replay_import_placeholder">Plak CWR2:... code of link</string>
     <string name="replay_import_paste_btn">Plakken vanaf klembord</string>
-    <string name="replay_import_invalid_error">Kon die replaycode niet lezen. Controleer of de volledige CWR1-code is geplakt.</string>
+    <string name="replay_import_invalid_error">Kon die replaycode niet lezen. Controleer of de volledige CWR2-code is geplakt.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Geanimeerde replay-GIF (.gif)</string>
     <string name="replay_export_gif_generating">Replay-GIF maken…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Beurt uit bericht laden</string>
     <string name="sms_turn_import_short_btn">Antwoord laden</string>
     <string name="sms_turn_import_title">Beurt uit bericht laden</string>
-    <string name="sms_turn_import_desc">Plak het bericht, de link of de CWT1-code van je tegenstander.</string>
+    <string name="sms_turn_import_desc">Plak het bericht, de link of de CWT3-code van je tegenstander.</string>
     <string name="sms_turn_import_hint">Plak SMS / MMS / RCS beurtcode of link</string>
     <string name="sms_turn_paste_clipboard_btn">Plakken vanaf klembord</string>
     <string name="sms_turn_import_error">Geen geldige beurtcode gevonden in deze tekst.</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Rand</string>
     <string name="bonus_tool_corners">Hoeken</string>
     <string name="bonus_tool_diagonals">Diagonalen</string>
-    <string name="bonus_paint_hint">Tik of sleep op het bord om vakjes te tekenen. De startzone (✦) kan niet worden geblokkeerd.</string>
+    <string name="bonus_paint_hint">Tik of sleep op het bord om vakjes te tekenen. De startzone kan niet worden geblokkeerd.</string>
     <string name="bonus_coord_setter_label">Geselecteerd vak: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Kol</string>
     <string name="bonus_coord_row_label">Rij</string>
@@ -2445,5 +2445,12 @@
     <string name="mode_setup_mp_card_title">Speel met vrienden</string>
     <string name="mode_setup_mp_card_desc">Maak een live kamer of neem deel via Cloud Online, lokale wifi, browser, Nearby, USB, QR/NFC of sms met je instellingen vooraf gekozen.</string>
     <string name="mode_setup_mp_open_lobby_btn">Multiplayer-lobby openen</string>
+    <string name="gb_chase_mode_badge">Moeilijk • Achtervolging</string>
+    <string name="gb_hard_variant_outer">Buitenverval</string>
+    <string name="gb_hard_variant_chase">Achtervolging (Midden)</string>
+    <string name="gb_chase_mode_desc">Bij Achtervolging vergaat het bord op 0s vanuit het midden naar buiten (1×1 → 3×3 → 5×5…). Blijf het bord uitbreiden om de leegte voor te blijven!</string>
+    <string name="gb_chase_ring_banner">Middenleegte uitgebreid (%1$d×%1$d)! %2$d steen/stenen verloren.</string>
+    <string name="gb_chase_collapsed_banner">De middenleegte heeft het bord opgeslokt! %1$d steen/stenen verloren.</string>
+    <string name="gb_chase_chip">Achtervolging</string>
 </resources>
 

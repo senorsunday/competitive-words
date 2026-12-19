@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Κρυφά γράμματα — δώσε τη συσκευή σε %1$s</string>
     <string name="match_waiting_turn">Αναμονή για τη σειρά του %1$s… (Μπορείς να τακτοποιήσεις τη βάση ή να δεις γράμματα.)</string>
     <string name="match_swap_instructions">Πάτησε τα γράμματα που θέλεις να αλλάξεις και μετά πάτησε Αλλαγή.</string>
-    <string name="match_hint_start_drag">Πάτησε το κεντρικό αστέρι (✦) ή σύρε ένα γράμμα εκεί. Σύρε πλάγια στη βάση για τακτοποίηση.</string>
-    <string name="match_hint_start_tap">Βήμα 1: Πάτησε το κεντρικό τετράγωνο με το αστέρι (✦) για να αρχίσεις.</string>
+    <string name="match_hint_start_drag">Πάτησε το κεντρικό τετράγωνο εκκίνησης ή σύρε ένα γράμμα εκεί. Σύρε πλάγια στη βάση για τακτοποίηση.</string>
+    <string name="match_hint_start_tap">Βήμα 1: Πάτησε το κεντρικό τετράγωνο εκκίνησης για να αρχίσεις.</string>
     <string name="match_hint_any_drag">Πάτησε ένα τετράγωνο ή σύρε ένα γράμμα στο ταμπλό (ή πλάγια για τακτοποίηση).</string>
     <string name="match_hint_any_tap">Βήμα 1: Πάτησε οποιοδήποτε τετράγωνο στο ταμπλό για να ξεκινήσεις.</string>
     <string name="match_hint_cursor_drag">Πάτησε ένα γράμμα για το κίτρινο τετράγωνο, σύρε στο ταμπλό ή τακτοποίησε τη βάση.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Επιλέξτε γράμμα για το κενό πλακίδιο</string>
     <string name="err_move_square_occupied">Αυτό το τετράγωνο έχει ήδη πλακίδιο</string>
     <string name="err_move_not_single_line">Τοποθετήστε όλα τα πλακίδια σε μία γραμμή ή στήλη</string>
-    <string name="err_move_first_start_zone">Η πρώτη λέξη πρέπει να καλύπτει το κεντρικό αστέρι (✦)</string>
+    <string name="err_move_first_start_zone">Η πρώτη λέξη πρέπει να καλύπτει το κεντρικό τετράγωνο εκκίνησης</string>
     <string name="err_move_first_min_two">Η πρώτη λέξη πρέπει να έχει τουλάχιστον 2 πλακίδια</string>
     <string name="err_move_must_connect">Τα νέα πλακίδια πρέπει να συνδέονται με υπάρχουσα λέξη</string>
     <string name="err_move_must_contiguous">Τα πλακίδια πρέπει να σχηματίζουν συνεχόμενη γραμμή χωρίς κενά</string>
@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Ο κωδικός επανάληψης αντιγράφηκε</string>
     <string name="replay_import_btn">Εισαγωγή επανάληψης</string>
     <string name="replay_import_dialog_title">Εισαγωγή κοινόχρηστης επανάληψης</string>
-    <string name="replay_import_dialog_desc">Επικολλήστε έναν κωδικό CWR1 ή σύνδεσμο competitivewords://replay.</string>
-    <string name="replay_import_placeholder">Επικολλήστε κωδικό CWR1:... ή σύνδεσμο</string>
+    <string name="replay_import_dialog_desc">Επικολλήστε έναν κωδικό CWR2 ή σύνδεσμο competitivewords://replay.</string>
+    <string name="replay_import_placeholder">Επικολλήστε κωδικό CWR2:... ή σύνδεσμο</string>
     <string name="replay_import_paste_btn">Επικόλληση από πρόχειρο</string>
-    <string name="replay_import_invalid_error">Αδυναμία ανάγνωσης κωδικού. Ελέγξτε ότι επικολλήσατε ολόκληρο τον κωδικό CWR1.</string>
+    <string name="replay_import_invalid_error">Αδυναμία ανάγνωσης κωδικού. Ελέγξτε ότι επικολλήσατε ολόκληρο τον κωδικό CWR2.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Κινούμενο GIF επανάληψης (.gif)</string>
     <string name="replay_export_gif_generating">Δημιουργία GIF επανάληψης…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Εισαγωγή γύρου από μήνυμα</string>
     <string name="sms_turn_import_short_btn">Φόρτωση</string>
     <string name="sms_turn_import_title">Εισαγωγή γύρου από μήνυμα</string>
-    <string name="sms_turn_import_desc">Επικολλήστε το μήνυμα, τον σύνδεσμο ή τον κωδικό CWT1 από τον αντίπαλό σας.</string>
+    <string name="sms_turn_import_desc">Επικολλήστε το μήνυμα, τον σύνδεσμο ή τον κωδικό CWT3 από τον αντίπαλό σας.</string>
     <string name="sms_turn_import_hint">Επικολλήστε κωδικό ή σύνδεσμο SMS / MMS / RCS</string>
     <string name="sms_turn_paste_clipboard_btn">Επικόλληση από το πρόχειρο</string>
     <string name="sms_turn_import_error">Δεν βρέθηκε έγκυρος κωδικός γύρου σε αυτό το κείμενο.</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Περίγραμμα</string>
     <string name="bonus_tool_corners">Γωνίες</string>
     <string name="bonus_tool_diagonals">Διαγώνιοι</string>
-    <string name="bonus_paint_hint">Πατήστε ή σύρετε στο ταμπλό για να βάψετε τετράγωνα. Η ζώνη έναρξης (✦) δεν μπλοκάρεται.</string>
+    <string name="bonus_paint_hint">Πατήστε ή σύρετε στο ταμπλό για να βάψετε τετράγωνα. Η ζώνη έναρξης δεν μπλοκάρεται.</string>
     <string name="bonus_coord_setter_label">Επιλεγμένο τετράγωνο: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Στήλη</string>
     <string name="bonus_coord_row_label">Γραμμή</string>
@@ -2445,5 +2445,12 @@
     <string name="mode_setup_mp_card_title">Παίξτε με φίλους</string>
     <string name="mode_setup_mp_card_desc">Δημιουργήστε ή μπείτε σε ζωντανό δωμάτιο μέσω Cloud Online, τοπικού Wi-Fi, προγράμματος περιήγησης, Nearby, USB, QR/NFC ή SMS με προεπιλεγμένες τις ρυθμίσεις σας.</string>
     <string name="mode_setup_mp_open_lobby_btn">Άνοιγμα λόμπι πολλών παικτών</string>
+    <string name="gb_chase_mode_badge">Δύσκολο • Καταδίωξη</string>
+    <string name="gb_hard_variant_outer">Εξωτερική φθορά</string>
+    <string name="gb_hard_variant_chase">Καταδίωξη (Κέντρο)</string>
+    <string name="gb_chase_mode_desc">Στην Καταδίωξη το ταμπλό φθείρεται από το κέντρο προς τα έξω στα 0δ (1×1 → 3×3 → 5×5…). Επεκτείνετε το ταμπλό για να ξεφύγετε από το κενό!</string>
+    <string name="gb_chase_ring_banner">Το κεντρικό κενό επεκτάθηκε (%1$d×%1$d)! Χάθηκαν %2$d πλακίδια.</string>
+    <string name="gb_chase_collapsed_banner">Το κεντρικό κενό κατάπιε το ταμπλό! Χάθηκαν %1$d πλακίδια.</string>
+    <string name="gb_chase_chip">Καταδίωξη</string>
 </resources>
 

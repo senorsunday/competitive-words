@@ -517,7 +517,7 @@ object AppLocalization {
     }
 
     fun presetTitle(res: Resources, id: com.competitivewords.core.engine.RulesetPresets.PresetId): String = when (id) {
-        com.competitivewords.core.engine.RulesetPresets.PresetId.CLASSIC -> res.getString(R.string.preset_classic)
+        com.competitivewords.core.engine.RulesetPresets.PresetId.STANDARD -> res.getString(R.string.preset_classic)
         com.competitivewords.core.engine.RulesetPresets.PresetId.QUICK_BLITZ -> res.getString(R.string.preset_quick_blitz)
         com.competitivewords.core.engine.RulesetPresets.PresetId.TORUS_WRAP -> res.getString(R.string.preset_torus_wrap)
         com.competitivewords.core.engine.RulesetPresets.PresetId.CYLINDER_WRAP -> res.getString(R.string.preset_cylinder_wrap)

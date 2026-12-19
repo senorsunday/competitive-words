@@ -4,6 +4,7 @@ import android.app.Application
 import com.competitivewords.app.network.LocalWebHostServer
 import com.competitivewords.app.network.LocalWebHostTls
 import com.competitivewords.app.network.LocalWebHostService
+import com.competitivewords.app.network.StaticHttpAsset
 import com.competitivewords.app.network.WebHostBridge
 import java.util.concurrent.atomic.AtomicLong
 
@@ -16,6 +17,7 @@ internal class WebHostLifecycleCoordinator(
 ) {
     private val stateVersion = AtomicLong(1L)
     @Volatile private var server: LocalWebHostServer? = null
+    @Volatile private var runningServeStaticAtRoot: Boolean = false
     // The URLs the running server reported from its actual bind; reused while it stays up.
     @Volatile private var liveUrls: List<String> = emptyList()
 
@@ -44,7 +46,11 @@ internal class WebHostLifecycleCoordinator(
          */
         onBackgroundHostingUnavailable: () -> Unit = {},
         /** HTTPS couldn't be set up, so this server runs over plain HTTP. */
-        onHttpsUnavailable: () -> Unit = {}
+        onHttpsUnavailable: () -> Unit = {},
+        /** Optional provider for serving the downloaded WebAssembly web bundle. */
+        staticAssetProvider: ((String) -> StaticHttpAsset?)? = null,
+        /** When true, serves [staticAssetProvider] directly at `/` instead of the LAN match client. */
+        serveStaticAtRoot: Boolean = false
     ) {
         LocalWebHostService.onStopRequested = onStopRequested
         // The service can report a failed promotion before onLive has run. Such a report is held and
@@ -63,7 +69,7 @@ internal class WebHostLifecycleCoordinator(
             if (deliverNow) onBackgroundHostingUnavailable()
         }
         val existing = server
-        if (existing != null && existing.isRunning) {
+        if (existing != null && existing.isRunning && runningServeStaticAtRoot == serveStaticAtRoot) {
             val urls = liveUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(existing.port, existing.scheme) }
             synchronized(this) {
                 liveReported = false
@@ -84,11 +90,18 @@ internal class WebHostLifecycleCoordinator(
         val tls = runCatching { LocalWebHostTls.loadOrCreate(application.filesDir) }.getOrNull()
         certificateFingerprint = tls?.fingerprint
         if (tls == null) onHttpsUnavailable()
-        val created = LocalWebHostServer(htmlBytesProvider, bridge, tls?.sslContext)
+        val created = LocalWebHostServer(
+            indexHtmlProvider = htmlBytesProvider,
+            bridge = bridge,
+            tls = tls?.sslContext,
+            staticAssetProvider = staticAssetProvider,
+            serveStaticAtRoot = serveStaticAtRoot
+        )
         synchronized(this) {
             liveUrls = emptyList()
             liveReported = false
             unavailableBeforeLive = false
+            runningServeStaticAtRoot = serveStaticAtRoot
             server = created
         }
         created.start(

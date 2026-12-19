@@ -5,6 +5,7 @@ import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.random.Random
 
@@ -40,6 +41,12 @@ object GrowingBoardEngine {
         COMPETITIVE
     }
 
+    enum class DecayStyle {
+        NONE,
+        OUTER_RING,
+        CHASE
+    }
+
     enum class StageRewardType {
         START,
         TILES,
@@ -68,7 +75,8 @@ object GrowingBoardEngine {
         val fromSize: Int,
         val toSize: Int,
         val fallenTilesCount: Int,
-        val collapsed: Boolean = false
+        val collapsed: Boolean = false,
+        val isChase: Boolean = false
     )
 
     data class PlayBonusSummary(
@@ -100,13 +108,23 @@ object GrowingBoardEngine {
         val seatConsecutiveSwaps: Map<Int, Int> = emptyMap(),
         val isFinished: Boolean = false,
         val decayedRingInset: Int = 0,
+        val decayedCenterRadius: Int = 0,
         val decayedTileCoords: Set<Coord> = emptySet()
     ) {
         val currentStage: ExpansionStage get() = STAGES[stageIndex.coerceIn(0, STAGES.lastIndex)]
         val nextStage: ExpansionStage? get() = STAGES.getOrNull(stageIndex + 1)
 
-        /** Active playable width/height after subtracting decayed outer rings. */
-        val activePlayableSize: Int get() = (board.width - decayedRingInset * 2).coerceAtLeast(0)
+        /** Width/height of the decayed center void in Chase mode (0 before first decay, then 1, 3, 5, ...). */
+        val decayedCenterSize: Int
+            get() = if (decayedCenterRadius <= 0) 0 else (decayedCenterRadius * 2 - 1).coerceAtMost(board.width)
+
+        /** Active playable outer width/height after subtracting decayed outer rings (0 when collapsed). */
+        val activePlayableSize: Int
+            get() = if (decayedCenterRadius > board.width / 2) {
+                0
+            } else {
+                (board.width - decayedRingInset * 2).coerceAtLeast(0)
+            }
 
         /** Consecutive swaps taken by a specific seat without playing a word. */
         fun consecutiveSwapsForSeat(seatIndex: Int): Int = seatConsecutiveSwaps[seatIndex] ?: 0
@@ -128,11 +146,13 @@ object GrowingBoardEngine {
         val activePlayerHasWordPlay: Boolean = true,
         val isFinished: Boolean = false,
         val hardModeDecay: Boolean = false,
+        val decayStyle: DecayStyle = if (hardModeDecay) DecayStyle.OUTER_RING else DecayStyle.NONE,
         val decaySecondsRemaining: Int = 0,
         val decayGraceSecondsRemaining: Int = 0,
         val seatDecaySeconds: Map<Int, Int> = emptyMap(),
         val seatDecayGraceSeconds: Map<Int, Int> = emptyMap(),
         val seatDecayRingsLost: Map<Int, Int> = emptyMap(),
+        val seatCenterDecayRadius: Map<Int, Int> = emptyMap(),
         val decayRingsLost: Int = 0,
         val voidedTilesCount: Int = 0,
         val lastDecayEvent: DecayEvent? = null,
@@ -141,8 +161,19 @@ object GrowingBoardEngine {
         val languageThresholdScale: Double = 1.0,
         val endgameRackPenalties: Map<Int, Int> = emptyMap()
     ) {
+        /** Normalized effective decay style (ensures consistency with [hardModeDecay]). */
+        val effectiveDecayStyle: DecayStyle
+            get() = when {
+                !hardModeDecay -> DecayStyle.NONE
+                decayStyle == DecayStyle.NONE -> DecayStyle.OUTER_RING
+                else -> decayStyle
+            }
+
+        /** True when this session uses Chase Hard Mode (center-outward decay). */
+        val isChaseDecay: Boolean get() = effectiveDecayStyle == DecayStyle.CHASE
+
         /** Unique persistence slot key so users can pause one Growing Board type and start another. */
-        val slotKey: String get() = storageSlotKey(mode, hardModeDecay)
+        val slotKey: String get() = storageSlotKey(mode, effectiveDecayStyle)
 
         /** Combined team score in COOPERATIVE mode, or individual seat score otherwise. */
         fun effectiveScoreForSeat(seatIndex: Int): Int = when (mode) {
@@ -185,12 +216,25 @@ object GrowingBoardEngine {
             else -> decayRingsLost
         }
 
+        /** Center-void decay radius for [seatIndex] in Chase mode (0 = none, 1 = 1×1 center, 2 = 3×3, ...). */
+        fun centerDecayRadiusForSeat(seatIndex: Int): Int = when {
+            !isChaseDecay -> 0
+            mode == GrowingBoardMode.COMPETITIVE -> seatCenterDecayRadius[seatIndex] ?: 0
+            else -> sharedSlot().decayedCenterRadius
+        }
+
+        /** Width/height of the decayed center void for [seatIndex] in Chase mode (0, 1, 3, 5, ...). */
+        fun centerDecaySizeForSeat(seatIndex: Int): Int {
+            val r = centerDecayRadiusForSeat(seatIndex)
+            return if (r <= 0) 0 else (r * 2 - 1).coerceAtMost(sharedSlot().board.width)
+        }
+
         /** Effective milestone threshold adjusted for Co-op team size, language tile points, and decay recovery. */
         fun effectiveThreshold(stage: ExpansionStage, seatIndex: Int = activeSeatIndex): Int {
-            val inset = if (mode == GrowingBoardMode.COMPETITIVE) {
-                decayRingsLostForSeat(seatIndex)
-            } else {
-                sharedSlot().decayedRingInset
+            val inset = when {
+                isChaseDecay -> centerDecayRadiusForSeat(seatIndex)
+                mode == GrowingBoardMode.COMPETITIVE -> decayRingsLostForSeat(seatIndex)
+                else -> sharedSlot().decayedRingInset
             }
             return effectiveStageThreshold(stage, mode, seats.size, inset, languageThresholdScale)
         }
@@ -202,7 +246,12 @@ object GrowingBoardEngine {
         fun unlockedSizeForSeat(seatIndex: Int): Int {
             val baseSize = currentStageForSeat(seatIndex).boardSize
             val personalSize = if (mode == GrowingBoardMode.COMPETITIVE) {
-                (baseSize - (seatDecayRingsLost[seatIndex] ?: 0) * 2).coerceAtLeast(0)
+                if (isChaseDecay) {
+                    val centerRadius = seatCenterDecayRadius[seatIndex] ?: 0
+                    if (centerRadius > baseSize / 2) 0 else baseSize
+                } else {
+                    (baseSize - (seatDecayRingsLost[seatIndex] ?: 0) * 2).coerceAtLeast(0)
+                }
             } else {
                 baseSize
             }
@@ -276,7 +325,22 @@ object GrowingBoardEngine {
     const val CHALLENGE_VICTORY_STAGE_INDEX: Int = 7
 
     fun storageSlotKey(mode: GrowingBoardMode, hardModeDecay: Boolean): String =
-        "${mode.name.lowercase()}_${if (hardModeDecay) "hard" else "normal"}"
+        storageSlotKey(mode, if (hardModeDecay) DecayStyle.OUTER_RING else DecayStyle.NONE)
+
+    fun storageSlotKey(mode: GrowingBoardMode, decayStyle: DecayStyle): String {
+        val suffix = when (decayStyle) {
+            DecayStyle.NONE -> "normal"
+            DecayStyle.OUTER_RING -> "hard"
+            DecayStyle.CHASE -> "chase"
+        }
+        return "${mode.name.lowercase()}_$suffix"
+    }
+
+    fun resolveDecayStyle(hardModeDecay: Boolean, decayStyle: DecayStyle?): DecayStyle = when {
+        decayStyle != null -> decayStyle
+        hardModeDecay -> DecayStyle.OUTER_RING
+        else -> DecayStyle.NONE
+    }
 
     /**
      * Computes a gentle threshold multiplier (`0.88×–1.15×`) from [distribution]'s average non-blank
@@ -529,25 +593,46 @@ object GrowingBoardEngine {
     }
 
     /**
-     * Returns a view of the shared board masked to [seatIndex]'s personal unlocked boundary.
+     * Returns a view of the shared board masked to [seatIndex]'s personal unlocked boundary
+     * (and personal center-decay void in Competitive Chase mode).
      */
     fun boardMaskedForSeat(session: GrowingBoardSession, seatIndex: Int): Board {
         val sharedBoard = session.sharedSlot().board
         if (session.mode != GrowingBoardMode.COMPETITIVE) return sharedBoard
         val unlockedSize = session.unlockedSizeForSeat(seatIndex)
-        if (unlockedSize >= sharedBoard.width) return sharedBoard
+        val personalCenterRadius = if (session.isChaseDecay) (session.seatCenterDecayRadius[seatIndex] ?: 0) else 0
+        if (unlockedSize >= sharedBoard.width && personalCenterRadius <= 0) return sharedBoard
 
         val maskedBonuses = LinkedHashMap<Coord, BonusSquareType>(sharedBoard.width * sharedBoard.height)
         maskedBonuses.putAll(sharedBoard.bonusSquares)
+        val maskedTiles = LinkedHashMap<Coord, PlacedTile>(sharedBoard.placedTiles)
+        val mid = sharedBoard.width / 2
+
         for (y in 0 until sharedBoard.height) {
             for (x in 0 until sharedBoard.width) {
                 val c = Coord(x, y)
-                if (!isCoordInSeatBoundary(sharedBoard.width, unlockedSize, c) && !sharedBoard.placedTiles.containsKey(c)) {
+                if (unlockedSize < sharedBoard.width && !isCoordInSeatBoundary(sharedBoard.width, unlockedSize, c) && !sharedBoard.placedTiles.containsKey(c)) {
                     maskedBonuses[c] = BonusSquareType.BLOCKED
+                }
+                if (personalCenterRadius > 0) {
+                    val dist = maxOf(kotlin.math.abs(x - mid), kotlin.math.abs(y - mid))
+                    if (dist < personalCenterRadius) {
+                        maskedBonuses[c] = BonusSquareType.BLOCKED
+                        maskedTiles.remove(c)
+                    }
                 }
             }
         }
-        return sharedBoard.copy(bonusSquares = maskedBonuses)
+        val adjustedStartZone = if (personalCenterRadius > 0 && maskedTiles.isEmpty()) {
+            chaseStartZone(sharedBoard.width, personalCenterRadius)
+        } else {
+            sharedBoard.startZone
+        }
+        return sharedBoard.copy(
+            startZone = adjustedStartZone,
+            bonusSquares = maskedBonuses,
+            placedTiles = maskedTiles
+        )
     }
 
     /**
@@ -562,12 +647,19 @@ object GrowingBoardEngine {
         hardModeDecay: Boolean = false,
         languageCodes: List<String> = listOf("en"),
         lexiconRefs: List<LexiconRef> = emptyList(),
-        splitDigraphsInMixedLanguage: Boolean = true
+        splitDigraphsInMixedLanguage: Boolean = true,
+        decayStyle: DecayStyle? = null
     ): Ruleset {
+        val resolvedDecay = resolveDecayStyle(hardModeDecay, decayStyle)
         val initialStage = STAGES.first()
+        val rulesetName = when (resolvedDecay) {
+            DecayStyle.NONE -> "Growing Board"
+            DecayStyle.OUTER_RING -> "Growing Board Hard"
+            DecayStyle.CHASE -> "Growing Board Chase"
+        }
         return Ruleset(
-            id = "growing_board_${storageSlotKey(mode, hardModeDecay)}",
-            name = if (hardModeDecay) "Growing Board Hard" else "Growing Board",
+            id = "growing_board_${storageSlotKey(mode, resolvedDecay)}",
+            name = rulesetName,
             boardWidth = initialStage.boardSize,
             boardHeight = initialStage.boardSize,
             topology = BoardTopology(),
@@ -609,9 +701,12 @@ object GrowingBoardEngine {
         showAllRacks: Boolean = false,
         hardModeDecay: Boolean = false,
         lexicon: CompositeLexicon? = null,
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        decayStyle: DecayStyle? = null
     ): GrowingBoardSession {
         require(seats.isNotEmpty()) { "Growing Board requires at least 1 seat" }
+        val resolvedDecay = resolveDecayStyle(hardModeDecay, decayStyle)
+        val effectiveHardDecay = resolvedDecay != DecayStyle.NONE
         val effectiveSeats = when (mode) {
             GrowingBoardMode.SOLO -> listOf(seats.first().copy(seatIndex = 0))
             GrowingBoardMode.COOPERATIVE -> {
@@ -628,10 +723,11 @@ object GrowingBoardEngine {
         val initialStage = STAGES.first()
         val cleanRuleset = buildBalancedRuleset(
             mode = mode,
-            hardModeDecay = hardModeDecay,
+            hardModeDecay = effectiveHardDecay,
             languageCodes = baseRuleset.languageCodes,
             lexiconRefs = baseRuleset.lexiconRefs,
-            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage
+            splitDigraphsInMixedLanguage = baseRuleset.splitDigraphsInMixedLanguage,
+            decayStyle = resolvedDecay
         )
 
         val baseDist = LanguageRegistry.mergeLanguages(
@@ -657,12 +753,12 @@ object GrowingBoardEngine {
             )
         )
 
-        val initSeatDecay = if (hardModeDecay) {
+        val initSeatDecay = if (effectiveHardDecay) {
             effectiveSeats.associate { it.seatIndex to INITIAL_DECAY_SECONDS }
         } else {
             emptyMap()
         }
-        val initSeatGrace = if (hardModeDecay) {
+        val initSeatGrace = if (effectiveHardDecay) {
             effectiveSeats.associate { it.seatIndex to 0 }
         } else {
             emptyMap()
@@ -680,11 +776,13 @@ object GrowingBoardEngine {
             turnNumber = 1,
             slots = slots,
             playerStages = effectiveSeats.associate { it.seatIndex to 0 },
-            hardModeDecay = hardModeDecay,
-            decaySecondsRemaining = if (hardModeDecay) INITIAL_DECAY_SECONDS else 0,
+            hardModeDecay = effectiveHardDecay,
+            decayStyle = resolvedDecay,
+            decaySecondsRemaining = if (effectiveHardDecay) INITIAL_DECAY_SECONDS else 0,
             seatDecaySeconds = initSeatDecay,
             seatDecayGraceSeconds = initSeatGrace,
             seatDecayRingsLost = effectiveSeats.associate { it.seatIndex to 0 },
+            seatCenterDecayRadius = effectiveSeats.associate { it.seatIndex to 0 },
             peakBoardSize = INITIAL_BOARD_SIZE,
             languageThresholdScale = langScale
         )
@@ -719,6 +817,7 @@ object GrowingBoardEngine {
             activeSeatIndex = seatIndex,
             turnNumber = session.turnNumber,
             consecutiveScorelessTurns = slot.consecutiveSwaps,
+            turnHistory = slot.turnHistory,
             status = if (session.isFinished || slot.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
         )
     }
@@ -861,7 +960,7 @@ object GrowingBoardEngine {
             action = TurnAction.PlayWords(placements, blankExchanges = blankExchanges),
             formedWords = preview.formedWords,
             scoreDelta = preview.totalScore,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         slot = slot.copy(
@@ -894,7 +993,11 @@ object GrowingBoardEngine {
         // Check point thresholds — supports multi-stage jumps on huge plays!
         while (true) {
             val nextStage = STAGES.getOrNull(seatStageIdx + 1) ?: break
-            val activeInset = if (session.mode == GrowingBoardMode.COMPETITIVE) seatPersonalDecayLost else slot.decayedRingInset
+            val activeInset = when {
+                session.isChaseDecay -> session.centerDecayRadiusForSeat(seatIndex)
+                session.mode == GrowingBoardMode.COMPETITIVE -> seatPersonalDecayLost
+                else -> slot.decayedRingInset
+            }
             val threshold = effectiveStageThreshold(
                 stage = nextStage,
                 mode = session.mode,
@@ -909,10 +1012,10 @@ object GrowingBoardEngine {
             if (seatStageIdx > slot.stageIndex) {
                 when (nextStage.rewardType) {
                     StageRewardType.BOARD_SIZE -> {
-                        if (session.mode == GrowingBoardMode.COMPETITIVE && seatPersonalDecayLost > 0) {
+                        if (session.mode == GrowingBoardMode.COMPETITIVE && !session.isChaseDecay && seatPersonalDecayLost > 0) {
                             seatPersonalDecayLost--
                         }
-                        if (slot.decayedRingInset > 0) {
+                        if (!session.isChaseDecay && slot.decayedRingInset > 0) {
                             // Reclaim the innermost decayed ring while keeping any coordinates where
                             // placed tiles decayed away permanently replaced by BLOCKED squares.
                             val reclaimedInset = slot.decayedRingInset - 1
@@ -997,7 +1100,7 @@ object GrowingBoardEngine {
                     )
                     totalTilesAdded += catchUpTiles
                 } else if (nextStage.rewardType == StageRewardType.BOARD_SIZE) {
-                    if (seatPersonalDecayLost > 0) {
+                    if (!session.isChaseDecay && seatPersonalDecayLost > 0) {
                         seatPersonalDecayLost--
                     }
                     boardExpanded = true
@@ -1033,7 +1136,13 @@ object GrowingBoardEngine {
         }
 
         val endPersonalSize = if (session.mode == GrowingBoardMode.COMPETITIVE) {
-            (STAGES[seatStageIdx].boardSize - seatPersonalDecayLost * 2).coerceAtLeast(0)
+            val stageSize = STAGES[seatStageIdx].boardSize
+            if (session.isChaseDecay) {
+                val centerRadius = session.seatCenterDecayRadius[seatIndex] ?: 0
+                if (centerRadius > stageSize / 2) 0 else stageSize
+            } else {
+                (stageSize - seatPersonalDecayLost * 2).coerceAtLeast(0)
+            }
         } else {
             STAGES[seatStageIdx].boardSize
         }
@@ -1169,10 +1278,15 @@ object GrowingBoardEngine {
                 }
             )
         }
-        val decayed = if (session.mode == GrowingBoardMode.COMPETITIVE) {
-            decayCompetitiveSeatRing(session, activeSeat, lexicon)
-        } else {
-            decayOuterRing(session, lexicon)
+        val decayed = when {
+            session.isChaseDecay && session.mode == GrowingBoardMode.COMPETITIVE ->
+                decayCompetitiveSeatCenterRing(session, activeSeat, lexicon)
+            session.isChaseDecay ->
+                decayCenterRing(session, lexicon)
+            session.mode == GrowingBoardMode.COMPETITIVE ->
+                decayCompetitiveSeatRing(session, activeSeat, lexicon)
+            else ->
+                decayOuterRing(session, lexicon)
         }
         // Time past the ring decay still counts against the same seat's fresh timer, as one-second
         // ticks would. Stop when the turn passes or the match ends.
@@ -1242,11 +1356,122 @@ object GrowingBoardEngine {
     }
 
     /**
-     * Returns the coordinates on the outermost active playable ring for [seatIndex] (in Competitive,
-     * that player's personal unlocked perimeter; in Solo/Co-op, the shared active ring).
+     * Decays only [seatIndex]'s personal center void outward by +1 ring in Competitive Chase mode,
+     * leaving opponents' boards and timers untouched.
+     */
+    private fun decayCompetitiveSeatCenterRing(
+        session: GrowingBoardSession,
+        seatIndex: Int,
+        lexicon: CompositeLexicon
+    ): GrowingBoardSession {
+        if (session.isFinished) return session
+        val unlockedSize = session.unlockedSizeForSeat(seatIndex)
+        val prevRadius = session.seatCenterDecayRadius[seatIndex] ?: 0
+        val prevVoidSize = if (prevRadius <= 0) 0 else prevRadius * 2 - 1
+        val prevLost = session.seatDecayRingsLost[seatIndex] ?: 0
+        val maxRadius = (unlockedSize - 1) / 2
+
+        if (unlockedSize <= 0 || prevRadius >= maxRadius) {
+            val collapseRadius = maxOf(prevRadius + 1, maxRadius + 1)
+            val collapsedSession = session.copy(
+                decaySecondsRemaining = 0,
+                decayGraceSecondsRemaining = 0,
+                seatDecaySeconds = session.seatDecaySeconds + (seatIndex to 0),
+                seatDecayGraceSeconds = session.seatDecayGraceSeconds + (seatIndex to 0),
+                seatDecayRingsLost = session.seatDecayRingsLost + (seatIndex to (prevLost + 1)),
+                seatCenterDecayRadius = session.seatCenterDecayRadius + (seatIndex to collapseRadius),
+                decayRingsLost = session.decayRingsLost + 1,
+                lastExpansionEvent = null,
+                lastPlayBonus = null,
+                lastDecayEvent = DecayEvent(
+                    fromSize = prevVoidSize,
+                    toSize = unlockedSize,
+                    fallenTilesCount = 0,
+                    collapsed = true,
+                    isChase = true
+                )
+            )
+            return advanceTurnAndCheckLegalMoves(collapsedSession, seatIndex, lexicon)
+        }
+
+        val newRadius = prevRadius + 1
+        val newVoidSize = newRadius * 2 - 1
+        val resetSec = decayResetSecondsForSize(unlockedSize)
+        val updatedSession = session.copy(
+            decaySecondsRemaining = resetSec,
+            decayGraceSecondsRemaining = DECAY_GRACE_SECONDS,
+            seatDecaySeconds = session.seatDecaySeconds + (seatIndex to resetSec),
+            seatDecayGraceSeconds = session.seatDecayGraceSeconds + (seatIndex to DECAY_GRACE_SECONDS),
+            seatDecayRingsLost = session.seatDecayRingsLost + (seatIndex to (prevLost + 1)),
+            seatCenterDecayRadius = session.seatCenterDecayRadius + (seatIndex to newRadius),
+            decayRingsLost = session.decayRingsLost + 1,
+            lastExpansionEvent = null,
+            lastPlayBonus = null,
+            lastDecayEvent = DecayEvent(
+                fromSize = prevVoidSize,
+                toSize = newVoidSize,
+                fallenTilesCount = 0,
+                collapsed = false,
+                isChase = true
+            )
+        )
+        return refreshLegalMoveState(updatedSession, lexicon)
+    }
+
+    /**
+     * Returns the coordinates at Chebyshev distance [radius] from the center of a square
+     * [boardSize]×[boardSize] board (`radius = 0` is the 1×1 center square, `radius = 1` is the 3×3 ring, etc.).
+     */
+    fun centerRingCoords(boardSize: Int, radius: Int): Set<Coord> {
+        if (boardSize <= 0 || radius < 0) return emptySet()
+        val mid = boardSize / 2
+        if (radius > mid) return emptySet()
+        if (radius == 0) return setOf(Coord(mid, mid))
+        val minIdx = mid - radius
+        val maxIdx = mid + radius
+        val coords = LinkedHashSet<Coord>()
+        for (y in minIdx..maxIdx) {
+            for (x in minIdx..maxIdx) {
+                if (x == minIdx || x == maxIdx || y == minIdx || y == maxIdx) {
+                    coords += Coord(x, y)
+                }
+            }
+        }
+        return coords
+    }
+
+    /**
+     * Computes a [StartZone] covering the unblocked ring immediately outside a decayed center
+     * of [decayedCenterRadius] so Turn 1 (or a reset empty board) remains playable in Chase mode.
+     */
+    fun chaseStartZone(boardSize: Int, decayedCenterRadius: Int): StartZone {
+        val mid = boardSize / 2
+        val r = decayedCenterRadius.coerceIn(0, mid)
+        if (r == 0) return StartZone(mid..mid, mid..mid)
+        val excluded = LinkedHashSet<Coord>()
+        for (y in (mid - r + 1)..(mid + r - 1)) {
+            for (x in (mid - r + 1)..(mid + r - 1)) {
+                excluded += Coord(x, y)
+            }
+        }
+        return StartZone((mid - r)..(mid + r), (mid - r)..(mid + r), excluded)
+    }
+
+    /**
+     * Returns the next active ring scheduled to decay for [seatIndex]:
+     * - In Outer-Ring Hard Mode: the outermost playable perimeter ring.
+     * - In Chase Hard Mode: the innermost active ring immediately surrounding the center void.
      */
     fun outerActiveRingCoordsForSeat(session: GrowingBoardSession, seatIndex: Int): Set<Coord> {
         val slot = session.sharedSlot()
+        if (session.isChaseDecay) {
+            val unlocked = session.unlockedSizeForSeat(seatIndex)
+            if (slot.isFinished || unlocked <= 0) return emptySet()
+            val radius = session.centerDecayRadiusForSeat(seatIndex)
+            val maxRadius = (unlocked - 1) / 2
+            if (radius > maxRadius) return emptySet()
+            return centerRingCoords(slot.board.width, radius)
+        }
         if (session.mode != GrowingBoardMode.COMPETITIVE) {
             return outerActiveRingCoords(slot)
         }
@@ -1289,12 +1514,13 @@ object GrowingBoardEngine {
     }
 
     /**
-     * Returns every coordinate that has been turned into a decayed blocking square — both the
-     * outer decayed rings and any coordinates where placed tiles decayed away permanently.
+     * Returns every coordinate that has been turned into a decayed blocking square — outer decayed
+     * rings, Chase center-void squares, and any coordinates where placed tiles decayed away permanently.
      */
     fun decayedBlockedCoords(slot: BoardSlotState): Set<Coord> {
         val board = slot.board
         val inset = slot.decayedRingInset
+        val centerRadius = slot.decayedCenterRadius
         val coords = LinkedHashSet<Coord>(slot.decayedTileCoords)
         if (inset > 0) {
             val minIdx = inset
@@ -1308,7 +1534,158 @@ object GrowingBoardEngine {
                 }
             }
         }
+        if (centerRadius > 0) {
+            val mid = board.width / 2
+            for (y in 0 until board.height) {
+                for (x in 0 until board.width) {
+                    if (maxOf(kotlin.math.abs(x - mid), kotlin.math.abs(y - mid)) < centerRadius) {
+                        val c = Coord(x, y)
+                        if (board.isBlocked(c)) coords += c
+                    }
+                }
+            }
+        }
         return coords
+    }
+
+    /**
+     * Seat-aware decayed blocking coordinates (includes personal Chase center void in Competitive mode).
+     */
+    fun decayedBlockedCoordsForSeat(session: GrowingBoardSession, seatIndex: Int): Set<Coord> {
+        val slot = session.sharedSlot()
+        val base = decayedBlockedCoords(slot)
+        if (!session.isChaseDecay || session.mode != GrowingBoardMode.COMPETITIVE) return base
+        val personalRadius = session.centerDecayRadiusForSeat(seatIndex)
+        if (personalRadius <= 0) return base
+        val coords = LinkedHashSet<Coord>(base)
+        val board = slot.board
+        val mid = board.width / 2
+        for (y in 0 until board.height) {
+            for (x in 0 until board.width) {
+                if (maxOf(kotlin.math.abs(x - mid), kotlin.math.abs(y - mid)) < personalRadius) {
+                    coords += Coord(x, y)
+                }
+            }
+        }
+        return coords
+    }
+
+    /**
+     * Immediately expands the Chase center void outward by +1 ring (1×1 center -> 3×3 -> 5×5 -> ...).
+     * Every square on that ring becomes [BonusSquareType.BLOCKED] and any tiles sitting on it are
+     * permanently voided. Collapses the board when the center void swallows the outermost ring.
+     */
+    fun decayCenterRing(
+        session: GrowingBoardSession,
+        lexicon: CompositeLexicon
+    ): GrowingBoardSession {
+        if (session.isFinished) return session
+        val slot = session.sharedSlot()
+        val oldBoard = slot.board
+        val mid = oldBoard.width / 2
+        val radius = slot.decayedCenterRadius
+        val prevVoidSize = slot.decayedCenterSize
+
+        if (radius >= mid) {
+            val lostCoords = oldBoard.placedTiles.keys.toSet()
+            val lostCount = lostCoords.size
+            val allBlockedBonuses = LinkedHashMap<Coord, BonusSquareType>(oldBoard.width * oldBoard.height)
+            for (y in 0 until oldBoard.height) {
+                for (x in 0 until oldBoard.width) {
+                    allBlockedBonuses[Coord(x, y)] = BonusSquareType.BLOCKED
+                }
+            }
+            val collapsedBoard = oldBoard.copy(
+                bonusSquares = allBlockedBonuses,
+                placedTiles = emptyMap()
+            )
+            val collapsedSlot = slot.copy(
+                board = collapsedBoard,
+                isFinished = true,
+                decayedCenterRadius = mid + 1,
+                decayedTileCoords = slot.decayedTileCoords + lostCoords
+            )
+            return session.copy(
+                slots = mapOf(SHARED_SLOT_KEY to collapsedSlot),
+                isFinished = true,
+                activePlayerHasWordPlay = false,
+                decaySecondsRemaining = 0,
+                decayGraceSecondsRemaining = 0,
+                decayRingsLost = session.decayRingsLost + 1,
+                voidedTilesCount = session.voidedTilesCount + lostCount,
+                lastExpansionEvent = null,
+                lastPlayBonus = null,
+                lastDecayEvent = DecayEvent(
+                    fromSize = prevVoidSize,
+                    toSize = oldBoard.width,
+                    fallenTilesCount = lostCount,
+                    collapsed = true,
+                    isChase = true
+                )
+            )
+        }
+
+        val (rawDecayedBoard, fallenCount, fallenCoords) = decayBoardCenterRingInPlace(oldBoard, radius)
+        val newRadius = radius + 1
+        val decayedBoard = if (rawDecayedBoard.placedTiles.isEmpty()) {
+            rawDecayedBoard.copy(startZone = chaseStartZone(rawDecayedBoard.width, newRadius))
+        } else {
+            rawDecayedBoard
+        }
+        val newVoidSize = newRadius * 2 - 1
+        val updatedSlot = slot.copy(
+            board = decayedBoard,
+            decayedCenterRadius = newRadius,
+            decayedTileCoords = slot.decayedTileCoords + fallenCoords
+        )
+        val updatedSession = session.copy(
+            slots = mapOf(SHARED_SLOT_KEY to updatedSlot),
+            decaySecondsRemaining = decayResetSecondsForSize(updatedSlot.activePlayableSize),
+            decayGraceSecondsRemaining = DECAY_GRACE_SECONDS,
+            decayRingsLost = session.decayRingsLost + 1,
+            voidedTilesCount = session.voidedTilesCount + fallenCount,
+            lastExpansionEvent = null,
+            lastPlayBonus = null,
+            lastDecayEvent = DecayEvent(
+                fromSize = prevVoidSize,
+                toSize = newVoidSize,
+                fallenTilesCount = fallenCount,
+                collapsed = false,
+                isChase = true
+            )
+        )
+        return refreshLegalMoveState(updatedSession, lexicon)
+    }
+
+    /**
+     * Decays center ring [radius] in-place (`radius = 0` is 1×1 center, `radius = 1` is 3×3 ring, etc.)
+     * by voiding any placed tiles on that ring and turning every square on that ring into [BonusSquareType.BLOCKED].
+     */
+    fun decayBoardCenterRingInPlace(board: Board, radius: Int = 0): Triple<Board, Int, Set<Coord>> {
+        val ringCoords = centerRingCoords(board.width, radius)
+        if (ringCoords.isEmpty()) return Triple(board, 0, emptySet())
+
+        val fallenTileCoords = LinkedHashSet<Coord>()
+        val keptTiles = LinkedHashMap<Coord, PlacedTile>(board.placedTiles.size)
+        for ((coord, placed) in board.placedTiles) {
+            if (coord in ringCoords) {
+                fallenTileCoords += coord
+            } else {
+                keptTiles[coord] = placed
+            }
+        }
+
+        val updatedBonuses = LinkedHashMap<Coord, BonusSquareType>(board.bonusSquares.size + ringCoords.size)
+        updatedBonuses.putAll(board.bonusSquares)
+        for (coord in ringCoords) {
+            updatedBonuses[coord] = BonusSquareType.BLOCKED
+        }
+
+        val decayedBoard = board.copy(
+            bonusSquares = updatedBonuses,
+            placedTiles = keptTiles
+        )
+        return Triple(decayedBoard, fallenTileCoords.size, fallenTileCoords)
     }
 
     /**
@@ -1519,7 +1896,7 @@ object GrowingBoardEngine {
             action = TurnAction.TileSwap(toReturn.map { it.id }),
             formedWords = emptyList(),
             scoreDelta = 0,
-            timestampEpochMs = System.currentTimeMillis()
+            timestampEpochMs = CorePlatform.currentTimeMillis()
         )
 
         val updatedSlot = slot.copy(
@@ -1758,7 +2135,7 @@ object GrowingBoardEngine {
     }
 
     private fun hasOpenSquareInBoundary(session: GrowingBoardSession, seatIndex: Int): Boolean {
-        val board = session.sharedSlot().board
+        val board = boardMaskedForSeat(session, seatIndex)
         val unlocked = session.unlockedSizeForSeat(seatIndex)
         if (unlocked <= 0) return false
         val margin = ((board.width - unlocked) / 2).coerceAtLeast(0)

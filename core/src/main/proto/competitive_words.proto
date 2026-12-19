@@ -7,7 +7,7 @@ package com.competitivewords.proto;
 //   1. Never reuse or renumber an existing field tag.
 //   2. Never change a field's wire type.
 //   3. Decoders MUST skip unknown field tags cleanly (handled by ProtoWire.ProtoReader.skipField).
-//   4. Legacy v1 prefixes (CW1:, CWR1:, CWT1:) remain supported alongside v2 protobuf prefixes (CW2:, CWR2:, CWT2:, CWJ2:).
+//   4. Wire prefixes are CW2:, CWR2:, CWT3:, and CWJ2:.
 //   5. Each payload's messages follow its Kotlin writer exactly (RulesetCodec, ReplayCodec,
 //      MessageTurnCodec, JoinInviteCodec). ProtoSchemaCompatibilityTest walks real encoded
 //      payloads against this file, so an undeclared tag or a wire-type mismatch fails the build.

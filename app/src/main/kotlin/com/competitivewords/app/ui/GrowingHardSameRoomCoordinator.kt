@@ -86,12 +86,16 @@ internal class GrowingHardSameRoomCoordinator(
 
     fun currentState(): FfaSameRoomState = state
 
-    /** Encodes [GrowingBoardMode] into [FfaSameRoomState.boardSizeOverride]: 1 = Co-op, 0 = Competitive. */
+    /** Encodes [GrowingBoardMode] (bit 0: 1=Co-op) and [GrowingBoardEngine.DecayStyle] (bit 1: 2=Chase) into [FfaSameRoomState.boardSizeOverride]. */
     fun resolvedMode(): GrowingBoardMode =
-        if (state.boardSizeOverride == 1) GrowingBoardMode.COOPERATIVE else GrowingBoardMode.COMPETITIVE
+        if (((state.boardSizeOverride ?: 0) and 1) == 1) GrowingBoardMode.COOPERATIVE else GrowingBoardMode.COMPETITIVE
 
-    private fun modeCode(mode: GrowingBoardMode): Int =
-        if (mode == GrowingBoardMode.COOPERATIVE) 1 else 0
+    fun resolvedDecayStyle(): GrowingBoardEngine.DecayStyle =
+        if (((state.boardSizeOverride ?: 0) and 2) == 2) GrowingBoardEngine.DecayStyle.CHASE else GrowingBoardEngine.DecayStyle.OUTER_RING
+
+    private fun modeCode(mode: GrowingBoardMode, decayStyle: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING): Int =
+        (if (mode == GrowingBoardMode.COOPERATIVE) 1 else 0) or
+            (if (decayStyle == GrowingBoardEngine.DecayStyle.CHASE) 2 else 0)
 
     /**
      * A host that failed to start goes back to setup with its error showing. Only the transport
@@ -139,7 +143,11 @@ internal class GrowingHardSameRoomCoordinator(
 
     // ---- LAN Wi-Fi ----
 
-    fun startLanHost(maxPlayers: Int, mode: GrowingBoardMode) {
+    fun startLanHost(
+        maxPlayers: Int,
+        mode: GrowingBoardMode,
+        decayStyle: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING
+    ) {
         stopAll(preserveTransport = true)
         val localId = localPeerIdProvider()
         val hostName = displayNameProvider().ifBlank { "Host" }
@@ -163,7 +171,7 @@ internal class GrowingHardSameRoomCoordinator(
                 hostPeerId = localId,
                 hostAddressDisplay = "",
                 growingBoard = true,
-                boardSizeOverride = modeCode(mode),
+                boardSizeOverride = modeCode(mode, decayStyle),
                 maxPlayers = maxPlayers.coerceIn(2, 4),
                 players = listOf(FfaSameRoomPlayer(localId, hostName, isHost = true)),
                 discoveredLanRooms = emptyList(),
@@ -260,7 +268,11 @@ internal class GrowingHardSameRoomCoordinator(
 
     // ---- Local Web Host ----
 
-    fun startLocalWebHost(maxPlayers: Int, mode: GrowingBoardMode) {
+    fun startLocalWebHost(
+        maxPlayers: Int,
+        mode: GrowingBoardMode,
+        decayStyle: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING
+    ) {
         stopAll(preserveTransport = true)
         stopClassicWebHost()
         val localId = localPeerIdProvider()
@@ -279,7 +291,7 @@ internal class GrowingHardSameRoomCoordinator(
                 webHostRequirePin = requirePin,
                 webHostJoinPin = pin,
                 growingBoard = true,
-                boardSizeOverride = modeCode(mode),
+                boardSizeOverride = modeCode(mode, decayStyle),
                 maxPlayers = maxPlayers.coerceIn(2, 4),
                 players = listOf(FfaSameRoomPlayer(localId, hostName, isHost = true)),
                 errorMessage = null
@@ -314,7 +326,11 @@ internal class GrowingHardSameRoomCoordinator(
 
     // ---- Nearby Offline ----
 
-    fun startNearbyHost(maxPlayers: Int, mode: GrowingBoardMode) {
+    fun startNearbyHost(
+        maxPlayers: Int,
+        mode: GrowingBoardMode,
+        decayStyle: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING
+    ) {
         stopAll(preserveTransport = true)
         val localId = localPeerIdProvider()
         val hostName = displayNameProvider().ifBlank { "Host" }
@@ -337,7 +353,7 @@ internal class GrowingHardSameRoomCoordinator(
                 roomId = roomId,
                 hostPeerId = localId,
                 growingBoard = true,
-                boardSizeOverride = modeCode(mode),
+                boardSizeOverride = modeCode(mode, decayStyle),
                 maxPlayers = maxPlayers.coerceIn(2, 4),
                 players = listOf(FfaSameRoomPlayer(localId, hostName, isHost = true)),
                 discoveredNearbyEndpoints = emptyList(),
@@ -395,7 +411,11 @@ internal class GrowingHardSameRoomCoordinator(
 
     // ---- Direct USB Cable ----
 
-    fun startUsbHost(maxPlayers: Int, mode: GrowingBoardMode) {
+    fun startUsbHost(
+        maxPlayers: Int,
+        mode: GrowingBoardMode,
+        decayStyle: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING
+    ) {
         stopAll(preserveTransport = true)
         val localId = localPeerIdProvider()
         val hostName = displayNameProvider().ifBlank { "Host" }
@@ -421,7 +441,7 @@ internal class GrowingHardSameRoomCoordinator(
                 hostPeerId = localId,
                 hostAddressDisplay = "$ip:${UsbDirectTransport.DEFAULT_USB_TCP_PORT}",
                 growingBoard = true,
-                boardSizeOverride = modeCode(mode),
+                boardSizeOverride = modeCode(mode, decayStyle),
                 maxPlayers = maxPlayers.coerceIn(2, 4),
                 players = listOf(FfaSameRoomPlayer(localId, hostName, isHost = true)),
                 errorMessage = null
@@ -698,15 +718,16 @@ internal class GrowingHardSameRoomCoordinator(
             val s = state
             val base = activeRulesetProvider()
             val modeLabel = if (resolvedMode() == GrowingBoardMode.COOPERATIVE) "Co-op" else "Competitive"
+            val isChase = resolvedDecayStyle() == GrowingBoardEngine.DecayStyle.CHASE
             val seats = s.players.mapIndexed { idx, p ->
                 PlayerSeat(idx, p.playerId, p.displayName, PlayerKind.HUMAN)
             }
             return WebLobbySnapshot(
                 hostDisplayName = s.players.firstOrNull()?.displayName ?: displayNameProvider(),
-                rulesetName = "Growing Board Hard · $modeLabel",
+                rulesetName = if (isChase) "Growing Board Chase · $modeLabel" else "Growing Board Hard · $modeLabel",
                 boardWidth = GrowingBoardEngine.INITIAL_BOARD_SIZE,
                 boardHeight = GrowingBoardEngine.INITIAL_BOARD_SIZE,
-                topologyLabel = "Growing Board (Hard Decay)",
+                topologyLabel = if (isChase) "Growing Board (Chase Center Decay)" else "Growing Board (Hard Decay)",
                 seats = seats,
                 hostLanguageCode = activeLangCodeProvider(),
                 hostBoardTheme = boardThemeNameProvider(),

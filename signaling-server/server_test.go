@@ -97,17 +97,6 @@ func TestSignalingRoomLifecycleRelayCapacityAndTTL(t *testing.T) {
 		t.Fatalf("unexpected relayed frame: %+v", relayedAt2)
 	}
 
-	// Legacy targeted offer relay peer-1 -> peer-2 remains supported
-	mustSend(t, c1, SignalEnvelope{
-		Type:    "offer",
-		Target:  "peer-2",
-		Payload: json.RawMessage(`{"sdp":"v=0..."}`),
-	})
-	offerAt2 := mustRead(t, c2)
-	if offerAt2.Type != "offer" || offerAt2.PeerID != "peer-1" || string(offerAt2.Payload) != `{"sdp":"v=0..."}` {
-		t.Fatalf("unexpected relayed offer: %+v", offerAt2)
-	}
-
 	// Fill remaining 2 seats (peer-3, peer-4), then verify peer-5 is rejected (max 4 peers)
 	c3, _ := dialWebSocket(addr, "/ws")
 	defer c3.Close()
@@ -228,6 +217,17 @@ func TestSignalingServerSecurityHardening(t *testing.T) {
 		t.Fatalf("expected 403 for Origin header, got %d", originResp.StatusCode)
 	}
 	_ = originResp.Body.Close()
+
+	// 2b. Allow official GitHub Pages Wasm client and localhost dev origins
+	if !isAllowedBrowserOrigin("https://senorsunday.github.io") {
+		t.Fatalf("expected https://senorsunday.github.io to be allowed")
+	}
+	if !isAllowedBrowserOrigin("http://localhost:8080") {
+		t.Fatalf("expected http://localhost:8080 to be allowed")
+	}
+	if isAllowedBrowserOrigin("https://evil.example.com") {
+		t.Fatalf("expected https://evil.example.com to be rejected")
+	}
 
 	// 3. Reject control runes in peerId and active peerId hijacking
 	c1, err := dialWebSocket(addr, "/ws")
@@ -424,6 +424,98 @@ func TestSignalingHostTokenReclaimAndBoundedHealthBody(t *testing.T) {
 		t.Fatalf("expected 405 on POST /healthz, got %d", postResp.StatusCode)
 	}
 	_ = postResp.Body.Close()
+}
+
+func TestSignalingHostIDAndLanOrigins(t *testing.T) {
+	srv := NewSignalingServer(5 * time.Minute)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+
+	// Authoritative hostId in room_created and room_joined, stripped on relay
+	hostConn, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial host: %v", err)
+	}
+	defer hostConn.Close()
+	mustSend(t, hostConn, SignalEnvelope{Type: "create_room", PeerID: "host-auth"})
+	created := mustRead(t, hostConn)
+	if created.Type != "room_created" || created.HostID != "host-auth" {
+		t.Fatalf("expected room_created with hostId=host-auth, got %+v", created)
+	}
+
+	g1, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial g1: %v", err)
+	}
+	defer g1.Close()
+	mustSend(t, g1, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "guest-1"})
+	j1 := mustRead(t, g1)
+	if j1.Type != "room_joined" || j1.HostID != "host-auth" {
+		t.Fatalf("expected room_joined with hostId=host-auth for g1, got %+v", j1)
+	}
+	_ = mustRead(t, hostConn) // peer_joined
+
+	g2, err := dialWebSocket(addr, "/ws")
+	if err != nil {
+		t.Fatalf("dial g2: %v", err)
+	}
+	defer g2.Close()
+	mustSend(t, g2, SignalEnvelope{Type: "join_room", Room: created.Room, PeerID: "guest-2"})
+	j2 := mustRead(t, g2)
+	if j2.Type != "room_joined" || j2.HostID != "host-auth" {
+		t.Fatalf("expected room_joined with hostId=host-auth for g2, got %+v", j2)
+	}
+	_ = mustRead(t, hostConn)
+	_ = mustRead(t, g1)
+
+	// Spoofed hostId on relay envelope must be stripped by server
+	mustSend(t, g1, SignalEnvelope{
+		Type:    "relay",
+		Target:  "guest-2",
+		HostID:  "guest-1",
+		Payload: json.RawMessage(`{"kind":"ping"}`),
+	})
+	relayed := mustRead(t, g2)
+	if relayed.HostID != "" || relayed.PeerID != "guest-1" {
+		t.Fatalf("expected relay to clear HostID and preserve PeerID, got %+v", relayed)
+	}
+
+	// LAN private/link-local IPs and .local mDNS origins are allowed for phone-hosted web sessions
+	allowed := []string{
+		"https://senorsunday.github.io",
+		"http://localhost:8080",
+		"http://127.0.0.1:8080",
+		"http://[::1]:8080",
+		"http://192.168.1.42:8080",
+		"https://192.168.1.42:8443",
+		"http://10.0.0.5:8080",
+		"http://172.16.4.2:8080",
+		"http://169.254.1.20:8080",
+		"http://pixel-phone.local:8080",
+		"https://my.host.local:8443",
+	}
+	for _, origin := range allowed {
+		if !isAllowedBrowserOrigin(origin) {
+			t.Fatalf("expected origin %q to be allowed", origin)
+		}
+	}
+
+	rejected := []string{
+		"http://senorsunday.github.io",
+		"https://evil.example.com",
+		"http://8.8.8.8:8080",
+		"http://1.1.1.1:8080",
+		"http://.local:8080",
+		"http://bad..host.local:8080",
+		"http://-bad.local:8080",
+		"ftp://192.168.1.42",
+	}
+	for _, origin := range rejected {
+		if isAllowedBrowserOrigin(origin) {
+			t.Fatalf("expected origin %q to be rejected", origin)
+		}
+	}
 }
 
 

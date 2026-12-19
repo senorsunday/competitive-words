@@ -22,41 +22,45 @@ class CloudTurnCheckWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result {
-        if (!CloudTurnNotificationManager.hasNotificationPermission(applicationContext)) {
-            return Result.success()
-        }
-        val settings = runCatching { LocalStorageRepository(applicationContext).loadAccessibilitySettings() }.getOrNull()
-        if (settings?.enableTurnNotifications == false) {
-            return Result.success()
-        }
-        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-        if (uid.isNullOrBlank()) {
-            return Result.success()
-        }
+    override suspend fun doWork(): Result = runTurnCheck(applicationContext)
 
-        val repo = runCatching { FirestoreMultiplayerRepository(applicationContext) }.getOrNull()
-            ?: return Result.success()
-
-        // Users with many rooms are read in slices; the cursor carries the next slice to the next poll.
-        val prefs = applicationContext.getSharedPreferences(POLL_PREFS, Context.MODE_PRIVATE)
-        val cursorKey = "cursor_$uid"
-        return repo.fetchMyRoomsOnce(uid, prefs.getString(cursorKey, null)).fold(
-            onSuccess = { page ->
-                prefs.edit().apply {
-                    if (page.nextCursor == null) remove(cursorKey) else putString(cursorKey, page.nextCursor)
-                }.apply()
-                CloudTurnNotificationManager(applicationContext).onBackgroundRoomsFetched(
-                    rooms = page.rooms,
-                    myUid = uid,
-                    notificationsEnabled = true
-                )
-                Result.success()
-            },
-            onFailure = {
-                Result.retry()
+    companion object {
+        internal suspend fun runTurnCheck(applicationContext: Context): Result {
+            if (!CloudTurnNotificationManager.hasNotificationPermission(applicationContext)) {
+                return Result.success()
             }
-        )
+            val settings = runCatching { LocalStorageRepository(applicationContext).loadAccessibilitySettings() }.getOrNull()
+            if (settings?.enableTurnNotifications == false) {
+                return Result.success()
+            }
+            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            if (uid.isNullOrBlank()) {
+                return Result.success()
+            }
+
+            val repo = runCatching { FirestoreMultiplayerRepository(applicationContext) }.getOrNull()
+                ?: return Result.success()
+
+            // Users with many rooms are read in slices; the cursor carries the next slice to the next poll.
+            val prefs = applicationContext.getSharedPreferences(POLL_PREFS, Context.MODE_PRIVATE)
+            val cursorKey = "cursor_$uid"
+            return repo.fetchMyRoomsOnce(uid, prefs.getString(cursorKey, null)).fold(
+                onSuccess = { page ->
+                    prefs.edit().apply {
+                        if (page.nextCursor == null) remove(cursorKey) else putString(cursorKey, page.nextCursor)
+                    }.apply()
+                    CloudTurnNotificationManager(applicationContext).onBackgroundRoomsFetched(
+                        rooms = page.rooms,
+                        myUid = uid,
+                        notificationsEnabled = true
+                    )
+                    Result.success()
+                },
+                onFailure = {
+                    Result.retry()
+                }
+            )
+        }
     }
 }
 

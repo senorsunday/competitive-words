@@ -6,7 +6,7 @@ import com.competitivewords.core.model.LexiconRef
 import com.competitivewords.core.model.Tile
 import com.competitivewords.core.model.TileDistribution
 import com.competitivewords.core.model.TileSpec
-import java.util.ArrayDeque
+import com.competitivewords.core.platform.CorePlatform
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -79,7 +79,6 @@ object ThemeModeEngine {
     private val distributionCache = HashMap<Pair<ThemeCategory, Int>, TileDistribution>()
 
     private val TOKEN_SPLIT_REGEX = Regex("[\\s,;|/]+")
-    private val EDGE_PUNCT_REGEX = Regex("^[^\\p{L}\\p{Nd}]+|[^\\p{L}\\p{Nd}]+$")
 
     fun sanitizeCustomName(raw: String): String =
         raw.trim().replace(Regex("\\s+"), " ").take(MAX_CUSTOM_NAME_LENGTH)
@@ -96,7 +95,7 @@ object ThemeModeEngine {
         var duplicates = 0
         for (rawTok in tokens) {
             if (rawTok.isBlank()) continue
-            val cleaned = rawTok.replace(EDGE_PUNCT_REGEX, "").uppercase()
+            val cleaned = trimNonLetterOrDigitCodePoints(rawTok).uppercase()
             val valid = cleaned.length in 2..BOARD_SIZE && cleaned.all { it in 'A'..'Z' }
             if (!valid) {
                 ignored++
@@ -115,6 +114,40 @@ object ThemeModeEngine {
             ignoredTokenCount = ignored,
             duplicateCount = duplicates
         )
+    }
+
+    private fun trimNonLetterOrDigitCodePoints(s: String): String {
+        var start = 0
+        var end = s.length
+        while (start < end) {
+            val hi = s[start]
+            val cp: Int
+            val step: Int
+            if (hi.isHighSurrogate() && start + 1 < end && s[start + 1].isLowSurrogate()) {
+                cp = 0x10000 + ((hi.code - 0xD800) shl 10) + (s[start + 1].code - 0xDC00)
+                step = 2
+            } else {
+                cp = hi.code
+                step = 1
+            }
+            if (CorePlatform.isCodePointLetterOrDigit(cp)) break
+            start += step
+        }
+        while (end > start) {
+            val lo = s[end - 1]
+            val cp: Int
+            val step: Int
+            if (lo.isLowSurrogate() && end - 2 >= start && s[end - 2].isHighSurrogate()) {
+                cp = 0x10000 + ((s[end - 2].code - 0xD800) shl 10) + (lo.code - 0xDC00)
+                step = 2
+            } else {
+                cp = lo.code
+                step = 1
+            }
+            if (CorePlatform.isCodePointLetterOrDigit(cp)) break
+            end -= step
+        }
+        return s.substring(start, end)
     }
 
     fun wordsFor(category: ThemeCategory): Set<String> = when (category) {
@@ -188,7 +221,7 @@ object ThemeModeEngine {
      * Builds a standalone [CompositeLexicon] accepting ONLY the curated words for [category].
      */
     fun buildThemeLexicon(category: ThemeCategory): CompositeLexicon {
-        return synchronized(lexiconCache) {
+        return CorePlatform.synchronizedLock(lexiconCache) {
             lexiconCache.getOrPut(category) {
                 buildLexiconFromWords(
                     id = "theme_${category.name.lowercase()}",
@@ -315,7 +348,7 @@ object ThemeModeEngine {
         blankCount: Int = recommendedBlankCount(category)
     ): TileDistribution {
         val cacheKey = category to (totalBagTiles * 31 + blankCount)
-        return synchronized(distributionCache) {
+        return CorePlatform.synchronizedLock(distributionCache) {
             distributionCache.getOrPut(cacheKey) {
                 buildBalancedTileDistributionFromWords(
                     words = wordsFor(category),

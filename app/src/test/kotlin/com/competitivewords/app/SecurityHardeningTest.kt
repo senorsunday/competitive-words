@@ -96,43 +96,34 @@ class SecurityHardeningTest {
     }
 
     @Test
-    fun localStorageRepositoryEncryptsSecretsAndMigratesLegacyPlaintext() {
+    fun localStorageRepositoryEncryptsSecretsAndRoundTripsBackup() {
         val tempRoot = Files.createTempDirectory("cw-sec-repo").toFile()
         val secretsDir = File(tempRoot, "cw_secrets")
         val dataDir = File(tempRoot, "competitive_words")
         try {
-            // Seed legacy plaintext player_profile.json and network_settings.json
-            dataDir.mkdirs()
-            val legacyProfile = Ed25519.createProfile("LegacyPlayer")
-            File(dataDir, "player_profile.json").writeText(
-                JSONObject().apply {
-                    put("displayName", legacyProfile.displayName)
-                    put("avatarColorHex", legacyProfile.avatarColorHex)
-                    put("publicKeyHex", legacyProfile.publicKeyHex)
-                    put("privateKeyHex", legacyProfile.privateKeyHex)
-                }.toString(2)
-            )
-            File(dataDir, "network_settings.json").writeText(
-                JSONObject().apply {
-                    put("signalingUrl", "wss://competitive-words-signaling.fly.dev/ws")
-                    put("turnUrl", "turns:turn.example.com:5349")
-                    put("turnUser", "alice")
-                    put("turnCred", "my-turn-password-123")
-                }.toString(2)
+            val repo = LocalStorageRepository(dataDir, secretsDir)
+            val savedProfile = Ed25519.createProfile("ProtectedPlayer")
+            repo.saveProfile(savedProfile)
+            repo.saveNetworkSettings(
+                NetworkSettings(
+                    signalingServerUrl = "wss://competitive-words-signaling.fly.dev/ws",
+                    turnUrl = "turns:turn.example.com:5349",
+                    turnUsername = "alice",
+                    turnCredential = "my-turn-password-123"
+                )
             )
 
-            val repo = LocalStorageRepository(dataDir, secretsDir)
             val loadedProfile = repo.loadOrCreateProfile()
             val loadedNet = repo.loadNetworkSettings()
 
-            assertEquals(legacyProfile.privateKeyHex, loadedProfile.privateKeyHex)
+            assertEquals(savedProfile.privateKeyHex, loadedProfile.privateKeyHex)
             assertEquals("my-turn-password-123", loadedNet.turnCredential)
 
-            // Plaintext secrets must have been scrubbed from standard JSON files
+            // Standard JSON files must never contain plaintext secrets
             val profileDisk = File(dataDir, "player_profile.json").readText()
             val netDisk = File(dataDir, "network_settings.json").readText()
             assertFalse("player_profile.json must not contain privateKeyHex", profileDisk.contains("privateKeyHex"))
-            assertFalse("player_profile.json must not leak raw private key", profileDisk.contains(legacyProfile.privateKeyHex))
+            assertFalse("player_profile.json must not leak raw private key", profileDisk.contains(savedProfile.privateKeyHex))
             assertFalse("network_settings.json must not contain turnCred", netDisk.contains("turnCred"))
             assertFalse("network_settings.json must not leak TURN password", netDisk.contains("my-turn-password-123"))
 
@@ -140,7 +131,7 @@ class SecurityHardeningTest {
             val secretsFile = File(secretsDir, "device_secrets.enc")
             assertTrue(secretsFile.exists())
             val secretsDisk = secretsFile.readText()
-            assertFalse(secretsDisk.contains(legacyProfile.privateKeyHex))
+            assertFalse(secretsDisk.contains(savedProfile.privateKeyHex))
             assertFalse(secretsDisk.contains("my-turn-password-123"))
 
             // Manual backup export & import must still round-trip cleanly into encrypted storage
@@ -150,9 +141,9 @@ class SecurityHardeningTest {
                 val restoredRepo = LocalStorageRepository(File(restoreDir, "competitive_words"), File(restoreDir, "cw_secrets"))
                 val res = restoredRepo.importBackupJson(backupJson)
                 assertTrue(res.isSuccess)
-                assertEquals(legacyProfile.privateKeyHex, restoredRepo.loadOrCreateProfile().privateKeyHex)
+                assertEquals(savedProfile.privateKeyHex, restoredRepo.loadOrCreateProfile().privateKeyHex)
                 assertEquals("my-turn-password-123", restoredRepo.loadNetworkSettings().turnCredential)
-                assertFalse(File(restoreDir, "competitive_words/player_profile.json").readText().contains(legacyProfile.privateKeyHex))
+                assertFalse(File(restoreDir, "competitive_words/player_profile.json").readText().contains(savedProfile.privateKeyHex))
             } finally {
                 restoreDir.deleteRecursively()
             }
@@ -250,21 +241,6 @@ class SecurityHardeningTest {
             File(dataDir, "player_profile.json").writeText(tamperedJson.toString(2))
             val reloaded = repo.loadOrCreateProfile()
             assertEquals(realProfile.publicKeyHex, reloaded.publicKeyHex)
-
-            // Legacy profile with no encrypted store: only the private key is trustworthy, and the stored
-            // public key disagrees. The reload must derive the key rather than return the stored one.
-            File(secretsDir, "device_secrets.enc").delete()
-            val legacyProfile = Ed25519.createProfile("Legacy")
-            File(dataDir, "player_profile.json").writeText(
-                JSONObject().apply {
-                    put("displayName", "Legacy")
-                    put("privateKeyHex", legacyProfile.privateKeyHex)
-                    put("publicKeyHex", "11".repeat(32))
-                }.toString(2)
-            )
-            val legacyReloaded = LocalStorageRepository(dataDir, secretsDir).loadOrCreateProfile()
-            assertEquals(legacyProfile.privateKeyHex, legacyReloaded.privateKeyHex)
-            assertEquals(legacyProfile.publicKeyHex, legacyReloaded.publicKeyHex)
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -799,15 +775,28 @@ class SecurityHardeningTest {
         } finally {
             deflater.end()
         }
-        val b64Bomb = Base64.getUrlEncoder().withoutPadding().encodeToString(compressedBomb)
+        val taggedBomb = ByteArray(1 + compressedBomb.size).apply {
+            this[0] = com.competitivewords.core.util.CompactCompression.ALGO_DEFLATE
+            compressedBomb.copyInto(this, 1)
+        }
+        val crc = java.util.zip.CRC32().apply { update(taggedBomb) }.value.toInt()
+        val framedBomb = ByteArray(1 + 4 + taggedBomb.size).apply {
+            this[0] = 0x5B
+            this[1] = ((crc ushr 24) and 0xFF).toByte()
+            this[2] = ((crc ushr 16) and 0xFF).toByte()
+            this[3] = ((crc ushr 8) and 0xFF).toByte()
+            this[4] = (crc and 0xFF).toByte()
+            taggedBomb.copyInto(this, 5)
+        }
+        val b64Bomb = Base64.getUrlEncoder().withoutPadding().encodeToString(framedBomb)
         fun messages(t: Throwable?): String = generateSequence(t) { it.cause }.joinToString(" | ") { it.message.orEmpty() }
-        val bombResult = runCatching { MessageTurnCodec.decode("CWT2:$b64Bomb") }
+        val bombResult = runCatching { MessageTurnCodec.decode("CWT3:$b64Bomb") }
         assertTrue(
             "Decompression bomb exceeding 512 KB must be rejected by MessageTurnCodec",
             bombResult.isFailure
         )
         // The size limit must be what rejected it, not a later parser error.
-        assertTrue(messages(bombResult.exceptionOrNull()), messages(bombResult.exceptionOrNull()).contains("exceeds safe decompressed limit"))
+        assertTrue(messages(bombResult.exceptionOrNull()), messages(bombResult.exceptionOrNull()).contains("Inflated payload exceeds"))
 
         // Malformed / preset-dictionary-like deflate headers must fail cleanly, within a bounded time.
         val malformed = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x78, 0xBB.toByte(), 0x00, 0x01))

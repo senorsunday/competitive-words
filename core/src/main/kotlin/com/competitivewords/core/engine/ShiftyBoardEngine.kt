@@ -125,7 +125,7 @@ object ShiftyBoardEngine {
         if (cells.size < 2) return null
         val idx = cells.indexOf(coord)
         if (idx < 0) return null
-        val dstIdx = Math.floorMod(idx + shift.direction.delta, cells.size)
+        val dstIdx = (idx + shift.direction.delta).mod(cells.size)
         return cells[dstIdx]
     }
 
@@ -165,7 +165,7 @@ object ShiftyBoardEngine {
         for (i in cells.indices) {
             val src = cells[i]
             val existing = board.tileAt(src) ?: continue
-            val dst = cells[Math.floorMod(i + shift.direction.delta, cells.size)]
+            val dst = cells[(i + shift.direction.delta).mod(cells.size)]
             updatedTiles[dst] = existing.copy(coord = dst)
             movedDestinations += dst
         }

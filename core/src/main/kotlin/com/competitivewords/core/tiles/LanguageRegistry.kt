@@ -3,7 +3,7 @@ package com.competitivewords.core.tiles
 import com.competitivewords.core.model.Ruleset
 import com.competitivewords.core.model.TileDistribution
 import com.competitivewords.core.model.TileSpec
-import java.text.Normalizer
+import com.competitivewords.core.platform.CorePlatform
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -27,7 +27,7 @@ data class LanguageProfile(
      * Mandarin Pinyin strips tone marks (ĀÁǍÀ->A, ǕǗǙǛ->Ü) while preserving Ü.
      */
     fun normalizeWord(raw: String): String {
-        val upper = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC).uppercase()
+        val upper = CorePlatform.normalizeNfc(raw.trim()).uppercase()
         if (!stripVowelAccents) return upper
         val preserveUmlautU = 'Ü' in preservedDiacritics
         val sb = StringBuilder(upper.length)
@@ -37,9 +37,9 @@ data class LanguageProfile(
             } else if (ch in preservedDiacritics) {
                 sb.append(ch)
             } else {
-                val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
+                val decomposed = CorePlatform.normalizeNfd(ch.toString())
                 for (dc in decomposed) {
-                    if (Character.getType(dc) != Character.NON_SPACING_MARK.toInt()) {
+                    if (!CorePlatform.isNonSpacingMark(dc)) {
                         sb.append(dc)
                     }
                 }

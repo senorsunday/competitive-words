@@ -49,7 +49,6 @@ internal class DirectPeerLink(
 ) {
     companion object {
         private const val TOKEN_PREFIX_V2 = "CW2:"
-        private const val TOKEN_PREFIX_V1 = "CW1:"
         private const val STUN_MAGIC_COOKIE = 0x2112A442
         private const val STUN_BINDING_REQUEST = 0x0001
         private const val STUN_BINDING_SUCCESS = 0x0101
@@ -95,12 +94,14 @@ internal class DirectPeerLink(
             val clean = trimmed.substring(5).trim()
             if (clean.isEmpty() || clean.contains('/') || clean.contains('@')) return null
             val colon = clean.lastIndexOf(':')
-            return if (colon > 0) {
-                val host = clean.substring(0, colon)
-                val port = clean.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-                if (host.isBlank()) null else host to port
-            } else {
-                clean to 3478
+            return when {
+                colon == 0 -> null
+                colon > 0 -> {
+                    val host = clean.substring(0, colon)
+                    val port = clean.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                    if (host.isBlank()) null else host to port
+                }
+                else -> clean to 3478
             }
         }
     }
@@ -943,9 +944,6 @@ internal class DirectPeerLink(
     internal fun decodeToken(token: String): InvitePayload {
         val trimmed = token.trim()
         require(trimmed.length <= MAX_INVITE_TOKEN_CHARS) { "Invite token exceeds maximum size" }
-        if (trimmed.startsWith(TOKEN_PREFIX_V1)) {
-            error("Legacy WebRTC CW1 token is no longer supported; both devices must use the updated app.")
-        }
         require(trimmed.startsWith(TOKEN_PREFIX_V2)) { "Unrecognized invite token format" }
         val encoded = trimmed.removePrefix(TOKEN_PREFIX_V2)
         val json = JSONObject(Base64.getUrlDecoder().decode(encoded).toString(Charsets.UTF_8))

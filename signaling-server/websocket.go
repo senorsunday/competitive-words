@@ -11,6 +11,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -70,8 +72,8 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request, track func(*wsConn
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return nil, errors.New("method not allowed")
 	}
-	// Native mobile clients do not send browser Origin headers; reject cross-site browser upgrades (CSWSH).
-	if strings.TrimSpace(r.Header.Get("Origin")) != "" {
+	// Native mobile clients omit Origin; browser clients are permitted only from allowlisted web origins.
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !isAllowedBrowserOrigin(origin) {
 		http.Error(w, "origin header not allowed", http.StatusForbidden)
 		return nil, errors.New("disallowed browser Origin header")
 	}
@@ -422,4 +424,63 @@ func headerHasToken(h http.Header, name, token string) bool {
 		}
 	}
 	return false
+}
+
+// isAllowedBrowserOrigin permits WebSocket upgrades from the official GitHub Pages Wasm host,
+// local/LAN development or phone-hosted servers (loopback, RFC1918/private/link-local IPs, .local mDNS),
+// or explicitly configured ALLOWED_ORIGINS entries.
+func isAllowedBrowserOrigin(rawOrigin string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawOrigin))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	normalized := scheme + "://" + strings.ToLower(u.Host)
+
+	if scheme == "https" && host == "senorsunday.github.io" {
+		return true
+	}
+	if scheme == "http" || scheme == "https" {
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			return true
+		}
+		if ip := net.ParseIP(host); ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
+			return true
+		}
+		if isLocalMDNSHost(host) {
+			return true
+		}
+	}
+	if extra := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); extra != "" {
+		for _, item := range strings.Split(extra, ",") {
+			candidate := strings.TrimRight(strings.ToLower(strings.TrimSpace(item)), "/")
+			if candidate != "" && candidate == normalized {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isLocalMDNSHost(host string) bool {
+	if !strings.HasSuffix(host, ".local") || len(host) <= len(".local") {
+		return false
+	}
+	if strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
+		return false
+	}
+	label := strings.TrimSuffix(host, ".local")
+	for _, part := range strings.Split(label, ".") {
+		if part == "" || strings.HasPrefix(part, "-") || strings.HasSuffix(part, "-") {
+			return false
+		}
+		for i := 0; i < len(part); i++ {
+			c := part[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

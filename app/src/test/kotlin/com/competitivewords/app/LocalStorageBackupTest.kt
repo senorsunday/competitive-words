@@ -185,16 +185,16 @@ class LocalStorageBackupTest {
     }
 
     @Test
-    fun legacyAccessibilityAndStreakDataLoadCleanlyWithoutCrashing() {
-        val dir = Files.createTempDirectory("cw-legacy-test").toFile()
+    fun accessibilityDailyAndAchievementDataLoadCleanly() {
+        val dir = Files.createTempDirectory("cw-storage-load-test").toFile()
         File(dir, "accessibility_settings.json").writeText(
-            """{"theme":"DARK","boardTheme":"WARM_WALNUT","highContrast":false,"fontScale":1.0}"""
+            """{"theme":"DARK","boardTheme":"WARM_WALNUT","tileTheme":"WARM_WOOD","highContrast":false,"fontScale":1.0}"""
         )
         File(dir, "daily_progress.json").writeText(
-            """{"lastCompletedDate":"2026-11-20","currentStreak":5,"bestDailyScore":340,"solitaireBestScore":260}"""
+            """{"lastCompletedDate":"2026-11-20","completedDates":["2026-11-16","2026-11-17","2026-11-18","2026-11-19","2026-11-20"],"bestDailyScore":340,"solitaireBestScore":260}"""
         )
         File(dir, "achievements.json").writeText(
-            """{"matchesPlayed":3,"bestDailyStreak":7,"unlocked":{"DAILY_STREAK_7":123456789},"processedMatches":["m1"]}"""
+            """{"matchesPlayed":3,"dailyCompleted":7,"unlocked":{"DAILY_CHALLENGES_7":123456789},"processedMatches":["m1"]}"""
         )
 
         val repo = LocalStorageRepository(dir)
@@ -204,13 +204,13 @@ class LocalStorageBackupTest {
 
         val daily = repo.loadDailyProgress()
         assertEquals("2026-11-20", daily.lastCompletedDate)
-        assertEquals(1, daily.totalCompleted)
+        assertEquals(5, daily.totalCompleted)
         assertEquals(340, daily.bestDailyScore)
 
-        val profile = repo.loadOrCreateProfile("LegacyUser")
+        val profile = repo.loadOrCreateProfile("CurrentUser")
         val ach = repo.loadAchievements(profile.publicKeyHex)
         val dailyBadge = ach.items.first { it.id == AchievementId.DAILY_CHALLENGES_7 }
-        assertTrue("Legacy DAILY_STREAK_7 unlock should migrate cleanly to DAILY_CHALLENGES_7", dailyBadge.isUnlocked)
+        assertTrue("DAILY_CHALLENGES_7 unlock should load cleanly", dailyBadge.isUnlocked)
     }
 
     @Test

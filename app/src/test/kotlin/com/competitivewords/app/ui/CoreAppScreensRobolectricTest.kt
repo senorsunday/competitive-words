@@ -1,0 +1,363 @@
+package com.competitivewords.app.ui
+
+import android.app.Application
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.competitivewords.app.R
+import com.competitivewords.app.data.MatchHistoryEntry
+import com.competitivewords.app.ui.theme.AccessibilitySettings
+import com.competitivewords.app.ui.theme.CompetitiveWordsTheme
+import com.competitivewords.core.model.Axis
+import com.competitivewords.core.model.Board
+import com.competitivewords.core.model.BoardTopology
+import com.competitivewords.core.model.Coord
+import com.competitivewords.core.model.FormedWord
+import com.competitivewords.core.model.PlacedTile
+import com.competitivewords.core.model.Ruleset
+import com.competitivewords.core.model.StartZone
+import com.competitivewords.core.model.Tile
+import com.competitivewords.core.model.TilePlacementInput
+import com.competitivewords.core.model.TurnAction
+import com.competitivewords.core.model.TurnRecord
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CoreAppScreensRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var app: Application
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+    }
+
+    private fun createViewModel(): AppViewModel = AppViewModel(
+        application = app,
+        authenticatedUid = "",
+        authenticatedDisplayName = "Alice",
+        authenticatedEmail = null
+    )
+
+    private fun setAppContent(content: @Composable () -> Unit) {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppResources provides app.resources) {
+                content()
+            }
+        }
+    }
+
+    @Test
+    fun homeScreen_rendersMainHubAndFiresNavigationCallbacks() {
+        val vm = createViewModel()
+        vm.completeOnboarding()
+        var quickPlayClicked = false
+        var settingsClicked = false
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                HomeScreen(
+                    uiState = state,
+                    viewModel = vm,
+                    onStartQuickPlay = { quickPlayClicked = true },
+                    onQuickPlayVsComputer = {},
+                    onOpenLobby = {},
+                    onOpenRulesetEditor = {},
+                    onResumeMatch = {},
+                    onOpenHistory = {},
+                    onOpenAchievements = {},
+                    onOpenStats = {},
+                    onOpenWordLookup = {},
+                    onOpenPractice = {},
+                    onOpenGuide = {},
+                    onOpenDuplicate = {},
+                    onOpenFinishedMatch = {},
+                    onOpenLexicons = {},
+                    onOpenSettings = { settingsClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_quick_play_button").assertExists().performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(quickPlayClicked)
+        assertTrue(!settingsClicked)
+    }
+
+    @Test
+    fun matchScreen_rendersActiveSoloMatchBoardRackAndActions() {
+        val vm = createViewModel()
+        vm.startLocalMatch(
+            Ruleset(
+                id = "solo-9x9-test",
+                name = "Solo 9x9",
+                boardWidth = 9,
+                boardHeight = 9
+            )
+        )
+        var exited = false
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                MatchScreen(
+                    uiState = state,
+                    viewModel = vm,
+                    onExitToHome = { exited = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // MatchScreen renders MatchRackAndActionsPanel with play/swap/pass controls
+        composeRule.onNodeWithTag("match_play_word_button").assertExists()
+        composeRule.onNodeWithTag("match_swap_button").assertExists()
+        composeRule.onNodeWithTag("match_pass_button").assertExists()
+        assertTrue(vm.uiState.value.activeMatch != null)
+        assertTrue(!exited)
+    }
+
+    @Test
+    fun lobbyScreen_and_firebaseOnlineRoomPanel_renderAndNavigateBack() {
+        val vm = createViewModel()
+        var showCloudOnly by mutableStateOf(false)
+        var backClicked = false
+        var signInRequested = false
+        var joinCode by mutableStateOf("")
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                if (!showCloudOnly) {
+                    LobbyScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onBack = { backClicked = true },
+                        onMatchStarted = {},
+                        onRequestSignIn = { signInRequested = true }
+                    )
+                } else {
+                    FirebaseOnlineRoomPanel(
+                        uiState = state,
+                        viewModel = vm,
+                        joinCodeInput = joinCode,
+                        onJoinCodeChange = { joinCode = it },
+                        onCopyCode = {},
+                        onShareCode = {},
+                        onResumeCloudMatch = {},
+                        onRequestSignIn = { signInRequested = true }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
+        composeRule.waitForIdle()
+        assertTrue(backClicked)
+
+        showCloudOnly = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(app.getString(R.string.auth_sign_in_google)).assertExists().performClick()
+        composeRule.waitForIdle()
+        assertTrue(signInRequested)
+    }
+
+    @Test
+    fun finishedMatchBoardScreen_rendersEmptyAndPopulatedReplay() {
+        val board = Board(
+            width = 9,
+            height = 9,
+            topology = BoardTopology(),
+            startZone = StartZone(4..4, 4..4),
+            bonusSquares = emptyMap(),
+            placedTiles = mapOf(
+                Coord(4, 4) to PlacedTile(Coord(4, 4), Tile(1, "C", 3), placedOnTurn = 1),
+                Coord(5, 4) to PlacedTile(Coord(5, 4), Tile(2, "A", 1), placedOnTurn = 1),
+                Coord(6, 4) to PlacedTile(Coord(6, 4), Tile(3, "T", 1), placedOnTurn = 1)
+            )
+        )
+        val entry = MatchHistoryEntry(
+            matchId = "fin-1",
+            rulesetName = "Classic 9x9",
+            boardSizeLabel = "9×9",
+            topologyLabel = "Flat",
+            completedEpochMs = 1_700_000_000_000L,
+            playerNamesBySeat = mapOf(0 to "Alice", 1 to "Bot"),
+            playerIdsBySeat = mapOf(0 to "p0", 1 to "b1"),
+            finalScores = mapOf(0 to 42, 1 to 28),
+            highestWord = "CAT",
+            highestWordScore = 10,
+            totalTurns = 1,
+            endReason = "Bag empty",
+            finalBoard = board,
+            turnSummaries = listOf("T1: Alice played CAT (+10)"),
+            playTurnRecords = listOf(
+                TurnRecord(
+                    turnNumber = 1,
+                    seatIndex = 0,
+                    playerId = "p0",
+                    action = TurnAction.PlayWords(
+                        listOf(
+                            TilePlacementInput(Coord(4, 4), 1),
+                            TilePlacementInput(Coord(5, 4), 2),
+                            TilePlacementInput(Coord(6, 4), 3)
+                        )
+                    ),
+                    formedWords = listOf(FormedWord("CAT", Axis.HORIZONTAL, listOf(Coord(4, 4), Coord(5, 4), Coord(6, 4)), 10)),
+                    scoreDelta = 10,
+                    timestampEpochMs = 1_700_000_000_000L
+                )
+            )
+        )
+        var currentEntry by mutableStateOf<MatchHistoryEntry?>(null)
+        var backClicks = 0
+
+        setAppContent {
+            CompetitiveWordsTheme {
+                FinishedMatchBoardScreen(
+                    entry = currentEntry,
+                    accessibility = AccessibilitySettings(),
+                    onBack = { backClicks++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, backClicks)
+
+        // Switch to populated match replay entry
+        currentEntry = entry
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Classic 9x9", substring = true).assertExists()
+    }
+
+    @Test
+    fun rulesetEditor_profileSettings_achievements_stats_lexicons_history_and_howToPlay_renderCleanly() {
+        val vm = createViewModel()
+        var route by mutableStateOf(0)
+        var backCount = 0
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                when (route) {
+                    0 -> RulesetEditorScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onBack = { backCount++ },
+                        onProceedToLobby = {}
+                    )
+                    1 -> ProfileAndSettingsScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onOpenLexicons = {},
+                        onBack = { backCount++ }
+                    )
+                    2 -> AchievementsScreen(
+                        uiState = state,
+                        onOpenPlayGamesAchievements = {},
+                        onBack = { backCount++ }
+                    )
+                    3 -> StatsAnalyticsScreen(
+                        uiState = state,
+                        onOpenPlayGamesLeaderboards = {},
+                        onBack = { backCount++ }
+                    )
+                    4 -> LexiconManagerScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onBack = { backCount++ }
+                    )
+                    5 -> MatchHistoryScreen(
+                        uiState = state,
+                        onOpenFinishedMatch = {},
+                        onBack = { backCount++ }
+                    )
+                    else -> HowToPlayScreen(onBack = { backCount++ })
+                }
+            }
+        }
+
+        val expectedBackLabel = app.getString(R.string.action_back)
+        for (idx in 0..6) {
+            route = idx
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription(expectedBackLabel).performClick()
+            composeRule.waitForIdle()
+        }
+        assertEquals(7, backCount)
+    }
+
+    @Test
+    fun wordLookup_practiceTools_and_coachLabTab_renderAndNavigate() {
+        val vm = createViewModel()
+        var route by mutableStateOf(0)
+        var backCount = 0
+
+        setAppContent {
+            val state by vm.uiState.collectAsState()
+            CompetitiveWordsTheme {
+                when (route) {
+                    0 -> WordLookupScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onDrillWord = {},
+                        onBack = { backCount++ }
+                    )
+                    1 -> PracticeToolsScreen(
+                        uiState = state,
+                        viewModel = vm,
+                        onBack = { backCount++ }
+                    )
+                    else -> CoachLabTab(
+                        uiState = state,
+                        viewModel = vm,
+                        selectedLexId = state.installedLexicons.firstOrNull()?.id.orEmpty()
+                    )
+                }
+            }
+        }
+
+        val backDesc = app.getString(R.string.action_back)
+        // WordLookupScreen
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(backDesc).performClick()
+        composeRule.waitForIdle()
+
+        // PracticeToolsScreen
+        route = 1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(backDesc).performClick()
+        composeRule.waitForIdle()
+
+        // CoachLabTab
+        route = 2
+        composeRule.waitForIdle()
+        assertEquals(2, backCount)
+    }
+}

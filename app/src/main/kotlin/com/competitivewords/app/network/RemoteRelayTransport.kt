@@ -20,7 +20,6 @@ import javax.crypto.SecretKey
 
 /**
  * Network configuration for remote internet rooms and zero-server direct invites.
- * Kept backward-compatible with persisted LocalStorageRepository settings.
  */
 data class NetworkSettings(
     val signalingServerUrl: String = "wss://competitive-words-signaling.fly.dev/ws",
@@ -32,7 +31,8 @@ data class NetworkSettings(
     val turnUsername: String = "",
     val turnCredential: String = "",
     val autoImportMessageTurns: Boolean = false,
-    val useWebRedirectLinks: Boolean = false
+    val useWebRedirectLinks: Boolean = false,
+    val serveWasmWebApp: Boolean = false
 ) {
     fun shareLinkFormat(): com.competitivewords.core.util.ShareLinkFormat =
         com.competitivewords.core.util.ShareLinkFormat.fromUseWebRedirect(useWebRedirectLinks)
@@ -65,9 +65,8 @@ data class NetworkSettings(
  *  1. 1-step 6-character Room Codes via the Go WebSocket signaling/relay server
  *     (`wss://competitive-words-signaling.fly.dev/ws` or any user-configured URL), with
  *     end-to-end ECDH P-256 + AES-256-GCM encryption, Ed25519-signed key exchange (when keys are
- *     present), 6-digit SAS safety codes, replay protection, and transparent payload chunking.
- *     Uses the clean `"relay"` envelope type when advertised by the server, and seamlessly
- *     falls back to `"ice"` envelope relaying on older un-redeployed signaling servers.
+ *     present), 6-digit SAS safety codes, replay protection, and transparent payload chunking
+ *     over `"relay"` envelopes.
  *  2. Zero-server manual CW2 invite/reply code exchange via [DirectPeerLink] (STUN + UDP
  *     hole-punching + direct TCP fallback, E2E encrypted).
  */
@@ -155,7 +154,6 @@ class RemoteRelayTransport(
     @Volatile private var relaySocket: WebSocket? = null
     @Volatile private var activeRoomCode: String? = null
     @Volatile private var hostReconnectToken: String? = null
-    @Volatile private var serverSupportsRelayType: Boolean = false
     @Volatile private var msgListener: ((String, PeerMessage) -> Unit)? = null
     @Volatile private var connListener: ((String, Boolean) -> Unit)? = null
     private val closed = AtomicBoolean(false)
@@ -253,7 +251,6 @@ class RemoteRelayTransport(
         disconnectAllRelayPeers()
         // Rotate ephemeral ECDH keypair on every fresh relay connection for forward secrecy
         relayKeyState = newEphemeralKeyState()
-        serverSupportsRelayType = false
 
         relaySocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -269,14 +266,6 @@ class RemoteRelayTransport(
                 val json = runCatching { JSONObject(text) }.getOrNull() ?: return
                 when (json.optString("type")) {
                     "room_created", "room_joined" -> {
-                        val capsArr = json.optJSONArray("capabilities")
-                        if (capsArr != null) {
-                            for (i in 0 until capsArr.length()) {
-                                if (capsArr.optString(i) == "relay") {
-                                    serverSupportsRelayType = true
-                                }
-                            }
-                        }
                         val code = json.getString("room")
                         activeRoomCode = code
                         if (json.optString("type") == "room_created") {
@@ -311,7 +300,7 @@ class RemoteRelayTransport(
                         }
                     }
 
-                    "relay", "ice" -> {
+                    "relay" -> {
                         val from = json.optString("peerId")
                         if (from.isBlank() || from == localPeerId) return
                         val payload = json.optJSONObject("payload") ?: return
@@ -588,9 +577,8 @@ class RemoteRelayTransport(
 
     private fun sendEnvelope(targetPeerId: String, payload: JSONObject) {
         if (relaySocket == null) return
-        val envelopeType = if (serverSupportsRelayType) "relay" else "ice"
         val frame = JSONObject().apply {
-            put("type", envelopeType)
+            put("type", "relay")
             put("target", targetPeerId)
             put("payload", payload)
         }.toString()

@@ -265,12 +265,18 @@ fun InteractiveMiniBoardCanvas(
                             bonusPaint
                         )
                     } else if (isCenterStart) {
-                        bonusPaint.color = 0xFF92400E.toInt()
-                        drawContext.canvas.nativeCanvas.drawText(
-                            "★",
-                            left + cell / 2f,
-                            top + cell / 2f - (bonusFm.ascent + bonusFm.descent) / 2f,
-                            bonusPaint
+                        val ringColor = Color(0xFF92400E)
+                        val center = Offset(left + cell / 2f, top + cell / 2f)
+                        drawCircle(
+                            color = ringColor,
+                            radius = cell * 0.22f,
+                            center = center,
+                            style = Stroke(width = maxOf(1.5f, cell * 0.06f))
+                        )
+                        drawCircle(
+                            color = ringColor,
+                            radius = maxOf(1.6f, cell * 0.065f),
+                            center = center
                         )
                     }
                 } else {

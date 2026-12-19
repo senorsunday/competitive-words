@@ -73,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,6 +152,13 @@ data class AppUiState(
     val webHostCertFingerprint: String? = null,
     val webHostRequirePin: Boolean = false,
     val webHostJoinPin: String = "",
+    val wasmBundleStatus: WasmBundleStatus = WasmBundleStatus(),
+    val wasmBundleDownloading: Boolean = false,
+    val wasmBundleProgressText: String? = null,
+    val wasmBundleError: String? = null,
+    val wasmStandaloneHostRunning: Boolean = false,
+    val wasmHostUrls: List<String> = emptyList(),
+    val wasmHostCertFingerprint: String? = null,
     val lobbySeats: List<PlayerSeat> = emptyList(),
     val activeMatch: MatchState? = null,
     val draftPlacements: List<DraftPlacement> = emptyList(),
@@ -307,6 +315,8 @@ class AppViewModel(
 ) : AndroidViewModel(application) {
     private val storage = LocalStorageRepository(application)
     private val lexiconRepo = LexiconPackRepository(application)
+    private val wasmBundleRepo = WasmBundleRepository(application)
+    private var wasmDownloadJob: Job? = null
     private val firestoreRepo: FirestoreMultiplayerRepository? =
         if (authenticatedUid.isNotBlank()) FirestoreMultiplayerRepository(application) else null
     private val firebaseCoordinator = FirebaseSessionCoordinator(
@@ -476,6 +486,7 @@ class AppViewModel(
             pinnedRulesetIds = storage.loadPinnedRulesetIds(),
             stats = storage.computeStats(initialProfile.publicKeyHex),
             networkSettings = storage.loadNetworkSettings(),
+            wasmBundleStatus = wasmBundleRepo.getStatus(),
             connectionMode = if (authenticatedUid.isNotBlank()) ConnectionMode.FIREBASE_CLOUD else ConnectionMode.PASS_AND_PLAY,
             lobbySeats = defaultLobbySeats(initialProfile, initialResources, initialQuickPlay.aiTier, initialQuickPlay.aiStyle),
             dailyProgress = storage.loadDailyProgress(),
@@ -1301,6 +1312,12 @@ class AppViewModel(
         if (current.webHostRequirePin && current.webHostJoinPin.isBlank()) {
             _uiState.value = current.copy(webHostJoinPin = generateWebHostPin())
         }
+        val wasmStatus = wasmBundleRepo.getStatus()
+        val staticProvider = if (current.networkSettings.serveWasmWebApp && wasmStatus.isInstalled) {
+            wasmBundleRepo::resolveStaticAsset
+        } else {
+            null
+        }
         webHostCoordinator.start(
             bridge = createWebHostBridge(),
             onStopRequested = { stopLocalWebHost() },
@@ -1310,6 +1327,10 @@ class AppViewModel(
                     webHostRunning = true,
                     webHostUrls = urls,
                     webHostCertFingerprint = webHostCoordinator.certificateFingerprint,
+                    wasmStandaloneHostRunning = false,
+                    wasmHostUrls = emptyList(),
+                    wasmHostCertFingerprint = null,
+                    wasmBundleStatus = wasmStatus,
                     statusMessage = res().getString(
                         if (alreadyRunning) R.string.status_web_live else R.string.status_web_running,
                         url
@@ -1329,7 +1350,9 @@ class AppViewModel(
             },
             onHttpsUnavailable = {
                 postStatus(res().getString(R.string.status_web_https_unavailable))
-            }
+            },
+            staticAssetProvider = staticProvider,
+            serveStaticAtRoot = false
         )
     }
 
@@ -1342,8 +1365,162 @@ class AppViewModel(
             webHostRunning = false,
             webHostUrls = emptyList(),
             webHostCertFingerprint = null,
+            wasmStandaloneHostRunning = false,
+            wasmHostUrls = emptyList(),
+            wasmHostCertFingerprint = null,
             statusMessage = res().getString(R.string.status_web_stopped)
         )
+    }
+
+    fun setServeWasmWebApp(enabled: Boolean) {
+        if (!updateNetworkSettings(_uiState.value.networkSettings.copy(serveWasmWebApp = enabled))) {
+            return
+        }
+        if (enabled) {
+            val status = wasmBundleRepo.getStatus()
+            _uiState.update { it.copy(wasmBundleStatus = status, wasmBundleError = null) }
+            if (!status.isInstalled && !_uiState.value.wasmBundleDownloading) {
+                downloadOrUpdateWasmBundle()
+            }
+        } else if (_uiState.value.wasmStandaloneHostRunning) {
+            stopStandaloneWasmServer()
+        }
+    }
+
+    fun downloadOrUpdateWasmBundle() {
+        if (_uiState.value.wasmBundleDownloading) return
+        _uiState.update {
+            it.copy(
+                wasmBundleDownloading = true,
+                wasmBundleProgressText = res().getString(R.string.wasm_host_downloading_manifest),
+                wasmBundleError = null
+            )
+        }
+        wasmDownloadJob?.cancel()
+        wasmDownloadJob = viewModelScope.launch(Dispatchers.IO) {
+            val result = wasmBundleRepo.downloadOrUpdate { progress ->
+                val text = if (progress.currentFile.isNotBlank()) {
+                    res().getString(
+                        R.string.wasm_host_downloading,
+                        progress.completedFiles + 1,
+                        progress.totalFiles,
+                        progress.currentFile
+                    )
+                } else {
+                    res().getString(R.string.wasm_host_downloading_manifest)
+                }
+                _uiState.update { it.copy(wasmBundleProgressText = text) }
+            }
+            result.fold(
+                onSuccess = { status ->
+                    val sizeText = formatBundleBytes(status.totalBytes)
+                    _uiState.update {
+                        it.copy(
+                            wasmBundleStatus = status,
+                            wasmBundleDownloading = false,
+                            wasmBundleProgressText = null,
+                            wasmBundleError = null,
+                            statusMessage = res().getString(R.string.wasm_host_download_ok, sizeText)
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Download error"
+                    val latestStatus = wasmBundleRepo.getStatus()
+                    _uiState.update {
+                        it.copy(
+                            wasmBundleStatus = latestStatus,
+                            wasmBundleDownloading = false,
+                            wasmBundleProgressText = null,
+                            wasmBundleError = msg,
+                            statusMessage = res().getString(R.string.wasm_host_download_failed, msg)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun deleteWasmBundle() {
+        wasmDownloadJob?.cancel()
+        if (_uiState.value.wasmStandaloneHostRunning) {
+            stopStandaloneWasmServer()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            wasmBundleRepo.deleteBundle()
+            _uiState.value = _uiState.value.copy(
+                wasmBundleStatus = WasmBundleStatus(),
+                wasmBundleDownloading = false,
+                wasmBundleProgressText = null,
+                wasmBundleError = null,
+                statusMessage = res().getString(R.string.wasm_host_deleted)
+            )
+        }
+    }
+
+    fun startStandaloneWasmServer() {
+        val status = wasmBundleRepo.getStatus()
+        if (!status.isInstalled) {
+            _uiState.value = _uiState.value.copy(wasmBundleStatus = status)
+            downloadOrUpdateWasmBundle()
+            return
+        }
+        webHostCoordinator.start(
+            bridge = createWebHostBridge(),
+            onStopRequested = { stopStandaloneWasmServer() },
+            onLive = { urls, alreadyRunning ->
+                val url = urls.firstOrNull().orEmpty()
+                _uiState.value = _uiState.value.copy(
+                    webHostRunning = false,
+                    webHostUrls = emptyList(),
+                    webHostCertFingerprint = null,
+                    wasmStandaloneHostRunning = true,
+                    wasmHostUrls = urls,
+                    wasmHostCertFingerprint = webHostCoordinator.certificateFingerprint,
+                    wasmBundleStatus = status,
+                    statusMessage = res().getString(
+                        if (alreadyRunning) R.string.status_web_live else R.string.status_web_running,
+                        url
+                    )
+                )
+            },
+            onError = { err ->
+                _uiState.value = _uiState.value.copy(
+                    wasmStandaloneHostRunning = false,
+                    wasmHostUrls = emptyList(),
+                    wasmHostCertFingerprint = null,
+                    statusMessage = res().getString(R.string.status_web_error, err)
+                )
+            },
+            onBackgroundHostingUnavailable = {
+                postStatus(res().getString(R.string.status_web_background_unavailable))
+            },
+            onHttpsUnavailable = {
+                postStatus(res().getString(R.string.status_web_https_unavailable))
+            },
+            staticAssetProvider = wasmBundleRepo::resolveStaticAsset,
+            serveStaticAtRoot = true
+        )
+    }
+
+    fun stopStandaloneWasmServer() {
+        webHostCoordinator.stop()
+        _uiState.value = _uiState.value.copy(
+            wasmStandaloneHostRunning = false,
+            wasmHostUrls = emptyList(),
+            wasmHostCertFingerprint = null,
+            webHostRunning = false,
+            webHostUrls = emptyList(),
+            webHostCertFingerprint = null,
+            statusMessage = res().getString(R.string.status_web_stopped)
+        )
+    }
+
+    private fun formatBundleBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb)
+        return String.format(java.util.Locale.US, "%.1f MB", kb / 1024.0)
     }
 
     private fun projectItemModeToWebMatchState(
@@ -5357,6 +5534,10 @@ class AppViewModel(
     // ---- Deep-Link Ruleset Import & Curated Presets (Issues #35, #40) ----
 
     fun importRulesetFromDeepLink(encodedData: String): Boolean {
+        if (RulesetCodec.isLegacyCode(encodedData)) {
+            postStatus("This ruleset link uses an older unsupported format (CW1). Ask the sender to share a fresh link from the latest version.")
+            return false
+        }
         val decoded = runCatching { RulesetCodec.decode(encodedData) }.getOrNull() ?: return false
         val installed = _uiState.value.installedLexicons
         val matchedLexicons = decoded.languageCodes.mapNotNull { lang ->
@@ -5569,7 +5750,8 @@ class AppViewModel(
         humanCount: Int = 1,
         aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
         showAllRacks: Boolean = false,
-        hardModeDecay: Boolean = false
+        hardModeDecay: Boolean = false,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle? = null
     ) {
         if (_uiState.value.growingBoardBusy) return
         if (!keepGrowingBoardSessionIfUnsaved()) return
@@ -5586,11 +5768,17 @@ class AppViewModel(
             growingBoardPreview = null
         )
         val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
-        val effectiveHardDecay = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && hardModeDecay && soloMultiplier <= 0.01f) {
-            false
+        val requestedDecay = com.competitivewords.core.engine.GrowingBoardEngine.resolveDecayStyle(hardModeDecay, decayStyle)
+        val effectiveDecayStyle = if (
+            mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO &&
+            requestedDecay != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE &&
+            soloMultiplier <= 0.01f
+        ) {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE
         } else {
-            hardModeDecay
+            requestedDecay
         }
+        val effectiveHardDecay = effectiveDecayStyle != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = growingBoardCoordinator.startSession(
                 mode = mode,
@@ -5600,7 +5788,8 @@ class AppViewModel(
                 humanCount = humanCount,
                 aiTier = aiTier,
                 showAllRacks = showAllRacks,
-                hardModeDecay = effectiveHardDecay
+                hardModeDecay = effectiveHardDecay,
+                decayStyle = effectiveDecayStyle
             )
             val adjustedSession = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && effectiveHardDecay && soloMultiplier > 1.01f) {
                 outcome.session.copy(
@@ -6527,11 +6716,12 @@ class AppViewModel(
 
     fun startGrowingHardLanHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startLanHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startLanHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardLanDiscovery() {
@@ -6548,20 +6738,22 @@ class AppViewModel(
 
     fun startGrowingHardLocalWebHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startLocalWebHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startLocalWebHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardNearbyHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startNearbyHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startNearbyHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardNearbyDiscovery() {
@@ -6576,11 +6768,12 @@ class AppViewModel(
 
     fun startGrowingHardUsbHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startUsbHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startUsbHost(maxPlayers, mode, decayStyle)
     }
 
     fun connectGrowingHardUsbHost(
@@ -6618,6 +6811,7 @@ class AppViewModel(
         if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.growingBoardBusy) return
         val baseRuleset = _uiState.value.activeRuleset
         val mode = growingHardSameRoomCoordinator.resolvedMode()
+        val decayStyle = growingHardSameRoomCoordinator.resolvedDecayStyle()
         val seats = growingHardSameRoomCoordinator.captureRosterAndCloseAdmission().mapIndexed { idx, p ->
             PlayerSeat(idx, p.playerId, p.displayName, PlayerKind.HUMAN)
         }
@@ -6635,7 +6829,8 @@ class AppViewModel(
                     baseRuleset = baseRuleset,
                     seats = seats,
                     showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
-                    hardModeDecay = true
+                    hardModeDecay = true,
+                    decayStyle = decayStyle
                 )
             } catch (e: Exception) {
                 growingHardSameRoomCoordinator.reopenAdmission()
@@ -6856,7 +7051,8 @@ class AppViewModel(
 
     fun hostOnlineGrowingHardRoom(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         val repo = firestoreRepo
         if (repo == null || authenticatedUid.isBlank()) {
@@ -6871,8 +7067,13 @@ class AppViewModel(
         }
         val state = _uiState.value
         val modeTag = if (resolvedMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) "Co-op" else "Competitive"
+        val resolvedDecay = if (decayStyle == com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.CHASE) {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.CHASE
+        } else {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
+        }
         val taggedRuleset = state.activeRuleset.copy(
-            name = GrowingBoardSessionCodec.tagRoomRulesetName(modeTag, resolvedMode, hardModeDecay = true),
+            name = GrowingBoardSessionCodec.tagRoomRulesetName(modeTag, resolvedMode, hardModeDecay = true, decayStyle = resolvedDecay),
             boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
             boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
         )
@@ -6998,6 +7199,9 @@ class AppViewModel(
         } else {
             com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
         }
+        val roomDecayStyle = GrowingBoardSessionCodec.decayStyleForRoomRuleset(room.rulesetName)
+            .takeIf { it != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE }
+            ?: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
         val baseRuleset = _uiState.value.activeRuleset
         val seats = room.members.mapIndexed { idx, m ->
             PlayerSeat(idx, m.uid, m.displayName, PlayerKind.HUMAN)
@@ -7011,7 +7215,8 @@ class AppViewModel(
                 seats = seats,
                 showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
                 hardModeDecay = true,
-                sessionId = newSessionId
+                sessionId = newSessionId,
+                decayStyle = roomDecayStyle
             )
             val taggedRuleset = outcome.session.ruleset.copy(name = room.rulesetName)
             val taggedSession = outcome.session.copy(ruleset = taggedRuleset)
@@ -9384,9 +9589,13 @@ class AppViewModel(
         }
     }
 
-    // ---- Portable Replay Import (CWR1:... code or competitivewords://replay deep link) ----
+    // ---- Portable Replay Import (CWR2:... code or competitivewords://replay deep link) ----
 
     fun importSharedReplay(rawCodeOrLink: String): String? {
+        if (com.competitivewords.core.util.ReplayCodec.isLegacyCode(rawCodeOrLink)) {
+            postStatus("This replay link uses an older unsupported format (CWR1). Ask the sender to re-export it from the latest version.")
+            return null
+        }
         val decoded = runCatching {
             com.competitivewords.core.util.ReplayCodec.decode(rawCodeOrLink)
         }.getOrNull() ?: return null
@@ -10911,6 +11120,10 @@ class AppViewModel(
     }
 
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
+        if (com.competitivewords.core.util.MessageTurnCodec.isLegacyCode(rawCodeOrLink)) {
+            postStatus("This turn link uses an older unsupported format (CWT1/CWT2). Ask your opponent to share a fresh turn link from the latest version.")
+            return false
+        }
         if (ItemModeSessionCodec.isItemTurnCode(rawCodeOrLink)) {
             return importItemModeTurnCode(rawCodeOrLink, targetMode)
         }
@@ -11098,8 +11311,8 @@ class AppViewModel(
     }
 
     /**
-     * Parses any incoming NFC/UHF/deep-link payload (`CWJ2:`, `CWIM1:`, `CWGB1:`, `CWT2:`, `CWT1:`, `CW2:`, `CW1:`,
-     * `CWR2:`, `CWR1:`, or `competitivewords://...`), applies it to app state, and returns the
+     * Parses any incoming NFC/UHF/deep-link payload (`CWJ2:`, `CWIM1:`, `CWGB1:`, `CWT3:`, `CW2:`,
+     * `CWR2:`, or `competitivewords://...`), applies it to app state, and returns the
      * target NavHost route (`"match"`, `"item_mode"`, `"growing_board"`, `"lobby"`, `"ruleset"`, `"finished/<id>"`), or `null` if invalid.
      */
     fun applyJoinInvitePayload(rawPayload: String, viaUhf: Boolean = false): String? {
@@ -11344,6 +11557,7 @@ class AppViewModel(
         gbHardGuestTimeoutJob?.cancel()
         if (gbHardSameRoomInitialized) growingHardSameRoomCoordinator.stopAll()
         firebaseCoordinator.prepareForSignOut()
+        wasmDownloadJob?.cancel()
         webHostCoordinator.stop()
         synchronized(hostStateLock) {
             webTokenToPlayerId.clear()

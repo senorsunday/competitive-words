@@ -2,6 +2,7 @@ package com.competitivewords.core.engine
 
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -54,7 +55,7 @@ object SpeedBlitzEngine {
     fun startNew(
         languageCode: String,
         lexiconRefs: List<LexiconRef> = emptyList(),
-        seed: Long = System.currentTimeMillis()
+        seed: Long = CorePlatform.currentTimeMillis()
     ): BlitzSession {
         val cleanLang = if (languageCode in LanguageRegistry.ALL_LANGUAGES) languageCode else "en"
         val ruleset = Ruleset(

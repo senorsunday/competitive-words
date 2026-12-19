@@ -11,7 +11,6 @@ import com.competitivewords.core.util.SeededTurnCodec
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.util.ArrayDeque
 import java.util.Base64
 import kotlin.random.Random
 

@@ -12,7 +12,20 @@
 - [Google Play Console Checklist](docs/PLAY_CONSOLE_CHECKLIST.md), [Store Listing](docs/PLAY_STORE_LISTING.md), & [Data Safety & Permissions](docs/DATA_SAFETY_AND_PERMISSIONS.md)
 - [Third-Party Licenses & Attributions](THIRD_PARTY_LICENSES.md)
 
-## Building locally
+## Play in Your Browser (WebAssembly)
+
+A standalone browser build compiles the shared Kotlin `:core` match engine and 12-level AI directly to WebAssembly (`:web`) and is automatically published to GitHub Pages:
+
+- **Play online:** <https://senorsunday.github.io/competitive-words/>
+
+Run or bundle the WebAssembly build locally:
+
+```bash
+./gradlew :web:wasmJsBrowserDevelopmentRun
+./gradlew :web:wasmJsBrowserDistribution
+```
+
+## Building locally (Android)
 
 The debug build is signed with a project `debug.keystore`, which is not checked in. Create it once after cloning:
 

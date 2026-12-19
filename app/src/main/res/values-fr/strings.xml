@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Lettres masquées — passez l\'appareil à %1$s</string>
     <string name="match_waiting_turn">En attente du tour de %1$s… (Vous pouvez trier votre chevalet ou inspecter les lettres posées.)</string>
     <string name="match_swap_instructions">Touchez les lettres à échanger ci-dessous puis touchez Échanger.</string>
-    <string name="match_hint_start_drag">Touchez l\'étoile centrale (✦) ou glissez une lettre dessus. Glissez sur le côté pour trier.</string>
-    <string name="match_hint_start_tap">Étape 1 : Touchez l\'étoile centrale (✦) pour commencer.</string>
+    <string name="match_hint_start_drag">Touchez la zone de départ centrale ou glissez une lettre dessus. Glissez sur le côté pour trier.</string>
+    <string name="match_hint_start_tap">Étape 1 : Touchez la zone de départ centrale pour commencer.</string>
     <string name="match_hint_any_drag">Touchez une case ou glissez une lettre sur le plateau (ou de côté pour trier).</string>
     <string name="match_hint_any_tap">Étape 1 : Touchez une case du plateau pour commencer.</string>
     <string name="match_hint_cursor_drag">Touchez une lettre pour la case jaune, glissez-la sur le plateau ou triez votre chevalet.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Choisissez une lettre pour votre joker</string>
     <string name="err_move_square_occupied">Cette case contient déjà une tuile</string>
     <string name="err_move_not_single_line">Placez toutes les tuiles sur une même ligne ou colonne</string>
-    <string name="err_move_first_start_zone">Le premier mot doit couvrir l\'étoile centrale (✦)</string>
+    <string name="err_move_first_start_zone">Le premier mot doit couvrir la zone de départ centrale</string>
     <string name="err_move_first_min_two">Le premier mot doit compter au moins 2 tuiles</string>
     <string name="err_move_must_connect">Les nouvelles tuiles doivent toucher un mot existant</string>
     <string name="err_move_must_contiguous">Les tuiles doivent former une ligne continue sans trou</string>
@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Code replay copié</string>
     <string name="replay_import_btn">Importer un replay</string>
     <string name="replay_import_dialog_title">Importer un replay partagé</string>
-    <string name="replay_import_dialog_desc">Collez un code CWR1 ou un lien competitivewords://replay pour revoir la partie.</string>
-    <string name="replay_import_placeholder">Collez le code CWR1:... ou le lien</string>
+    <string name="replay_import_dialog_desc">Collez un code CWR2 ou un lien competitivewords://replay pour revoir la partie.</string>
+    <string name="replay_import_placeholder">Collez le code CWR2:... ou le lien</string>
     <string name="replay_import_paste_btn">Coller du presse-papiers</string>
-    <string name="replay_import_invalid_error">Impossible de lire ce code replay. Vérifiez que le code CWR1 est complet.</string>
+    <string name="replay_import_invalid_error">Impossible de lire ce code replay. Vérifiez que le code CWR2 est complet.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">GIF de replay animé (.gif)</string>
     <string name="replay_export_gif_generating">Création du GIF de replay…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Importer un tour depuis un message</string>
     <string name="sms_turn_import_short_btn">Importer</string>
     <string name="sms_turn_import_title">Importer un tour depuis un message</string>
-    <string name="sms_turn_import_desc">Collez le message, le lien ou le code CWT1 envoyé par votre adversaire.</string>
+    <string name="sms_turn_import_desc">Collez le message, le lien ou le code CWT3 envoyé par votre adversaire.</string>
     <string name="sms_turn_import_hint">Collez le code ou lien SMS / MMS / RCS</string>
     <string name="sms_turn_paste_clipboard_btn">Coller depuis le presse-papiers</string>
     <string name="sms_turn_import_error">Aucun code de tour valide trouvé dans ce texte.</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Bordure</string>
     <string name="bonus_tool_corners">Coins</string>
     <string name="bonus_tool_diagonals">Diagonales</string>
-    <string name="bonus_paint_hint">Touchez ou glissez sur le plateau pour peindre les cases. La zone de départ (✦) ne peut pas être bloquée.</string>
+    <string name="bonus_paint_hint">Touchez ou glissez sur le plateau pour peindre les cases. La zone de départ ne peut pas être bloquée.</string>
     <string name="bonus_coord_setter_label">Case sélectionnée : %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Col</string>
     <string name="bonus_coord_row_label">Ligne</string>
@@ -2447,5 +2447,12 @@
     <string name="mode_setup_mp_card_title">Jouer avec des amis</string>
     <string name="mode_setup_mp_card_desc">Créez ou rejoignez une salle en direct via Cloud en ligne, Wi-Fi local, navigateur, proximité, USB, QR/NFC ou SMS avec vos réglages présélectionnés.</string>
     <string name="mode_setup_mp_open_lobby_btn">Ouvrir le salon multijoueur</string>
+    <string name="gb_chase_mode_badge">Difficile • Poursuite</string>
+    <string name="gb_hard_variant_outer">Déclin extérieur</string>
+    <string name="gb_hard_variant_chase">Poursuite (Centre)</string>
+    <string name="gb_chase_mode_desc">En Poursuite, le plateau se dégrade du centre vers l\'extérieur à 0s (1×1 → 3×3 → 5×5…). Agrandissez le plateau pour distancer le vide !</string>
+    <string name="gb_chase_ring_banner">Le vide central s\'est étendu (%1$d×%1$d) ! %2$d tuile(s) perdue(s).</string>
+    <string name="gb_chase_collapsed_banner">Le vide central a englouti le plateau ! %1$d tuile(s) perdue(s).</string>
+    <string name="gb_chase_chip">Poursuite</string>
 </resources>
 

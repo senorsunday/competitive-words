@@ -1,0 +1,1059 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Competitive Words — Play in Browser (WebAssembly)</title>
+  <meta name="description" content="Play Competitive Words in your browser via Kotlin/WebAssembly: every Android game mode (Standard, Growing Board with Chase, Free-for-All, Item Mode, Shifty, Territory, Draft, Bomb Squares, Co-op, Theme Mode, Daily Challenges, Gridlock, Practice Tools) plus live browser multiplayer hosting.">
+  <meta name="theme-color" content="#121519">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2300527a'/%3E%3Crect x='8' y='8' width='48' height='48' rx='9' fill='%23fff8e7' stroke='%232b2318' stroke-width='2'/%3E%3Ctext x='31' y='43' text-anchor='middle' font-family='sans-serif' font-size='30' font-weight='800' fill='%23111111'%3EW%3C/text%3E%3Ctext x='50' y='50' text-anchor='end' font-family='sans-serif' font-size='11' font-weight='800' fill='%23111111'%3E4%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ======================================================================= -->
+  <!-- SCREEN 1: ANDROID-MATCHED HOME SCREEN (TopAppBar + 4-Tab NavRail/Bar)  -->
+  <!-- ======================================================================= -->
+  <div id="screen-home" class="home-screen">
+    <header class="m3-topbar home-topbar">
+      <div class="m3-topbar-start">
+        <div class="brand-tile brand-tile-sm" aria-hidden="true">
+          <span class="brand-tile-letter">W</span>
+          <span class="brand-tile-pts">4</span>
+        </div>
+        <h1 class="m3-topbar-title">Competitive Words</h1>
+      </div>
+      <div class="m3-topbar-actions">
+        <button id="btn-home-display" class="m3-icon-btn" type="button" aria-label="Display and Accessibility" title="Display &amp; Accessibility">
+          <span class="icon-glyph icon-aa" aria-hidden="true">Aa</span>
+        </button>
+        <button id="btn-home-theme" class="m3-icon-btn" type="button" aria-label="Toggle light and dark theme" title="Toggle light / dark theme">
+          <span aria-hidden="true">☀</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="home-body-shell">
+      <!-- Wide-screen Material 3 NavigationRail (matches Android HomeScreen NavigationRail) -->
+      <nav id="home-nav-rail" class="m3-nav-rail" aria-label="Home navigation">
+        <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
+          <span class="m3-nav-pill" aria-hidden="true">▶</span>
+          <span class="m3-nav-label">Play</span>
+        </button>
+        <button type="button" class="m3-nav-item" data-home-tab="compete">
+          <span class="m3-nav-pill" aria-hidden="true">🏆</span>
+          <span class="m3-nav-label">Compete</span>
+        </button>
+        <button type="button" class="m3-nav-item" data-home-tab="progress">
+          <span class="m3-nav-pill" aria-hidden="true">📈</span>
+          <span class="m3-nav-label">Progress</span>
+        </button>
+        <button type="button" class="m3-nav-item" data-home-tab="tools">
+          <span class="m3-nav-pill" aria-hidden="true">🛠</span>
+          <span class="m3-nav-label">Tools</span>
+        </button>
+      </nav>
+
+      <!-- Scrollable Home Tab Content Area -->
+      <main class="home-main">
+        <!-- TAB 0: PLAY (2-pane on wide: HeroPlaySection + RulesetsSection; stacked on compact) -->
+        <section id="home-tab-play" class="home-tab-panel home-two-pane" aria-label="Play">
+          <div class="home-pane home-pane-primary">
+            <!-- Active In-Progress Match Resume Card (hidden until a match is started) -->
+            <div id="home-resume-section" class="home-section hidden">
+              <div class="section-header-row">
+                <h2 class="section-title">In-Progress Game</h2>
+              </div>
+              <div id="home-resume-card" class="m3-card m3-card-tonal resume-card" role="button" tabindex="0">
+                <div class="resume-card-copy">
+                  <div class="resume-badges">
+                    <span id="home-resume-badge" class="pill pill-ruleset">Your Turn</span>
+                    <span id="home-resume-turn" class="muted-label">Turn 1</span>
+                  </div>
+                  <div id="home-resume-title" class="resume-title">Standard</div>
+                  <div id="home-resume-scores" class="resume-scores"></div>
+                </div>
+                <button id="btn-home-resume" type="button" class="m3-tonal-icon-btn" aria-label="Continue game" title="Continue game">▶</button>
+              </div>
+            </div>
+
+            <!-- Hero Quick-Play ElevatedCard (matches Android HomeScreen Hero Quick-Play Card) -->
+            <article class="m3-card m3-card-elevated hero-quickplay-card">
+              <div class="memphis-hero-banner home-hero-banner" aria-hidden="true">
+                <svg class="memphis-wave" viewBox="0 0 600 120" preserveAspectRatio="none">
+                  <path d="M0,78 C110,36 220,110 340,62 C445,20 530,86 600,44 L600,120 L0,120 Z" fill="currentColor" opacity="0.14"/>
+                  <circle cx="520" cy="28" r="32" fill="currentColor" opacity="0.10"/>
+                </svg>
+                <div class="memphis-hero-copy">
+                  <span id="home-hero-welcome" class="memphis-eyebrow">WELCOME BACK · BROWSER WASM</span>
+                  <h2 id="home-hero-ruleset">Standard</h2>
+                  <p>Play solo against 12 AI tiers, pass &amp; play, or host a live room directly in your browser.</p>
+                </div>
+                <div class="memphis-hero-art">
+                  <div class="memphis-mini-board">
+                    <span class="mm-cell mm-tw">3W</span><span class="mm-cell"></span><span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span>
+                    <span class="mm-cell"></span><span class="mm-cell mm-dw">2W</span><span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span>
+                    <span class="mm-cell mm-dl">2L</span><span class="mm-cell"></span><span class="mm-cell mm-start">◎</span><span class="mm-cell"></span>
+                    <span class="mm-cell"></span><span class="mm-cell mm-tl">3L</span><span class="mm-cell"></span><span class="mm-cell mm-tw">3W</span>
+                  </div>
+                  <div class="memphis-mini-rack">
+                    <span class="mm-tile">P<b>3</b></span>
+                    <span class="mm-tile">L<b>1</b></span>
+                    <span class="mm-tile">A<b>1</b></span>
+                    <span class="mm-tile">Y<b>4</b></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hero-quickplay-body">
+                <!-- Primary Quick Play CTA + Square Tonal Customize Button -->
+                <div class="quickplay-cta-group">
+                  <div class="quickplay-cta-row">
+                    <button id="btn-quick-play" type="button" class="btn btn-primary btn-quickplay-cta">
+                      <span aria-hidden="true">▶</span>
+                      <span id="quick-play-cta-label">Play vs Computer (Medium)</span>
+                    </button>
+                    <button id="btn-quick-customize" type="button" class="m3-tonal-icon-btn m3-square-52" aria-label="Customize Quick Play" title="Customize Match Setup">
+                      <span aria-hidden="true">⚙</span>
+                    </button>
+                  </div>
+                  <div id="quick-play-summary" class="quickplay-summary">Standard • 15×15 • English • Level 5</div>
+                </div>
+
+                <!-- Android 4-Band Computer Skill Segmented Selector -->
+                <div class="skill-band-block">
+                  <div id="home-skill-heading" class="skill-band-heading">Computer Skill: Level 5 — Intermediate</div>
+                  <div id="home-skill-segmented" class="m3-segmented-4" role="radiogroup" aria-label="Computer skill level">
+                    <button type="button" class="m3-seg-btn" data-ai-band="EASY" data-ai-level="2">Easy</button>
+                    <button type="button" class="m3-seg-btn active" data-ai-band="MEDIUM" data-ai-level="5">Medium</button>
+                    <button type="button" class="m3-seg-btn" data-ai-band="HARD" data-ai-level="8">Hard</button>
+                    <button type="button" class="m3-seg-btn" data-ai-band="EXPERT" data-ai-level="11">Expert</button>
+                  </div>
+                  <div id="home-skill-summary" class="skill-band-summary">Balanced vocabulary and bonus-square awareness.</div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Android 2-Column Quick Mode Action Tiles -->
+            <div class="action-tile-grid">
+              <button id="btn-home-play-friends" type="button" class="home-action-tile">
+                <span class="action-tile-icon" aria-hidden="true">👥</span>
+                <span class="action-tile-title">Play with Friends</span>
+                <span class="action-tile-sub">Host or join a live browser room</span>
+              </button>
+              <button id="btn-home-custom-setup" type="button" class="home-action-tile">
+                <span class="action-tile-icon" aria-hidden="true">🎛</span>
+                <span class="action-tile-title">All Game Modes</span>
+                <span class="action-tile-sub">Customize board, rules &amp; players</span>
+              </button>
+            </div>
+
+            <!-- Android 4 Featured Mode Launcher Cards (exact Android order) -->
+            <div class="mode-launcher-stack">
+              <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="GROWING_SOLO" data-launch-open-setup="true">
+                <span class="launcher-icon" aria-hidden="true">📈</span>
+                <span class="launcher-copy">
+                  <span class="launcher-title">Growing Board</span>
+                  <span class="launcher-sub">5×5 to 15×15 — Solo, Co-op, Competitive &amp; Chase Hard Mode</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+
+              <button type="button" class="mode-launcher-card accent-tertiary" data-launch-mode="FREE_FOR_ALL" data-launch-open-setup="true">
+                <span class="launcher-icon" aria-hidden="true">⚡</span>
+                <span class="launcher-copy">
+                  <span class="launcher-title">Free-for-All</span>
+                  <span class="launcher-sub">Real-time simultaneous play with no turns</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+
+              <button type="button" class="mode-launcher-card accent-primary" data-launch-mode="ITEM_MODE" data-launch-open-setup="true">
+                <span class="launcher-icon" aria-hidden="true">✨</span>
+                <span class="launcher-copy">
+                  <span class="launcher-title">Item Mode</span>
+                  <span class="launcher-sub">29 single-use tactical power-ups &amp; counters</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+
+              <button type="button" class="mode-launcher-card accent-secondary" data-launch-mode="STANDARD" data-launch-preset="SHIFTY_BOARD" data-launch-open-setup="true">
+                <span class="launcher-icon" aria-hidden="true">⇄</span>
+                <span class="launcher-copy">
+                  <span class="launcher-title">Shifty Mode</span>
+                  <span class="launcher-sub">Telegraphed sliding rows, columns &amp; rings every few turns</span>
+                </span>
+                <span class="launcher-chevron" aria-hidden="true">›</span>
+              </button>
+            </div>
+
+            <!-- Android In-Development / Special Modes Section (6 cards in exact Android order) -->
+            <div class="home-section">
+              <div class="section-header-row">
+                <h2 class="section-title">Special Modes</h2>
+                <span class="pill pill-tertiary">6 Variants</span>
+              </div>
+              <p class="section-sub">Experimental and strategic twists on the shared board.</p>
+              <div class="mode-launcher-stack">
+                <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="THEME_MODE" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">📖</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">Theme Mode</span>
+                    <span class="launcher-sub">Play from curated topic dictionaries or your own custom word list</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="TERRITORY" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">🗺</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">Territory Control</span>
+                    <span class="launcher-sub">Claim squares and build contiguous territory chains for bonus points</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="DRAFT" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">🎴</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">Open Draft Mode</span>
+                    <span class="launcher-sub">Draft replacement tiles face-up from a shared 12-tile market</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="BOMB_SQUARES" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">🔥</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">Bomb Squares</span>
+                    <span class="launcher-sub">Defuse live countdown tiles with big words before they detonate</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="COOP_CROSSWORD" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">🤝</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">Co-op Crossword</span>
+                    <span class="launcher-sub">Team up on a shared score target and gift tiles to partners</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="KING_OF_THE_HILL" data-launch-open-setup="true">
+                  <span class="launcher-icon" aria-hidden="true">👑</span>
+                  <span class="launcher-copy">
+                    <span class="launcher-title">King of the Hill</span>
+                    <span class="launcher-sub">Hold the glowing center hill squares to earn per-turn control points</span>
+                  </span>
+                  <span class="launcher-chevron" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Curated 1-Tap Featured Presets Strip (matches Android LazyRow) -->
+            <div class="home-section">
+              <div class="section-header-row">
+                <h2 class="section-title">Featured Game Presets</h2>
+              </div>
+              <div id="home-preset-strip" class="preset-strip" role="list" aria-label="Featured game presets"></div>
+            </div>
+          </div>
+
+          <!-- Right Pane on Wide / Bottom on Compact: Rulesets & Language Section -->
+          <div class="home-pane home-pane-secondary">
+            <div class="home-section">
+              <div class="section-header-row">
+                <h2 class="section-title">Game Rules</h2>
+                <button id="btn-home-new-rules" type="button" class="btn btn-tonal btn-sm">+ Setup</button>
+              </div>
+              <div id="home-rulesets-list" class="ruleset-card-list"></div>
+            </div>
+
+            <div class="home-section">
+              <div class="section-header-row">
+                <h2 class="section-title">Language &amp; Dictionary</h2>
+              </div>
+              <div class="m3-card m3-card-outlined home-lang-card">
+                <label class="field">
+                  <span>Active Quick-Play Dictionary (16 Languages)</span>
+                  <select id="home-language-select"></select>
+                </label>
+                <div id="home-lang-status" class="muted-label">Loading bundled lexicon manifest…</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 1: COMPETE (2-pane on wide: Daily Challenges + AI Ladder 1–12) -->
+        <section id="home-tab-compete" class="home-tab-panel home-two-pane hidden" aria-label="Compete">
+          <div class="home-pane">
+            <article class="m3-card m3-card-tertiary daily-challenges-card">
+              <div class="daily-head">
+                <div class="daily-title-row">
+                  <span class="daily-icon" aria-hidden="true">📅</span>
+                  <h2 class="section-title">Daily &amp; Solo Challenges</h2>
+                </div>
+                <span id="home-daily-date-badge" class="pill pill-tertiary-solid">Today</span>
+              </div>
+              <p id="home-daily-meta" class="daily-meta">Same seeded rack &amp; board for everyone today.</p>
+
+              <div class="daily-btn-stack">
+                <button type="button" class="btn btn-primary btn-full" data-quick-launch="DAILY_MATCH">
+                  Play Daily Match
+                </button>
+                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_PUZZLE">
+                  Daily One-Move Puzzle
+                </button>
+                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="GRIDLOCK_MEDIUM">
+                  ⇄ Daily Gridlock
+                </button>
+                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BRIDGE">
+                  🗺 Daily Bridge
+                </button>
+                <button type="button" class="btn btn-tonal btn-full" data-quick-launch="DAILY_BOARD_CLEAR">
+                  🧹 Daily Board Clear
+                </button>
+                <div class="daily-btn-pair">
+                  <button type="button" class="btn btn-tonal" data-quick-launch="CLEAR_THE_BAG">Clear the Bag</button>
+                  <button type="button" class="btn btn-tonal" data-quick-launch="SPEED_BLITZ">Speed Blitz</button>
+                </div>
+                <div class="daily-btn-pair">
+                  <button type="button" class="btn btn-outlined" data-quick-launch="SOLITAIRE">Solo Solitaire</button>
+                  <button type="button" class="btn btn-outlined" data-quick-launch="DUPLICATE">Duplicate Mode</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="home-pane">
+            <article class="m3-card m3-card-elevated ladder-card">
+              <div class="ladder-head">
+                <h2 class="section-title">AI Ladder (Levels 1–12)</h2>
+                <div id="home-ladder-progress-label" class="muted-label">0 / 12 levels cleared</div>
+              </div>
+              <div class="m3-progress-track" aria-hidden="true">
+                <div id="home-ladder-progress-fill" class="m3-progress-fill" style="width: 0%;"></div>
+              </div>
+              <div id="home-ladder-grid" class="ladder-grid" role="group" aria-label="AI Ladder levels 1 to 12"></div>
+              <div class="daily-btn-pair">
+                <button id="btn-ladder-challenge-next" type="button" class="btn btn-primary">Challenge Level 1</button>
+                <button id="btn-ladder-custom" type="button" class="btn btn-tonal">Match Setup</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- TAB 2: PROGRESS (2-pane on wide: StatsSection + RecentHistorySection) -->
+        <section id="home-tab-progress" class="home-tab-panel home-two-pane hidden" aria-label="Progress">
+          <div class="home-pane">
+            <article class="m3-card m3-card-elevated stats-card">
+              <div class="section-header-row">
+                <div>
+                  <h2 class="section-title">Your Browser Stats</h2>
+                  <div class="muted-label">Saved locally in this browser</div>
+                </div>
+              </div>
+              <div class="stat-metric-grid">
+                <div class="stat-metric-tile">
+                  <span class="stat-metric-label">Games</span>
+                  <strong id="stat-games" class="stat-metric-value">0</strong>
+                </div>
+                <div class="stat-metric-tile">
+                  <span class="stat-metric-label">Wins</span>
+                  <strong id="stat-wins" class="stat-metric-value">0</strong>
+                </div>
+                <div class="stat-metric-tile">
+                  <span class="stat-metric-label">Avg Score</span>
+                  <strong id="stat-avg-score" class="stat-metric-value">—</strong>
+                </div>
+                <div class="stat-metric-tile">
+                  <span class="stat-metric-label">Best Word</span>
+                  <strong id="stat-best-word" class="stat-metric-value">—</strong>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="home-pane">
+            <div id="home-recent-games-wrap" class="home-section">
+              <div class="section-header-row">
+                <h2 class="section-title">Recent Games</h2>
+              </div>
+              <div id="home-recent-games-list" class="recent-games-list"></div>
+              <!-- Friendly Quick-Start Tips shown when no completed browser matches yet (matches Android) -->
+              <article id="home-quick-tips-card" class="m3-card m3-card-outlined tips-card">
+                <h3 class="tips-card-title">Quick-Start Tips</h3>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">👆</span><span>Tap a rack tile, then tap a board square — or click any square and type directly.</span></div>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">💡</span><span>Tap any played letter on the board to inspect words formed and point breakdown.</span></div>
+                <div class="tip-row"><span class="tip-icon" aria-hidden="true">⇄</span><span>Use Swap to trade unwanted letters, or open Tools for Word Lookup and Rack Practice.</span></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: TOOLS (Centered readable column with Android's 2-column HomeActionTile grid) -->
+        <section id="home-tab-tools" class="home-tab-panel home-centered-panel hidden" aria-label="Tools">
+          <div class="action-tile-grid tools-grid">
+            <button id="btn-tools-lookup" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">🔍</span>
+              <span class="action-tile-title">Word Lookup</span>
+              <span class="action-tile-sub">Check valid words in the active dictionary</span>
+            </button>
+            <button id="btn-tools-practice" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">🎓</span>
+              <span class="action-tile-title">Practice Tools</span>
+              <span class="action-tile-sub">Rack Trainer, Hook Drill &amp; Anagram Blitz</span>
+            </button>
+            <button id="btn-tools-guide" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">❓</span>
+              <span class="action-tile-title">How to Play</span>
+              <span class="action-tile-sub">Board rules, bonuses &amp; keyboard shortcuts</span>
+            </button>
+            <button id="btn-tools-dictionaries" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">📚</span>
+              <span class="action-tile-title">Dictionaries</span>
+              <span id="tools-dict-sub" class="action-tile-sub">16 bundled languages + custom word lists</span>
+            </button>
+            <button id="btn-tools-display" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">Aa</span>
+              <span class="action-tile-title">Display &amp; Accessibility</span>
+              <span class="action-tile-sub">6 board themes, 5 tile styles, AAA &amp; fonts</span>
+            </button>
+            <button id="btn-tools-multiplayer" type="button" class="home-action-tile">
+              <span class="action-tile-icon" aria-hidden="true">🌐</span>
+              <span class="action-tile-title">Live Multiplayer</span>
+              <span class="action-tile-sub">Host or join an encrypted room in-browser</span>
+            </button>
+          </div>
+          <footer class="home-footer">
+            <span>Shared Kotlin engine &amp; Material 3 design tokens · 100% in-browser WebAssembly.</span>
+            <div class="rail-links">
+              <a href="privacy-policy.html">Privacy</a>
+              <span>·</span>
+              <a href="https://github.com/senorsunday/competitive-words" target="_blank" rel="noopener noreferrer">GitHub</a>
+            </div>
+          </footer>
+        </section>
+      </main>
+    </div>
+
+    <!-- Compact-screen Material 3 Bottom NavigationBar (matches Android HomeScreen NavigationBar) -->
+    <nav id="home-bottom-nav" class="m3-bottom-nav" aria-label="Home navigation">
+      <button type="button" class="m3-nav-item active" data-home-tab="play" aria-current="page">
+        <span class="m3-nav-pill" aria-hidden="true">▶</span>
+        <span class="m3-nav-label">Play</span>
+      </button>
+      <button type="button" class="m3-nav-item" data-home-tab="compete">
+        <span class="m3-nav-pill" aria-hidden="true">🏆</span>
+        <span class="m3-nav-label">Compete</span>
+      </button>
+      <button type="button" class="m3-nav-item" data-home-tab="progress">
+        <span class="m3-nav-pill" aria-hidden="true">📈</span>
+        <span class="m3-nav-label">Progress</span>
+      </button>
+      <button type="button" class="m3-nav-item" data-home-tab="tools">
+        <span class="m3-nav-pill" aria-hidden="true">🛠</span>
+        <span class="m3-nav-label">Tools</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- SCREEN 2: ANDROID-MATCHED MATCH SCREEN (TopAppBar + Two-Pane/Portrait)  -->
+  <!-- ======================================================================= -->
+  <div id="screen-match" class="match-screen hidden">
+    <header class="m3-topbar match-topbar">
+      <div class="m3-topbar-start">
+        <button id="btn-back-home" class="m3-icon-btn" type="button" aria-label="Back to Home" title="Back to Home">
+          <span aria-hidden="true">←</span>
+        </button>
+        <button id="btn-match-title-bag" class="match-title-trigger" type="button" title="View Bag &amp; Turn History">
+          <span id="active-ruleset-pill" class="match-title-primary">Competitive Words</span>
+          <span class="match-title-subrow">
+            <span id="topbar-bag-text" class="topbar-subtext"></span>
+            <span id="mp-status-pill" class="pill pill-mp hidden"></span>
+          </span>
+        </button>
+      </div>
+
+      <!-- Android MatchScreen TopAppBar 3-icon action bar (Hint, Bag/History, Overflow Menu) -->
+      <div class="m3-topbar-actions">
+        <button id="btn-hint" class="m3-icon-btn" type="button" aria-label="Suggest a move (Hint)" title="Hint">
+          <span aria-hidden="true">💡</span>
+        </button>
+        <button id="btn-bag" class="m3-icon-btn m3-icon-btn-badged" type="button" aria-label="Tile Bag and Turn Log" title="Tile Bag &amp; Turn Log">
+          <span aria-hidden="true">📜</span>
+          <span id="bag-count-badge" class="icon-badge">0</span>
+        </button>
+        <div class="overflow-menu-wrap">
+          <button id="btn-match-menu" class="m3-icon-btn" type="button" aria-label="Match menu" aria-haspopup="menu" aria-expanded="false" title="More options">
+            <span aria-hidden="true">⋮</span>
+          </button>
+          <div id="match-overflow-menu" class="m3-dropdown-menu hidden" role="menu">
+            <button id="btn-new-match" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">🎮</span><span>Game Modes &amp; Setup</span>
+            </button>
+            <button id="btn-multiplayer" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">👥</span><span>Live Multiplayer Room</span>
+            </button>
+            <button id="btn-display" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">Aa</span><span>Display &amp; Accessibility</span>
+            </button>
+            <button id="btn-lookup" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">🔍</span><span>Dictionary Lookup</span>
+            </button>
+            <button id="btn-theme" type="button" class="m3-menu-item" role="menuitem">
+              <span id="theme-menu-icon" aria-hidden="true">☀</span><span id="theme-menu-label">Switch to Light Theme</span>
+            </button>
+            <button id="btn-how-to-play" type="button" class="m3-menu-item" role="menuitem">
+              <span aria-hidden="true">❓</span><span>How to Play &amp; Shortcuts</span>
+            </button>
+            <div class="m3-menu-divider" role="separator"></div>
+            <button id="btn-resign" type="button" class="m3-menu-item m3-menu-item-danger" role="menuitem">
+              <span aria-hidden="true">🏳</span><span>Resign / End Match</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Adaptive Match Layout: Android HingeAwareTwoPaneRow (wide >= 960px) / Portrait Column (compact < 960px) -->
+    <main class="match-layout">
+      <!-- Left Pane (wide) / Middle Board Area (compact) -->
+      <section class="match-board-pane" aria-label="Game board">
+        <div class="match-banners">
+          <!-- Contextual Mode HUD (Item Mode, Co-op, Growing, Speed Blitz, Daily modes, Duplicate, FFA, Gridlock) -->
+          <div id="mode-hud" class="mode-hud hidden" aria-live="polite"></div>
+
+          <!-- Open Draft Market -->
+          <div id="draft-market-banner" class="banner banner-draft hidden" role="region" aria-label="Open Draft Market"></div>
+
+          <!-- Reaction Toast -->
+          <div id="reaction-toast" class="reaction-toast hidden" role="status"></div>
+
+          <div id="shifty-banner" class="banner banner-shifty hidden" role="status"></div>
+          <div id="gameover-banner" class="banner banner-gameover hidden" role="status"></div>
+        </div>
+
+        <!-- Board / Gridlock / Rack Practice Stage -->
+        <div id="board-frame" class="board-frame">
+          <div id="board-loading" class="board-loading">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="loading-status">Compiling WebAssembly engine &amp; loading dictionary…</p>
+          </div>
+          <div id="board-coord-shell" class="board-coord-shell">
+            <div id="board-col-headers" class="board-col-headers hidden" aria-hidden="true"></div>
+            <div class="board-coord-body">
+              <div id="board-row-headers" class="board-row-headers hidden" aria-hidden="true"></div>
+              <div id="board-grid" class="board-grid hidden" role="grid" aria-label="Crossword board"></div>
+            </div>
+          </div>
+          <div id="gridlock-stage" class="gridlock-stage hidden" aria-label="Daily Gridlock matrix"></div>
+        </div>
+
+        <!-- Rack Practice & Word Trainer View -->
+        <section id="practice-stage" class="practice-stage hidden" aria-label="Rack Practice and Word Trainer"></section>
+      </section>
+
+      <!-- Right Pane (wide: Scoreboard + Rack + Actions + Feed) / Split Top+Bottom via display:contents (compact) -->
+      <aside class="match-control-pane" aria-label="Scoreboard, rack, and match log">
+        <div id="scoreboard" class="scoreboard" aria-live="polite"></div>
+
+        <hr class="pane-divider">
+
+        <!-- Item Mode Held Items Tray -->
+        <div id="item-tray" class="item-tray hidden" role="region" aria-label="Held tactical items"></div>
+
+        <div id="preview-bar" class="preview-bar" aria-live="polite">
+          <span id="preview-text" class="preview-text">Tap a rack tile, then a board square — or click any square and type.</span>
+          <span id="preview-score" class="preview-score hidden"></span>
+        </div>
+
+        <div id="rack-dock" class="rack-dock">
+          <!-- Compact Android-style board controls strip -->
+          <div class="board-controls-strip" aria-label="Rack and board tools">
+            <button id="btn-sort" class="btn btn-chip" type="button" title="Shuffle or sort rack">Shuffle</button>
+            <button id="btn-dir-toggle" class="btn btn-chip" type="button" title="Toggle typing direction">Dir: →</button>
+            <button id="btn-mode-extra" class="btn btn-chip btn-accent-outline hidden" type="button"></button>
+            <button id="btn-mode-undo" class="btn btn-chip hidden" type="button">Undo</button>
+            <button id="btn-mode-reset" class="btn btn-chip hidden" type="button">Reset</button>
+          </div>
+
+          <div id="swap-banner" class="swap-banner hidden">
+            <span id="swap-banner-text">Swap mode: select tiles to exchange, then confirm.</span>
+            <div class="swap-banner-actions">
+              <button id="btn-swap-confirm" class="btn btn-primary btn-sm" type="button" disabled>Confirm</button>
+              <button id="btn-swap-cancel" class="btn btn-outlined btn-sm" type="button">Cancel</button>
+            </div>
+          </div>
+
+          <div id="rack-row" class="rack-row" role="list" aria-label="Your tile rack"></div>
+
+          <!-- Android-matched MatchRackAndHud Action Row: 3 circular 48px tonal icon buttons + prominent primary Play pill -->
+          <div class="action-bar" id="action-bar">
+            <button id="btn-recall" class="btn btn-circle-tonal" type="button" disabled title="Recall draft tiles" aria-label="Recall draft tiles">
+              <span aria-hidden="true">↩</span>
+            </button>
+            <button id="btn-swap" class="btn btn-circle-tonal" type="button" title="Swap rack tiles" aria-label="Swap rack tiles">
+              <span aria-hidden="true">⇄</span>
+            </button>
+            <button id="btn-pass" class="btn btn-circle-tonal" type="button" title="Pass turn" aria-label="Pass turn">
+              <span aria-hidden="true">⏭</span>
+            </button>
+            <button id="btn-play" class="btn btn-play" type="button" disabled>Play Word</button>
+          </div>
+        </div>
+
+        <div class="match-feed-stack">
+          <!-- Live Multiplayer Room Panel -->
+          <section class="panel panel-mp hidden" id="mp-room-panel">
+            <div class="panel-head">
+              <h2>Live Room <span id="mp-panel-code" class="code-chip"></span></h2>
+              <button id="btn-mp-open-lobby" class="btn btn-outlined btn-sm" type="button">Lobby</button>
+            </div>
+            <div id="mp-panel-meta" class="muted-label"></div>
+            <div id="mp-reaction-bar" class="reaction-bar" aria-label="Quick reactions">
+              <button type="button" class="btn btn-outlined btn-sm" id="btn-mp-copy-inline" title="Copy room invite link">Copy Link</button>
+            </div>
+            <div id="mp-chat-list" class="mp-chat-list"></div>
+            <form id="mp-chat-form" class="mp-chat-form">
+              <input id="mp-chat-input" type="text" maxlength="200" placeholder="Send room message…" autocomplete="off">
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>
+          </section>
+
+          <section class="panel" id="commentary-panel">
+            <div class="panel-head">
+              <h2 id="commentary-heading">Table Talk</h2>
+              <span id="dict-badge" class="muted-label"></span>
+            </div>
+            <div id="commentary-body" class="commentary-body">
+              <p class="muted">Play your opening word through the center Start Zone.</p>
+            </div>
+          </section>
+
+          <section class="panel panel-history" id="history-panel">
+            <div class="panel-head">
+              <h2 id="history-heading">Turn Log</h2>
+              <span id="turn-counter" class="muted-label">Turn 1</span>
+            </div>
+            <ol id="history-list" class="history-list"></ol>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- SHARED MODALS (Match Setup, Display, Multiplayer, Bag/History, etc.)    -->
+  <!-- ======================================================================= -->
+
+  <!-- Game Modes Hub & Match Setup Modal -->
+  <div id="modal-new-match" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="new-match-title">Game Modes &amp; Match Setup</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="new-match-form" class="modal-body">
+        <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Mode categories"></div>
+
+        <div id="mode-cards-grid" class="mode-cards-grid"></div>
+
+        <div class="form-grid setup-fields">
+          <label id="cfg-match-type-field" class="field">
+            <span>Opponents</span>
+            <select id="cfg-mode">
+              <option value="SOLO_AI">Solo vs AI</option>
+              <option value="PASS_AND_PLAY">Pass &amp; Play (same device)</option>
+              <option value="SOLO_SOLITAIRE">Solo Solitaire (1P)</option>
+            </select>
+          </label>
+
+          <label id="cfg-players-field" class="field">
+            <span>Players</span>
+            <select id="cfg-players">
+              <option value="2" selected>2 Players</option>
+              <option value="3">3 Players</option>
+              <option value="4">4 Players</option>
+            </select>
+          </label>
+
+          <label id="cfg-preset-field" class="field field-full">
+            <span>Ruleset &amp; Board Preset</span>
+            <select id="cfg-preset"></select>
+          </label>
+
+          <label id="cfg-language-field" class="field field-full">
+            <span>Language &amp; Dictionary</span>
+            <select id="cfg-language"></select>
+          </label>
+
+          <div id="cfg-ai-section" class="field field-full">
+            <div class="field-row">
+              <label for="cfg-ai-level">AI Difficulty</label>
+              <strong id="cfg-ai-label">Level 5 — Intermediate</strong>
+            </div>
+            <input id="cfg-ai-level" type="range" min="1" max="12" value="5">
+            <small id="cfg-ai-summary" class="muted"></small>
+          </div>
+
+          <label id="cfg-style-field" class="field">
+            <span>AI Style</span>
+            <select id="cfg-ai-style"></select>
+          </label>
+
+          <label id="cfg-player-name-field" class="field">
+            <span>Your Name</span>
+            <input id="cfg-player-name" type="text" maxlength="24" value="You" placeholder="You">
+          </label>
+
+          <!-- Mode-specific options -->
+          <label id="cfg-board-size-field" class="field hidden">
+            <span>Board Size</span>
+            <select id="cfg-board-size"></select>
+          </label>
+
+          <label id="cfg-coop-target-field" class="field hidden">
+            <span>Co-op Target Score</span>
+            <input id="cfg-coop-target" type="number" min="150" max="1200" step="50" value="400">
+          </label>
+
+          <label id="cfg-growing-decay-field" class="field field-checkbox field-full hidden">
+            <input id="cfg-hard-decay" type="checkbox">
+            <span>Hard Mode: Decaying Board</span>
+          </label>
+
+          <label id="cfg-growing-decay-style-field" class="field field-full hidden">
+            <span>Hard Mode Decay Style</span>
+            <select id="cfg-decay-style">
+              <option value="OUTER_RING" selected>Outer Decay (outer ring shrinks at 0s)</option>
+              <option value="CHASE">Chase (decays outward from center at 0s)</option>
+            </select>
+          </label>
+
+          <label id="cfg-theme-cat-field" class="field hidden">
+            <span>Theme Category</span>
+            <select id="cfg-theme-category"></select>
+          </label>
+
+          <label id="cfg-theme-rack-field" class="field hidden">
+            <span>Theme Rack Size</span>
+            <select id="cfg-theme-rack">
+              <option value="7" selected>7 Tiles</option>
+              <option value="8">8 Tiles</option>
+              <option value="9">9 Tiles</option>
+              <option value="10">10 Tiles</option>
+            </select>
+          </label>
+
+          <label id="cfg-theme-custom-field" class="field field-full hidden">
+            <span>Optional Custom Theme Word List (15+ comma or newline separated words)</span>
+            <textarea id="cfg-custom-theme-words" rows="3" placeholder="Leave blank to use selected category, or paste your own custom word list…"></textarea>
+          </label>
+
+          <label id="cfg-gridlock-size-field" class="field hidden">
+            <span>Gridlock Size</span>
+            <select id="cfg-gridlock-size"></select>
+          </label>
+
+          <label id="cfg-practice-sub-field" class="field hidden">
+            <span>Trainer Drill</span>
+            <select id="cfg-practice-sub"></select>
+          </label>
+
+          <div class="field field-full">
+            <label for="cfg-custom-dict">Optional Custom Word List (.txt / .lex / .gz)</label>
+            <input id="cfg-custom-dict" type="file" accept=".txt,.lex,.gz">
+          </div>
+
+          <div class="modal-actions field-full">
+            <button type="button" class="btn btn-outlined" data-close="modal-new-match">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-start-match">Start Mode</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Display & Accessibility Modal (unified with Android DisplaySettingsSheet) -->
+  <div id="modal-display" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="display-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="display-modal-title">Display &amp; Accessibility</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-display" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body display-modal-body">
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Color Mode &amp; Contrast</h3>
+          </div>
+          <div class="display-toggle-row">
+            <div class="segmented-group" role="group" aria-label="Color mode">
+              <button id="display-theme-light" type="button" class="btn btn-chip">Light</button>
+              <button id="display-theme-dark" type="button" class="btn btn-chip">Dark</button>
+            </div>
+            <label class="field field-checkbox">
+              <input id="display-high-contrast" type="checkbox">
+              <span>High Contrast (WCAG AAA)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Board Theme</h3>
+            <span class="muted-label">Shared with Android</span>
+          </div>
+          <div id="display-board-themes" class="swatch-grid"></div>
+        </div>
+
+        <div class="display-section">
+          <div class="display-section-head">
+            <h3>Tile Style</h3>
+            <span class="muted-label">AAA letter legibility</span>
+          </div>
+          <div id="display-tile-themes" class="swatch-grid"></div>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Color Vision Palette</span>
+            <select id="display-color-vision"></select>
+          </label>
+
+          <label class="field">
+            <span>Reading Font</span>
+            <select id="display-reading-font"></select>
+          </label>
+        </div>
+
+        <div class="display-section display-checkboxes">
+          <label class="field field-checkbox">
+            <input id="display-show-coords" type="checkbox">
+            <span>Show Board Coordinates (A–O, 1–15)</span>
+          </label>
+          <label class="field field-checkbox">
+            <input id="display-bonus-patterns" type="checkbox">
+            <span>Colorblind Bonus Patterns (distinct geometric borders on 3W / 2W / 3L / 2L)</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-display-reset" type="button" class="btn btn-outlined">Reset Defaults</button>
+          <button type="button" class="btn btn-primary modal-close" data-close="modal-display">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multiplayer Host & Join Modal -->
+  <div id="modal-multiplayer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mp-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="mp-modal-title">Browser Multiplayer (Host &amp; Join)</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-multiplayer" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="mp-error-box" class="banner banner-error hidden"></div>
+
+        <!-- Disconnected Setup View -->
+        <div id="mp-setup-view" class="mp-setup-view">
+          <div class="form-grid">
+            <label class="field">
+              <span>Your Display Name</span>
+              <input id="mp-display-name" type="text" maxlength="24" value="You" placeholder="Your name">
+            </label>
+            <label class="field">
+              <span>Relay Server URL</span>
+              <input id="mp-relay-url" type="text" value="wss://competitive-words-signaling.fly.dev/ws" spellcheck="false">
+            </label>
+          </div>
+
+          <div class="mp-split">
+            <div class="mp-card">
+              <h3>Host a Room</h3>
+              <p class="muted">Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.</p>
+              <label class="field">
+                <span>Multiplayer Mode</span>
+                <select id="mp-host-mode"></select>
+              </label>
+              <label id="mp-host-preset-field" class="field">
+                <span>Board Preset</span>
+                <select id="mp-host-preset"></select>
+              </label>
+              <label class="field">
+                <span>Language</span>
+                <select id="mp-host-language"></select>
+              </label>
+              <button id="btn-mp-host" type="button" class="btn btn-primary" style="width:100%;margin-top:8px;">Host New Room</button>
+            </div>
+
+            <div class="mp-card">
+              <h3>Join a Room</h3>
+              <p class="muted">Enter the 6-character code from the host (or open their invite link directly).</p>
+              <label class="field">
+                <span>Room Code</span>
+                <input id="mp-join-code" type="text" maxlength="8" placeholder="e.g. K7M9PQ" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:700;">
+              </label>
+              <button id="btn-mp-join" type="button" class="btn btn-tonal" style="width:100%;margin-top:8px;">Join Room</button>
+              <p class="muted" style="margin-top:12px;font-size:0.75rem;">
+                Each player only receives their own rack &amp; items from the host. End-to-end Web Crypto encryption activates automatically over HTTPS.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Lobby View -->
+        <div id="mp-lobby-view" class="mp-lobby-view hidden">
+          <div class="mp-room-banner">
+            <div>
+              <div class="muted-label">Room Code</div>
+              <div id="mp-lobby-code" class="mp-big-code">------</div>
+            </div>
+            <div class="mp-room-actions">
+              <button id="btn-mp-copy-code" type="button" class="btn btn-outlined btn-sm">Copy Code</button>
+              <button id="btn-mp-copy-link" type="button" class="btn btn-primary btn-sm">Copy Invite Link</button>
+            </div>
+          </div>
+
+          <div id="mp-security-row" class="mp-security-row muted"></div>
+
+          <div id="mp-host-controls" class="form-grid hidden" style="margin-top:10px;">
+            <label class="field">
+              <span>Mode</span>
+              <select id="mp-lobby-mode"></select>
+            </label>
+            <label class="field">
+              <span>AI Bot Fill</span>
+              <select id="mp-lobby-bots">
+                <option value="0">0 AI Bots</option>
+                <option value="1">1 AI Bot</option>
+                <option value="2">2 AI Bots</option>
+                <option value="3">3 AI Bots</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="mp-guest-summary" class="muted hidden" style="margin-top:10px;"></div>
+
+          <div class="mp-roster-head">
+            <h3>Players in Room</h3>
+            <span id="mp-seat-count" class="pill">0 / 4</span>
+          </div>
+          <div id="mp-roster-list" class="mp-roster-list"></div>
+
+          <div class="modal-actions" style="margin-top:14px;">
+            <button id="btn-mp-leave" type="button" class="btn btn-danger-ghost">Leave Room</button>
+            <button id="btn-mp-ready" type="button" class="btn btn-tonal hidden">Mark Ready</button>
+            <button id="btn-mp-start" type="button" class="btn btn-primary hidden">Start Match</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Tile Bag & Turn History Modal (matches Android BagAndHistoryDialog) -->
+  <div id="modal-bag" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bag-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="bag-modal-title">Tile Bag &amp; Turn History</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-bag" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="mode-tabs" role="tablist" aria-label="Bag and history views">
+          <button id="bag-tab-tiles" type="button" class="mode-tab active" role="tab">Unseen Tiles</button>
+          <button id="bag-tab-history" type="button" class="mode-tab" role="tab">Turn Log</button>
+        </div>
+        <div id="bag-pane-tiles">
+          <div id="bag-summary" class="bag-summary"></div>
+          <div id="bag-grid" class="bag-grid"></div>
+        </div>
+        <div id="bag-pane-history" class="hidden">
+          <ol id="modal-history-list" class="history-list"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- How to Play & Keyboard Shortcuts Modal (matches Android Match Help Dialog) -->
+  <div id="modal-how-to-play" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="howto-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="howto-modal-title">How to Play &amp; Shortcuts</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-how-to-play" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <ul class="tips-list">
+          <li><strong>Place letters:</strong> Tap a rack tile then a board square, or click any empty square to aim (click again to toggle → / ↓) and type from your keyboard.</li>
+          <li><strong>Bonus squares:</strong> <code>2L</code> / <code>3L</code> / <code>4L</code> multiply the letter; <code>2W</code> / <code>3W</code> multiply the whole word.</li>
+          <li><strong>Inspect words:</strong> Tap any tile already on the board to see who played it and its word score breakdown.</li>
+          <li><strong>Growing Board &amp; Chase:</strong> Cross score thresholds to expand from 5×5 to 15×15. In Hard Mode, outrun Outer Decay or Chase center decay!</li>
+          <li><strong>Keyboard shortcuts:</strong> <kbd>Enter</kbd> play word · <kbd>Backspace</kbd> undo tile · <kbd>Esc</kbd> recall draft · <kbd>Space</kbd> shuffle rack.</li>
+        </ul>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary modal-close" data-close="modal-how-to-play">Got It</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Item Target Picker Modal -->
+  <div id="modal-item-target" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="item-target-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="item-target-title">Use Item</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-item-target" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="item-target-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Blank Tile Picker Modal -->
+  <div id="modal-blank" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="blank-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="blank-modal-title">Choose Blank Tile Letter</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-blank" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="blank-grid" class="blank-grid"></div>
+    </div>
+  </div>
+
+  <!-- Word Lookup Modal -->
+  <div id="modal-lookup" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lookup-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="lookup-modal-title">Dictionary Lookup</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-lookup" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="lookup-form" class="modal-body">
+        <div class="lookup-row">
+          <input id="lookup-input" type="text" placeholder="Enter a word…" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn btn-primary">Check</button>
+        </div>
+        <div id="lookup-result" class="lookup-result muted">Check if a word is valid in the active match dictionary.</div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Tile Inspector Modal -->
+  <div id="modal-inspect" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="inspect-modal-title">Played Tile Details</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-inspect" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="inspect-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Pass & Play Privacy Curtain -->
+  <div id="modal-handoff" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
+    <div class="modal-card modal-card-sm handoff-card">
+      <h2 id="handoff-title">Pass Device</h2>
+      <p id="handoff-subtitle" class="muted"></p>
+      <button id="btn-handoff-reveal" class="btn btn-primary" type="button">Reveal Rack</button>
+    </div>
+  </div>
+
+  <script src="competitive-words-wasm.js"></script>
+  <script src="multiplayer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -17,6 +17,8 @@ data class SavedGrowingBoardSummary(
     val sessionId: String,
     val mode: GrowingBoardMode,
     val hardModeDecay: Boolean,
+    val decayStyle: GrowingBoardEngine.DecayStyle =
+        if (hardModeDecay) GrowingBoardEngine.DecayStyle.OUTER_RING else GrowingBoardEngine.DecayStyle.NONE,
     val boardSize: Int,
     val turnNumber: Int,
     val scoreSummary: Int,
@@ -57,11 +59,13 @@ class GrowingBoardStorage(rootDir: File) {
             put("activeHasPlay", s.activePlayerHasWordPlay)
             put("isFinished", s.isFinished)
             put("hardModeDecay", s.hardModeDecay)
+            put("decayStyle", s.effectiveDecayStyle.name)
             put("decaySec", s.decaySecondsRemaining)
             put("decayGraceSec", s.decayGraceSecondsRemaining)
             put("seatDecaySec", JSONObject().apply { s.seatDecaySeconds.forEach { (k, v) -> put(k.toString(), v) } })
             put("seatDecayGraceSec", JSONObject().apply { s.seatDecayGraceSeconds.forEach { (k, v) -> put(k.toString(), v) } })
             put("seatDecayLost", JSONObject().apply { s.seatDecayRingsLost.forEach { (k, v) -> put(k.toString(), v) } })
+            put("seatCenterRadius", JSONObject().apply { s.seatCenterDecayRadius.forEach { (k, v) -> put(k.toString(), v) } })
             put("decayLost", s.decayRingsLost)
             put("voidedTiles", s.voidedTilesCount)
             put("peakSize", s.peakBoardSize)
@@ -115,6 +119,7 @@ class GrowingBoardStorage(rootDir: File) {
                 })
                 put("isFinished", slot.isFinished)
                 put("decayedInset", slot.decayedRingInset)
+                put("decayedCenterRadius", slot.decayedCenterRadius)
                 put("decayedTiles", JSONArray().apply {
                     slot.decayedTileCoords.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
                 })
@@ -150,12 +155,18 @@ class GrowingBoardStorage(rootDir: File) {
                 }
             }
             val hardModeDecay = o.optBoolean("hardModeDecay", false)
+            val parsedDecayStyle = o.optString("decayStyle", "").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { GrowingBoardEngine.DecayStyle.valueOf(raw) }.getOrNull()
+            }
+            val resolvedDecayStyle = GrowingBoardEngine.resolveDecayStyle(hardModeDecay, parsedDecayStyle)
+            val effectiveHardMode = resolvedDecayStyle != GrowingBoardEngine.DecayStyle.NONE
             val baseRuleset = GrowingBoardEngine.buildBalancedRuleset(
                 mode = mode,
-                hardModeDecay = hardModeDecay,
+                hardModeDecay = effectiveHardMode,
                 languageCodes = langs,
                 lexiconRefs = lexRefs.ifEmpty { Ruleset.classic().lexiconRefs },
-                splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true)
+                splitDigraphsInMixedLanguage = rObj.optBoolean("splitDigraphs", true),
+                decayStyle = resolvedDecayStyle
             )
 
             val seats = buildList {
@@ -215,8 +226,16 @@ class GrowingBoardStorage(rootDir: File) {
                 }
             }
 
+            val decayedCenterRadius = slObj.optInt("decayedCenterRadius", 0).coerceAtLeast(0)
+            val boardObj = slObj.getJSONObject("board")
+            val effectiveBoard = if (!boardObj.has("startZone") && decayedCenterRadius > 0) {
+                board.copy(startZone = GrowingBoardEngine.chaseStartZone(board.width, decayedCenterRadius))
+            } else {
+                board
+            }
+
             val slot = BoardSlotState(
-                board = board,
+                board = effectiveBoard,
                 stageIndex = slObj.getInt("stageIndex"),
                 tileBag = bag,
                 nextTileId = slObj.getInt("nextTileId"),
@@ -225,6 +244,7 @@ class GrowingBoardStorage(rootDir: File) {
                 seatConsecutiveSwaps = seatSwapsMap,
                 isFinished = slObj.optBoolean("isFinished", false),
                 decayedRingInset = slObj.optInt("decayedInset", 0).coerceAtLeast(0),
+                decayedCenterRadius = decayedCenterRadius,
                 decayedTileCoords = decayedTiles
             )
 
@@ -240,18 +260,21 @@ class GrowingBoardStorage(rootDir: File) {
             o.optJSONObject("seatDecayLost")?.let { obj ->
                 obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatDecayLostMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
             }
+            val seatCenterRadiusMap = LinkedHashMap<Int, Int>()
+            o.optJSONObject("seatCenterRadius")?.let { obj ->
+                obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> seatCenterRadiusMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
+            }
             val endgamePenaltiesMap = LinkedHashMap<Int, Int>()
             o.optJSONObject("endgamePenalties")?.let { obj ->
                 obj.keys().forEach { k -> k.toIntOrNull()?.let { idx -> endgamePenaltiesMap[idx] = obj.optInt(k, 0).coerceAtLeast(0) } }
             }
-            val hardMode = o.optBoolean("hardModeDecay", false)
             val sharedDecaySec = o.optInt("decaySec", 0)
-            val resolvedSeatDecay = if (hardMode && seatDecaySecMap.isEmpty()) {
+            val resolvedSeatDecay = if (effectiveHardMode && seatDecaySecMap.isEmpty()) {
                 seats.associate { it.seatIndex to sharedDecaySec }
             } else {
                 seatDecaySecMap
             }
-            val resolvedSeatGrace = if (hardMode && seatDecayGraceMap.isEmpty()) {
+            val resolvedSeatGrace = if (effectiveHardMode && seatDecayGraceMap.isEmpty()) {
                 seats.associate { it.seatIndex to o.optInt("decayGraceSec", 0).coerceAtLeast(0) }
             } else {
                 seatDecayGraceMap
@@ -267,7 +290,7 @@ class GrowingBoardStorage(rootDir: File) {
             return GrowingBoardSession(
                 sessionId = o.getString("sessionId"),
                 mode = mode,
-                ruleset = baseRuleset.copy(boardWidth = board.width, boardHeight = board.height),
+                ruleset = baseRuleset.copy(boardWidth = effectiveBoard.width, boardHeight = effectiveBoard.height),
                 seats = seats,
                 showAllRacks = o.optBoolean("showAllRacks", false),
                 racks = racks,
@@ -279,16 +302,18 @@ class GrowingBoardStorage(rootDir: File) {
                 lastExpansionEvent = null,
                 activePlayerHasWordPlay = o.optBoolean("activeHasPlay", true),
                 isFinished = o.optBoolean("isFinished", false),
-                hardModeDecay = hardMode,
+                hardModeDecay = effectiveHardMode,
+                decayStyle = resolvedDecayStyle,
                 decaySecondsRemaining = sharedDecaySec,
                 decayGraceSecondsRemaining = o.optInt("decayGraceSec", 0).coerceAtLeast(0),
                 seatDecaySeconds = resolvedSeatDecay,
                 seatDecayGraceSeconds = resolvedSeatGrace,
                 seatDecayRingsLost = seatDecayLostMap,
+                seatCenterDecayRadius = seatCenterRadiusMap,
                 decayRingsLost = o.optInt("decayLost", 0),
                 voidedTilesCount = o.optInt("voidedTiles", 0),
                 lastDecayEvent = null,
-                peakBoardSize = o.optInt("peakSize", board.width),
+                peakBoardSize = o.optInt("peakSize", effectiveBoard.width),
                 languageThresholdScale = langScale,
                 endgameRackPenalties = endgamePenaltiesMap
             )
@@ -313,6 +338,17 @@ class GrowingBoardStorage(rootDir: File) {
         private fun encodeBoardImpl(b: Board): JSONObject = JSONObject().apply {
             put("w", b.width)
             put("h", b.height)
+            put("startZone", JSONObject().apply {
+                put("xMin", b.startZone.xRange.first)
+                put("xMax", b.startZone.xRange.last)
+                put("yMin", b.startZone.yRange.first)
+                put("yMax", b.startZone.yRange.last)
+                if (b.startZone.excluded.isNotEmpty()) {
+                    put("excluded", JSONArray().apply {
+                        b.startZone.excluded.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
+                    })
+                }
+            })
             put("bonuses", JSONArray().apply {
                 b.bonusSquares.forEach { (c, type) ->
                     if (type != BonusSquareType.NONE) {
@@ -350,11 +386,27 @@ class GrowingBoardStorage(rootDir: File) {
                 val c = Coord(to.getInt("x"), to.getInt("y"))
                 placed[c] = PlacedTile(c, decodeTileImpl(to.getJSONObject("tile")), to.getInt("turn"))
             }
+            val startZone = o.optJSONObject("startZone")?.let { sz ->
+                val xMin = sz.optInt("xMin", w / 2).coerceIn(0, (w - 1).coerceAtLeast(0))
+                val xMax = sz.optInt("xMax", xMin).coerceIn(xMin, (w - 1).coerceAtLeast(0))
+                val yMin = sz.optInt("yMin", h / 2).coerceIn(0, (h - 1).coerceAtLeast(0))
+                val yMax = sz.optInt("yMax", yMin).coerceIn(yMin, (h - 1).coerceAtLeast(0))
+                val excluded = LinkedHashSet<Coord>()
+                sz.optJSONArray("excluded")?.let { exArr ->
+                    for (i in 0 until exArr.length()) {
+                        val pair = exArr.optJSONArray(i) ?: continue
+                        if (pair.length() >= 2) {
+                            excluded += Coord(pair.getInt(0), pair.getInt(1))
+                        }
+                    }
+                }
+                StartZone(xMin..xMax, yMin..yMax, excluded)
+            } ?: StartZone.forDimensions(w, h)
             return Board(
                 width = w,
                 height = h,
                 topology = BoardTopology(),
-                startZone = StartZone.forDimensions(w, h),
+                startZone = startZone,
                 bonusSquares = bonuses,
                 placedTiles = placed
             )
@@ -577,6 +629,7 @@ class GrowingBoardStorage(rootDir: File) {
                     sessionId = session.sessionId,
                     mode = session.mode,
                     hardModeDecay = session.hardModeDecay,
+                    decayStyle = session.effectiveDecayStyle,
                     boardSize = session.sharedSlot().activePlayableSize.coerceAtLeast(1),
                     turnNumber = session.turnNumber,
                     scoreSummary = score,

@@ -324,7 +324,7 @@ object BoardPatternTransforms {
  * 3. **ASCII Grid** — human-editable text grid (`.` `d` `t` `D` `T` `#`, or space-separated `2L`/`3L`/`2W`/`3W`).
  *
  * [decode] auto-detects all three formats and can also extract the board layout from a full
- * `CW2:` / `CW1:` ruleset share code.
+ * `CW2:` ruleset share code.
  */
 object BoardPatternCodec {
 
@@ -546,7 +546,7 @@ object BoardPatternCodec {
     }
 
     // -------------------------------------------------------------------------
-    // Auto-Detect Decoder (CWB1:, JSON, ASCII Grid, or CW2:/CW1: Ruleset)
+    // Auto-Detect Decoder (CWB1:, JSON, ASCII Grid, or CW2: Ruleset)
     // -------------------------------------------------------------------------
 
     fun decode(rawInput: String): BoardPattern {
@@ -554,7 +554,7 @@ object BoardPatternCodec {
         require(trimmed.isNotEmpty()) { "Board pattern input is empty" }
         return when {
             trimmed.startsWith(PREFIX_V1) -> decodeCompact(trimmed)
-            trimmed.startsWith(RulesetCodec.PREFIX_V2) || trimmed.startsWith(RulesetCodec.PREFIX_V1) -> {
+            trimmed.startsWith(RulesetCodec.PREFIX_V2) -> {
                 val ruleset = RulesetCodec.decode(trimmed)
                 val bonuses = BonusLayoutGenerator.generate(
                     width = ruleset.boardWidth,
@@ -605,7 +605,7 @@ object BoardPatternCodec {
         'd', '2', 'l' -> BonusSquareType.DOUBLE_LETTER
         't', '3', 'L' -> BonusSquareType.TRIPLE_LETTER
         'q', '4' -> BonusSquareType.QUADRUPLE_LETTER
-        'D', 'w', '*' -> BonusSquareType.DOUBLE_WORD
+        'D', 'w', '*', '◎' -> BonusSquareType.DOUBLE_WORD
         'T', 'W' -> BonusSquareType.TRIPLE_WORD
         '#', 'X', 'x', '■' -> BonusSquareType.BLOCKED
         else -> null
@@ -621,7 +621,7 @@ object BoardPatternCodec {
             "2L", "DL" -> BonusSquareType.DOUBLE_LETTER
             "3L", "TL" -> BonusSquareType.TRIPLE_LETTER
             "4L", "QL" -> BonusSquareType.QUADRUPLE_LETTER
-            "2W", "DW", "START", "✦", "★" -> BonusSquareType.DOUBLE_WORD
+            "2W", "DW", "START", "◎" -> BonusSquareType.DOUBLE_WORD
             "3W", "TW" -> BonusSquareType.TRIPLE_WORD
             "BLOCK", "BLOCKED", "WALL", "##", "■" -> BonusSquareType.BLOCKED
             else -> null

@@ -181,9 +181,11 @@ function render() {
       const cell = document.createElement("div");
       const bonus = bonusMap.get(k) || "";
       const isStart = startSet.has(k);
-      cell.className = "cell" + (bonus ? " b-" + bonus : (isStart ? " b-S" : ""));
+      cell.className = "cell" + (bonus ? " b-" + bonus : "") + (isStart && bonus !== "X" ? " b-S" : "");
       if (!tileMap.has(k)) {
-        cell.textContent = isStart ? "★" : (bonus === "X" ? "" : bonus);
+        cell.textContent = (bonus && bonus !== "X")
+          ? (isStart ? "◎ " + bonus : bonus)
+          : (isStart ? "◎" : "");
       } else {
         const t = tileMap.get(k);
         const tile = document.createElement("div");

@@ -2,11 +2,9 @@ package com.competitivewords.core.engine
 
 import com.competitivewords.core.board.BoardGeometry
 import com.competitivewords.core.board.BonusLayoutGenerator
-import com.competitivewords.core.crypto.Ed25519
-import com.competitivewords.core.crypto.hexToBytes
-import com.competitivewords.core.crypto.toHex
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 
 /**
  * Deterministic core Match Engine.
@@ -551,7 +549,7 @@ object MatchEngine {
         drawnReplacementTiles: List<Tile>,
         drawnCountForRemote: Int = drawnReplacementTiles.size,
         explicitPlayedTiles: Map<Int, Tile>? = null,
-        timestampEpochMs: Long = System.currentTimeMillis(),
+        timestampEpochMs: Long = CorePlatform.currentTimeMillis(),
         signatureHex: String = ""
     ): MatchState {
         // The previous player went out on a play that may still be challenged: any move instead of a
@@ -746,7 +744,7 @@ object MatchEngine {
         state: MatchState,
         challengerSeatIndex: Int,
         lexicon: CompositeLexicon,
-        timestampEpochMs: Long = System.currentTimeMillis()
+        timestampEpochMs: Long = CorePlatform.currentTimeMillis()
     ): ChallengeOutcome {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
         val pending = requireNotNull(state.pendingChallenge) { "No pending play to challenge" }
@@ -883,7 +881,7 @@ object MatchEngine {
     fun applyPass(
         state: MatchState,
         seatIndex: Int,
-        timestampEpochMs: Long = System.currentTimeMillis(),
+        timestampEpochMs: Long = CorePlatform.currentTimeMillis(),
         signatureHex: String = ""
     ): MatchState {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
@@ -929,7 +927,7 @@ object MatchEngine {
         seatIndex: Int,
         swappedTileIds: List<Int>,
         replacementTiles: List<Tile>,
-        timestampEpochMs: Long = System.currentTimeMillis(),
+        timestampEpochMs: Long = CorePlatform.currentTimeMillis(),
         signatureHex: String = ""
     ): MatchState {
         require(state.status == MatchStatus.IN_PROGRESS) { "Match is not in progress" }
@@ -993,7 +991,7 @@ object MatchEngine {
     fun applyResign(
         state: MatchState,
         seatIndex: Int,
-        timestampEpochMs: Long = System.currentTimeMillis(),
+        timestampEpochMs: Long = CorePlatform.currentTimeMillis(),
         signatureHex: String = "",
         dueToClockExpiry: Boolean = false
     ): MatchState {
@@ -1047,7 +1045,7 @@ object MatchEngine {
     /**
      * Advances the active Player's Match Clock by elapsedMillis and applies expiry rules.
      */
-    fun tickClock(state: MatchState, elapsedMillis: Long, timestampEpochMs: Long = System.currentTimeMillis()): MatchState {
+    fun tickClock(state: MatchState, elapsedMillis: Long, timestampEpochMs: Long = CorePlatform.currentTimeMillis()): MatchState {
         if (state.status != MatchStatus.IN_PROGRESS || elapsedMillis <= 0L) return state
         val clockCfg = state.ruleset.matchClock
         if (clockCfg.mode == MatchClockMode.NONE) return state
@@ -1194,11 +1192,11 @@ object MatchEngine {
         }
         val wordsDesc = record.formedWords.joinToString(",") { "${it.word}:${it.score}" }
         val canonical = "CW-TURN-v1|$matchId|${record.turnNumber}|${record.seatIndex}|${record.playerId}|$actionDesc|$wordsDesc|${record.scoreDelta}|${record.timestampEpochMs}"
-        return canonical.toByteArray(Charsets.UTF_8)
+        return canonical.encodeToByteArray()
     }
 
     fun signTurnRecord(matchId: String, record: TurnRecord, privateKeyHex: String): TurnRecord {
-        val sig = Ed25519.sign(canonicalTurnPayload(matchId, record), privateKeyHex.hexToBytes()).toHex()
+        val sig = CorePlatform.signEd25519Hex(canonicalTurnPayload(matchId, record), privateKeyHex)
         return record.copy(signatureHex = sig)
     }
 
@@ -1208,10 +1206,10 @@ object MatchEngine {
         // Malformed hex is an invalid signature, not an exception for the caller to handle.
         if (!isHex(record.signatureHex) || !isHex(record.playerId)) return false
         return runCatching {
-            Ed25519.verify(
+            CorePlatform.verifyEd25519Hex(
                 message = canonicalTurnPayload(matchId, record),
-                signature = record.signatureHex.hexToBytes(),
-                publicKey = record.playerId.hexToBytes()
+                signatureHex = record.signatureHex,
+                publicKeyHex = record.playerId
             )
         }.getOrDefault(false)
     }

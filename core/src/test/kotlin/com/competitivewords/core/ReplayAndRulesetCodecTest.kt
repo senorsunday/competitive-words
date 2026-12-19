@@ -178,9 +178,6 @@ class ReplayAndRulesetCodecTest {
         val code = RulesetCodec.encode(original)
         assertTrue("Share code must start with CW2:", code.startsWith("CW2:"))
         val decoded = RulesetCodec.decode(code, newId = "decoded-id")
-        val legacyCode = RulesetCodec.encodeLegacyV1(original)
-        assertTrue("Legacy share code must start with CW1:", legacyCode.startsWith("CW1:"))
-        assertEquals(original.name, RulesetCodec.decode(legacyCode, newId = "legacy-id").name)
 
         assertEquals("decoded-id", decoded.id)
         assertEquals(original.name, decoded.name)

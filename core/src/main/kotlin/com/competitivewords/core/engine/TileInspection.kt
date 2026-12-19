@@ -327,7 +327,8 @@ object TileInspector {
                 tileDistribution?.specs?.filter { !it.isBlank }?.forEach { put(it.symbol.uppercase(), it.points) }
                 board.placedTiles.values.forEach { pt ->
                     if (!pt.tile.isBlank && pt.tile.symbol.isNotEmpty()) {
-                        putIfAbsent(pt.tile.symbol.uppercase(), pt.tile.points)
+                        val key = pt.tile.symbol.uppercase()
+                        if (key !in this) put(key, pt.tile.points)
                     }
                 }
             }

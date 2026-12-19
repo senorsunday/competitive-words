@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
         extractIncomingDeepLinks(intent)
     }
 
-    private fun extractIncomingDeepLinks(intent: Intent?) {
+    internal fun extractIncomingDeepLinks(intent: Intent?) {
         if (intent == null) return
         if (intent.getBooleanExtra(EXTRA_INTENT_CONSUMED, false)) return
 
@@ -333,7 +333,13 @@ class MainActivity : ComponentActivity() {
     private fun extractJoinDeepLink(intent: Intent?): String? =
         extractDeepLinkData(intent, "join")
 
-    private fun extractDeepLinkData(intent: Intent?, routeType: String): String? {
+    internal val currentPendingRulesetDeepLink: String? get() = pendingRulesetDeepLink.value
+    internal val currentPendingReplayDeepLink: String? get() = pendingReplayDeepLink.value
+    internal val currentPendingTurnDeepLink: String? get() = pendingTurnDeepLink.value
+    internal val currentPendingJoinDeepLink: String? get() = pendingJoinDeepLink.value
+    internal val currentPendingUsbHostConfirm: Boolean get() = pendingUsbHostConfirm.value
+
+    internal fun extractDeepLinkData(intent: Intent?, routeType: String): String? {
         val uri = intent?.data ?: return null
         val isCustomScheme = uri.scheme.equals("competitivewords", ignoreCase = true) &&
             uri.host.equals(routeType, ignoreCase = true)

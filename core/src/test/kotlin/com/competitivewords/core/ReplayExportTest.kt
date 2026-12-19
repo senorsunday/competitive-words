@@ -127,6 +127,8 @@ class ReplayExportTest {
         assertTrue(html.contains(code))
         assertFalse(html.contains("Evil </script>"))
         assertFalse(html.contains("<script>alert(1)</script>"))
+        assertFalse(html.contains("\"★\""))
+        assertFalse(html.contains("\"✦\""))
     }
 
     @Test

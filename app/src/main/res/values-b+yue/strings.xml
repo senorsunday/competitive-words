@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">手牌已經收埋 — 請交部機畀 %1$s</string>
     <string name="match_waiting_turn">等緊 %1$s 出牌…（你仲可以執吓牌架或者㩒棋盤啲牌睇分。）</string>
     <string name="match_swap_instructions">㩒下面你想換走嘅牌，再㩒「換牌」。</string>
-    <string name="match_hint_start_drag">㩒中間星格（✦）或者拖隻牌上去。喺牌架左右拖可以排過次序。</string>
-    <string name="match_hint_start_tap">第 1 步：㩒中間星格（✦）開始。</string>
+    <string name="match_hint_start_drag">㩒中間起始格或者拖隻牌上去。喺牌架左右拖可以排過次序。</string>
+    <string name="match_hint_start_tap">第 1 步：㩒中間起始格開始。</string>
     <string name="match_hint_any_drag">㩒一格，或者直接拖隻牌上棋盤（左右拖可以排位）。</string>
     <string name="match_hint_any_tap">第 1 步：㩒棋盤上任何一格開始。</string>
     <string name="match_hint_cursor_drag">㩒隻牌放落黃格，或者拖去任何一格，亦可左右拖排位。</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">請揀一隻字做萬能牌</string>
     <string name="err_move_square_occupied">呢格已經有牌</string>
     <string name="err_move_not_single_line">所有牌一定要擺喺同一行或者同一列</string>
-    <string name="err_move_first_start_zone">第一個詞一定要踩住中間星格（✦）</string>
+    <string name="err_move_first_start_zone">第一個詞一定要踩住中間起始格</string>
     <string name="err_move_first_min_two">第一個詞最少要 2 隻牌</string>
     <string name="err_move_must_connect">新擺嘅牌要連住棋盤上面原有嘅詞</string>
     <string name="err_move_must_contiguous">啲牌要連成一條冇空隙嘅直線</string>
@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">已複製重播碼</string>
     <string name="replay_import_btn">匯入重播</string>
     <string name="replay_import_dialog_title">匯入分享重播</string>
-    <string name="replay_import_dialog_desc">貼上 CWR1 重播碼或者 competitivewords://replay 連結即可逐步睇返呢局。</string>
-    <string name="replay_import_placeholder">貼上 CWR1:... 代碼或連結</string>
+    <string name="replay_import_dialog_desc">貼上 CWR2 重播碼或者 competitivewords://replay 連結即可逐步睇返呢局。</string>
+    <string name="replay_import_placeholder">貼上 CWR2:... 代碼或連結</string>
     <string name="replay_import_paste_btn">由剪貼簿貼上</string>
-    <string name="replay_import_invalid_error">讀唔到呢個重播碼，請確認貼晒成段 CWR1 代碼。</string>
+    <string name="replay_import_invalid_error">讀唔到呢個重播碼，請確認貼晒成段 CWR2 代碼。</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">動態重播 GIF (.gif)</string>
     <string name="replay_export_gif_generating">製作緊重播 GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">從訊息匯入回合</string>
     <string name="sms_turn_import_short_btn">載入回覆</string>
     <string name="sms_turn_import_title">從訊息匯入回合</string>
-    <string name="sms_turn_import_desc">貼上對手傳來嘅訊息、連結或者 CWT1 回合代碼。</string>
+    <string name="sms_turn_import_desc">貼上對手傳來嘅訊息、連結或者 CWT3 回合代碼。</string>
     <string name="sms_turn_import_hint">貼上 SMS / MMS / RCS 回合代碼或連結</string>
     <string name="sms_turn_paste_clipboard_btn">從剪貼簿貼上</string>
     <string name="sms_turn_import_error">喺段文字入面搵唔到有效嘅回合代碼。</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">邊框</string>
     <string name="bonus_tool_corners">四角</string>
     <string name="bonus_tool_diagonals">對角線</string>
-    <string name="bonus_paint_hint">點擊或者拖拉棋盤去畫格。起始區 (✦) 唔可以設成障礙格。</string>
+    <string name="bonus_paint_hint">點擊或者拖拉棋盤去畫格。起始區唔可以設成障礙格。</string>
     <string name="bonus_coord_setter_label">已揀格：%1$s（%2$s）</string>
     <string name="bonus_coord_col_label">欄</string>
     <string name="bonus_coord_row_label">行</string>
@@ -2443,5 +2443,12 @@
     <string name="mode_setup_mp_card_title">同朋友一齊玩</string>
     <string name="mode_setup_mp_card_desc">經雲端網上、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
     <string name="mode_setup_mp_open_lobby_btn">打開多人大堂</string>
+    <string name="gb_chase_mode_badge">困難 • 追逐</string>
+    <string name="gb_hard_variant_outer">外圈腐蝕</string>
+    <string name="gb_hard_variant_chase">追逐（中心）</string>
+    <string name="gb_chase_mode_desc">追逐模式喺 0 秒時由中心向外腐蝕（1×1 → 3×3 → 5×5…）。不斷擴張棋盤嚟逃離蔓延緊嘅虛空！</string>
+    <string name="gb_chase_ring_banner">中心虛空擴大（%1$d×%1$d）！失去咗 %2$d 塊字母牌。</string>
+    <string name="gb_chase_collapsed_banner">中心虛空吞噬咗成個棋盤！失去咗 %1$d 塊字母牌。</string>
+    <string name="gb_chase_chip">追逐</string>
 </resources>
 

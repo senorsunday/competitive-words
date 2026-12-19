@@ -4,9 +4,8 @@ import com.competitivewords.core.ai.AiPlayerEngine
 import com.competitivewords.core.ai.RackLeaveEvaluator
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
 import com.competitivewords.core.tiles.LanguageRegistry
-import java.time.DayOfWeek
-import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -84,10 +83,10 @@ object DailyPuzzleEngine {
     }
 
     fun themeForDate(isoDate: String): PuzzleTheme {
-        val dow = runCatching { LocalDate.parse(isoDate).dayOfWeek }.getOrNull()
+        val dow = CorePlatform.isoDateDayOfWeek(isoDate)
         return when (dow) {
-            DayOfWeek.FRIDAY, DayOfWeek.SUNDAY -> PuzzleTheme.MIRROR_PALINDROME
-            DayOfWeek.WEDNESDAY -> PuzzleTheme.BONUS_HUNTER
+            5, 7 -> PuzzleTheme.MIRROR_PALINDROME // Friday, Sunday
+            3 -> PuzzleTheme.BONUS_HUNTER // Wednesday
             else -> PuzzleTheme.CLASSIC_CROSSWORD
         }
     }
@@ -115,7 +114,7 @@ object DailyPuzzleEngine {
      * on the generated board (for example, a lexicon whose only words don't fit the board).
      */
     fun generateDailyPuzzle(
-        isoDate: String = LocalDate.now().toString(),
+        isoDate: String = CorePlatform.todayIsoDate(),
         languageCode: String = "en",
         lexicon: CompositeLexicon,
         lexiconRefs: List<LexiconRef> = emptyList()

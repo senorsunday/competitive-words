@@ -1017,7 +1017,7 @@ private fun SymmetrySelectorRow(
 
 /**
  * Interactive high-clarity bonus layout preview & painter canvas.
- * Renders colored bonus squares, crisp labels (`2L`, `3L`, `2W`, `3W`, `■`, `✦`),
+ * Renders colored bonus squares, crisp labels (`2L`, `3L`, `2W`, `3W`, `■`, `◎`),
  * Start Zone highlight, selected square ring, and supports both tap & smooth drag-to-paint.
  */
 @Composable
@@ -1200,9 +1200,8 @@ fun InteractiveBonusCanvas(
                     val b = bonuses[coord] ?: BonusSquareType.NONE
                     val isStart = startZone.contains(coord)
                     val label = when {
-                        isStart && b == BonusSquareType.DOUBLE_WORD -> "✦"
-                        isStart && b == BonusSquareType.NONE -> "✦"
                         b != BonusSquareType.NONE -> b.code
+                        isStart -> "◎"
                         else -> ""
                     }
                     if (label.isNotEmpty()) {

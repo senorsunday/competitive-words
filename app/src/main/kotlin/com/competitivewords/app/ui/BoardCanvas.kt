@@ -1155,11 +1155,20 @@ internal fun InteractiveBoardCanvas(
                         val badgeLabel = if (isHiddenMystery) "?" else bonus.code
                         drawContext.canvas.nativeCanvas.drawText(badgeLabel, left + cell / 2f, top + cell * 0.65f, textPaint)
                     } else if (isStart && selectedCursor != coord && cell >= 16f) {
-                        // Competitive Words four-point compass emblem on empty Start Zone squares
-                        textPaint.color = if (isDark) android.graphics.Color.rgb(255, 213, 79) else android.graphics.Color.rgb(160, 82, 0)
-                        textPaint.textSize = cell * 0.54f
-                        textPaint.isFakeBoldText = true
-                        drawContext.canvas.nativeCanvas.drawText("✦", left + cell / 2f, top + cell * 0.69f, textPaint)
+                        // Geometric origin ring on empty Start Zone squares
+                        val ringColor = if (isDark) Color(0xFFFFD54F) else Color(0xFFA05200)
+                        val center = Offset(left + cell / 2f, top + cell / 2f)
+                        drawCircle(
+                            color = ringColor,
+                            radius = cell * 0.22f,
+                            center = center,
+                            style = Stroke(width = maxOf(1.6f, cell * 0.06f))
+                        )
+                        drawCircle(
+                            color = ringColor,
+                            radius = maxOf(1.8f, cell * 0.065f),
+                            center = center
+                        )
                     }
                 }
 

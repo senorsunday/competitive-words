@@ -6,6 +6,8 @@ import com.competitivewords.core.engine.ShiftyBoardEngine
 import com.competitivewords.core.lexicon.CompositeLexicon
 import com.competitivewords.core.lexicon.TrieNode
 import com.competitivewords.core.model.*
+import com.competitivewords.core.platform.CorePlatform
+import com.competitivewords.core.platform.PlatformAtomicRef
 import com.competitivewords.core.tiles.LanguageRegistry
 import kotlin.math.abs
 import kotlin.math.exp
@@ -31,13 +33,16 @@ object AiPlayerEngine {
      * machine speed. Every deadline loop is also bounded by its candidate list, so a frozen clock
      * can't make a search run forever.
      */
-    @Volatile
-    internal var searchClockNs: () -> Long = { System.nanoTime() }
+    private val searchClockNsRef = PlatformAtomicRef<() -> Long>({ CorePlatform.nanoTime() })
+
+    internal var searchClockNs: () -> Long
+        get() = searchClockNsRef.value
+        set(value) {
+            searchClockNsRef.value = value
+        }
 
     /** The search clock as deadlines see it: frozen inside [withDeterministicSearch]. */
-    internal fun searchNowNs(): Long = if (deterministicSearch.get()) 0L else searchClockNs()
-
-    private val deterministicSearch: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+    internal fun searchNowNs(): Long = if (CorePlatform.getDeterministicSearchFlag()) 0L else searchClockNs()
 
     /**
      * Runs [block] on this thread with search deadlines switched off, so every search completes and
@@ -45,12 +50,12 @@ object AiPlayerEngine {
      * come out the same on every device, such as the Daily Puzzle.
      */
     fun <T> withDeterministicSearch(block: () -> T): T {
-        val previous = deterministicSearch.get()
-        deterministicSearch.set(true)
+        val previous = CorePlatform.getDeterministicSearchFlag()
+        CorePlatform.setDeterministicSearchFlag(true)
         try {
             return block()
         } finally {
-            deterministicSearch.set(previous)
+            CorePlatform.setDeterministicSearchFlag(previous)
         }
     }
 
@@ -486,7 +491,7 @@ object AiPlayerEngine {
                 DecisionKind.PLAY,
                 bestStrategic,
                 totalFound,
-                "Strategic leave play: ${bestStrategic.words.joinToString("/")} for ${bestStrategic.rawScore} pts (leave ${"%.1f".format(bestStrategic.leaveValue)})"
+                "Strategic leave play: ${bestStrategic.words.joinToString("/")} for ${bestStrategic.rawScore} pts (leave ${CorePlatform.formatOneDecimal(bestStrategic.leaveValue)})"
             )
         }
         if (coachMode == RackLeaveEvaluator.CoachMode.BINGO_HUNTER) {
@@ -498,7 +503,7 @@ object AiPlayerEngine {
                 DecisionKind.PLAY,
                 bestBingo,
                 totalFound,
-                "Bingo hunter play: ${bestBingo.words.joinToString("/")} for ${bestBingo.rawScore} pts (leave ${"%.1f".format(bestBingo.leaveValue)})"
+                "Bingo hunter play: ${bestBingo.words.joinToString("/")} for ${bestBingo.rawScore} pts (leave ${CorePlatform.formatOneDecimal(bestBingo.leaveValue)})"
             )
         }
         if (coachMode == RackLeaveEvaluator.CoachMode.DEFENSIVE_CONTROL) {
@@ -526,7 +531,7 @@ object AiPlayerEngine {
                 DecisionKind.PLAY,
                 bestDef,
                 totalFound,
-                "Defensive play: ${bestDef.words.joinToString("/")} for ${bestDef.rawScore} pts (defense ${"%.1f".format(bestDef.defenseValue)})"
+                "Defensive play: ${bestDef.words.joinToString("/")} for ${bestDef.rawScore} pts (defense ${CorePlatform.formatOneDecimal(bestDef.defenseValue)})"
             )
         }
 
@@ -817,7 +822,7 @@ object AiPlayerEngine {
         var bestMask = 0
         var bestValue = Double.NEGATIVE_INFINITY
         for (mask in 0 until (1 shl n)) {
-            val keepCount = Integer.bitCount(mask)
+            val keepCount = mask.countOneBits()
             val swapCount = n - keepCount
             if (swapCount == 0 || swapCount > maxSwap) continue
             val keep = ArrayList<Tile>(keepCount)
@@ -1423,7 +1428,7 @@ object AiPlayerEngine {
                 for (start in 0 until n) {
                     var node: TrieNode? = lexicon.root
                     for (k in 0 until n) {
-                        node = node?.children?.get(ring[Math.floorMod(start + dir * k, n)]) ?: break
+                        node = node?.children?.get(ring[(start + dir * k).mod(n)]) ?: break
                     }
                     if (node != null && node.isTerminal && known(node.frequencyRank, n)) {
                         best = minOf(best ?: Int.MAX_VALUE, node.frequencyRank)

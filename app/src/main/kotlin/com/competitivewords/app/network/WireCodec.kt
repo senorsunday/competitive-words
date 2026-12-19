@@ -350,20 +350,23 @@ object WireCodec {
                     val po = pArr.getJSONObject(i)
                     po.getString("id").take(128) to Ruleset.sanitizeName(po.optString("n", "Player")).take(40).ifBlank { "Player" }
                 }
+                val gameKind = root.optString("game", SameRoomGame.FREE_FOR_ALL).take(32)
                 PeerMessage.FfaLobbySync(
                     roomId = root.getString("roomId").take(64),
                     hostPeerId = root.getString("hostId").take(128),
                     hostName = Ruleset.sanitizeName(root.optString("hostName", "Host")).take(40).ifBlank { "Host" },
                     growingBoard = root.optBoolean("growing", false),
-                    // Growing Board Hard lobbies reuse bSize as a mode code (0 = Competitive, 1 = Co-op);
-                    // keep those as sent. Real board sizes stay within 5..51.
+                    // Growing Board Hard lobbies reuse bSize as a bitmask mode code:
+                    // bit 0 = Co-op (1), bit 1 = Chase (2), yielding 0..3. Real board sizes stay within 5..51.
                     boardSizeOverride = if (root.has("bSize")) {
-                        root.getInt("bSize").let { if (it == 0 || it == 1) it else it.coerceIn(5, 51) }
+                        root.getInt("bSize").let {
+                            if (gameKind == SameRoomGame.GROWING_HARD) it.coerceIn(0, 3) else it.coerceIn(5, 51)
+                        }
                     } else null,
                     maxPlayers = root.optInt("maxP", 4).coerceIn(2, MAX_SEATS),
                     players = players,
                     started = root.optBoolean("started", false),
-                    gameKind = root.optString("game", SameRoomGame.FREE_FOR_ALL).take(32)
+                    gameKind = gameKind
                 )
             }
             "ffa_snap" -> PeerMessage.FfaSnapshotSync(

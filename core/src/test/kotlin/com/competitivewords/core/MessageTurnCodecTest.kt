@@ -150,7 +150,7 @@ class MessageTurnCodecTest {
         state = MatchEngine.applyPass(state, 0).copy(bagSeed = seed)
 
         val cwt3 = MessageTurnCodec.encode(state, bag)
-        val cwt2 = MessageTurnCodec.encodeV2(state, bag)
+        val unseededCwt3 = MessageTurnCodec.encode(state.copy(bagSeed = null), bag)
         assertTrue("Seeded match must encode as CWT3:", cwt3.startsWith(MessageTurnCodec.PREFIX_V3))
         // Both the seeded and the full-state branches emit CWT3, so unframe the payload and check
         // that its body is the seeded bit-packed format rather than the 0x05 full-state fallback.
@@ -170,8 +170,8 @@ class MessageTurnCodecTest {
         val seededDecoded = com.competitivewords.core.util.SeededTurnCodec.decodeDecompressedBytes(body)
         assertEquals(state.turnNumber, seededDecoded.state.turnNumber)
         assertTrue(
-            "Expected CWT3 (${cwt3.length} chars) to be less than 35% of CWT2 (${cwt2.length} chars)",
-            cwt3.length < cwt2.length * 0.35
+            "Expected seeded CWT3 (${cwt3.length} chars) to be less than 35% of unseeded CWT3 (${unseededCwt3.length} chars)",
+            cwt3.length < unseededCwt3.length * 0.35
         )
 
         val smsText = MessageTurnCodec.formatShareMessage(state, cwt3)

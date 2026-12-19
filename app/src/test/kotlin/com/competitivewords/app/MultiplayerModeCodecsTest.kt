@@ -431,5 +431,82 @@ class MultiplayerModeCodecsTest {
         assertBalancedIsolated("Duplicate Mode", dupSession.ruleset, expectStealBlank = false)
         assertEquals(15, dupSession.ruleset.boardWidth)
     }
+
+    @Test
+    fun growingBoardChaseCodecRoomPrefixesAndStorageRoundTrip() {
+        val chaseCompTag = GrowingBoardSessionCodec.tagRoomRulesetName(
+            rulesetName = "Competitive",
+            mode = GrowingBoardMode.COMPETITIVE,
+            hardModeDecay = true,
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE
+        )
+        assertTrue(GrowingBoardSessionCodec.isGrowingBoardRoomRuleset(chaseCompTag))
+        assertTrue(GrowingBoardSessionCodec.isHardGrowingBoardRoomRuleset(chaseCompTag))
+        assertTrue(GrowingBoardSessionCodec.isChaseGrowingBoardRoomRuleset(chaseCompTag))
+        assertFalse(GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(chaseCompTag))
+        assertEquals(GrowingBoardEngine.DecayStyle.CHASE, GrowingBoardSessionCodec.decayStyleForRoomRuleset(chaseCompTag))
+        assertEquals("Competitive", GrowingBoardSessionCodec.stripRoomRulesetPrefix(chaseCompTag))
+
+        val chaseCoopTag = GrowingBoardSessionCodec.tagRoomRulesetName(
+            rulesetName = "Co-op",
+            mode = GrowingBoardMode.COOPERATIVE,
+            hardModeDecay = true,
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE
+        )
+        assertTrue(GrowingBoardSessionCodec.isChaseGrowingBoardRoomRuleset(chaseCoopTag))
+        assertTrue(GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(chaseCoopTag))
+        assertEquals(GrowingBoardEngine.DecayStyle.CHASE, GrowingBoardSessionCodec.decayStyleForRoomRuleset(chaseCoopTag))
+
+        val chaseSession = GrowingBoardEngine.startSession(
+            sessionId = "gb-chase-codec-1",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = twoHumanSeats(),
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE,
+            rng = Random(44)
+        ).let { base ->
+            base.copy(
+                seatCenterDecayRadius = mapOf(0 to 1, 1 to 0),
+                slots = mapOf(
+                    GrowingBoardEngine.SHARED_SLOT_KEY to base.sharedSlot().copy(decayedCenterRadius = 1)
+                )
+            )
+        }
+        val decoded = GrowingBoardSessionCodec.decode(GrowingBoardSessionCodec.encode(chaseSession))
+        assertNotNull(decoded)
+        decoded!!
+        assertTrue(decoded.hardModeDecay)
+        assertTrue(decoded.isChaseDecay)
+        assertEquals(GrowingBoardEngine.DecayStyle.CHASE, decoded.effectiveDecayStyle)
+        assertEquals("competitive_chase", decoded.slotKey)
+        assertEquals(1, decoded.sharedSlot().decayedCenterRadius)
+        assertEquals(mapOf(0 to 1, 1 to 0), decoded.seatCenterDecayRadius)
+
+        val tempRoot = java.nio.file.Files.createTempDirectory("gb-chase-storage").toFile()
+        try {
+            val storage = com.competitivewords.app.data.GrowingBoardStorage(tempRoot)
+            val hardSession = GrowingBoardEngine.startSession(
+                sessionId = "gb-hard-slot-1",
+                mode = GrowingBoardMode.COMPETITIVE,
+                baseRuleset = Ruleset.classic(),
+                seats = twoHumanSeats(),
+                hardModeDecay = true,
+                rng = Random(45)
+            )
+            assertTrue(storage.saveSession(hardSession))
+            assertTrue(storage.saveSession(chaseSession))
+            val summaries = storage.listSavedSummaries()
+            assertEquals(2, summaries.size)
+            val chaseSummary = summaries.first { it.slotKey == "competitive_chase" }
+            assertEquals(GrowingBoardEngine.DecayStyle.CHASE, chaseSummary.decayStyle)
+            assertTrue(chaseSummary.hardModeDecay)
+            val loadedChase = storage.loadSession("competitive_chase")
+            assertNotNull(loadedChase)
+            assertEquals(GrowingBoardEngine.DecayStyle.CHASE, loadedChase!!.effectiveDecayStyle)
+            assertEquals(1, loadedChase.sharedSlot().decayedCenterRadius)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }
 

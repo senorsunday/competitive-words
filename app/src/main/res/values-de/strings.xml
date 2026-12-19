@@ -225,8 +225,8 @@
     <string name="match_handoff_hidden">Buchstaben verborgen — Gerät an %1$s weitergeben</string>
     <string name="match_waiting_turn">Warte auf den Zug von %1$s… (Du kannst deine Bank sortieren oder Steine prüfen.)</string>
     <string name="match_swap_instructions">Tippe unten auf die Steine, die du tauschen möchtest, und dann auf Tauschen.</string>
-    <string name="match_hint_start_drag">Tippe auf den Stern (✦) in der Mitte oder ziehe einen Stein darauf. Seitwärts ziehen zum Sortieren.</string>
-    <string name="match_hint_start_tap">Schritt 1: Tippe auf das Sternfeld (✦) in der Mitte.</string>
+    <string name="match_hint_start_drag">Tippe auf das Startfeld in der Mitte oder ziehe einen Stein darauf. Seitwärts ziehen zum Sortieren.</string>
+    <string name="match_hint_start_tap">Schritt 1: Tippe auf das Startfeld in der Mitte.</string>
     <string name="match_hint_any_drag">Tippe auf ein Feld oder ziehe einen Buchstaben aufs Brett (oder seitwärts zum Sortieren).</string>
     <string name="match_hint_any_tap">Schritt 1: Tippe auf ein beliebiges Feld auf dem Brett.</string>
     <string name="match_hint_cursor_drag">Tippe einen Buchstaben fürs gelbe Feld, ziehe ihn aufs Brett oder sortiere deine Bank.</string>
@@ -435,7 +435,7 @@
     <string name="err_move_blank_needs_symbol">Wähle einen Buchstaben für den Joker</string>
     <string name="err_move_square_occupied">Dieses Feld ist bereits belegt</string>
     <string name="err_move_not_single_line">Lege alle Steine in einer Reihe oder Spalte</string>
-    <string name="err_move_first_start_zone">Das erste Wort muss den mittleren Stern (✦) abdecken</string>
+    <string name="err_move_first_start_zone">Das erste Wort muss das mittlere Startfeld abdecken</string>
     <string name="err_move_first_min_two">Das erste Wort muss mindestens 2 Steine lang sein</string>
     <string name="err_move_must_connect">Neue Steine müssen an ein bestehendes Wort anlegen</string>
     <string name="err_move_must_contiguous">Steine müssen eine durchgehende Linie ohne Lücken bilden</string>
@@ -1085,10 +1085,10 @@
     <string name="replay_code_copied_toast">Replay-Code kopiert</string>
     <string name="replay_import_btn">Replay importieren</string>
     <string name="replay_import_dialog_title">Geteiltes Replay importieren</string>
-    <string name="replay_import_dialog_desc">Füge einen CWR1-Code oder competitivewords://replay-Link ein, um die Partie anzusehen.</string>
-    <string name="replay_import_placeholder">CWR1:... Code oder Link einfügen</string>
+    <string name="replay_import_dialog_desc">Füge einen CWR2-Code oder competitivewords://replay-Link ein, um die Partie anzusehen.</string>
+    <string name="replay_import_placeholder">CWR2:... Code oder Link einfügen</string>
     <string name="replay_import_paste_btn">Aus Zwischenablage einfügen</string>
-    <string name="replay_import_invalid_error">Replay-Code konnte nicht gelesen werden. Prüfe den vollständigen CWR1-Code.</string>
+    <string name="replay_import_invalid_error">Replay-Code konnte nicht gelesen werden. Prüfe den vollständigen CWR2-Code.</string>
     <!-- Animated Replay GIF & SMS/MMS/RCS Turn-by-Turn -->
     <string name="replay_export_gif_btn">Animiertes Replay-GIF (.gif)</string>
     <string name="replay_export_gif_generating">Erstelle Replay-GIF…</string>
@@ -1111,7 +1111,7 @@
     <string name="sms_turn_import_btn">Zug aus Nachricht laden</string>
     <string name="sms_turn_import_short_btn">Antwort laden</string>
     <string name="sms_turn_import_title">Zug aus Nachricht laden</string>
-    <string name="sms_turn_import_desc">Füge die Nachricht, den Link oder den CWT1-Zugcode deines Gegners ein.</string>
+    <string name="sms_turn_import_desc">Füge die Nachricht, den Link oder den CWT3-Zugcode deines Gegners ein.</string>
     <string name="sms_turn_import_hint">SMS-/MMS-/RCS-Zugcode oder Link einfügen</string>
     <string name="sms_turn_paste_clipboard_btn">Aus Zwischenablage einfügen</string>
     <string name="sms_turn_import_error">In diesem Text wurde kein gültiger Zugcode gefunden.</string>
@@ -1304,7 +1304,7 @@
     <string name="bonus_tool_border">Rand</string>
     <string name="bonus_tool_corners">Ecken</string>
     <string name="bonus_tool_diagonals">Diagonalen</string>
-    <string name="bonus_paint_hint">Tippe oder ziehe über das Brett zum Bemalen. Die Startzone (✦) kann nicht blockiert werden.</string>
+    <string name="bonus_paint_hint">Tippe oder ziehe über das Brett zum Bemalen. Die Startzone kann nicht blockiert werden.</string>
     <string name="bonus_coord_setter_label">Gewähltes Feld: %1$s (%2$s)</string>
     <string name="bonus_coord_col_label">Spalte</string>
     <string name="bonus_coord_row_label">Zeile</string>
@@ -2445,5 +2445,12 @@
     <string name="mode_setup_mp_card_title">Mit Freunden spielen</string>
     <string name="mode_setup_mp_card_desc">Erstelle oder betrete einen Raum über Cloud-Online, lokales WLAN, Browser, Nearby, USB, QR/NFC oder SMS mit voreingestellten Regeln.</string>
     <string name="mode_setup_mp_open_lobby_btn">Mehrspieler-Lobby öffnen</string>
+    <string name="gb_chase_mode_badge">Schwer • Verfolgung</string>
+    <string name="gb_hard_variant_outer">Außenzerfall</string>
+    <string name="gb_hard_variant_chase">Verfolgung (Mitte)</string>
+    <string name="gb_chase_mode_desc">Bei Verfolgung zerfällt das Brett bei 0s von der Mitte nach außen (1×1 → 3×3 → 5×5…). Erweitere das Brett, um der Leere zu entkommen!</string>
+    <string name="gb_chase_ring_banner">Zentrale Leere gewachsen (%1$d×%1$d)! %2$d Stein(e) verloren.</string>
+    <string name="gb_chase_collapsed_banner">Die zentrale Leere hat das Brett verschlungen! %1$d Stein(e) verloren.</string>
+    <string name="gb_chase_chip">Verfolgung</string>
 </resources>
 

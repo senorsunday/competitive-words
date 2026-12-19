@@ -118,16 +118,12 @@ class ActiveMatchSnapshotTest {
             )
         }
 
-        // Write a legacy active_match.json file and confirm it migrates cleanly
-        val legacySnap = buildSnap("legacy-bot", humanOpponent = false, myTurn = true, savedAt = 1_000L)
-        java.io.File(dir, "active_match.json").writeText(
-            LocalStorageRepository.encodeActiveMatchSnapshot(legacySnap).toString()
-        )
-
+        val botOlder = buildSnap("bot-older", humanOpponent = false, myTurn = true, savedAt = 1_000L)
         val botNewer = buildSnap("bot-newer", humanOpponent = false, myTurn = true, savedAt = 5_000L)
         val humanWaiting = buildSnap("human-waiting", humanOpponent = true, myTurn = false, savedAt = 2_000L)
         val humanMyTurn = buildSnap("human-my-turn", humanOpponent = true, myTurn = true, savedAt = 1_500L)
 
+        repo.saveInProgressMatch(botOlder)
         repo.saveInProgressMatch(botNewer)
         repo.saveInProgressMatch(humanWaiting)
         repo.saveInProgressMatch(humanMyTurn)
@@ -135,8 +131,7 @@ class ActiveMatchSnapshotTest {
         val ordered = repo.loadInProgressMatches(localId)
         assertEquals(4, ordered.size)
         // Human games pinned ahead of bot games; your turn ahead of waiting; newer ahead of older
-        assertEquals(listOf("human-my-turn", "human-waiting", "bot-newer", "legacy-bot"), ordered.map { it.state.matchId })
-        assertFalse("Legacy single-slot file should be removed after migration", java.io.File(dir, "active_match.json").exists())
+        assertEquals(listOf("human-my-turn", "human-waiting", "bot-newer", "bot-older"), ordered.map { it.state.matchId })
         assertFalse(repo.isAtSavedMatchCapacity())
 
         // Fill up to MAX_SAVED_IN_PROGRESS_MATCHES and verify capacity detection without silent eviction
@@ -145,12 +140,12 @@ class ActiveMatchSnapshotTest {
         }
         assertEquals(LocalStorageRepository.MAX_SAVED_IN_PROGRESS_MATCHES, repo.loadInProgressMatches(localId).size)
         assertTrue(repo.isAtSavedMatchCapacity())
-        assertNotNull("Oldest legacy match must not be silently evicted", repo.loadInProgressMatch("legacy-bot"))
+        assertNotNull("Oldest saved match must not be silently evicted", repo.loadInProgressMatch("bot-older"))
 
         // Explicit deletion frees capacity
-        repo.deleteInProgressMatch("legacy-bot")
+        repo.deleteInProgressMatch("bot-older")
         assertFalse(repo.isAtSavedMatchCapacity())
-        assertNull(repo.loadInProgressMatch("legacy-bot"))
+        assertNull(repo.loadInProgressMatch("bot-older"))
     }
 
     @Test
