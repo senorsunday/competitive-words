@@ -2447,5 +2447,12 @@
     <string name="mode_setup_mp_card_title">Jugar con amigos</string>
     <string name="mode_setup_mp_card_desc">Crea o únete a una sala en vivo por nube en línea, Wi-Fi en la misma sala, navegador, cercanía, USB, QR/NFC o SMS con tus ajustes preseleccionados.</string>
     <string name="mode_setup_mp_open_lobby_btn">Abrir sala multijugador</string>
+    <string name="gb_chase_mode_badge">Difícil • Persecución</string>
+    <string name="gb_hard_variant_outer">Deterioro exterior</string>
+    <string name="gb_hard_variant_chase">Persecución (Centro)</string>
+    <string name="gb_chase_mode_desc">En Persecución el tablero se desintegra desde el centro hacia fuera a 0s (1×1 → 3×3 → 5×5…). ¡Amplía el tablero para escapar del vacío!</string>
+    <string name="gb_chase_ring_banner">¡El vacío central creció (%1$d×%1$d)! Se perdieron %2$d ficha(s).</string>
+    <string name="gb_chase_collapsed_banner">¡El vacío central devoró el tablero! Se perdieron %1$d ficha(s).</string>
+    <string name="gb_chase_chip">Persecución</string>
 </resources>
 

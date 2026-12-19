@@ -108,6 +108,7 @@
         themeCategory: 'FOODS',
         coopTarget: 400,
         hardModeDecay: false,
+        decayStyle: 'NONE',
         boardSize: 11
       };
       this.maxPlayers = 4;

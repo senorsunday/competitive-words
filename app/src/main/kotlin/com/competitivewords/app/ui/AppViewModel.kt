@@ -5736,7 +5736,8 @@ class AppViewModel(
         humanCount: Int = 1,
         aiTier: Int = _uiState.value.quickPlaySettings.aiTier,
         showAllRacks: Boolean = false,
-        hardModeDecay: Boolean = false
+        hardModeDecay: Boolean = false,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle? = null
     ) {
         if (_uiState.value.growingBoardBusy) return
         if (!keepGrowingBoardSessionIfUnsaved()) return
@@ -5753,11 +5754,17 @@ class AppViewModel(
             growingBoardPreview = null
         )
         val soloMultiplier = _uiState.value.accessibilitySettings.soloTimerMultiplier
-        val effectiveHardDecay = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && hardModeDecay && soloMultiplier <= 0.01f) {
-            false
+        val requestedDecay = com.competitivewords.core.engine.GrowingBoardEngine.resolveDecayStyle(hardModeDecay, decayStyle)
+        val effectiveDecayStyle = if (
+            mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO &&
+            requestedDecay != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE &&
+            soloMultiplier <= 0.01f
+        ) {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE
         } else {
-            hardModeDecay
+            requestedDecay
         }
+        val effectiveHardDecay = effectiveDecayStyle != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = growingBoardCoordinator.startSession(
                 mode = mode,
@@ -5767,7 +5774,8 @@ class AppViewModel(
                 humanCount = humanCount,
                 aiTier = aiTier,
                 showAllRacks = showAllRacks,
-                hardModeDecay = effectiveHardDecay
+                hardModeDecay = effectiveHardDecay,
+                decayStyle = effectiveDecayStyle
             )
             val adjustedSession = if (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.SOLO && effectiveHardDecay && soloMultiplier > 1.01f) {
                 outcome.session.copy(
@@ -6694,11 +6702,12 @@ class AppViewModel(
 
     fun startGrowingHardLanHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startLanHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startLanHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardLanDiscovery() {
@@ -6715,20 +6724,22 @@ class AppViewModel(
 
     fun startGrowingHardLocalWebHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startLocalWebHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startLocalWebHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardNearbyHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startNearbyHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startNearbyHost(maxPlayers, mode, decayStyle)
     }
 
     fun startGrowingHardNearbyDiscovery() {
@@ -6743,11 +6754,12 @@ class AppViewModel(
 
     fun startGrowingHardUsbHost(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         detachOnlineGrowingHardListeners()
         _uiState.value = _uiState.value.copy(growingHardOnlineRoom = null, growingHardOnlineStatus = null)
-        growingHardSameRoomCoordinator.startUsbHost(maxPlayers, mode)
+        growingHardSameRoomCoordinator.startUsbHost(maxPlayers, mode, decayStyle)
     }
 
     fun connectGrowingHardUsbHost(
@@ -6785,6 +6797,7 @@ class AppViewModel(
         if (!sr.isActive || !sr.isHost || sr.players.size < 2 || _uiState.value.growingBoardBusy) return
         val baseRuleset = _uiState.value.activeRuleset
         val mode = growingHardSameRoomCoordinator.resolvedMode()
+        val decayStyle = growingHardSameRoomCoordinator.resolvedDecayStyle()
         val seats = growingHardSameRoomCoordinator.captureRosterAndCloseAdmission().mapIndexed { idx, p ->
             PlayerSeat(idx, p.playerId, p.displayName, PlayerKind.HUMAN)
         }
@@ -6802,7 +6815,8 @@ class AppViewModel(
                     baseRuleset = baseRuleset,
                     seats = seats,
                     showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
-                    hardModeDecay = true
+                    hardModeDecay = true,
+                    decayStyle = decayStyle
                 )
             } catch (e: Exception) {
                 growingHardSameRoomCoordinator.reopenAdmission()
@@ -7023,7 +7037,8 @@ class AppViewModel(
 
     fun hostOnlineGrowingHardRoom(
         maxPlayers: Int,
-        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode
+        mode: com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode,
+        decayStyle: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle = com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
     ) {
         val repo = firestoreRepo
         if (repo == null || authenticatedUid.isBlank()) {
@@ -7038,8 +7053,13 @@ class AppViewModel(
         }
         val state = _uiState.value
         val modeTag = if (resolvedMode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE) "Co-op" else "Competitive"
+        val resolvedDecay = if (decayStyle == com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.CHASE) {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.CHASE
+        } else {
+            com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
+        }
         val taggedRuleset = state.activeRuleset.copy(
-            name = GrowingBoardSessionCodec.tagRoomRulesetName(modeTag, resolvedMode, hardModeDecay = true),
+            name = GrowingBoardSessionCodec.tagRoomRulesetName(modeTag, resolvedMode, hardModeDecay = true, decayStyle = resolvedDecay),
             boardWidth = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE,
             boardHeight = com.competitivewords.core.engine.GrowingBoardEngine.INITIAL_BOARD_SIZE
         )
@@ -7165,6 +7185,9 @@ class AppViewModel(
         } else {
             com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COMPETITIVE
         }
+        val roomDecayStyle = GrowingBoardSessionCodec.decayStyleForRoomRuleset(room.rulesetName)
+            .takeIf { it != com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.NONE }
+            ?: com.competitivewords.core.engine.GrowingBoardEngine.DecayStyle.OUTER_RING
         val baseRuleset = _uiState.value.activeRuleset
         val seats = room.members.mapIndexed { idx, m ->
             PlayerSeat(idx, m.uid, m.displayName, PlayerKind.HUMAN)
@@ -7178,7 +7201,8 @@ class AppViewModel(
                 seats = seats,
                 showAllRacks = (mode == com.competitivewords.core.engine.GrowingBoardEngine.GrowingBoardMode.COOPERATIVE),
                 hardModeDecay = true,
-                sessionId = newSessionId
+                sessionId = newSessionId,
+                decayStyle = roomDecayStyle
             )
             val taggedRuleset = outcome.session.ruleset.copy(name = room.rulesetName)
             val taggedSession = outcome.session.copy(ruleset = taggedRuleset)

@@ -109,7 +109,8 @@ internal class GrowingBoardCoordinator(
         humanCount: Int,
         aiTier: Int,
         showAllRacks: Boolean,
-        hardModeDecay: Boolean = false
+        hardModeDecay: Boolean = false,
+        decayStyle: GrowingBoardEngine.DecayStyle? = null
     ): StepOutcome {
         val lex = ensureLexicon(baseRuleset)
         val cleanName = localPlayerName.trim().ifEmpty { "You" }
@@ -151,7 +152,8 @@ internal class GrowingBoardCoordinator(
             seats = seats,
             showAllRacks = showAllRacks,
             hardModeDecay = hardModeDecay,
-            lexicon = lex
+            lexicon = lex,
+            decayStyle = decayStyle
         )
         val saved = slotStorage.saveSession(session)
         return StepOutcome(
@@ -169,7 +171,8 @@ internal class GrowingBoardCoordinator(
         seats: List<PlayerSeat>,
         showAllRacks: Boolean = false,
         hardModeDecay: Boolean = false,
-        sessionId: String = "gb-${UUID.randomUUID().toString().take(8)}"
+        sessionId: String = "gb-${UUID.randomUUID().toString().take(8)}",
+        decayStyle: GrowingBoardEngine.DecayStyle? = null
     ): StepOutcome {
         val lex = ensureLexicon(baseRuleset)
         val normalizedSeats = seats.take(4).mapIndexed { idx, s -> s.copy(seatIndex = idx) }
@@ -185,7 +188,8 @@ internal class GrowingBoardCoordinator(
             seats = normalizedSeats,
             showAllRacks = showAllRacks && resolvedMode == GrowingBoardMode.COOPERATIVE,
             hardModeDecay = hardModeDecay,
-            lexicon = lex
+            lexicon = lex,
+            decayStyle = decayStyle
         )
         return StepOutcome(session = session, savedSlots = slotStorage.listSavedSummaries())
     }

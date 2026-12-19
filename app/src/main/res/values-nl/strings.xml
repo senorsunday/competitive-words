@@ -2445,5 +2445,12 @@
     <string name="mode_setup_mp_card_title">Speel met vrienden</string>
     <string name="mode_setup_mp_card_desc">Maak een live kamer of neem deel via Cloud Online, lokale wifi, browser, Nearby, USB, QR/NFC of sms met je instellingen vooraf gekozen.</string>
     <string name="mode_setup_mp_open_lobby_btn">Multiplayer-lobby openen</string>
+    <string name="gb_chase_mode_badge">Moeilijk • Achtervolging</string>
+    <string name="gb_hard_variant_outer">Buitenverval</string>
+    <string name="gb_hard_variant_chase">Achtervolging (Midden)</string>
+    <string name="gb_chase_mode_desc">Bij Achtervolging vergaat het bord op 0s vanuit het midden naar buiten (1×1 → 3×3 → 5×5…). Blijf het bord uitbreiden om de leegte voor te blijven!</string>
+    <string name="gb_chase_ring_banner">Middenleegte uitgebreid (%1$d×%1$d)! %2$d steen/stenen verloren.</string>
+    <string name="gb_chase_collapsed_banner">De middenleegte heeft het bord opgeslokt! %1$d steen/stenen verloren.</string>
+    <string name="gb_chase_chip">Achtervolging</string>
 </resources>
 

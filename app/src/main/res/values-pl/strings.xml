@@ -2449,5 +2449,12 @@
     <string name="mode_setup_mp_card_title">Graj ze znajomymi</string>
     <string name="mode_setup_mp_card_desc">Utwórz lub dołącz do pokoju na żywo przez chmurę online, lokalne Wi-Fi, przeglądarkę, połączenie w pobliżu, USB, QR/NFC lub SMS z wybranymi zasadami.</string>
     <string name="mode_setup_mp_open_lobby_btn">Otwórz lobby wieloosobowe</string>
+    <string name="gb_chase_mode_badge">Trudny • Pościg</string>
+    <string name="gb_hard_variant_outer">Zewnętrzny rozpad</string>
+    <string name="gb_hard_variant_chase">Pościg (Środek)</string>
+    <string name="gb_chase_mode_desc">W Pościgu plansza rozpada się od środka na zewnątrz przy 0s (1×1 → 3×3 → 5×5…). Powiększaj planszę, aby uciec przed pustką!</string>
+    <string name="gb_chase_ring_banner">Środkowa pustka urosła (%1$d×%1$d)! Utracono płytek: %2$d.</string>
+    <string name="gb_chase_collapsed_banner">Środkowa pustka pochłonęła planszę! Utracono płytek: %1$d.</string>
+    <string name="gb_chase_chip">Pościg</string>
 </resources>
 

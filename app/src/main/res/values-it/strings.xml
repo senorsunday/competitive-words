@@ -2447,5 +2447,12 @@
     <string name="mode_setup_mp_card_title">Gioca con gli amici</string>
     <string name="mode_setup_mp_card_desc">Crea o unisciti a una stanza dal vivo tramite Cloud online, Wi-Fi locale, browser, prossimità, USB, QR/NFC o SMS con le tue impostazioni già pronte.</string>
     <string name="mode_setup_mp_open_lobby_btn">Apri lobby multigiocatore</string>
+    <string name="gb_chase_mode_badge">Difficile • Inseguimento</string>
+    <string name="gb_hard_variant_outer">Decadimento esterno</string>
+    <string name="gb_hard_variant_chase">Inseguimento (Centro)</string>
+    <string name="gb_chase_mode_desc">In Inseguimento la plancia decade dal centro verso l\'esterno a 0s (1×1 → 3×3 → 5×5…). Continua a espandere la plancia per sfuggire al vuoto!</string>
+    <string name="gb_chase_ring_banner">Il vuoto centrale si è espanso (%1$d×%1$d)! %2$d tessera/e persa/e.</string>
+    <string name="gb_chase_collapsed_banner">Il vuoto centrale ha inghiottito la plancia! %1$d tessera/e persa/e.</string>
+    <string name="gb_chase_chip">Inseguimento</string>
 </resources>
 

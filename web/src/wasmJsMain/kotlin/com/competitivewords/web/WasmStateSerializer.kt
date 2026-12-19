@@ -709,10 +709,32 @@ internal object WasmStateSerializer {
                 int("nextBoardSize", nextStage?.boardSize)
                 bool("canSwap", GrowingBoardEngine.canSeatSwap(s, visibleSeat))
                 bool("hardModeDecay", s.hardModeDecay)
+                str("decayStyle", s.effectiveDecayStyle.name)
                 int("decaySeconds", s.decaySecondsForSeat(visibleSeat))
                 int("decayGraceSeconds", s.decayGraceSecondsForSeat(visibleSeat))
                 int("decayRingsLost", s.decayRingsLostForSeat(visibleSeat))
+                int("decayedCenterRadius", s.centerDecayRadiusForSeat(visibleSeat))
+                int("decayedCenterSize", s.centerDecaySizeForSeat(visibleSeat))
+                arr("dangerRingCoords") {
+                    if (s.hardModeDecay && !s.isFinished) {
+                        for (c in GrowingBoardEngine.outerActiveRingCoordsForSeat(s, visibleSeat)) {
+                            obj {
+                                int("x", c.x)
+                                int("y", c.y)
+                            }
+                        }
+                    }
+                }
                 bool("clearedChallenge", s.didClearChallenge())
+                s.lastDecayEvent?.let { ev ->
+                    obj("lastDecay") {
+                        int("fromSize", ev.fromSize)
+                        int("toSize", ev.toSize)
+                        int("fallenTilesCount", ev.fallenTilesCount)
+                        bool("collapsed", ev.collapsed)
+                        bool("isChase", ev.isChase)
+                    }
+                }
                 s.lastExpansionEvent?.let { ev ->
                     obj("lastExpansion") {
                         int("fromSize", ev.fromSize)

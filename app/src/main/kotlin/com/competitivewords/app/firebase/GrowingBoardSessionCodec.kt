@@ -25,6 +25,8 @@ object GrowingBoardSessionCodec {
     const val GB_COOP_RULESET_PREFIX = "Growing Co-op · "
     const val GB_HARD_RULESET_PREFIX = "Growing Hard · "
     const val GB_HARD_COOP_RULESET_PREFIX = "Growing Hard Co-op · "
+    const val GB_CHASE_RULESET_PREFIX = "Growing Chase · "
+    const val GB_CHASE_COOP_RULESET_PREFIX = "Growing Chase Co-op · "
 
     const val TURN_CODE_PREFIX = "CWGB1:"
     const val DEEP_LINK_PREFIX = "competitivewords://gbturn?data="
@@ -35,25 +37,48 @@ object GrowingBoardSessionCodec {
         rulesetName.startsWith(GB_RULESET_PREFIX) ||
             rulesetName.startsWith(GB_COOP_RULESET_PREFIX) ||
             rulesetName.startsWith(GB_HARD_RULESET_PREFIX) ||
-            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX)
+            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_COOP_RULESET_PREFIX)
 
     fun isHardGrowingBoardRoomRuleset(rulesetName: String): Boolean =
         rulesetName.startsWith(GB_HARD_RULESET_PREFIX) ||
-            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX)
+            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_COOP_RULESET_PREFIX)
+
+    fun isChaseGrowingBoardRoomRuleset(rulesetName: String): Boolean =
+        rulesetName.startsWith(GB_CHASE_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_COOP_RULESET_PREFIX)
+
+    fun decayStyleForRoomRuleset(rulesetName: String): GrowingBoardEngine.DecayStyle = when {
+        isChaseGrowingBoardRoomRuleset(rulesetName) -> GrowingBoardEngine.DecayStyle.CHASE
+        isHardGrowingBoardRoomRuleset(rulesetName) -> GrowingBoardEngine.DecayStyle.OUTER_RING
+        else -> GrowingBoardEngine.DecayStyle.NONE
+    }
 
     fun isCoopGrowingBoardRoomRuleset(rulesetName: String): Boolean =
         rulesetName.startsWith(GB_COOP_RULESET_PREFIX) ||
-            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX)
+            rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX) ||
+            rulesetName.startsWith(GB_CHASE_COOP_RULESET_PREFIX)
 
     fun tagRoomRulesetName(
         rulesetName: String,
         mode: GrowingBoardMode,
-        hardModeDecay: Boolean
+        hardModeDecay: Boolean,
+        decayStyle: GrowingBoardEngine.DecayStyle? = null
     ): String {
         val clean = stripRoomRulesetPrefix(rulesetName)
+        val resolvedDecay = GrowingBoardEngine.resolveDecayStyle(hardModeDecay, decayStyle)
         val prefix = when {
-            hardModeDecay && mode == GrowingBoardMode.COOPERATIVE -> GB_HARD_COOP_RULESET_PREFIX
-            hardModeDecay -> GB_HARD_RULESET_PREFIX
+            resolvedDecay == GrowingBoardEngine.DecayStyle.CHASE && mode == GrowingBoardMode.COOPERATIVE ->
+                GB_CHASE_COOP_RULESET_PREFIX
+            resolvedDecay == GrowingBoardEngine.DecayStyle.CHASE ->
+                GB_CHASE_RULESET_PREFIX
+            resolvedDecay == GrowingBoardEngine.DecayStyle.OUTER_RING && mode == GrowingBoardMode.COOPERATIVE ->
+                GB_HARD_COOP_RULESET_PREFIX
+            resolvedDecay == GrowingBoardEngine.DecayStyle.OUTER_RING ->
+                GB_HARD_RULESET_PREFIX
             mode == GrowingBoardMode.COOPERATIVE -> GB_COOP_RULESET_PREFIX
             else -> GB_RULESET_PREFIX
         }
@@ -61,6 +86,8 @@ object GrowingBoardSessionCodec {
     }
 
     fun stripRoomRulesetPrefix(rulesetName: String): String = when {
+        rulesetName.startsWith(GB_CHASE_COOP_RULESET_PREFIX) -> rulesetName.removePrefix(GB_CHASE_COOP_RULESET_PREFIX)
+        rulesetName.startsWith(GB_CHASE_RULESET_PREFIX) -> rulesetName.removePrefix(GB_CHASE_RULESET_PREFIX)
         rulesetName.startsWith(GB_HARD_COOP_RULESET_PREFIX) -> rulesetName.removePrefix(GB_HARD_COOP_RULESET_PREFIX)
         rulesetName.startsWith(GB_HARD_RULESET_PREFIX) -> rulesetName.removePrefix(GB_HARD_RULESET_PREFIX)
         rulesetName.startsWith(GB_COOP_RULESET_PREFIX) -> rulesetName.removePrefix(GB_COOP_RULESET_PREFIX)

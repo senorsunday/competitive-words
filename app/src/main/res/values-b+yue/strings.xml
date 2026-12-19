@@ -2443,5 +2443,12 @@
     <string name="mode_setup_mp_card_title">同朋友一齊玩</string>
     <string name="mode_setup_mp_card_desc">經雲端網上、同房 Wi-Fi、瀏覽器、附近連線、USB、二維碼/NFC 或者短訊開房或入房，並自動套用你揀好嘅設定。</string>
     <string name="mode_setup_mp_open_lobby_btn">打開多人大堂</string>
+    <string name="gb_chase_mode_badge">困難 • 追逐</string>
+    <string name="gb_hard_variant_outer">外圈腐蝕</string>
+    <string name="gb_hard_variant_chase">追逐（中心）</string>
+    <string name="gb_chase_mode_desc">追逐模式喺 0 秒時由中心向外腐蝕（1×1 → 3×3 → 5×5…）。不斷擴張棋盤嚟逃離蔓延緊嘅虛空！</string>
+    <string name="gb_chase_ring_banner">中心虛空擴大（%1$d×%1$d）！失去咗 %2$d 塊字母牌。</string>
+    <string name="gb_chase_collapsed_banner">中心虛空吞噬咗成個棋盤！失去咗 %1$d 塊字母牌。</string>
+    <string name="gb_chase_chip">追逐</string>
 </resources>
 

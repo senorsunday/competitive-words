@@ -95,6 +95,17 @@ class FakeElement {
     }
   }
   getAttribute(k) { return this.attributes[k] ?? null; }
+  removeAttribute(k) {
+    delete this.attributes[k];
+    if (k.startsWith('data-')) {
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      delete this.dataset[camel];
+    }
+  }
+  contains(other) {
+    if (other === this) return true;
+    return this.children.some((c) => c.contains(other));
+  }
   addEventListener(type, fn) {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);
@@ -104,7 +115,13 @@ class FakeElement {
     for (const fn of fns) fn(ev);
   }
   click() {
-    this.dispatchEvent({ type: 'click', target: this, currentTarget: this, preventDefault() {} });
+    this.dispatchEvent({
+      type: 'click',
+      target: this,
+      currentTarget: this,
+      preventDefault() {},
+      stopPropagation() {}
+    });
   }
   focus() {}
   scrollIntoView() {}
@@ -124,9 +141,23 @@ class FakeElement {
 }
 
 function matchesSimpleSelector(node, sel) {
-  if (sel.startsWith('.')) return node.classList.contains(sel.slice(1));
-  if (sel.startsWith('#')) return node.id === sel.slice(1);
-  return node.tagName.toLowerCase() === sel.toLowerCase();
+  const trimmed = sel.trim();
+  if (trimmed.includes(' ')) {
+    const parts = trimmed.split(/\s+/);
+    const leaf = parts[parts.length - 1];
+    return matchesSimpleSelector(node, leaf);
+  }
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    const inner = trimmed.slice(1, -1);
+    const eqIdx = inner.indexOf('=');
+    if (eqIdx === -1) return Object.prototype.hasOwnProperty.call(node.attributes, inner);
+    const key = inner.slice(0, eqIdx).trim();
+    const val = inner.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+    return node.attributes[key] === val;
+  }
+  if (trimmed.startsWith('.')) return node.classList.contains(trimmed.slice(1));
+  if (trimmed.startsWith('#')) return node.id === trimmed.slice(1);
+  return node.tagName.toLowerCase() === trimmed.toLowerCase();
 }
 
 function buildDomFromIndexHtml(searchQuery = '') {
@@ -135,7 +166,7 @@ function buildDomFromIndexHtml(searchQuery = '') {
   const docElement = new FakeElement('html', '', '', { 'data-theme': 'dark' });
   const body = new FakeElement('body');
 
-  // Extract all real elements with id= or modal-close/modal-backdrop from index.html
+  // Extract all interactive/structured elements from index.html
   const tagRegex = /<([a-zA-Z0-9]+)([^>]*)>/g;
   let match;
   while ((match = tagRegex.exec(indexHtml)) !== null) {
@@ -147,7 +178,19 @@ function buildDomFromIndexHtml(searchQuery = '') {
     while ((am = attrRegex.exec(rawAttrs)) !== null) {
       attrs[am[1]] = am[2] !== undefined ? am[2] : 'true';
     }
-    if (attrs.id || (attrs.class && (attrs.class.includes('modal-close') || attrs.class.includes('modal-backdrop')))) {
+    const keep = Boolean(
+      attrs.id ||
+      attrs['data-home-tab'] ||
+      attrs['data-ai-band'] ||
+      attrs['data-launch-mode'] ||
+      attrs['data-quick-launch'] ||
+      (attrs.class && (
+        attrs.class.includes('modal-close') ||
+        attrs.class.includes('modal-backdrop') ||
+        attrs.class.includes('m3-seg-btn')
+      ))
+    );
+    if (keep) {
       const elem = new FakeElement(tag, attrs.id || '', attrs.class || '', attrs);
       if (attrs.id) byId.set(attrs.id, elem);
       allElements.push(elem);
@@ -253,19 +296,40 @@ function buildDomFromIndexHtml(searchQuery = '') {
   return { sandbox, byId, document, localStorage, fetchedUrls };
 }
 
-test('app.js boots cleanly against real index.html & cwWasm, loads gzipped lexicon, applies theme tokens, and wires Dictionary & Theme toggle', async () => {
+test('app.js boots onto Android-matched Home screen (4 tabs, Quick Play, AI Ladder, Resume), launches Standard match, and wires Display, Dictionary & Hint', async () => {
   const { sandbox, byId, document, localStorage, fetchedUrls } = buildDomFromIndexHtml('');
   vm.runInNewContext(appJsSource, sandbox, { filename: 'app.js' });
 
-  // Wait for async lexicon fetch + DecompressionStream + initial Standard match boot
-  for (let i = 0; i < 40; i++) {
-    if (byId.get('board-grid').children.length > 0 && byId.get('rack-row').children.length === 7) break;
+  // Wait for async manifest + pre-warmed English lexicon fetch
+  for (let i = 0; i < 60; i++) {
+    if (fetchedUrls.includes('lexicons/bundled/en-open.lex')) break;
     await new Promise((r) => setTimeout(r, 25));
   }
 
   // 1. Lexicon manifest & bundled gzipped English lexicon were fetched and loaded
   assert.equal(fetchedUrls.includes('lexicons/manifest.json'), true);
   assert.equal(fetchedUrls.includes('lexicons/bundled/en-open.lex'), true);
+
+  // 1b. Android-matched Home screen is shown first with Play tab active, AI Ladder populated, and 4-tab switching working
+  assert.equal(byId.get('screen-home').classList.contains('hidden'), false);
+  assert.equal(byId.get('screen-match').classList.contains('hidden'), true);
+  assert.equal(byId.get('home-tab-play').classList.contains('hidden'), false);
+  assert.equal(byId.get('home-ladder-grid').children.length, 12);
+  assert.ok(byId.get('home-preset-strip').children.length >= 3);
+  assert.ok(byId.get('home-rulesets-list').children.length >= 3);
+
+  // Switch Home tab to Compete, Progress, Tools, and back to Play
+  document.querySelector('[data-home-tab="compete"]').click();
+  assert.equal(byId.get('home-tab-compete').classList.contains('hidden'), false);
+  assert.equal(byId.get('home-tab-play').classList.contains('hidden'), true);
+  document.querySelector('[data-home-tab="tools"]').click();
+  assert.equal(byId.get('home-tab-tools').classList.contains('hidden'), false);
+  document.querySelector('[data-home-tab="play"]').click();
+  assert.equal(byId.get('home-tab-play').classList.contains('hidden'), false);
+
+  // Switch Computer Skill band to Hard (Level 8)
+  document.querySelector('[data-ai-band="HARD"]').click();
+  assert.match(byId.get('quick-play-cta-label').textContent, /Hard/);
 
   // 2. Unified Android Material 3 & BoardPaletteTokens applied to CSS custom properties
   assert.equal(document.documentElement.style.getPropertyValue('--bonus-tw'), '#9a2b00');
@@ -278,7 +342,14 @@ test('app.js boots cleanly against real index.html & cwWasm, loads gzipped lexic
   assert.match(document.documentElement.style.getPropertyValue('--font-body'), /Plus Jakarta Sans/);
   assert.ok(document.documentElement.style.getPropertyValue('--bg').startsWith('#'));
 
-  // 3. Initial Standard 15x15 board (225 squares) & 7-tile rack rendered without any "Classic" wording or center star
+  // 3. Tap Quick Play -> transitions to Match Screen with 15x15 Standard board & 7-tile rack (no Classic wording or center star)
+  byId.get('btn-quick-play').click();
+  for (let i = 0; i < 40; i++) {
+    if (byId.get('board-grid').children.length === 225 && byId.get('rack-row').children.length === 7) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(byId.get('screen-home').classList.contains('hidden'), true);
+  assert.equal(byId.get('screen-match').classList.contains('hidden'), false);
   assert.equal(byId.get('board-grid').children.length, 225);
   assert.equal(byId.get('rack-row').children.length, 7);
   assert.equal(byId.get('board-grid').classList.contains('hidden'), false);
@@ -294,6 +365,13 @@ test('app.js boots cleanly against real index.html & cwWasm, loads gzipped lexic
   assert.equal(centerCell.textContent.includes('✦'), false);
   assert.equal(centerCell.textContent, '2W');
   assert.equal(byId.get('commentary-body').textContent.includes('★'), false);
+
+  // 3b. Back-to-Home shows In-Progress Resume card, and tapping Resume returns to Match Screen
+  byId.get('btn-back-home').click();
+  assert.equal(byId.get('screen-home').classList.contains('hidden'), false);
+  assert.equal(byId.get('home-resume-section').classList.contains('hidden'), false);
+  byId.get('btn-home-resume').click();
+  assert.equal(byId.get('screen-match').classList.contains('hidden'), false);
 
   // 4. Theme toggle flips dark -> light and persists in localStorage with Android Light M3 primary
   const darkBg = document.documentElement.style.getPropertyValue('--bg');
@@ -366,7 +444,7 @@ test('app.js auto-opens Multiplayer modal and prefills room code & relay URL fro
   const { sandbox, byId } = buildDomFromIndexHtml('?room=k7m9pq&relay=wss%3A%2F%2Fcustom.relay.example%2Fws');
   vm.runInNewContext(appJsSource, sandbox, { filename: 'app.js' });
 
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 60; i++) {
     if (!byId.get('modal-multiplayer').classList.contains('hidden')) break;
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -374,4 +452,41 @@ test('app.js auto-opens Multiplayer modal and prefills room code & relay URL fro
   assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
   assert.equal(byId.get('mp-join-code').value, 'K7M9PQ');
   assert.equal(byId.get('mp-relay-url').value, 'wss://custom.relay.example/ws');
+});
+
+test('app.js launches Growing Board Chase from Android-matched Home Mode Launcher card with HUD badge and center danger-ring highlight', async () => {
+  const { sandbox, byId, document, fetchedUrls } = buildDomFromIndexHtml('');
+  vm.runInNewContext(appJsSource, sandbox, { filename: 'app.js' });
+
+  for (let i = 0; i < 60; i++) {
+    if (fetchedUrls.includes('lexicons/bundled/en-open.lex')) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+
+  // Click Growing Board launcher card directly on the Home screen -> opens Setup pre-selected to Growing Board
+  const gbLauncher = document.querySelector('[data-launch-mode="GROWING_SOLO"]');
+  assert.ok(gbLauncher, 'Expected Growing Board launcher card on Home screen');
+  gbLauncher.click();
+
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  assert.equal(byId.get('cfg-growing-decay-field').classList.contains('hidden'), false);
+  assert.equal(byId.get('cfg-growing-decay-style-field').classList.contains('hidden'), true);
+
+  // Enable Hard Mode -> decay style selector appears; pick CHASE and start!
+  byId.get('cfg-hard-decay').checked = true;
+  byId.get('cfg-hard-decay').dispatchEvent({ type: 'change', target: byId.get('cfg-hard-decay') });
+  assert.equal(byId.get('cfg-growing-decay-style-field').classList.contains('hidden'), false);
+  byId.get('cfg-decay-style').value = 'CHASE';
+
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  for (let i = 0; i < 40; i++) {
+    if (byId.get('board-grid').children.length === 25) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+
+  assert.equal(byId.get('screen-match').classList.contains('hidden'), false);
+  assert.equal(byId.get('board-grid').children.length, 25);
+  assert.match(byId.get('mode-hud').textContent, /Chase · Decay:/);
+  const centerCell = byId.get('board-grid').children[2 * 5 + 2];
+  assert.equal(centerCell.classList.contains('decay-danger'), true);
 });

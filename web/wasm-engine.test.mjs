@@ -260,9 +260,29 @@ test('Free-for-All & Growing Board (Solo, Co-op, Competitive + Decay Tick)', () 
     assert.equal(g.ok, true, `Failed ${gm}: ${g.error}`);
     assert.equal(g.state.modeFamily, 'GROWING_BOARD');
     assert.equal(g.state.growing.hardModeDecay, true);
+    assert.equal(g.state.growing.decayStyle, 'OUTER_RING');
     const decayTick = j(api.tickSession(1000));
     assert.equal(decayTick.ok, true);
   }
+
+  // Growing Board Chase (center-outward decay)
+  const chase = j(api.startMode(JSON.stringify({ gameMode: 'GROWING_SOLO', language: 'en', hardModeDecay: true, decayStyle: 'CHASE', seed: 45 })));
+  assert.equal(chase.ok, true, `Failed Growing Chase: ${chase.error}`);
+  assert.equal(chase.state.growing.hardModeDecay, true);
+  assert.equal(chase.state.growing.decayStyle, 'CHASE');
+  assert.equal(chase.state.growing.decayedCenterRadius, 0);
+  assert.deepEqual(chase.state.growing.dangerRingCoords, [{ x: 2, y: 2 }]);
+  let chaseDecayed = chase;
+  const steps = Math.ceil(chase.state.growing.decaySeconds / 5);
+  for (let i = 0; i < steps; i++) {
+    chaseDecayed = j(api.tickSession(5000));
+    assert.equal(chaseDecayed.ok, true);
+  }
+  assert.equal(chaseDecayed.state.growing.decayedCenterRadius, 1);
+  assert.equal(chaseDecayed.state.growing.decayedCenterSize, 1);
+  assert.equal(chaseDecayed.state.growing.lastDecay.isChase, true);
+  assert.equal(chaseDecayed.state.growing.dangerRingCoords.length, 8);
+  assert.equal(chaseDecayed.state.board.bonuses.some((b) => b.x === 2 && b.y === 2 && b.type === 'BLOCKED'), true);
 });
 
 test('Solo & Daily Challenges: Clear the Bag, Speed Blitz, Daily Puzzle, Board Clear, Bridge, Gridlock & Rack Trainer', () => {

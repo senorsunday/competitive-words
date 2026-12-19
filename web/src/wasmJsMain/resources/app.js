@@ -41,6 +41,7 @@
     boardSize: 11,
     coopTarget: 400,
     hardModeDecay: false,
+    decayStyle: 'NONE',
     themeCategory: 'FOODS',
     themeRackSize: 7,
     customThemeWords: '',
@@ -51,6 +52,28 @@
   let mp = null;
   let lastPreviewValid = false;
   let lastPreviewScore = 0;
+
+  // Android-matched Screen & Home Tab state
+  let activeScreen = 'home'; // 'home' | 'match'
+  let activeHomeTab = 'play'; // 'play' | 'compete' | 'progress' | 'tools'
+  let lastRecordedFinishKey = null;
+
+  const AI_BANDS = [
+    { id: 'EASY', label: 'Easy', level: 2, min: 1, max: 3 },
+    { id: 'MEDIUM', label: 'Medium', level: 5, min: 4, max: 6 },
+    { id: 'HARD', label: 'Hard', level: 8, min: 7, max: 9 },
+    { id: 'EXPERT', label: 'Expert', level: 11, min: 10, max: 12 }
+  ];
+
+  let browserStats = {
+    games: 0,
+    wins: 0,
+    totalScore: 0,
+    bestWord: '',
+    bestWordScore: 0,
+    beatenLadderLevels: [],
+    recentGames: []
+  };
 
   const DEFAULT_DISPLAY_PREFS = {
     highContrast: false,
@@ -64,6 +87,67 @@
   let displayPrefs = { ...DEFAULT_DISPLAY_PREFS };
 
   const el = (id) => document.getElementById(id);
+
+  function aiBandForLevel(level) {
+    const lv = Number(level) || 5;
+    return AI_BANDS.find((b) => lv >= b.min && lv <= b.max) || AI_BANDS[1];
+  }
+
+  function loadBrowserStats() {
+    try {
+      const raw = localStorage.getItem('cw-browser-stats');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        browserStats = {
+          games: Number(parsed.games) || 0,
+          wins: Number(parsed.wins) || 0,
+          totalScore: Number(parsed.totalScore) || 0,
+          bestWord: String(parsed.bestWord || ''),
+          bestWordScore: Number(parsed.bestWordScore) || 0,
+          beatenLadderLevels: Array.isArray(parsed.beatenLadderLevels) ? parsed.beatenLadderLevels.map(Number) : [],
+          recentGames: Array.isArray(parsed.recentGames) ? parsed.recentGames.slice(0, 10) : []
+        };
+      }
+    } catch {}
+  }
+
+  function saveBrowserStats() {
+    try {
+      localStorage.setItem('cw-browser-stats', JSON.stringify(browserStats));
+    } catch {}
+  }
+
+  function closeMatchOverflowMenu() {
+    const menu = el('match-overflow-menu');
+    const btn = el('btn-match-menu');
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function setActiveScreen(screen) {
+    activeScreen = screen === 'match' ? 'match' : 'home';
+    closeMatchOverflowMenu();
+    el('screen-home')?.classList.toggle('hidden', activeScreen !== 'home');
+    el('screen-match')?.classList.toggle('hidden', activeScreen !== 'match');
+    if (activeScreen === 'home') {
+      renderHomeScreen();
+    }
+  }
+
+  function setActiveHomeTab(tabId) {
+    const valid = ['play', 'compete', 'progress', 'tools'].includes(tabId) ? tabId : 'play';
+    activeHomeTab = valid;
+    for (const id of ['play', 'compete', 'progress', 'tools']) {
+      el(`home-tab-${id}`)?.classList.toggle('hidden', id !== valid);
+    }
+    document.querySelectorAll('[data-home-tab]').forEach((btn) => {
+      const isAct = btn.dataset.homeTab === valid;
+      btn.classList.toggle('active', isAct);
+      if (isAct) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+  }
 
   function normalizeModeId(raw) {
     return String(raw || '').trim().toUpperCase() || 'STANDARD';
@@ -134,8 +218,13 @@
   function setColorMode(mode) {
     const next = mode === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    const themeBtn = el('btn-theme');
-    if (themeBtn) themeBtn.textContent = next === 'dark' ? '☀' : '☾';
+    const glyph = next === 'dark' ? '☀' : '☾';
+    const homeThemeBtn = el('btn-home-theme');
+    if (homeThemeBtn) homeThemeBtn.textContent = glyph;
+    const menuIcon = el('theme-menu-icon');
+    if (menuIcon) menuIcon.textContent = glyph;
+    const menuLabel = el('theme-menu-label');
+    if (menuLabel) menuLabel.textContent = next === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
     applyThemeTokens(next);
     try { localStorage.setItem('cw-theme', next); } catch {}
   }
@@ -452,6 +541,11 @@
           if (pack.languageCode) manifestPacks.set(pack.languageCode, pack);
         }
       }
+      const count = manifestPacks.size || (catalog?.languages?.length || 16);
+      const statusEl = el('home-lang-status');
+      if (statusEl) statusEl.textContent = `${count} bundled dictionaries ready for offline browser play.`;
+      const toolsSub = el('tools-dict-sub');
+      if (toolsSub) toolsSub.textContent = `${count} bundled languages + custom word lists`;
     } catch {}
   }
 
@@ -614,9 +708,9 @@
       populateSelectOptions(sel, catalog.presets, 'id', (p) => p.name, 'STANDARD');
     }
 
-    const langTargets = [el('cfg-language'), el('mp-host-language')];
+    const langTargets = [el('cfg-language'), el('mp-host-language'), el('home-language-select')];
     for (const sel of langTargets) {
-      populateSelectOptions(sel, catalog.languages, 'code', (l) => l.displayName, 'en');
+      populateSelectOptions(sel, catalog.languages, 'code', (l) => l.displayName, lastMatchConfig.language || 'en');
     }
 
     populateSelectOptions(el('cfg-ai-style'), catalog.aiStyles, 'id', (s) => s.label, 'BALANCED');
@@ -639,6 +733,297 @@
     renderModeCards();
     updateSetupFieldVisibility();
     updateAiDifficultyPreview(Number(el('cfg-ai-level').value));
+    renderHomeScreen();
+  }
+
+  function openSetupModalForMode(modeId, presetId = null) {
+    const targetMode = normalizeModeId(modeId || 'STANDARD');
+    const meta = catalogMode(targetMode);
+    if (meta?.categoryId) {
+      hubCategory = meta.categoryId;
+      const tabsEl = el('mode-tabs');
+      if (tabsEl) {
+        tabsEl.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t.dataset.cat === hubCategory));
+      }
+    }
+    hubSelectedMode = meta?.id || targetMode;
+    if (presetId && el('cfg-preset')) {
+      el('cfg-preset').value = presetId;
+    }
+    if (el('cfg-language')) el('cfg-language').value = lastMatchConfig.language || 'en';
+    if (el('cfg-ai-level')) {
+      el('cfg-ai-level').value = String(lastMatchConfig.aiLevel || 5);
+      updateAiDifficultyPreview(Number(el('cfg-ai-level').value));
+    }
+    renderModeCards();
+    updateSetupFieldVisibility();
+    el('modal-new-match')?.classList.remove('hidden');
+  }
+
+  function renderHomeScreen() {
+    if (!catalog) return;
+
+    // 1. In-Progress Game Resume Card
+    const resumeSec = el('home-resume-section');
+    if (resumeSec) {
+      if (matchState) {
+        resumeSec.classList.remove('hidden');
+        const isDone = matchState.status === 'FINISHED';
+        const badgeEl = el('home-resume-badge');
+        if (badgeEl) {
+          badgeEl.textContent = isDone ? 'Finished' : (canHumanAct() ? 'Your Turn' : 'In Progress');
+        }
+        const turnEl = el('home-resume-turn');
+        if (turnEl) turnEl.textContent = `Turn ${matchState.turnNumber || 1}`;
+        const titleEl = el('home-resume-title');
+        if (titleEl) titleEl.textContent = matchState.rulesetName || 'Active Match';
+        const scoresEl = el('home-resume-scores');
+        if (scoresEl) {
+          scoresEl.textContent = (matchState.seats || [])
+            .map((s) => `${s.displayName}: ${s.score}`)
+            .join(' • ');
+        }
+      } else {
+        resumeSec.classList.add('hidden');
+      }
+    }
+
+    // 2. Hero Quick-Play Card (ruleset, 4-band AI skill bar, summary line)
+    const activePreset = (catalog.presets || []).find((p) => p.id === lastMatchConfig.preset) || catalog.presets?.[0];
+    const activeLang = (catalog.languages || []).find((l) => l.code === lastMatchConfig.language) || catalog.languages?.[0];
+    const aiLevel = Number(lastMatchConfig.aiLevel) || 5;
+    const band = aiBandForLevel(aiLevel);
+    const aiProfile = (catalog.aiLevels || []).find((p) => p.level === aiLevel);
+
+    const heroRuleset = el('home-hero-ruleset');
+    if (heroRuleset) heroRuleset.textContent = activePreset?.name || 'Standard';
+
+    const ctaLabel = el('quick-play-cta-label');
+    if (ctaLabel) ctaLabel.textContent = `Play vs Computer (${band.label})`;
+
+    const qpSummary = el('quick-play-summary');
+    if (qpSummary) {
+      qpSummary.textContent = `${activePreset?.name || 'Standard'} • ${activeLang?.displayName || 'English'} • Level ${aiLevel}`;
+    }
+
+    const skillHeading = el('home-skill-heading');
+    if (skillHeading) {
+      skillHeading.textContent = `Computer Skill: ${aiProfile?.label || `Level ${aiLevel}`}`;
+    }
+    const skillSummary = el('home-skill-summary');
+    if (skillSummary) {
+      skillSummary.textContent = aiProfile?.summary || '';
+    }
+    document.querySelectorAll('#home-skill-segmented .m3-seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.aiBand === band.id);
+    });
+
+    // 3. Featured Presets Strip (Android LazyRow) & Rulesets Section (Android RulesetsSection)
+    const strip = el('home-preset-strip');
+    const rulesetList = el('home-rulesets-list');
+    if (strip) strip.textContent = '';
+    if (rulesetList) rulesetList.textContent = '';
+
+    for (const preset of (catalog.presets || [])) {
+      const isSelected = preset.id === lastMatchConfig.preset;
+      const specText = preset.summary || `${preset.boardSize || 15}×${preset.boardSize || 15}`;
+
+      if (strip) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = isSelected ? 'preset-strip-card active' : 'preset-strip-card';
+        const top = document.createElement('div');
+        top.className = 'preset-strip-top';
+        const nm = document.createElement('span');
+        nm.className = 'preset-strip-name';
+        nm.textContent = preset.name;
+        top.appendChild(nm);
+        if (isSelected) {
+          const chk = document.createElement('span');
+          chk.className = 'preset-strip-check';
+          chk.textContent = '✓';
+          top.appendChild(chk);
+        }
+        const sp = document.createElement('span');
+        sp.className = 'preset-strip-spec';
+        sp.textContent = specText;
+        card.appendChild(top);
+        card.appendChild(sp);
+        card.addEventListener('click', () => {
+          lastMatchConfig.preset = preset.id;
+          if (el('cfg-preset')) el('cfg-preset').value = preset.id;
+          renderHomeScreen();
+        });
+        strip.appendChild(card);
+      }
+
+      if (rulesetList) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = isSelected ? 'ruleset-card active' : 'ruleset-card';
+        const copy = document.createElement('div');
+        copy.className = 'ruleset-card-copy';
+        const tRow = document.createElement('div');
+        tRow.className = 'ruleset-card-title-row';
+        if (isSelected) {
+          const chk = document.createElement('span');
+          chk.className = 'preset-strip-check';
+          chk.textContent = '✓';
+          tRow.appendChild(chk);
+        }
+        const nm = document.createElement('span');
+        nm.className = 'ruleset-card-name';
+        nm.textContent = preset.name;
+        tRow.appendChild(nm);
+        if (preset.id === 'STANDARD') {
+          const pill = document.createElement('span');
+          pill.className = 'pill pill-ruleset';
+          pill.textContent = 'Standard';
+          tRow.appendChild(pill);
+        }
+        const sp = document.createElement('div');
+        sp.className = 'ruleset-card-spec';
+        sp.textContent = specText;
+        copy.appendChild(tRow);
+        copy.appendChild(sp);
+        row.appendChild(copy);
+        row.addEventListener('click', () => {
+          lastMatchConfig.preset = preset.id;
+          if (el('cfg-preset')) el('cfg-preset').value = preset.id;
+          renderHomeScreen();
+        });
+        rulesetList.appendChild(row);
+      }
+    }
+
+    // 4. Compete Tab: Daily date & 6x2 AI Ladder
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dailyBadge = el('home-daily-date-badge');
+    if (dailyBadge) dailyBadge.textContent = todayIso;
+
+    const beatenSet = new Set(browserStats.beatenLadderLevels || []);
+    let nextTarget = 1;
+    while (nextTarget <= 12 && beatenSet.has(nextTarget)) nextTarget++;
+    const cleared = beatenSet.size;
+    const ladderProg = el('home-ladder-progress-label');
+    if (ladderProg) {
+      ladderProg.textContent = cleared >= 12 ? 'All 12 AI levels cleared!' : `${cleared} / 12 levels cleared`;
+    }
+    const ladderFill = el('home-ladder-progress-fill');
+    if (ladderFill) ladderFill.style.width = `${Math.round((Math.min(cleared, 12) / 12) * 100)}%`;
+
+    const nextBtn = el('btn-ladder-challenge-next');
+    if (nextBtn) nextBtn.textContent = `Challenge Level ${Math.min(nextTarget, 12)}`;
+
+    const ladderGrid = el('home-ladder-grid');
+    if (ladderGrid) {
+      ladderGrid.textContent = '';
+      for (let lvl = 1; lvl <= 12; lvl++) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const isBeaten = beatenSet.has(lvl);
+        const isNext = lvl === nextTarget && cleared < 12;
+        b.className = `ladder-lvl-btn${isBeaten ? ' beaten' : ''}${isNext ? ' next-target' : ''}`;
+        b.textContent = isBeaten ? `✓${lvl}` : `${lvl}`;
+        b.title = `Challenge AI Level ${lvl}`;
+        b.addEventListener('click', () => {
+          lastMatchConfig.aiLevel = lvl;
+          startModeSession({
+            ...lastMatchConfig,
+            gameMode: 'STANDARD',
+            mode: 'SOLO_AI',
+            playerCount: 2,
+            aiLevel: lvl
+          });
+        });
+        ladderGrid.appendChild(b);
+      }
+    }
+
+    // 5. Progress Tab: Local Stats & Recent Games
+    const sGames = el('stat-games');
+    if (sGames) sGames.textContent = String(browserStats.games);
+    const sWins = el('stat-wins');
+    if (sWins) sWins.textContent = String(browserStats.wins);
+    const sAvg = el('stat-avg-score');
+    if (sAvg) {
+      sAvg.textContent = browserStats.games > 0
+        ? `${Math.round(browserStats.totalScore / browserStats.games)} pts`
+        : '—';
+    }
+    const sBest = el('stat-best-word');
+    if (sBest) {
+      sBest.textContent = browserStats.bestWordScore > 0
+        ? `${browserStats.bestWord} (${browserStats.bestWordScore})`
+        : '—';
+    }
+
+    const recentList = el('home-recent-games-list');
+    const tipsCard = el('home-quick-tips-card');
+    if (recentList) {
+      recentList.textContent = '';
+      const entries = browserStats.recentGames || [];
+      if (tipsCard) tipsCard.classList.toggle('hidden', entries.length > 0);
+      for (const item of entries.slice(0, 6)) {
+        const card = document.createElement('div');
+        card.className = 'm3-card m3-card-elevated recent-game-card';
+        const top = document.createElement('div');
+        top.className = 'recent-game-top';
+        const name = document.createElement('span');
+        name.textContent = item.title || 'Match';
+        const date = document.createElement('span');
+        date.className = 'muted-label';
+        date.textContent = item.date || '';
+        top.appendChild(name);
+        top.appendChild(date);
+        const sc = document.createElement('div');
+        sc.className = 'recent-game-scores';
+        sc.textContent = item.summary || '';
+        card.appendChild(top);
+        card.appendChild(sc);
+        recentList.appendChild(card);
+      }
+    }
+  }
+
+  function recordFinishedMatchStats(state) {
+    if (!state || state.status !== 'FINISHED') return;
+    const key = `${state.rulesetName}|${state.turnNumber}|${(state.seats || []).map((s) => s.score).join(',')}`;
+    if (lastRecordedFinishKey === key) return;
+    lastRecordedFinishKey = key;
+
+    const mySeat = state.seats?.[0];
+    if (!mySeat) return;
+    const sorted = [...(state.seats || [])].sort((a, b) => b.score - a.score);
+    const didWin = sorted.length === 1 || (sorted[0].seatIndex === mySeat.seatIndex && (sorted.length < 2 || sorted[0].score > sorted[1].score));
+
+    browserStats.games += 1;
+    if (didWin) {
+      browserStats.wins += 1;
+      if (state.modeFamily === 'STANDARD' && lastMatchConfig.mode === 'SOLO_AI') {
+        const lvl = Number(lastMatchConfig.aiLevel) || 5;
+        if (!browserStats.beatenLadderLevels.includes(lvl)) {
+          browserStats.beatenLadderLevels.push(lvl);
+        }
+      }
+    }
+    browserStats.totalScore += Number(mySeat.score) || 0;
+
+    for (const h of state.history || []) {
+      if (h.seatIndex === mySeat.seatIndex && h.scoreDelta > browserStats.bestWordScore && h.words?.length) {
+        browserStats.bestWordScore = h.scoreDelta;
+        browserStats.bestWord = h.words[0].word || '';
+      }
+    }
+
+    const summary = (state.seats || []).map((s) => `${s.displayName}: ${s.score}`).join(' • ');
+    browserStats.recentGames.unshift({
+      title: state.rulesetName || 'Match',
+      summary,
+      date: new Date().toISOString().slice(0, 10)
+    });
+    browserStats.recentGames = browserStats.recentGames.slice(0, 10);
+    saveBrowserStats();
   }
 
   function renderModeCards() {
@@ -694,6 +1079,10 @@
     el('cfg-board-size-field').classList.toggle('hidden', !meta.usesBoardSize);
     el('cfg-coop-target-field').classList.toggle('hidden', !meta.usesCoopTarget);
     el('cfg-growing-decay-field').classList.toggle('hidden', !meta.usesGrowingDecay);
+    const decayStyleField = el('cfg-growing-decay-style-field');
+    if (decayStyleField) {
+      decayStyleField.classList.toggle('hidden', !meta.usesGrowingDecay || !el('cfg-hard-decay').checked);
+    }
     el('cfg-theme-cat-field').classList.toggle('hidden', !meta.usesThemeOptions);
     el('cfg-theme-rack-field').classList.toggle('hidden', !meta.usesThemeOptions);
     el('cfg-theme-custom-field').classList.toggle('hidden', !meta.usesThemeOptions);
@@ -718,6 +1107,8 @@
       gameMode: normalizeModeId(config.gameMode)
     };
     lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
+    lastRecordedFinishKey = null;
+    setActiveScreen('match');
     el('board-loading').classList.remove('hidden');
     el('board-grid').classList.add('hidden');
     el('gridlock-stage').classList.add('hidden');
@@ -1068,7 +1459,12 @@
         chips.appendChild(makeChip('Max Board Reached!', 'gold'));
       }
       if (g.hardModeDecay) {
-        chips.appendChild(makeChip(`Decay Timer: ${g.decaySeconds}s`, g.decaySeconds <= 15 ? 'danger' : ''));
+        const isChase = g.decayStyle === 'CHASE';
+        const timerLabel = isChase ? `Chase · Decay: ${g.decaySeconds}s` : `Decay Timer: ${g.decaySeconds}s`;
+        chips.appendChild(makeChip(timerLabel, g.decaySeconds <= 15 ? 'danger' : ''));
+        if (isChase && g.decayedCenterSize > 0) {
+          chips.appendChild(makeChip(`Center Void: ${g.decayedCenterSize}×${g.decayedCenterSize}`, 'danger'));
+        }
       }
       row.appendChild(chips);
       hud.appendChild(row);
@@ -1443,6 +1839,7 @@
 
     const overBanner = el('gameover-banner');
     if (matchState.status === 'FINISHED') {
+      recordFinishedMatchStats(matchState);
       overBanner.textContent = '';
       const msg = document.createElement('span');
       const sorted = [...matchState.seats].sort((a, b) => b.score - a.score);
@@ -1557,6 +1954,7 @@
     const cagedSet = new Set((matchState.itemMode?.cagedCoords || []).map((c) => `${c.x},${c.y}`));
     const northSet = new Set((matchState.bridge?.northCoords || []).map((c) => `${c.x},${c.y}`));
     const southSet = new Set((matchState.bridge?.southCoords || []).map((c) => `${c.x},${c.y}`));
+    const dangerRingSet = new Set((matchState.growing?.dangerRingCoords || []).map((c) => `${c.x},${c.y}`));
 
     for (let y = 0; y < b.height; y++) {
       for (let x = 0; x < b.width; x++) {
@@ -1577,6 +1975,7 @@
         if (blastSet.has(key)) cell.classList.add('blast-crater');
         if (northSet.has(key)) cell.classList.add('bridge-north');
         if (southSet.has(key)) cell.classList.add('bridge-south');
+        if (dangerRingSet.has(key)) cell.classList.add('decay-danger');
 
         const placed = placedMap.get(key);
         const draft = draftMap.get(key);
@@ -2130,11 +2529,10 @@
     el('commentary-heading').textContent = 'Table Talk';
   }
 
-  function renderHistory() {
-    const list = el('history-list');
+  function populateHistoryListElement(list) {
+    if (!list) return;
     list.textContent = '';
     if (matchState.modeFamily === 'DUPLICATE' && matchState.duplicate?.rounds?.length) {
-      el('history-heading').textContent = 'Duplicate Rounds';
       for (const r of matchState.duplicate.rounds) {
         const li = document.createElement('li');
         li.className = 'history-item';
@@ -2150,7 +2548,6 @@
       return;
     }
 
-    el('history-heading').textContent = 'Turn Log';
     if (!matchState.history?.length) {
       const li = document.createElement('li');
       li.className = 'muted';
@@ -2185,6 +2582,14 @@
       li.appendChild(right);
       list.appendChild(li);
     }
+  }
+
+  function renderHistory() {
+    el('history-heading').textContent = (matchState.modeFamily === 'DUPLICATE' && matchState.duplicate?.rounds?.length)
+      ? 'Duplicate Rounds'
+      : 'Turn Log';
+    populateHistoryListElement(el('history-list'));
+    populateHistoryListElement(el('modal-history-list'));
   }
 
   function canHumanAct() {
@@ -2311,12 +2716,16 @@
   }
 
   function anyModalOpen() {
-    return ['modal-new-match', 'modal-multiplayer', 'modal-item-target', 'modal-blank',
-      'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
-      .some((id) => !el(id).classList.contains('hidden'));
+    return ['modal-new-match', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
+      'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect', 'modal-handoff']
+      .some((id) => {
+        const node = el(id);
+        return node && !node.classList.contains('hidden');
+      });
   }
 
   function handleKeyDown(ev) {
+    if (activeScreen !== 'match') return;
     if (!canHumanAct() || swapMode || giftMode || anyModalOpen()) return;
     if (ev.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;
     if (matchState.modeFamily === 'RACK_PRACTICE' || matchState.modeFamily === 'GRIDLOCK') return;
@@ -2484,16 +2893,23 @@
     el('btn-hint').disabled = !(human && !swapMode && !giftMode);
 
     const hideSwap = isGridlock || isBoardClear || isPuzzle || fam === 'DUPLICATE';
-    el('btn-swap').classList.toggle('hidden', hideSwap);
+    const swapBtn = el('btn-swap');
+    swapBtn.classList.toggle('hidden', hideSwap);
     if (isBlitz) {
-      el('btn-swap').textContent = 'Dump (-8s)';
-      el('btn-swap').disabled = !human;
+      swapBtn.classList.remove('btn-circle-tonal');
+      swapBtn.classList.add('btn-tonal-action');
+      swapBtn.textContent = 'Dump (-8s)';
+      swapBtn.title = 'Dump rack (-8s)';
+      swapBtn.disabled = !human;
     } else {
-      el('btn-swap').textContent = 'Swap';
+      swapBtn.classList.add('btn-circle-tonal');
+      swapBtn.classList.remove('btn-tonal-action');
+      swapBtn.textContent = '⇄';
+      swapBtn.title = 'Swap rack tiles';
       const growingAllow = isGrowing ? Boolean(matchState.growing?.canSwap) : true;
       const ffaCd = fam === 'FREE_FOR_ALL' ? (matchState.ffa?.swapCooldownMs || 0) <= 0 : true;
       const canSwap = human && growingAllow && ffaCd && matchState.remainingBagCount >= matchState.minBagSizeForSwap;
-      el('btn-swap').disabled = !canSwap;
+      swapBtn.disabled = !canSwap;
     }
 
     const hidePass = isGridlock || isBoardClear || isPuzzle || isBlitz || fam === 'CLEAR_BAG' || fam === 'DAILY_BRIDGE' || fam === 'FREE_FOR_ALL' || isGrowing;
@@ -2793,7 +3209,7 @@
         if (st.status === 'DISCONNECTED') {
           pill.classList.add('hidden');
           sidePanel.classList.add('hidden');
-          mpBtn.textContent = 'Multiplayer';
+          if (mpBtn) mpBtn.textContent = '👥 Live Multiplayer Room';
         } else {
           const roleLbl = st.role === 'HOST' ? 'Host' : `Seat ${(st.mySeatIndex || 0) + 1}`;
           pill.textContent = `Room ${st.roomCode || '…'} · ${roleLbl}`;
@@ -2803,7 +3219,7 @@
           el('mp-panel-meta').textContent = st.encrypted
             ? `🔒 E2E Encrypted (${st.safetyCode}) · ${roleLbl}`
             : `Live WebSocket Relay · ${roleLbl}`;
-          mpBtn.textContent = `Room ${st.roomCode || '…'}`;
+          if (mpBtn) mpBtn.textContent = `👥 Room ${st.roomCode || '…'}`;
         }
         renderMultiplayerModal();
       },
@@ -2823,6 +3239,7 @@
       },
       onMatchStarted: ({ state }) => {
         el('modal-multiplayer').classList.add('hidden');
+        setActiveScreen('match');
         el('board-loading').classList.add('hidden');
         if (state) {
           matchState = state;
@@ -2953,26 +3370,193 @@
   }
 
   function bindUiEvents() {
-    el('btn-new-match').addEventListener('click', () => {
-      el('modal-new-match').classList.remove('hidden');
+    // Home NavigationRail + Bottom NavigationBar
+    document.querySelectorAll('[data-home-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveHomeTab(btn.dataset.homeTab));
     });
-    el('btn-multiplayer').addEventListener('click', () => {
+
+    // Home TopAppBar actions
+    el('btn-home-display')?.addEventListener('click', () => {
+      syncDisplayModalUi();
+      el('modal-display')?.classList.remove('hidden');
+    });
+    el('btn-home-theme')?.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      setColorMode(next);
+    });
+
+    // Home Resume Card
+    const resumeActiveMatch = () => {
+      if (matchState) setActiveScreen('match');
+    };
+    el('btn-home-resume')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      resumeActiveMatch();
+    });
+    el('home-resume-card')?.addEventListener('click', resumeActiveMatch);
+
+    // Home Hero Quick-Play CTA & 4-Band Computer Skill selector
+    el('btn-quick-play')?.addEventListener('click', () => {
+      startModeSession({
+        ...lastMatchConfig,
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2
+      });
+    });
+    el('btn-quick-customize')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
+    document.querySelectorAll('#home-skill-segmented .m3-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lv = Number(btn.dataset.aiLevel) || 5;
+        lastMatchConfig.aiLevel = lv;
+        if (el('cfg-ai-level')) {
+          el('cfg-ai-level').value = String(lv);
+          updateAiDifficultyPreview(lv);
+        }
+        renderHomeScreen();
+      });
+    });
+
+    // Home Action Tiles & Ruleset buttons
+    const openMultiplayerModal = () => {
+      closeMatchOverflowMenu();
       el('mp-error-box').classList.add('hidden');
       renderMultiplayerModal();
       el('modal-multiplayer').classList.remove('hidden');
+    };
+    el('btn-home-play-friends')?.addEventListener('click', openMultiplayerModal);
+    el('btn-home-custom-setup')?.addEventListener('click', () => openSetupModalForMode(lastMatchConfig.gameMode || 'STANDARD', lastMatchConfig.preset));
+    el('btn-home-new-rules')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
+
+    el('home-language-select')?.addEventListener('change', (ev) => {
+      const lang = String(ev.target.value || 'en');
+      lastMatchConfig.language = lang;
+      if (el('cfg-language')) el('cfg-language').value = lang;
+      if (el('mp-host-language')) el('mp-host-language').value = lang;
+      renderHomeScreen();
     });
+
+    // Home Mode Launcher Cards (Growing Board, FFA, Item Mode, Shifty, 6 Special Modes)
+    document.querySelectorAll('[data-launch-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openSetupModalForMode(btn.dataset.launchMode, btn.dataset.launchPreset || null);
+      });
+    });
+
+    // Compete Tab 1-Tap Daily & Solo Challenge Launches
+    document.querySelectorAll('[data-quick-launch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.quickLaunch;
+        if (mode === 'SOLITAIRE') {
+          startModeSession({
+            ...lastMatchConfig,
+            gameMode: 'STANDARD',
+            mode: 'SOLO_SOLITAIRE',
+            playerCount: 1
+          });
+        } else {
+          startModeSession({
+            ...lastMatchConfig,
+            gameMode: mode,
+            mode: 'SOLO_AI',
+            playerCount: 2
+          });
+        }
+      });
+    });
+
+    // Compete Tab AI Ladder CTAs
+    el('btn-ladder-challenge-next')?.addEventListener('click', () => {
+      const beaten = new Set(browserStats.beatenLadderLevels || []);
+      let nextLvl = 1;
+      while (nextLvl <= 12 && beaten.has(nextLvl)) nextLvl++;
+      const lvl = Math.min(nextLvl, 12);
+      lastMatchConfig.aiLevel = lvl;
+      startModeSession({
+        ...lastMatchConfig,
+        gameMode: 'STANDARD',
+        mode: 'SOLO_AI',
+        playerCount: 2,
+        aiLevel: lvl
+      });
+    });
+    el('btn-ladder-custom')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
+
+    // Tools Tab Tiles
+    el('btn-tools-lookup')?.addEventListener('click', async () => {
+      await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
+      el('modal-lookup')?.classList.remove('hidden');
+      el('lookup-input')?.focus();
+    });
+    el('btn-tools-practice')?.addEventListener('click', () => {
+      startModeSession({ ...lastMatchConfig, gameMode: 'RACK_PRACTICE', subMode: 'RACK' });
+    });
+    el('btn-tools-guide')?.addEventListener('click', () => {
+      el('modal-how-to-play')?.classList.remove('hidden');
+    });
+    el('btn-tools-dictionaries')?.addEventListener('click', () => openSetupModalForMode('STANDARD', lastMatchConfig.preset));
+    el('btn-tools-display')?.addEventListener('click', () => {
+      syncDisplayModalUi();
+      el('modal-display')?.classList.remove('hidden');
+    });
+    el('btn-tools-multiplayer')?.addEventListener('click', openMultiplayerModal);
+
+    // Match Screen TopAppBar Back, Title-to-Bag, Overflow Menu
+    el('btn-back-home')?.addEventListener('click', () => setActiveScreen('home'));
+    el('btn-match-title-bag')?.addEventListener('click', openBagModal);
+    el('btn-match-menu')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const menu = el('match-overflow-menu');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      el('btn-match-menu')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (ev) => {
+      const menu = el('match-overflow-menu');
+      if (menu && !menu.classList.contains('hidden') && !ev.target?.closest?.('.overflow-menu-wrap')) {
+        closeMatchOverflowMenu();
+      }
+    });
+
+    // Unified Bag & Turn History modal tabs
+    el('bag-tab-tiles')?.addEventListener('click', () => {
+      el('bag-tab-tiles')?.classList.add('active');
+      el('bag-tab-history')?.classList.remove('active');
+      el('bag-pane-tiles')?.classList.remove('hidden');
+      el('bag-pane-history')?.classList.add('hidden');
+    });
+    el('bag-tab-history')?.addEventListener('click', () => {
+      el('bag-tab-history')?.classList.add('active');
+      el('bag-tab-tiles')?.classList.remove('active');
+      el('bag-pane-history')?.classList.remove('hidden');
+      el('bag-pane-tiles')?.classList.add('hidden');
+    });
+
+    el('btn-new-match').addEventListener('click', () => {
+      closeMatchOverflowMenu();
+      el('modal-new-match').classList.remove('hidden');
+    });
+    el('btn-multiplayer').addEventListener('click', openMultiplayerModal);
     el('btn-mp-open-lobby').addEventListener('click', () => {
       renderMultiplayerModal();
       el('modal-multiplayer').classList.remove('hidden');
     });
     el('btn-bag').addEventListener('click', openBagModal);
-    el('btn-lookup').addEventListener('click', () => {
+    el('btn-lookup').addEventListener('click', async () => {
+      closeMatchOverflowMenu();
+      await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
       el('modal-lookup').classList.remove('hidden');
       el('lookup-input').focus();
     });
     el('btn-display')?.addEventListener('click', () => {
+      closeMatchOverflowMenu();
       syncDisplayModalUi();
       el('modal-display')?.classList.remove('hidden');
+    });
+    el('btn-how-to-play')?.addEventListener('click', () => {
+      closeMatchOverflowMenu();
+      el('modal-how-to-play')?.classList.remove('hidden');
     });
     el('display-theme-light')?.addEventListener('click', () => setColorMode('light'));
     el('display-theme-dark')?.addEventListener('click', () => setColorMode('dark'));
@@ -3021,6 +3605,7 @@
     });
 
     el('btn-theme').addEventListener('click', () => {
+      closeMatchOverflowMenu();
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       setColorMode(next);
     });
@@ -3054,6 +3639,7 @@
       if (canHumanAct()) dispatchAction({ type: 'PASS' });
     });
     el('btn-resign').addEventListener('click', () => {
+      closeMatchOverflowMenu();
       if (!canHumanAct()) return;
       if (!window.confirm('End / resign the current match?')) return;
       dispatchAction({ type: 'RESIGN' });
@@ -3079,6 +3665,7 @@
     });
 
     el('cfg-mode').addEventListener('change', updateSetupFieldVisibility);
+    el('cfg-hard-decay').addEventListener('change', updateSetupFieldVisibility);
     el('cfg-ai-level').addEventListener('input', (ev) => updateAiDifficultyPreview(Number(ev.target.value)));
 
     el('cfg-custom-dict').addEventListener('change', async (ev) => {
@@ -3114,6 +3701,7 @@
         boardSize: Number(el('cfg-board-size').value),
         coopTarget: Number(el('cfg-coop-target').value),
         hardModeDecay: el('cfg-hard-decay').checked,
+        decayStyle: el('cfg-hard-decay').checked ? (el('cfg-decay-style')?.value || 'OUTER_RING') : 'NONE',
         themeCategory: el('cfg-theme-category').value,
         themeRackSize: Number(el('cfg-theme-rack').value),
         customThemeWords: el('cfg-custom-theme-words').value.trim(),
@@ -3237,19 +3825,22 @@
       const savedTheme = localStorage.getItem('cw-theme');
       if (savedTheme === 'light' || savedTheme === 'dark') {
         document.documentElement.dataset.theme = savedTheme;
-        el('btn-theme').textContent = savedTheme === 'dark' ? '☀' : '☾';
       }
     } catch {}
 
+    loadBrowserStats();
     loadDisplayPrefs();
     initMultiplayer();
     bindUiEvents();
     catalog = callJson(wasm.init, Date.now());
     populateDisplayModal();
-    applyThemeTokens(document.documentElement.dataset.theme || 'dark');
+    setColorMode(document.documentElement.dataset.theme || 'dark');
     populateSetupForm();
+    setActiveHomeTab('play');
+    setActiveScreen('home');
     await loadManifestCatalog();
-    await startModeSession(lastMatchConfig);
+    // Pre-warm default lexicon so 1-tap Quick Play and Word Lookup are instant
+    await ensureLanguageLoaded(lastMatchConfig.language || 'en').catch(() => {});
     checkInviteUrlParams();
   }
 

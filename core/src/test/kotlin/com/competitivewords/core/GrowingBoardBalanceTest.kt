@@ -1202,4 +1202,186 @@ class GrowingBoardBalanceTest {
             result!!.isFinished || result.sharedSlot().isFinished
         )
     }
+
+    @Test
+    fun chaseHardModeDecaysOutwardFromCenterShiftsStartZoneAndCollapses() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Runner", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-chase-solo",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            hardModeDecay = true,
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE,
+            lexicon = lexicon,
+            rng = Random(42)
+        )
+
+        assertTrue(session.hardModeDecay)
+        assertTrue(session.isChaseDecay)
+        assertEquals(GrowingBoardEngine.DecayStyle.CHASE, session.effectiveDecayStyle)
+        assertEquals("solo_chase", session.slotKey)
+        assertEquals(0, session.sharedSlot().decayedCenterRadius)
+        assertEquals(0, session.sharedSlot().decayedCenterSize)
+        assertEquals(setOf(Coord(2, 2)), GrowingBoardEngine.outerActiveRingCoordsForSeat(session, 0))
+
+        // 1st Chase decay tick: center (2,2) becomes BLOCKED (1x1 void), startZone shifts to 3x3 ring so Turn 1 stays legal
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = GrowingBoardEngine.INITIAL_DECAY_SECONDS)
+        assertFalse(session.isFinished)
+        assertEquals(1, session.sharedSlot().decayedCenterRadius)
+        assertEquals(1, session.sharedSlot().decayedCenterSize)
+        assertTrue(session.sharedSlot().board.isBlocked(Coord(2, 2)))
+        assertFalse(session.sharedSlot().board.isBlocked(Coord(1, 1)))
+        assertEquals(true, session.lastDecayEvent?.isChase)
+        assertEquals(0, session.lastDecayEvent?.fromSize)
+        assertEquals(1, session.lastDecayEvent?.toSize)
+        assertEquals(false, session.lastDecayEvent?.collapsed)
+        assertEquals(8, GrowingBoardEngine.outerActiveRingCoordsForSeat(session, 0).size)
+        assertTrue(session.sharedSlot().board.startZone.contains(Coord(1, 1)))
+
+        // Place a legal opening word on the unblocked 3x3 ring (row 1: "AT" at (1,1)-(2,1))
+        val aTile = Tile(9101, "A", 1)
+        val tTile = Tile(9102, "T", 1)
+        val seededForPlay = session.copy(
+            racks = mapOf(0 to listOf(aTile, tTile, Tile(9103, "E", 1), Tile(9104, "R", 1), Tile(9105, "S", 1), Tile(9106, "N", 1), Tile(9107, "O", 1)))
+        )
+        val playRes = GrowingBoardEngine.applyPlay(
+            session = seededForPlay,
+            seatIndex = 0,
+            placements = listOf(TilePlacementInput(Coord(1, 1), aTile.id), TilePlacementInput(Coord(2, 1), tTile.id)),
+            lexicon = lexicon,
+            rng = Random(42)
+        )
+        assertNotNull("Opening play on unblocked ring around decayed center must succeed", playRes)
+        var afterPlay = playRes!!.first
+        // Touching the Chase danger ring grants the Edge Save bonus (+3 pts, +4s)
+        assertEquals(GrowingBoardEngine.EDGE_SAVE_SCORE_BONUS, afterPlay.lastPlayBonus?.edgeSaveScore)
+        assertEquals(GrowingBoardEngine.EDGE_SAVE_DECAY_BONUS_SECONDS, afterPlay.lastPlayBonus?.edgeSaveSeconds)
+
+        // 2nd Chase decay tick: 3x3 ring decays, voiding both tiles of "AT" and leaving the 5x5 outer perimeter playable
+        val drain2 = afterPlay.decaySecondsRemaining + afterPlay.decayGraceSecondsRemaining
+        afterPlay = GrowingBoardEngine.tickDecayTimer(afterPlay, lexicon, elapsedSeconds = drain2)
+        assertFalse(afterPlay.isFinished)
+        assertEquals(2, afterPlay.sharedSlot().decayedCenterRadius)
+        assertEquals(3, afterPlay.sharedSlot().decayedCenterSize)
+        assertEquals(2, afterPlay.voidedTilesCount)
+        assertEquals(2, afterPlay.lastDecayEvent?.fallenTilesCount)
+        assertTrue(afterPlay.sharedSlot().board.isBlocked(Coord(1, 1)))
+        assertTrue(afterPlay.sharedSlot().board.isBlocked(Coord(2, 1)))
+        assertFalse(afterPlay.sharedSlot().board.isBlocked(Coord(0, 0)))
+        assertEquals(16, GrowingBoardEngine.outerActiveRingCoordsForSeat(afterPlay, 0).size)
+
+        // 3rd Chase decay tick: void swallows the 5x5 outer perimeter -> match collapses!
+        val drain3 = afterPlay.decaySecondsRemaining + afterPlay.decayGraceSecondsRemaining
+        val collapsed = GrowingBoardEngine.tickDecayTimer(afterPlay, lexicon, elapsedSeconds = drain3)
+        assertTrue(collapsed.isFinished)
+        assertEquals(0, collapsed.sharedSlot().activePlayableSize)
+        assertEquals(true, collapsed.lastDecayEvent?.collapsed)
+        assertEquals(true, collapsed.lastDecayEvent?.isChase)
+    }
+
+    @Test
+    fun chaseHardModeExpansionOutrunsCenterVoidAndPreservesCenterRadius() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(PlayerSeat(0, "p1", "Runner", PlayerKind.HUMAN))
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-chase-expand",
+            mode = GrowingBoardMode.SOLO,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE,
+            lexicon = lexicon,
+            rng = Random(77)
+        )
+        // Seed "CAT" across center row 2, decay center (2,2), then score past Stage 2 (7x7 board expansion)
+        val seededBoard = session.sharedSlot().board.copy(
+            placedTiles = mapOf(
+                Coord(1, 2) to PlacedTile(Coord(1, 2), Tile(8101, "C", 3), 1),
+                Coord(2, 2) to PlacedTile(Coord(2, 2), Tile(8102, "A", 1), 1),
+                Coord(3, 2) to PlacedTile(Coord(3, 2), Tile(8103, "T", 1), 1)
+            )
+        )
+        session = session.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = seededBoard))
+        )
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = GrowingBoardEngine.INITIAL_DECAY_SECONDS)
+        assertEquals(1, session.sharedSlot().decayedCenterRadius)
+        assertEquals(1, session.voidedTilesCount)
+        assertTrue(session.sharedSlot().board.isBlocked(Coord(2, 2)))
+
+        // Give score just below Stage 2 (7x7 BOARD_SIZE) so playing "AT" at (1,1)-(2,1) triggers outward expansion!
+        val stage2Threshold = session.effectiveThreshold(GrowingBoardEngine.STAGES[2], 0)
+        val aTile = Tile(8201, "A", 1)
+        val rTile = Tile(8202, "R", 1)
+        session = session.copy(
+            scores = mapOf(0 to (stage2Threshold - 2).coerceAtLeast(0)),
+            racks = mapOf(0 to listOf(aTile, rTile, Tile(8203, "E", 1), Tile(8204, "S", 1), Tile(8205, "T", 1), Tile(8206, "N", 1), Tile(8207, "O", 1)))
+        )
+        // Play 'A' at (1,1) connecting vertically to 'C' at (1,2) -> wait, "AC" isn't valid; play 'O' at (1,1) -> "OC"? Let's play 'A' at (3,1) -> "AT" vertically with 'T' at (3,2)!
+        val (expanded, _) = requireNotNull(
+            GrowingBoardEngine.applyPlay(
+                session = session,
+                seatIndex = 0,
+                placements = listOf(TilePlacementInput(Coord(3, 1), aTile.id)),
+                lexicon = lexicon,
+                rng = Random(77)
+            )
+        )
+        assertEquals("Chase expansion must grow physical board outward to 7x7", 7, expanded.sharedSlot().board.width)
+        assertEquals(7, expanded.sharedSlot().activePlayableSize)
+        assertEquals("Center void radius must stay at 1 after outward expansion", 1, expanded.sharedSlot().decayedCenterRadius)
+        assertTrue("Shifted center (3,3) must remain BLOCKED", expanded.sharedSlot().board.isBlocked(Coord(3, 3)))
+        assertEquals(
+            "Next Chase danger ring on expanded 7x7 board must be the 8 squares around (3,3)",
+            GrowingBoardEngine.centerRingCoords(7, 1),
+            GrowingBoardEngine.outerActiveRingCoordsForSeat(expanded, 0)
+        )
+    }
+
+    @Test
+    fun chaseCompetitiveHardModeIsolatesPerSeatCenterDecay() {
+        val lexicon = loadEnglishLexicon()
+        val seats = listOf(
+            PlayerSeat(0, "p1", "Alice", PlayerKind.HUMAN),
+            PlayerSeat(1, "p2", "Bob", PlayerKind.HUMAN)
+        )
+        var session = GrowingBoardEngine.startSession(
+            sessionId = "gb-chase-comp",
+            mode = GrowingBoardMode.COMPETITIVE,
+            baseRuleset = Ruleset.classic(),
+            seats = seats,
+            decayStyle = GrowingBoardEngine.DecayStyle.CHASE,
+            lexicon = lexicon,
+            rng = Random(53)
+        )
+        assertEquals("competitive_chase", session.slotKey)
+
+        // Seed a tile at center (2,2)
+        val seededBoard = session.sharedSlot().board.copy(
+            placedTiles = mapOf(
+                Coord(2, 2) to PlacedTile(Coord(2, 2), Tile(7001, "A", 1), 1),
+                Coord(3, 2) to PlacedTile(Coord(3, 2), Tile(7002, "T", 1), 1)
+            )
+        )
+        session = session.copy(
+            slots = mapOf(GrowingBoardEngine.SHARED_SLOT_KEY to session.sharedSlot().copy(board = seededBoard))
+        )
+
+        // Seat 0 times out -> ONLY Seat 0's personal center void advances to radius 1!
+        session = GrowingBoardEngine.tickDecayTimer(session, lexicon, elapsedSeconds = GrowingBoardEngine.INITIAL_DECAY_SECONDS)
+        assertEquals(1, session.centerDecayRadiusForSeat(0))
+        assertEquals(0, session.centerDecayRadiusForSeat(1))
+        assertEquals(5, session.unlockedSizeForSeat(0))
+        assertEquals(5, session.unlockedSizeForSeat(1))
+
+        val aliceView = GrowingBoardEngine.boardMaskedForSeat(session, 0)
+        val bobView = GrowingBoardEngine.boardMaskedForSeat(session, 1)
+        assertTrue("Alice's masked board must block decayed center (2,2)", aliceView.isBlocked(Coord(2, 2)))
+        assertNull("Alice cannot attach to tile inside her decayed center", aliceView.tileAt(Coord(2, 2)))
+        assertFalse("Bob's masked board must NOT be harmed by Alice's timeout", bobView.isBlocked(Coord(2, 2)))
+        assertNotNull("Bob still sees the tile at (2,2)", bobView.tileAt(Coord(2, 2)))
+        assertEquals(8, GrowingBoardEngine.outerActiveRingCoordsForSeat(session, 0).size)
+        assertEquals(setOf(Coord(2, 2)), GrowingBoardEngine.outerActiveRingCoordsForSeat(session, 1))
+    }
 }

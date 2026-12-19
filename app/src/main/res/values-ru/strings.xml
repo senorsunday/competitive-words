@@ -2449,5 +2449,12 @@
     <string name="mode_setup_mp_card_title">Играть с друзьями</string>
     <string name="mode_setup_mp_card_desc">Создайте комнату или подключитесь через облако, локальный Wi-Fi, браузер, Nearby, USB, QR/NFC или SMS с уже выбранными правилами.</string>
     <string name="mode_setup_mp_open_lobby_btn">Открыть лобби мультиплеера</string>
+    <string name="gb_chase_mode_badge">Сложный • Погоня</string>
+    <string name="gb_hard_variant_outer">Внешний распад</string>
+    <string name="gb_hard_variant_chase">Погоня (Центр)</string>
+    <string name="gb_chase_mode_desc">В режиме Погони поле разрушается от центра к краям на 0с (1×1 → 3×3 → 5×5…). Расширяйте поле, чтобы убежать от пустоты!</string>
+    <string name="gb_chase_ring_banner">Центральная пустота выросла (%1$d×%1$d)! Потеряно плиток: %2$d.</string>
+    <string name="gb_chase_collapsed_banner">Центральная пустота поглотила поле! Потеряно плиток: %1$d.</string>
+    <string name="gb_chase_chip">Погоня</string>
 </resources>
 

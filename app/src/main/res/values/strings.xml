@@ -2474,6 +2474,13 @@
     <string name="wasm_host_download_failed">WebAssembly download failed: %1$s</string>
     <string name="wasm_host_deleted">Downloaded WebAssembly build removed.</string>
     <string name="wasm_host_lobby_also_available">Full WebAssembly app also available at %1$s/wasm/</string>
+    <string name="gb_chase_mode_badge">Hard • Chase</string>
+    <string name="gb_hard_variant_outer">Outer Decay</string>
+    <string name="gb_hard_variant_chase">Chase (Center)</string>
+    <string name="gb_chase_mode_desc">Chase decays outward from the center at 0s (1×1 → 3×3 → 5×5…). Keep expanding the board to outrun the growing void!</string>
+    <string name="gb_chase_ring_banner">Center void expanded (%1$d×%1$d)! %2$d tile(s) were lost.</string>
+    <string name="gb_chase_collapsed_banner">Center void swallowed the board! %1$d tile(s) were lost.</string>
+    <string name="gb_chase_chip">Chase</string>
 </resources>
 
 

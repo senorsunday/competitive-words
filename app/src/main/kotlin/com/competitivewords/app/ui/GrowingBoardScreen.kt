@@ -107,6 +107,7 @@ fun GrowingBoardScreen(
         mutableStateOf(if (isHardLiveMp) GrowingBoardMode.COMPETITIVE else GrowingBoardMode.SOLO)
     }
     var hardModeDecay by remember { mutableStateOf(isHardLiveMp) }
+    var hardDecayVariant by remember { mutableStateOf(GrowingBoardEngine.DecayStyle.OUTER_RING) }
     var hardOpponentMode by remember {
         mutableStateOf(
             when {
@@ -352,6 +353,12 @@ fun GrowingBoardScreen(
                         hardModeDecay = enabled
                     }
                 },
+                hardDecayVariant = hardDecayVariant,
+                onSelectHardDecayVariant = { variant ->
+                    if (!isHardLiveMp) {
+                        hardDecayVariant = variant
+                    }
+                },
                 hardOpponentMode = hardOpponentMode,
                 onSelectHardOpponentMode = { hardOpponentMode = it },
                 hardMpStyle = hardMpStyle,
@@ -371,7 +378,7 @@ fun GrowingBoardScreen(
                 hardOnlineStatus = uiState.growingHardOnlineStatus,
                 hardOnlineBusy = uiState.growingHardOnlineBusy,
                 onRequestSignIn = onRequestSignIn,
-                onHostHardOnline = { viewModel.hostOnlineGrowingHardRoom(hardOnlineMaxPlayers, hardMpStyle) },
+                onHostHardOnline = { viewModel.hostOnlineGrowingHardRoom(hardOnlineMaxPlayers, hardMpStyle, hardDecayVariant) },
                 onJoinHardByCode = { viewModel.joinOnlineGrowingHardByCode(hardJoinCodeInput) },
                 onJoinHardOpenRoom = { viewModel.joinOnlineGrowingHardRoom(it) },
                 onStartHardOnlineMatch = { viewModel.startOnlineGrowingHardMatch() },
@@ -380,14 +387,14 @@ fun GrowingBoardScreen(
                 onSelectHardSameRoomTransport = { viewModel.selectGrowingHardSameRoomTransport(it) },
                 onToggleHardWebPin = { viewModel.setGrowingHardWebHostRequirePin(it) },
                 onRegenerateHardWebPin = { viewModel.regenerateGrowingHardWebHostPin() },
-                onStartHardLanHost = { viewModel.startGrowingHardLanHost(hardOnlineMaxPlayers, hardMpStyle) },
+                onStartHardLanHost = { viewModel.startGrowingHardLanHost(hardOnlineMaxPlayers, hardMpStyle, hardDecayVariant) },
                 onStartHardLanDiscover = { viewModel.startGrowingHardLanDiscovery() },
                 onConnectHardLanHost = { host, port -> viewModel.connectGrowingHardLanHost(host, port) },
-                onStartHardLocalWebHost = { viewModel.startGrowingHardLocalWebHost(hardOnlineMaxPlayers, hardMpStyle) },
-                onStartHardNearbyHost = { viewModel.startGrowingHardNearbyHost(hardOnlineMaxPlayers, hardMpStyle) },
+                onStartHardLocalWebHost = { viewModel.startGrowingHardLocalWebHost(hardOnlineMaxPlayers, hardMpStyle, hardDecayVariant) },
+                onStartHardNearbyHost = { viewModel.startGrowingHardNearbyHost(hardOnlineMaxPlayers, hardMpStyle, hardDecayVariant) },
                 onStartHardNearbyDiscover = { viewModel.startGrowingHardNearbyDiscovery() },
                 onJoinHardNearbyEndpoint = { viewModel.joinGrowingHardNearbyEndpoint(it) },
-                onStartHardUsbHost = { viewModel.startGrowingHardUsbHost(hardOnlineMaxPlayers, hardMpStyle) },
+                onStartHardUsbHost = { viewModel.startGrowingHardUsbHost(hardOnlineMaxPlayers, hardMpStyle, hardDecayVariant) },
                 onConnectHardUsbHost = { hostIp -> viewModel.connectGrowingHardUsbHost(hostIp) },
                 onStartHardSameRoomMatch = { viewModel.startGrowingHardSameRoomMatch() },
                 onLeaveHardSameRoom = { viewModel.leaveGrowingHardSameRoom() },
@@ -409,13 +416,15 @@ fun GrowingBoardScreen(
                         GrowingBoardMode.COOPERATIVE -> playerCount
                         GrowingBoardMode.COMPETITIVE -> (playerCount - aiCount).coerceAtLeast(1)
                     }
+                    val chosenDecayStyle = if (hardModeDecay) hardDecayVariant else GrowingBoardEngine.DecayStyle.NONE
                     viewModel.startGrowingBoardSession(
                         mode = selectedMode,
                         playerCount = playerCount,
                         humanCount = humans,
                         aiTier = aiTier,
                         showAllRacks = setupShowAllRacks,
-                        hardModeDecay = hardModeDecay
+                        hardModeDecay = hardModeDecay,
+                        decayStyle = chosenDecayStyle
                     )
                 },
                 onOpenMultiplayerLobby = {
@@ -584,10 +593,15 @@ fun GrowingBoardScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (decay.collapsed) {
-                                    tr(R.string.gb_decay_collapsed_banner, decay.fallenTilesCount)
-                                } else {
-                                    tr(R.string.gb_decay_ring_banner, decay.fromSize, decay.toSize, decay.fallenTilesCount)
+                                text = when {
+                                    decay.isChase && decay.collapsed ->
+                                        tr(R.string.gb_chase_collapsed_banner, decay.fallenTilesCount)
+                                    decay.isChase ->
+                                        tr(R.string.gb_chase_ring_banner, decay.toSize, decay.fallenTilesCount)
+                                    decay.collapsed ->
+                                        tr(R.string.gb_decay_collapsed_banner, decay.fallenTilesCount)
+                                    else ->
+                                        tr(R.string.gb_decay_ring_banner, decay.fromSize, decay.toSize, decay.fallenTilesCount)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
@@ -723,11 +737,31 @@ fun GrowingBoardScreen(
             } else {
                 displaySlot.activePlayableSize
             }
-            val decayDangerRingCoords = remember(decayActive, displaySlot.board, displaySlot.decayedRingInset, session.playerStages, session.seatDecayRingsLost, displayBoundarySeat, session.mode) {
+            val decayDangerRingCoords = remember(
+                decayActive,
+                displaySlot.board,
+                displaySlot.decayedRingInset,
+                displaySlot.decayedCenterRadius,
+                session.decayStyle,
+                session.playerStages,
+                session.seatDecayRingsLost,
+                session.seatCenterDecayRadius,
+                displayBoundarySeat,
+                session.mode
+            ) {
                 if (decayActive) GrowingBoardEngine.outerActiveRingCoordsForSeat(session, displayBoundarySeat) else emptySet()
             }
-            val decayedBlockedCoords = remember(displaySlot.board, displaySlot.decayedRingInset, displaySlot.decayedTileCoords) {
-                GrowingBoardEngine.decayedBlockedCoords(displaySlot)
+            val decayedBlockedCoords = remember(
+                displaySlot.board,
+                displaySlot.decayedRingInset,
+                displaySlot.decayedCenterRadius,
+                displaySlot.decayedTileCoords,
+                session.decayStyle,
+                session.seatCenterDecayRadius,
+                displayBoundarySeat,
+                session.mode
+            ) {
+                GrowingBoardEngine.decayedBlockedCoordsForSeat(session, displayBoundarySeat)
             }
             val reduceMotion = LocalAccessibilitySettings.current.reduceMotion
             val decayPulse = if (decayActive && !reduceMotion) {
@@ -987,7 +1021,8 @@ fun GrowingBoardScreen(
                                 humanCount = humans,
                                 aiTier = tier,
                                 showAllRacks = session.showAllRacks,
-                                hardModeDecay = session.hardModeDecay
+                                hardModeDecay = session.hardModeDecay,
+                                decayStyle = session.effectiveDecayStyle
                             )
                         },
                         onChangeMode = { viewModel.clearGrowingBoardSession() }
@@ -1497,6 +1532,8 @@ private fun GrowingBoardSetupContent(
     onSelectMode: (GrowingBoardMode) -> Unit,
     hardModeDecay: Boolean,
     onToggleHardModeDecay: (Boolean) -> Unit,
+    hardDecayVariant: GrowingBoardEngine.DecayStyle = GrowingBoardEngine.DecayStyle.OUTER_RING,
+    onSelectHardDecayVariant: (GrowingBoardEngine.DecayStyle) -> Unit = {},
     hardOpponentMode: GbHardOpponentMode,
     onSelectHardOpponentMode: (GbHardOpponentMode) -> Unit,
     hardMpStyle: GrowingBoardMode,
@@ -1576,10 +1613,10 @@ private fun GrowingBoardSetupContent(
                             GrowingBoardMode.COOPERATIVE -> tr(R.string.gb_mode_coop_title)
                             GrowingBoardMode.COMPETITIVE -> tr(R.string.gb_mode_comp_title)
                         }
-                        val diffLabel = if (slot.hardModeDecay) {
-                            tr(R.string.gb_hard_mode_badge)
-                        } else {
-                            tr(R.string.gb_normal_mode_badge)
+                        val diffLabel = when {
+                            slot.decayStyle == GrowingBoardEngine.DecayStyle.CHASE -> tr(R.string.gb_chase_mode_badge)
+                            slot.hardModeDecay -> tr(R.string.gb_hard_mode_badge)
+                            else -> tr(R.string.gb_normal_mode_badge)
                         }
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
@@ -1711,33 +1748,56 @@ private fun GrowingBoardSetupContent(
                     onToggleHardModeDecay(enabled)
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !lockedInHardRoom) { toggleHard(!hardModeDecay) }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        tr(R.string.gb_hard_mode_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hardModeDecay) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        tr(R.string.gb_hard_mode_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            val isChaseSelected = hardModeDecay && hardDecayVariant == GrowingBoardEngine.DecayStyle.CHASE
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !lockedInHardRoom) { toggleHard(!hardModeDecay) }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            tr(R.string.gb_hard_mode_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hardModeDecay) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            tr(if (isChaseSelected) R.string.gb_chase_mode_desc else R.string.gb_hard_mode_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = hardModeDecay,
+                        enabled = !lockedInHardRoom,
+                        onCheckedChange = toggleHard,
+                        modifier = Modifier.testTag("gb_hard_mode_switch")
                     )
                 }
-                Switch(
-                    checked = hardModeDecay,
-                    enabled = !lockedInHardRoom,
-                    onCheckedChange = toggleHard,
-                    modifier = Modifier.testTag("gb_hard_mode_switch")
-                )
+                if (hardModeDecay) {
+                    Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                        ModeSetupChipRow(
+                            options = listOf(
+                                ModeSetupChipOption(
+                                    value = GrowingBoardEngine.DecayStyle.OUTER_RING,
+                                    label = tr(R.string.gb_hard_variant_outer),
+                                    testTag = "gb_hard_variant_outer"
+                                ),
+                                ModeSetupChipOption(
+                                    value = GrowingBoardEngine.DecayStyle.CHASE,
+                                    label = tr(R.string.gb_hard_variant_chase),
+                                    testTag = "gb_hard_variant_chase"
+                                )
+                            ),
+                            selected = hardDecayVariant,
+                            onSelect = { if (!lockedInHardRoom) onSelectHardDecayVariant(it) }
+                        )
+                    }
+                }
             }
         }
 
@@ -2136,11 +2196,12 @@ private fun GrowingBoardHudCard(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier.testTag("gb_decay_timer_pill")
                         ) {
+                            val prefix = if (session.isChaseDecay) "${tr(R.string.gb_chase_chip)} · " else ""
                             Text(
                                 text = if (inGrace) {
-                                    "⏸ ${seatGraceSec}s · ${seatDecaySec}s"
+                                    "${prefix}⏸ ${seatGraceSec}s · ${seatDecaySec}s"
                                 } else {
-                                    "⏱ ${seatDecaySec}s"
+                                    "${prefix}⏱ ${seatDecaySec}s"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold,

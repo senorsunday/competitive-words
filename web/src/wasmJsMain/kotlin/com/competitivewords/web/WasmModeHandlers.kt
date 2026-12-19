@@ -364,6 +364,11 @@ internal object WasmModeHandlers {
                     } ?: GrowingBoardEngine.GrowingBoardMode.SOLO
                 }
                 val hardDecay = cfg["hardModeDecay"]?.toBooleanStrictOrNull() ?: false
+                val parsedDecayStyle = cfg["decayStyle"]?.uppercase()?.let { raw ->
+                    GrowingBoardEngine.DecayStyle.entries.firstOrNull { it.name == raw }
+                }
+                val resolvedDecayStyle = GrowingBoardEngine.resolveDecayStyle(hardDecay, parsedDecayStyle)
+                val effectiveHardDecay = resolvedDecayStyle != GrowingBoardEngine.DecayStyle.NONE
                 val rawSeats = parseSeats(cfg, aiLevel, aiStyle)
                 val effectiveSeats = when (variant) {
                     GrowingBoardEngine.GrowingBoardMode.SOLO -> listOf(rawSeats.first().copy(seatIndex = 0, kind = PlayerKind.HUMAN))
@@ -385,18 +390,20 @@ internal object WasmModeHandlers {
                 }
                 val baseRuleset = GrowingBoardEngine.buildBalancedRuleset(
                     mode = variant,
-                    hardModeDecay = hardDecay,
+                    hardModeDecay = effectiveHardDecay,
                     languageCodes = listOf(single.ref.languageCode),
-                    lexiconRefs = listOf(single.ref)
+                    lexiconRefs = listOf(single.ref),
+                    decayStyle = resolvedDecayStyle
                 )
                 val session = GrowingBoardEngine.startSession(
                     sessionId = "grow-$matchCounter-$seed",
                     mode = variant,
                     baseRuleset = baseRuleset,
                     seats = effectiveSeats,
-                    hardModeDecay = hardDecay,
+                    hardModeDecay = effectiveHardDecay,
                     lexicon = lex,
-                    rng = seededRng
+                    rng = seededRng,
+                    decayStyle = resolvedDecayStyle
                 )
                 ActiveSession.GrowingBoard(session = session, lexicon = lex, languageCode = single.ref.languageCode)
             }
