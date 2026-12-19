@@ -20,8 +20,10 @@ private fun registerGlobalBridge(
     suggestHint: (Int) -> String,
     sortRack: (String) -> String,
     getBagTracker: () -> String,
+    getBagTrackerForSeat: (Int) -> String,
     inspectSquare: (Int, Int) -> String,
-    lookupWord: (String) -> String
+    lookupWord: (String) -> String,
+    lookupWordInLanguage: (String, String) -> String
 ): Unit = js(
     """{
         const api = {
@@ -42,8 +44,10 @@ private fun registerGlobalBridge(
             suggestHint,
             sortRack,
             getBagTracker,
+            getBagTrackerForSeat,
             inspectSquare,
-            lookupWord
+            lookupWord,
+            lookupWordInLanguage
         };
         globalThis.cwWasm = api;
         if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -71,7 +75,9 @@ fun main() {
         suggestHint = WasmGameController::suggestHint,
         sortRack = WasmGameController::sortRack,
         getBagTracker = WasmGameController::getBagTracker,
+        getBagTrackerForSeat = WasmGameController::getBagTrackerForSeat,
         inspectSquare = WasmGameController::inspectSquare,
-        lookupWord = WasmGameController::lookupWord
+        lookupWord = WasmGameController::lookupWord,
+        lookupWordInLanguage = WasmGameController::lookupWordInLanguage
     )
 }

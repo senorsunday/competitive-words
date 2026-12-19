@@ -250,88 +250,104 @@ class WasmBundleRepository internal constructor(
 
         val generatedAtUtc = manifest.optString("generatedAtUtc", "").trim().take(64)
 
-        synchronized(bundleLock) {
-            bundleRootDir.mkdirs()
-            stagingDir.deleteRecursively()
-            stagingDir.mkdirs()
+        bundleRootDir.mkdirs()
+        val runStagingDir = File(bundleRootDir, "staging-${System.nanoTime()}")
+        runStagingDir.deleteRecursively()
+        runStagingDir.mkdirs()
+        val tmpMeta = File(bundleRootDir, "installed_manifest-${System.nanoTime()}.json.tmp")
 
-            var actualTotal = 0L
-            try {
-                entries.forEachIndexed { idx, entry ->
-                    onProgress(WasmDownloadProgress(idx, entries.size, entry.path))
-                    val target = resolveConfinedFile(stagingDir, entry.path)
-                        ?: throw IllegalArgumentException("WASM asset path escapes staging directory: ${entry.path}")
-                    target.parentFile?.mkdirs()
+        var actualTotal = 0L
+        try {
+            entries.forEachIndexed { idx, entry ->
+                onProgress(WasmDownloadProgress(idx, entries.size, entry.path))
+                val target = resolveConfinedFile(runStagingDir, entry.path)
+                    ?: throw IllegalArgumentException("WASM asset path escapes staging directory: ${entry.path}")
+                target.parentFile?.mkdirs()
 
-                    // Reuse already-verified file from currentDir if its SHA-256 still matches
+                // Briefly copy any same-sized existing file under bundleLock, then verify its SHA-256 outside the lock.
+                val copiedCandidate = synchronized(bundleLock) {
                     val existing = resolveConfinedFile(currentDir, entry.path)
-                    if (existing != null && existing.isFile && existing.length() == entry.size &&
-                        sha256File(existing) == entry.sha256
-                    ) {
+                    if (existing != null && existing.isFile && existing.length() == entry.size) {
                         existing.copyTo(target, overwrite = true)
-                        actualTotal += existing.length()
+                        true
                     } else {
-                        val fileUrl = "$rawBaseUrl/${entry.path}"
-                        if (enforceRemoteHostAllowlist) {
-                            require(isAllowedRemoteBundleUrl(fileUrl)) {
-                                "Untrusted WASM asset URL: $fileUrl"
-                            }
-                        }
-                        val written = downloadAndVerifyFile(fileUrl, target, entry.sha256, MAX_SINGLE_FILE_BYTES)
-                        actualTotal += written
-                    }
-                    require(actualTotal <= MAX_TOTAL_BUNDLE_BYTES) {
-                        "Downloaded WASM bundle exceeds maximum size"
+                        false
                     }
                 }
-                onProgress(WasmDownloadProgress(entries.size, entries.size, ""))
+                if (copiedCandidate && sha256File(target) == entry.sha256) {
+                    actualTotal += target.length()
+                } else {
+                    if (copiedCandidate) target.delete()
+                    val fileUrl = "$rawBaseUrl/${entry.path}"
+                    if (enforceRemoteHostAllowlist) {
+                        require(isAllowedRemoteBundleUrl(fileUrl)) {
+                            "Untrusted WASM asset URL: $fileUrl"
+                        }
+                    }
+                    val written = downloadAndVerifyFile(fileUrl, target, entry.sha256, MAX_SINGLE_FILE_BYTES)
+                    actualTotal += written
+                }
+                require(actualTotal <= MAX_TOTAL_BUNDLE_BYTES) {
+                    "Downloaded WASM bundle exceeds maximum size"
+                }
+            }
+            onProgress(WasmDownloadProgress(entries.size, entries.size, ""))
 
-                // Atomic directory swap: current -> backup, staging -> current, delete backup
+            val installedAt = System.currentTimeMillis()
+            val metaObj = JSONObject().apply {
+                put("version", version)
+                put("generatedAtUtc", generatedAtUtc)
+                put("installedAtEpochMs", installedAt)
+                put("totalBytes", actualTotal)
+                put("files", JSONArray().apply {
+                    for (e in entries) {
+                        put(JSONObject().apply {
+                            put("path", e.path)
+                            put("sha256", e.sha256)
+                            put("size", e.size)
+                        })
+                    }
+                })
+            }
+            val metaJsonText = metaObj.toString(2)
+            tmpMeta.writeText(metaJsonText, Charsets.UTF_8)
+
+            synchronized(bundleLock) {
+                // Atomic directory + metadata swap: keep backupDir intact until metadata commits cleanly.
                 backupDir.deleteRecursively()
                 val hadCurrent = currentDir.exists()
                 if (hadCurrent && !currentDir.renameTo(backupDir)) {
                     throw IOException("Failed to stage existing WASM bundle backup")
                 }
-                if (!stagingDir.renameTo(currentDir)) {
+                if (!runStagingDir.renameTo(currentDir)) {
                     if (hadCurrent) backupDir.renameTo(currentDir)
                     throw IOException("Failed to activate downloaded WASM bundle")
                 }
+                try {
+                    if (!tmpMeta.renameTo(installedMetaFile)) {
+                        installedMetaFile.writeText(metaJsonText, Charsets.UTF_8)
+                        tmpMeta.delete()
+                    }
+                } catch (metaErr: Throwable) {
+                    // Roll back activated directory so previous live bundle stays intact.
+                    currentDir.renameTo(runStagingDir)
+                    if (hadCurrent) backupDir.renameTo(currentDir)
+                    throw metaErr
+                }
                 backupDir.deleteRecursively()
-
-                val installedAt = System.currentTimeMillis()
-                val metaObj = JSONObject().apply {
-                    put("version", version)
-                    put("generatedAtUtc", generatedAtUtc)
-                    put("installedAtEpochMs", installedAt)
-                    put("totalBytes", actualTotal)
-                    put("files", JSONArray().apply {
-                        for (e in entries) {
-                            put(JSONObject().apply {
-                                put("path", e.path)
-                                put("sha256", e.sha256)
-                                put("size", e.size)
-                            })
-                        }
-                    })
-                }
-                val tmpMeta = File(bundleRootDir, "installed_manifest.json.tmp")
-                tmpMeta.writeText(metaObj.toString(2), Charsets.UTF_8)
-                if (!tmpMeta.renameTo(installedMetaFile)) {
-                    installedMetaFile.writeText(metaObj.toString(2), Charsets.UTF_8)
-                    tmpMeta.delete()
-                }
-
-                WasmBundleStatus(
-                    isInstalled = true,
-                    fileCount = entries.size,
-                    totalBytes = actualTotal,
-                    installedAtEpochMs = installedAt,
-                    generatedAtUtc = generatedAtUtc
-                )
-            } catch (t: Throwable) {
-                stagingDir.deleteRecursively()
-                throw t
             }
+
+            WasmBundleStatus(
+                isInstalled = true,
+                fileCount = entries.size,
+                totalBytes = actualTotal,
+                installedAtEpochMs = installedAt,
+                generatedAtUtc = generatedAtUtc
+            )
+        } catch (t: Throwable) {
+            runStagingDir.deleteRecursively()
+            tmpMeta.delete()
+            throw t
         }
     }
 
@@ -339,6 +355,9 @@ class WasmBundleRepository internal constructor(
         currentDir.deleteRecursively()
         stagingDir.deleteRecursively()
         backupDir.deleteRecursively()
+        bundleRootDir.listFiles { f ->
+            f.name.startsWith("staging-") || f.name.startsWith("installed_manifest-")
+        }?.forEach { it.deleteRecursively() }
         installedMetaFile.delete()
     }
 

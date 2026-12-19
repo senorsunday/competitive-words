@@ -679,6 +679,11 @@ h1, h2, h3 {
 .cell.is-start:not(.has-tile) {
   box-shadow: inset 0 0 0 2.5px var(--bonus-start);
 }
+.cell.is-start.decay-danger:not(.has-tile):not(.bonus-BLOCKED) {
+  box-shadow:
+    inset 0 0 0 2.5px var(--bonus-start),
+    inset 0 0 0 5px color-mix(in srgb, var(--danger, #ba1a1a) 78%, transparent);
+}
 
 /* Optional Colorblind Geometric Patterns on Bonus Squares (matches Android showBonusPatterns) */
 [data-bonus-patterns="true"] .cell.bonus-TRIPLE_WORD:not(.has-tile)::before {

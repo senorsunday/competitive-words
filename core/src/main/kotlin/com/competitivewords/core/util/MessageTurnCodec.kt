@@ -19,6 +19,7 @@ object MessageTurnCodec {
     const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/turn/#data="
 
     private val TOKEN_REGEX = Regex("""CWT3:[A-Za-z0-9_-]{8,}""")
+    private val LEGACY_TOKEN_REGEX = Regex("""CWT[12]:[A-Za-z0-9_-]{8,}""")
 
     data class DecodedTurn(
         val state: MatchState,
@@ -31,6 +32,9 @@ object MessageTurnCodec {
     ): String = ShareLinkFormat.buildLink("turn", code, format)
 
     fun extractCode(raw: String): String? = TOKEN_REGEX.find(raw.trim())?.value
+
+    fun isLegacyCode(raw: String): Boolean =
+        extractCode(raw) == null && LEGACY_TOKEN_REGEX.containsMatchIn(raw.trim())
 
     fun formatShareMessage(
         state: MatchState,
@@ -1101,7 +1105,12 @@ object MessageTurnCodec {
     }
 
     fun decode(raw: String): DecodedTurn {
-        val code = extractCode(raw) ?: throw IllegalArgumentException("Missing $PREFIX_V3 turn code")
+        val code = extractCode(raw) ?: run {
+            if (isLegacyCode(raw)) {
+                throw IllegalArgumentException("This turn link uses an older format (CWT1/CWT2) that is no longer supported. Ask your opponent to re-send a fresh turn link.")
+            }
+            throw IllegalArgumentException("Missing $PREFIX_V3 turn code")
+        }
         val compressed = Base64.getUrlDecoder().decode(code.removePrefix(PREFIX_V3))
         return decodeV3Bytes(compressed)
     }

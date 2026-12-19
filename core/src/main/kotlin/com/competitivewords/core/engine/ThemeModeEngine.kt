@@ -95,7 +95,7 @@ object ThemeModeEngine {
         var duplicates = 0
         for (rawTok in tokens) {
             if (rawTok.isBlank()) continue
-            val cleaned = rawTok.trim { !it.isLetterOrDigit() }.uppercase()
+            val cleaned = trimNonLetterOrDigitCodePoints(rawTok).uppercase()
             val valid = cleaned.length in 2..BOARD_SIZE && cleaned.all { it in 'A'..'Z' }
             if (!valid) {
                 ignored++
@@ -114,6 +114,40 @@ object ThemeModeEngine {
             ignoredTokenCount = ignored,
             duplicateCount = duplicates
         )
+    }
+
+    private fun trimNonLetterOrDigitCodePoints(s: String): String {
+        var start = 0
+        var end = s.length
+        while (start < end) {
+            val hi = s[start]
+            val cp: Int
+            val step: Int
+            if (hi.isHighSurrogate() && start + 1 < end && s[start + 1].isLowSurrogate()) {
+                cp = 0x10000 + ((hi.code - 0xD800) shl 10) + (s[start + 1].code - 0xDC00)
+                step = 2
+            } else {
+                cp = hi.code
+                step = 1
+            }
+            if (CorePlatform.isCodePointLetterOrDigit(cp)) break
+            start += step
+        }
+        while (end > start) {
+            val lo = s[end - 1]
+            val cp: Int
+            val step: Int
+            if (lo.isLowSurrogate() && end - 2 >= start && s[end - 2].isHighSurrogate()) {
+                cp = 0x10000 + ((s[end - 2].code - 0xD800) shl 10) + (lo.code - 0xDC00)
+                step = 2
+            } else {
+                cp = lo.code
+                step = 1
+            }
+            if (CorePlatform.isCodePointLetterOrDigit(cp)) break
+            end -= step
+        }
+        return s.substring(start, end)
     }
 
     fun wordsFor(category: ThemeCategory): Set<String> = when (category) {

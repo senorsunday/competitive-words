@@ -60,7 +60,9 @@ internal sealed class ActiveSession {
     data class GrowingBoard(
         var session: GrowingBoardEngine.GrowingBoardSession,
         override var lexicon: CompositeLexicon,
-        override val languageCode: String
+        override val languageCode: String,
+        var pendingDecayMs: Long = 0L,
+        var endedByPlayer: Boolean = false
     ) : ActiveSession()
 
     data class ClearBag(
@@ -72,7 +74,8 @@ internal sealed class ActiveSession {
     data class SpeedBlitz(
         var session: SpeedBlitzEngine.BlitzSession,
         override var lexicon: CompositeLexicon,
-        override val languageCode: String
+        override val languageCode: String,
+        var endedByPlayer: Boolean = false
     ) : ActiveSession()
 
     data class DailyPuzzle(

@@ -817,6 +817,7 @@ object GrowingBoardEngine {
             activeSeatIndex = seatIndex,
             turnNumber = session.turnNumber,
             consecutiveScorelessTurns = slot.consecutiveSwaps,
+            turnHistory = slot.turnHistory,
             status = if (session.isFinished || slot.isFinished) MatchStatus.FINISHED else MatchStatus.IN_PROGRESS
         )
     }
@@ -1443,10 +1444,17 @@ object GrowingBoardEngine {
      * Computes a [StartZone] covering the unblocked ring immediately outside a decayed center
      * of [decayedCenterRadius] so Turn 1 (or a reset empty board) remains playable in Chase mode.
      */
-    private fun chaseStartZone(boardSize: Int, decayedCenterRadius: Int): StartZone {
+    fun chaseStartZone(boardSize: Int, decayedCenterRadius: Int): StartZone {
         val mid = boardSize / 2
         val r = decayedCenterRadius.coerceIn(0, mid)
-        return StartZone((mid - r)..(mid + r), (mid - r)..(mid + r))
+        if (r == 0) return StartZone(mid..mid, mid..mid)
+        val excluded = LinkedHashSet<Coord>()
+        for (y in (mid - r + 1)..(mid + r - 1)) {
+            for (x in (mid - r + 1)..(mid + r - 1)) {
+                excluded += Coord(x, y)
+            }
+        }
+        return StartZone((mid - r)..(mid + r), (mid - r)..(mid + r), excluded)
     }
 
     /**

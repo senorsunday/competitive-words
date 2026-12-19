@@ -671,11 +671,11 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
     assert.match(selectedCard.textContent, titleMatch, `${attr} selected mode card should match title`);
     byId.get('modal-new-match').classList.add('hidden');
   }
-  const shiftyCard = document.querySelector('[data-launch-preset="SHIFTY"]');
+  const shiftyCard = document.querySelector('[data-launch-preset="SHIFTY_BOARD"]');
   assert.ok(shiftyCard, 'Expected Shifty Mode launcher card');
   shiftyCard.click();
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
-  assert.equal(byId.get('cfg-preset').value, 'SHIFTY');
+  assert.equal(byId.get('cfg-preset').value, 'SHIFTY_BOARD');
   byId.get('modal-new-match').classList.add('hidden');
 
   // 5. Submit Item Mode from Setup -> renders starter Item Tray and activates starter item on click
@@ -991,4 +991,38 @@ test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, 
   assert.match(byId.get('loading-status').textContent, /no valid words/i);
 });
 
+test('PR #3 batch 2 UI regressions: Home language lookup, focused button Space/Enter guard, dual start+decay CSS', async () => {
+  const { sandbox, byId, document } = await bootApp('');
 
+  // [48] CSS includes layered inset box-shadow for start+decay-danger cells
+  assert.match(stylesCss, /\.cell\.is-start\.decay-danger:not\(\.has-tile\):not\(\.bonus-BLOCKED\)/);
+
+  // [42] Home Word Lookup works in selected language (es) before any match is started
+  byId.get('home-language-select').value = 'es';
+  byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
+  document.querySelector('[data-home-tab="tools"]').click();
+  byId.get('btn-tools-lookup').click();
+  await waitForCondition(() => !byId.get('modal-lookup').classList.contains('hidden'));
+  byId.get('lookup-input').value = 'niño';
+  byId.get('lookup-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const esLookupValid = await waitForCondition(() => byId.get('lookup-result').classList.contains('valid'), 60);
+  assert.equal(esLookupValid, true, 'Home Word Lookup should validate Spanish word using selected Home language');
+  byId.get('modal-lookup').classList.add('hidden');
+
+  // [40] Space/Enter on a focused button in Match screen must NOT be hijacked by keyboard shortcuts
+  byId.get('home-language-select').value = 'en';
+  byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
+  document.querySelector('[data-home-tab="play"]').click();
+  byId.get('btn-quick-play').click();
+  await waitForCondition(() => byId.get('board-grid').children.length === 225);
+  let prevented = false;
+  const playBtn = byId.get('btn-play');
+  playBtn.focus();
+  sandbox.dispatchEvent({
+    type: 'keydown',
+    key: ' ',
+    target: playBtn,
+    preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, false, 'Space on a focused button must not be prevented by board cursor handler');
+});

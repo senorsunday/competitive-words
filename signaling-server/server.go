@@ -38,6 +38,7 @@ type SignalEnvelope struct {
 	Room         string          `json:"room,omitempty"`         // 6-char Room Code
 	PeerID       string          `json:"peerId,omitempty"`       // Sender's peer ID
 	Target       string          `json:"target,omitempty"`       // Destination peer ID (empty broadcasts to room)
+	HostID       string          `json:"hostId,omitempty"`       // Authoritative room host peer ID
 	HostToken    string          `json:"hostToken,omitempty"`    // Creator-only secret token required to reclaim vacated host peerId
 	Payload      json.RawMessage `json:"payload,omitempty"`      // Opaque E2E-encrypted relay payload
 	Peers        []string        `json:"peers,omitempty"`        // Peer IDs currently in room
@@ -477,6 +478,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 					Type:         "room_created",
 					Room:         code,
 					PeerID:       peerID,
+					HostID:       peerID,
 					HostToken:    hostToken,
 					Peers:        []string{peerID},
 					Capabilities: []string{"relay"},
@@ -507,7 +509,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			// outbox, so it follows everything the old room queued and precedes everything the new one
 			// sends. A failed join keeps the old membership.
 			s.mu.Lock()
-			existingPeers, others, joinErr := s.joinRoomLocked(code, peerID, env.HostToken, conn)
+			existingPeers, hostID, others, joinErr := s.joinRoomLocked(code, peerID, env.HostToken, conn)
 			var leftNotify []*wsConn
 			if joinErr != "" {
 				s.enqueueLocked(conn, SignalEnvelope{Type: "error", Room: code, Error: joinErr})
@@ -521,6 +523,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 					Type:         "room_joined",
 					Room:         code,
 					PeerID:       peerID,
+					HostID:       hostID,
 					Peers:        existingPeers,
 					Capabilities: []string{"relay"},
 				})
@@ -549,6 +552,7 @@ func (s *SignalingServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			env.Room = currentRoom
 			env.PeerID = currentPeerID
+			env.HostID = ""
 			env.HostToken = ""
 			s.relaySignal(currentRoom, env)
 
@@ -641,38 +645,39 @@ func isValidRoomCode(code string) bool {
 func (s *SignalingServer) joinRoom(code, peerID, hostToken string, conn *wsConn) ([]string, []*wsConn, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.joinRoomLocked(code, peerID, hostToken, conn)
+	peers, _, others, errMsg := s.joinRoomLocked(code, peerID, hostToken, conn)
+	return peers, others, errMsg
 }
 
 // joinRoomLocked is joinRoom for a caller that holds s.mu.
-func (s *SignalingServer) joinRoomLocked(code, peerID, hostToken string, conn *wsConn) ([]string, []*wsConn, string) {
+func (s *SignalingServer) joinRoomLocked(code, peerID, hostToken string, conn *wsConn) ([]string, string, []*wsConn, string) {
 	rm, exists := s.rooms[code]
 	if !exists {
-		return nil, nil, "room not found"
+		return nil, "", nil, "room not found"
 	}
 	if s.nowFunc().Sub(rm.lastActive) > s.roomTTL {
 		for _, c := range rm.peers {
 			_ = c.Close()
 		}
 		delete(s.rooms, code)
-		return nil, nil, "room expired"
+		return nil, "", nil, "room expired"
 	}
 	// Prevent hijacking an already-active peerId in the room
 	_, rejoin := rm.peers[peerID]
 	if existing, already := rm.peers[peerID]; already {
 		if existing != conn {
-			return nil, nil, "peerId already active in room"
+			return nil, "", nil, "peerId already active in room"
 		}
 	} else {
 		// Reclaiming a vacated host slot requires the original creator's secret hostToken
 		if rm.hostID != "" && peerID == rm.hostID {
 			provided := strings.TrimSpace(hostToken)
 			if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(rm.hostToken)) != 1 {
-				return nil, nil, "host reclaim requires valid hostToken"
+				return nil, "", nil, "host reclaim requires valid hostToken"
 			}
 		}
 		if len(rm.peers) >= MaxPeersPerRoom {
-			return nil, nil, "room full (max 4 peers)"
+			return nil, "", nil, "room full (max 4 peers)"
 		}
 	}
 
@@ -693,7 +698,7 @@ func (s *SignalingServer) joinRoomLocked(code, peerID, hostToken string, conn *w
 	for id := range rm.peers {
 		peerIDs = append(peerIDs, id)
 	}
-	return peerIDs, others, ""
+	return peerIDs, rm.hostID, others, ""
 }
 
 func (s *SignalingServer) relaySignal(code string, env SignalEnvelope) {

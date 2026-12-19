@@ -16,6 +16,9 @@ private fun jsNormalizeNfd(text: String): String = js("text.normalize('NFD')")
 
 private fun jsIsNonSpacingMark(text: String): Boolean = js("/^\\p{Mn}$/u.test(text)")
 
+private fun jsIsCodePointLetterOrDigit(codePoint: Int): Boolean =
+    js("/^[\\p{L}\\p{N}]$/u.test(String.fromCodePoint(codePoint))")
+
 private fun jsLocalIsoDate(): String = js(
     """(() => {
         const d = new Date();
@@ -45,6 +48,15 @@ internal object CorePlatform {
     fun isNonSpacingMark(ch: Char): Boolean {
         if (ch.code < 0x0300) return false
         return jsIsNonSpacingMark(ch.toString())
+    }
+
+    fun isCodePointLetterOrDigit(codePoint: Int): Boolean {
+        if (codePoint < 0x80) {
+            return codePoint in 'A'.code..'Z'.code ||
+                codePoint in 'a'.code..'z'.code ||
+                codePoint in '0'.code..'9'.code
+        }
+        return jsIsCodePointLetterOrDigit(codePoint)
     }
 
     fun isIdeograph(symbol: String): Boolean {

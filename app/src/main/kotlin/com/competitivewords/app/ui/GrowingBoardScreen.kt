@@ -125,16 +125,43 @@ fun GrowingBoardScreen(
     var aiTier by remember { mutableIntStateOf(uiState.quickPlaySettings.aiTier) }
     var setupShowAllRacks by remember { mutableStateOf(true) }
 
-    LaunchedEffect(hardOnlineRoom?.id, hardSameRoom.isActive) {
+    LaunchedEffect(
+        hardOnlineRoom?.id,
+        hardOnlineRoom?.rulesetName,
+        hardSameRoom.isActive,
+        hardSameRoom.boardSizeOverride
+    ) {
         when {
             hardSameRoom.isActive -> {
-                if (selectedMode == GrowingBoardMode.SOLO) selectedMode = hardMpStyle
+                val roomMode = if (((hardSameRoom.boardSizeOverride ?: 0) and 1) == 1) {
+                    GrowingBoardMode.COOPERATIVE
+                } else {
+                    GrowingBoardMode.COMPETITIVE
+                }
+                val roomDecay = if (((hardSameRoom.boardSizeOverride ?: 0) and 2) == 2) {
+                    GrowingBoardEngine.DecayStyle.CHASE
+                } else {
+                    GrowingBoardEngine.DecayStyle.OUTER_RING
+                }
+                hardMpStyle = roomMode
+                if (selectedMode == GrowingBoardMode.SOLO) selectedMode = roomMode
                 hardModeDecay = true
+                hardDecayVariant = roomDecay
                 hardOpponentMode = GbHardOpponentMode.SAME_ROOM
             }
             hardOnlineRoom != null -> {
-                if (selectedMode == GrowingBoardMode.SOLO) selectedMode = hardMpStyle
+                val roomMode = if (GrowingBoardSessionCodec.isCoopGrowingBoardRoomRuleset(hardOnlineRoom.rulesetName)) {
+                    GrowingBoardMode.COOPERATIVE
+                } else {
+                    GrowingBoardMode.COMPETITIVE
+                }
+                val roomDecay = GrowingBoardSessionCodec.decayStyleForRoomRuleset(hardOnlineRoom.rulesetName)
+                    .takeIf { it != GrowingBoardEngine.DecayStyle.NONE }
+                    ?: GrowingBoardEngine.DecayStyle.OUTER_RING
+                hardMpStyle = roomMode
+                if (selectedMode == GrowingBoardMode.SOLO) selectedMode = roomMode
                 hardModeDecay = true
+                hardDecayVariant = roomDecay
                 hardOpponentMode = GbHardOpponentMode.ONLINE_HUMANS
             }
         }

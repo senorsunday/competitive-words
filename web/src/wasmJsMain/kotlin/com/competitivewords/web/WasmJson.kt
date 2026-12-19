@@ -185,15 +185,40 @@ internal object WasmJson {
         return if (skipWs(json, i) == json.length) result else null
     }
 
-    fun parseIntArray(json: String): List<Int> {
-        val trimmed = json.trim()
-        val inner = if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-            trimmed.substring(1, trimmed.length - 1)
-        } else {
-            trimmed
+    private val JSON_INT_REGEX = Regex("^-?(0|[1-9][0-9]*)$")
+
+    fun parseIntArray(json: String): List<Int> = parseIntArrayOrNull(json) ?: emptyList()
+
+    fun parseIntArrayOrNull(json: String): List<Int>? {
+        val result = ArrayList<Int>()
+        var i = skipWs(json, 0)
+        if (i >= json.length || json[i] != '[') return null
+        i = skipWs(json, i + 1)
+        if (i < json.length && json[i] == ']') {
+            return if (skipWs(json, i + 1) == json.length) result else null
         }
-        if (inner.isBlank()) return emptyList()
-        return inner.split(',').mapNotNull { it.trim().trim('"').toIntOrNull() }
+        while (true) {
+            i = skipWs(json, i)
+            val start = i
+            while (i < json.length && json[i] != ',' && json[i] != ']' && !json[i].isWhitespace()) {
+                i++
+            }
+            val token = json.substring(start, i)
+            if (token.isEmpty() || !JSON_INT_REGEX.matches(token)) return null
+            val parsed = token.toIntOrNull() ?: return null
+            result.add(parsed)
+            i = skipWs(json, i)
+            if (i >= json.length) return null
+            when (json[i]) {
+                ',' -> i++
+                ']' -> {
+                    i++
+                    break
+                }
+                else -> return null
+            }
+        }
+        return if (skipWs(json, i) == json.length) result else null
     }
 
     fun parseStringArray(json: String): List<String> {

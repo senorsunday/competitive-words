@@ -13,6 +13,22 @@ import com.competitivewords.core.tiles.LanguageRegistry
  */
 internal object WasmStateSerializer {
 
+    fun hasSeat(active: ActiveSession, seatIndex: Int): Boolean = when (active) {
+        is ActiveSession.Standard -> active.state.seats.any { it.seatIndex == seatIndex }
+        is ActiveSession.Duplicate -> seatIndex == 0 || seatIndex == 1
+        is ActiveSession.Special -> active.session.matchState.seats.any { it.seatIndex == seatIndex }
+        is ActiveSession.ItemMode -> active.session.seats.any { it.seatIndex == seatIndex }
+        is ActiveSession.FreeForAll -> active.session.seats.any { it.seatIndex == seatIndex }
+        is ActiveSession.GrowingBoard -> active.session.seats.any { it.seatIndex == seatIndex }
+        is ActiveSession.ClearBag,
+        is ActiveSession.SpeedBlitz,
+        is ActiveSession.DailyPuzzle,
+        is ActiveSession.DailyBoardClear,
+        is ActiveSession.DailyBridge,
+        is ActiveSession.Gridlock,
+        is ActiveSession.RackPractice -> seatIndex == 0
+    }
+
     fun serialize(active: ActiveSession, viewerSeatIndex: Int? = null): String = when (active) {
         is ActiveSession.Standard -> serializeStandard(active, viewerSeatIndex)
         is ActiveSession.Duplicate -> serializeDuplicate(active)
@@ -506,6 +522,23 @@ internal object WasmStateSerializer {
                 bool("islandAnchorArmed", s.islandAnchorArmedSeat == visibleSeat)
                 bool("hasBannedTilesOnRack", s.hasBannedTilesOnRack(visibleSeat))
                 bool("bagRevealed", s.isBagRevealed())
+                if (s.isBagRevealed()) {
+                    val grouped = s.tileBag
+                        .groupBy { if (it.isBlank) "?" else it.symbol }
+                        .entries
+                        .sortedBy { it.key }
+                    arr("revealedBagTiles") {
+                        for ((sym, tiles) in grouped) {
+                            val sample = tiles.first()
+                            obj {
+                                str("symbol", sym)
+                                bool("isBlank", sample.isBlank)
+                                int("points", sample.points)
+                                int("count", tiles.size)
+                            }
+                        }
+                    }
+                }
                 arr("inventory") {
                     for (inst in s.heldItems(visibleSeat)) {
                         val meta = GameCatalog.itemMetadata(inst.type)
@@ -665,7 +698,17 @@ internal object WasmStateSerializer {
             str("modeKind", "GROWING_${s.mode.name}")
             str("matchId", s.sessionId)
             str("status", if (s.isFinished) "FINISHED" else "IN_PROGRESS")
-            str("endReason", if (s.isFinished) "Peak ${s.maxBoardSizeReached()}×${s.maxBoardSizeReached()} • ${if (s.didClearChallenge()) "Challenge Cleared!" else "No Legal Plays Left"}" else null)
+            str(
+                "endReason",
+                if (s.isFinished) {
+                    val cause = when {
+                        s.didClearChallenge() -> "Challenge Cleared!"
+                        active.endedByPlayer -> "Ended early by player"
+                        else -> "No Legal Plays Left"
+                    }
+                    "Peak ${s.maxBoardSizeReached()}×${s.maxBoardSizeReached()} • $cause"
+                } else null
+            )
             int("turnNumber", s.turnNumber)
             int("activeSeatIndex", s.activeSeatIndex)
             bool("activeIsAi", activeSeat.kind == PlayerKind.AI)
@@ -816,7 +859,13 @@ internal object WasmStateSerializer {
             str("modeKind", "SPEED_BLITZ")
             str("matchId", st.matchId)
             str("status", if (s.isFinished) "FINISHED" else "IN_PROGRESS")
-            str("endReason", if (s.isFinished) "Time Up! ${s.score} pts • ${s.wordsPlayed.size} words • Best Streak ${s.bestStreak}×" else null)
+            str(
+                "endReason",
+                if (s.isFinished) {
+                    val prefix = if (active.endedByPlayer && s.remainingMillis > 0L) "Ended early by player!" else "Time Up!"
+                    "$prefix ${s.score} pts • ${s.wordsPlayed.size} words • Best Streak ${s.bestStreak}×"
+                } else null
+            )
             int("turnNumber", s.wordsPlayed.size + 1)
             int("activeSeatIndex", 0)
             bool("activeIsAi", false)

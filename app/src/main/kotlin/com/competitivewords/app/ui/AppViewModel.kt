@@ -73,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1372,10 +1373,12 @@ class AppViewModel(
     }
 
     fun setServeWasmWebApp(enabled: Boolean) {
-        updateNetworkSettings(_uiState.value.networkSettings.copy(serveWasmWebApp = enabled))
+        if (!updateNetworkSettings(_uiState.value.networkSettings.copy(serveWasmWebApp = enabled))) {
+            return
+        }
         if (enabled) {
             val status = wasmBundleRepo.getStatus()
-            _uiState.value = _uiState.value.copy(wasmBundleStatus = status, wasmBundleError = null)
+            _uiState.update { it.copy(wasmBundleStatus = status, wasmBundleError = null) }
             if (!status.isInstalled && !_uiState.value.wasmBundleDownloading) {
                 downloadOrUpdateWasmBundle()
             }
@@ -1386,11 +1389,13 @@ class AppViewModel(
 
     fun downloadOrUpdateWasmBundle() {
         if (_uiState.value.wasmBundleDownloading) return
-        _uiState.value = _uiState.value.copy(
-            wasmBundleDownloading = true,
-            wasmBundleProgressText = res().getString(R.string.wasm_host_downloading_manifest),
-            wasmBundleError = null
-        )
+        _uiState.update {
+            it.copy(
+                wasmBundleDownloading = true,
+                wasmBundleProgressText = res().getString(R.string.wasm_host_downloading_manifest),
+                wasmBundleError = null
+            )
+        }
         wasmDownloadJob?.cancel()
         wasmDownloadJob = viewModelScope.launch(Dispatchers.IO) {
             val result = wasmBundleRepo.downloadOrUpdate { progress ->
@@ -1404,28 +1409,33 @@ class AppViewModel(
                 } else {
                     res().getString(R.string.wasm_host_downloading_manifest)
                 }
-                _uiState.value = _uiState.value.copy(wasmBundleProgressText = text)
+                _uiState.update { it.copy(wasmBundleProgressText = text) }
             }
             result.fold(
                 onSuccess = { status ->
                     val sizeText = formatBundleBytes(status.totalBytes)
-                    _uiState.value = _uiState.value.copy(
-                        wasmBundleStatus = status,
-                        wasmBundleDownloading = false,
-                        wasmBundleProgressText = null,
-                        wasmBundleError = null,
-                        statusMessage = res().getString(R.string.wasm_host_download_ok, sizeText)
-                    )
+                    _uiState.update {
+                        it.copy(
+                            wasmBundleStatus = status,
+                            wasmBundleDownloading = false,
+                            wasmBundleProgressText = null,
+                            wasmBundleError = null,
+                            statusMessage = res().getString(R.string.wasm_host_download_ok, sizeText)
+                        )
+                    }
                 },
                 onFailure = { err ->
                     val msg = err.message ?: "Download error"
-                    _uiState.value = _uiState.value.copy(
-                        wasmBundleStatus = wasmBundleRepo.getStatus(),
-                        wasmBundleDownloading = false,
-                        wasmBundleProgressText = null,
-                        wasmBundleError = msg,
-                        statusMessage = res().getString(R.string.wasm_host_download_failed, msg)
-                    )
+                    val latestStatus = wasmBundleRepo.getStatus()
+                    _uiState.update {
+                        it.copy(
+                            wasmBundleStatus = latestStatus,
+                            wasmBundleDownloading = false,
+                            wasmBundleProgressText = null,
+                            wasmBundleError = msg,
+                            statusMessage = res().getString(R.string.wasm_host_download_failed, msg)
+                        )
+                    }
                 }
             )
         }
@@ -5524,6 +5534,10 @@ class AppViewModel(
     // ---- Deep-Link Ruleset Import & Curated Presets (Issues #35, #40) ----
 
     fun importRulesetFromDeepLink(encodedData: String): Boolean {
+        if (RulesetCodec.isLegacyCode(encodedData)) {
+            postStatus("This ruleset link uses an older unsupported format (CW1). Ask the sender to share a fresh link from the latest version.")
+            return false
+        }
         val decoded = runCatching { RulesetCodec.decode(encodedData) }.getOrNull() ?: return false
         val installed = _uiState.value.installedLexicons
         val matchedLexicons = decoded.languageCodes.mapNotNull { lang ->
@@ -9578,6 +9592,10 @@ class AppViewModel(
     // ---- Portable Replay Import (CWR2:... code or competitivewords://replay deep link) ----
 
     fun importSharedReplay(rawCodeOrLink: String): String? {
+        if (com.competitivewords.core.util.ReplayCodec.isLegacyCode(rawCodeOrLink)) {
+            postStatus("This replay link uses an older unsupported format (CWR1). Ask the sender to re-export it from the latest version.")
+            return null
+        }
         val decoded = runCatching {
             com.competitivewords.core.util.ReplayCodec.decode(rawCodeOrLink)
         }.getOrNull() ?: return null
@@ -11102,6 +11120,10 @@ class AppViewModel(
     }
 
     fun importMessageTurn(rawCodeOrLink: String, targetMode: ConnectionMode = ConnectionMode.SMS_MMS_RCS): Boolean {
+        if (com.competitivewords.core.util.MessageTurnCodec.isLegacyCode(rawCodeOrLink)) {
+            postStatus("This turn link uses an older unsupported format (CWT1/CWT2). Ask your opponent to share a fresh turn link from the latest version.")
+            return false
+        }
         if (ItemModeSessionCodec.isItemTurnCode(rawCodeOrLink)) {
             return importItemModeTurnCode(rawCodeOrLink, targetMode)
         }

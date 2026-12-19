@@ -81,13 +81,19 @@ data class BoardTopology(
     }
 }
 
-data class StartZone(val xRange: IntRange, val yRange: IntRange) {
-    fun contains(coord: Coord): Boolean = coord.x in xRange && coord.y in yRange
+data class StartZone(
+    val xRange: IntRange,
+    val yRange: IntRange,
+    val excluded: Set<Coord> = emptySet()
+) {
+    fun contains(coord: Coord): Boolean =
+        coord.x in xRange && coord.y in yRange && coord !in excluded
 
     fun squares(): List<Coord> = buildList {
         for (y in yRange) {
             for (x in xRange) {
-                add(Coord(x, y))
+                val c = Coord(x, y)
+                if (c !in excluded) add(c)
             }
         }
     }

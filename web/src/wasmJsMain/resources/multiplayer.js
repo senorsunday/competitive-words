@@ -85,6 +85,8 @@
         onReaction: options.onReaction || (() => {}),
         onError: options.onError || (() => {})
       };
+      this._connectSeq = 0;
+      this._activeAttempt = null;
       this.resetState();
     }
 
@@ -126,6 +128,7 @@
       this.ecdhKeyPair = null;
       this.publicKeyJwk = null;
       this.peerKeys = new Map(); // peerId -> { aesKey, safetyCode }
+      this.protectedPeers = new Set(); // peerIds that have negotiated E2E keys (fail closed)
       this.safetyCode = null;
     }
 
@@ -190,6 +193,7 @@
           .toUpperCase()
           .replace(/(.{4})(.{4})/, '$1-$2');
         this.peerKeys.set(remotePeerId, { aesKey, safetyCode });
+        this.protectedPeers.add(remotePeerId);
         this.safetyCode = safetyCode;
         return safetyCode;
       } catch {
@@ -197,10 +201,41 @@
       }
     }
 
+    getEncryptionSummary() {
+      if (this.role === 'HOST') {
+        const remotePeers = this.humanPeers.filter((p) => !p.isHost && p.connected);
+        if (remotePeers.length === 0) {
+          return { encrypted: false, encryptionStatus: 'none' };
+        }
+        let encryptedCount = 0;
+        for (const p of remotePeers) {
+          if (this.peerKeys.has(p.peerId)) encryptedCount++;
+        }
+        if (encryptedCount === remotePeers.length) {
+          return { encrypted: true, encryptionStatus: 'all' };
+        }
+        if (encryptedCount > 0) {
+          return { encrypted: false, encryptionStatus: 'mixed' };
+        }
+        return { encrypted: false, encryptionStatus: this.enableEncryption ? 'pending' : 'none' };
+      }
+      if (this.role === 'GUEST') {
+        if (this.hostPeerId && this.peerKeys.has(this.hostPeerId)) {
+          return { encrypted: true, encryptionStatus: 'all' };
+        }
+        return { encrypted: false, encryptionStatus: this.enableEncryption ? 'pending' : 'none' };
+      }
+      return { encrypted: false, encryptionStatus: 'none' };
+    }
+
     async encryptForPeer(remotePeerId, plainObj) {
       const entry = this.peerKeys.get(remotePeerId);
+      const isProtected = Boolean(entry) || this.protectedPeers.has(remotePeerId);
       const subtle = subtleCrypto();
-      if (!entry || !subtle) return plainObj;
+      if (!isProtected) return plainObj;
+      if (!entry || !subtle) {
+        throw new Error('End-to-end encryption unavailable for protected peer.');
+      }
       try {
         const iv = new Uint8Array(12);
         crypto.getRandomValues(iv);
@@ -212,7 +247,7 @@
           ct: bytesToBase64(new Uint8Array(ctBuf))
         };
       } catch {
-        return plainObj;
+        throw new Error('End-to-end encryption failed for protected peer.');
       }
     }
 
@@ -233,13 +268,15 @@
 
     setStatus(nextStatus, detail = '') {
       this.status = nextStatus;
+      const enc = this.getEncryptionSummary();
       this.callbacks.onStatusChange({
         status: this.status,
         role: this.role,
         roomCode: this.roomCode,
         mySeatIndex: this.mySeatIndex,
         safetyCode: this.safetyCode,
-        encrypted: this.peerKeys.size > 0,
+        encrypted: enc.encrypted,
+        encryptionStatus: enc.encryptionStatus,
         detail
       });
     }
@@ -261,8 +298,29 @@
       }
     }
 
+    cancelActiveAttempt(reason = 'Connection cancelled') {
+      const attempt = this._activeAttempt;
+      if (!attempt) return;
+      attempt.active = false;
+      this._activeAttempt = null;
+      if (attempt.socket) {
+        try {
+          attempt.socket.onopen = null;
+          attempt.socket.onmessage = null;
+          attempt.socket.onerror = null;
+          attempt.socket.onclose = null;
+          attempt.socket.close();
+        } catch {}
+      }
+      if (!attempt.settled) {
+        attempt.settled = true;
+        attempt.reject(new Error(reason));
+      }
+    }
+
     async hostRoom({ displayName, relayUrl, matchConfig } = {}) {
       this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
       this.role = 'HOST';
       this.displayName = (displayName || 'Host').trim().slice(0, 24) || 'Host';
       this.relayUrl = (relayUrl || DEFAULT_RELAY_URL).trim() || DEFAULT_RELAY_URL;
@@ -282,6 +340,9 @@
         connected: true
       }];
       await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
       return this.connectSocket(() => {
         this.sendEnvelope({ type: 'create_room', peerId: this.peerId });
       });
@@ -295,11 +356,15 @@
         throw new Error(msg);
       }
       this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
       this.role = 'GUEST';
       this.roomCode = normalized;
       this.displayName = (displayName || 'Guest').trim().slice(0, 24) || 'Guest';
       this.relayUrl = (relayUrl || DEFAULT_RELAY_URL).trim() || DEFAULT_RELAY_URL;
       await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
       return this.connectSocket(() => {
         this.sendEnvelope({
           type: 'join_room',
@@ -310,54 +375,71 @@
     }
 
     connectSocket(onOpenAction) {
+      this.cancelActiveAttempt('Connection superseded');
       this.setStatus('CONNECTING', `Connecting to ${this.relayUrl}…`);
       return new Promise((resolve, reject) => {
-        let settled = false;
+        const attempt = {
+          id: ++this._connectSeq,
+          active: true,
+          settled: false,
+          socket: null,
+          resolve,
+          reject
+        };
+        this._activeAttempt = attempt;
+
+        const settleReady = (val) => {
+          if (!attempt.active || attempt.settled) return;
+          attempt.settled = true;
+          attempt.resolve(val);
+        };
+        const settleFail = (err) => {
+          if (!attempt.active || attempt.settled) return;
+          attempt.settled = true;
+          attempt.reject(err);
+        };
+        attempt.settleReady = settleReady;
+        attempt.settleFail = settleFail;
+
         let socket;
         try {
           socket = this.webSocketFactory(this.relayUrl);
         } catch (err) {
+          attempt.active = false;
+          if (this._activeAttempt === attempt) this._activeAttempt = null;
           this.setStatus('DISCONNECTED', err.message);
           this.callbacks.onError(`Could not open WebSocket: ${err.message}`);
-          reject(err);
-          return;
-        }
-        this.ws = socket;
-
-        const onReady = (val) => {
-          if (!settled) {
-            settled = true;
-            resolve(val);
-          }
-        };
-        const onFail = (err) => {
-          if (!settled) {
-            settled = true;
+          if (!attempt.settled) {
+            attempt.settled = true;
             reject(err);
           }
-        };
-
-        this._pendingReady = onReady;
-        this._pendingFail = onFail;
+          return;
+        }
+        attempt.socket = socket;
+        this.ws = socket;
 
         socket.onopen = () => {
+          if (!attempt.active || this.ws !== socket) return;
           onOpenAction();
         };
         socket.onmessage = (event) => {
-          this.handleRawMessage(event.data);
+          if (!attempt.active || this.ws !== socket) return;
+          this.handleRawMessage(event.data, attempt);
         };
         socket.onerror = () => {
+          if (!attempt.active || this.ws !== socket) return;
           const msg = `Connection failed to ${this.relayUrl}. Check that the relay server is online.`;
           this.callbacks.onError(msg);
-          onFail(new Error(msg));
+          settleFail(new Error(msg));
         };
         socket.onclose = () => {
-          if (this.ws === socket) {
-            const wasActive = this.isActive();
-            this.ws = null;
-            this.setStatus('DISCONNECTED', wasActive ? 'Disconnected from room.' : '');
-            onFail(new Error('WebSocket closed before joining room'));
-          }
+          if (!attempt.active || this.ws !== socket) return;
+          const wasActive = this.isActive();
+          this.ws = null;
+          if (this._activeAttempt === attempt) this._activeAttempt = null;
+          settleFail(new Error('WebSocket closed before joining room'));
+          attempt.active = false;
+          this.setStatus('DISCONNECTED', wasActive ? 'Disconnected from room.' : '');
         };
       });
     }
@@ -370,9 +452,15 @@
 
     async sendRelay(targetPeerId, payloadObj, allowEncryption = true) {
       if (!this.ws || this.ws.readyState !== 1) return false;
-      const body = (allowEncryption && targetPeerId)
-        ? await this.encryptForPeer(targetPeerId, payloadObj)
-        : payloadObj;
+      let body = payloadObj;
+      if (allowEncryption && targetPeerId) {
+        try {
+          body = await this.encryptForPeer(targetPeerId, payloadObj);
+        } catch (err) {
+          this.callbacks.onError(err?.message || 'End-to-end encryption failed.');
+          return false;
+        }
+      }
       return this.sendEnvelope({
         type: 'relay',
         room: this.roomCode,
@@ -382,7 +470,8 @@
       });
     }
 
-    async handleRawMessage(raw) {
+    async handleRawMessage(raw, attempt = this._activeAttempt) {
+      if (attempt && !attempt.active) return;
       let env;
       try {
         env = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -395,23 +484,39 @@
         case 'room_created': {
           this.roomCode = env.room;
           this.hostToken = env.hostToken || null;
+          this.hostPeerId = env.hostId || this.peerId;
           this.setStatus('LOBBY', `Room ${this.roomCode} created`);
           this.emitLobbySnapshot();
-          if (this._pendingReady) this._pendingReady({ roomCode: this.roomCode, role: 'HOST' });
+          if (attempt?.settleReady) attempt.settleReady({ roomCode: this.roomCode, role: 'HOST' });
           break;
         }
         case 'room_joined': {
           this.roomCode = env.room || this.roomCode;
           const peers = Array.isArray(env.peers) ? env.peers : [];
-          this.hostPeerId = peers.find((p) => p !== this.peerId) || null;
+          const explicitHost = typeof env.hostId === 'string' && env.hostId.trim() ? env.hostId.trim() : null;
+          if (explicitHost && explicitHost !== this.peerId) {
+            this.hostPeerId = explicitHost;
+          } else {
+            const otherPeers = peers.filter((p) => p && p !== this.peerId);
+            this.hostPeerId = !explicitHost && otherPeers.length === 1 ? otherPeers[0] : null;
+          }
+          if (!this.hostPeerId) {
+            const msg = 'Relay did not identify the room host.';
+            this.callbacks.onError(msg);
+            if (attempt?.settleFail) attempt.settleFail(new Error(msg));
+            this.leaveRoom(true);
+            this.setStatus('DISCONNECTED', msg);
+            break;
+          }
           this.setStatus('LOBBY', `Joined room ${this.roomCode}`);
-          // Send hello (plaintext so host can receive our ECDH public key)
-          await this.sendRelay(this.hostPeerId || '', {
+          // Send hello directly to the authoritative host (plaintext so host can receive our ECDH public key)
+          await this.sendRelay(this.hostPeerId, {
             kind: 'hello',
             displayName: this.displayName,
             pubKeyJwk: this.publicKeyJwk
           }, false);
-          if (this._pendingReady) this._pendingReady({ roomCode: this.roomCode, role: 'GUEST' });
+          if (attempt && !attempt.active) return;
+          if (attempt?.settleReady) attempt.settleReady({ roomCode: this.roomCode, role: 'GUEST' });
           break;
         }
         case 'peer_joined': {
@@ -424,7 +529,8 @@
                 isHost: false,
                 connected: true
               });
-              this.broadcastLobbyState();
+              this.setStatus(this.status, 'Player connected');
+              await this.broadcastLobbyState();
             }
           }
           break;
@@ -433,13 +539,16 @@
           const leftId = env.peerId;
           if (!leftId) break;
           this.peerKeys.delete(leftId);
+          this.protectedPeers.delete(leftId);
           if (this.role === 'HOST') {
             if (this.status === 'LOBBY') {
               this.humanPeers = this.humanPeers.filter((p) => p.peerId !== leftId);
-              this.broadcastLobbyState();
+              this.setStatus(this.status, 'Player left lobby');
+              await this.broadcastLobbyState();
             } else {
               const peer = this.humanPeers.find((p) => p.peerId === leftId);
               if (peer) peer.connected = false;
+              this.setStatus(this.status, `${peer?.displayName || 'A player'} disconnected`);
               this.emitLobbySnapshot();
               this.callbacks.onChat({
                 sender: 'Room',
@@ -448,6 +557,7 @@
               });
             }
           } else if (leftId === this.hostPeerId) {
+            this.setStatus(this.status, 'Host disconnected');
             this.callbacks.onError('Host disconnected from the room.');
             this.callbacks.onChat({ sender: 'Room', text: 'Host left the room.', system: true });
           }
@@ -457,6 +567,7 @@
           const fromPeerId = env.peerId;
           if (!fromPeerId || fromPeerId === this.peerId) break;
           const payload = await this.decryptFromPeer(fromPeerId, env.payload);
+          if (attempt && !attempt.active) return;
           if (!payload || !payload.kind) break;
           await this.handleAppMessage(fromPeerId, payload);
           break;
@@ -464,7 +575,7 @@
         case 'error': {
           const msg = env.error || 'Relay server returned an error.';
           this.callbacks.onError(msg);
-          if (this._pendingFail) this._pendingFail(new Error(msg));
+          if (attempt?.settleFail) attempt.settleFail(new Error(msg));
           break;
         }
       }
@@ -583,9 +694,15 @@
     }
 
     async handleGuestMessage(fromPeerId, msg) {
+      // Strictly reject any host-only control or game-state message from non-host peers.
+      if (!this.hostPeerId || fromPeerId !== this.hostPeerId) {
+        return;
+      }
       switch (msg.kind) {
         case 'host_welcome': {
-          this.hostPeerId = msg.hostPeerId || fromPeerId;
+          if (msg.hostPeerId && msg.hostPeerId !== this.hostPeerId) {
+            return;
+          }
           if (msg.pubKeyJwk) {
             await this.derivePeerKey(this.hostPeerId, msg.pubKeyJwk);
           }
@@ -593,7 +710,6 @@
           break;
         }
         case 'lobby_state': {
-          this.hostPeerId = fromPeerId;
           this.lobbySnapshot = msg.lobby;
           this.matchConfig = { ...this.matchConfig, ...(msg.lobby?.matchConfig || {}) };
           const me = (msg.lobby?.seats || []).find((s) => s.peerId === this.peerId);
@@ -607,7 +723,6 @@
           break;
         }
         case 'match_started': {
-          this.hostPeerId = fromPeerId;
           this.mySeatIndex = typeof msg.seatIndex === 'number' ? msg.seatIndex : this.mySeatIndex;
           this.matchConfig = { ...this.matchConfig, ...(msg.matchConfig || {}) };
           this.setStatus('IN_MATCH', 'Live match started');
@@ -692,6 +807,7 @@
     }
 
     getLobbyView() {
+      const enc = this.getEncryptionSummary();
       if (this.role === 'HOST') {
         const seats = this.buildProjectedSeats();
         return {
@@ -704,7 +820,8 @@
           aiFillCount: this.aiFillCount,
           seats,
           canStart: seats.length >= 2,
-          encrypted: this.peerKeys.size > 0,
+          encrypted: enc.encrypted,
+          encryptionStatus: enc.encryptionStatus,
           safetyCode: this.safetyCode
         };
       }
@@ -721,7 +838,8 @@
         mySeatIndex: this.mySeatIndex,
         guestReady: this.guestReady,
         canStart: false,
-        encrypted: this.peerKeys.size > 0,
+        encrypted: enc.encrypted,
+        encryptionStatus: enc.encryptionStatus,
         safetyCode: this.safetyCode
       };
     }
@@ -769,6 +887,8 @@
       await this.sendRelay(peerId, { kind: 'kicked' });
       this.humanPeers = this.humanPeers.filter((p) => p.peerId !== peerId);
       this.peerKeys.delete(peerId);
+      this.protectedPeers.delete(peerId);
+      this.setStatus(this.status, 'Player removed');
       await this.broadcastLobbyState();
     }
 
@@ -895,10 +1015,13 @@
     }
 
     leaveRoom(silent = false) {
+      this._connectSeq++;
+      this.cancelActiveAttempt('Connection cancelled');
       if (this.ws) {
         const sock = this.ws;
         this.ws = null;
         try {
+          sock.onopen = null;
           sock.onclose = null;
           sock.onerror = null;
           sock.onmessage = null;

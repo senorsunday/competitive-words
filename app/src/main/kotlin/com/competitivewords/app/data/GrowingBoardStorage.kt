@@ -227,10 +227,9 @@ class GrowingBoardStorage(rootDir: File) {
             }
 
             val decayedCenterRadius = slObj.optInt("decayedCenterRadius", 0).coerceAtLeast(0)
-            val effectiveBoard = if (decayedCenterRadius > 0 && board.placedTiles.isEmpty()) {
-                val mid = board.width / 2
-                val r = decayedCenterRadius.coerceIn(0, mid)
-                board.copy(startZone = StartZone((mid - r)..(mid + r), (mid - r)..(mid + r)))
+            val boardObj = slObj.getJSONObject("board")
+            val effectiveBoard = if (!boardObj.has("startZone") && decayedCenterRadius > 0) {
+                board.copy(startZone = GrowingBoardEngine.chaseStartZone(board.width, decayedCenterRadius))
             } else {
                 board
             }
@@ -339,6 +338,17 @@ class GrowingBoardStorage(rootDir: File) {
         private fun encodeBoardImpl(b: Board): JSONObject = JSONObject().apply {
             put("w", b.width)
             put("h", b.height)
+            put("startZone", JSONObject().apply {
+                put("xMin", b.startZone.xRange.first)
+                put("xMax", b.startZone.xRange.last)
+                put("yMin", b.startZone.yRange.first)
+                put("yMax", b.startZone.yRange.last)
+                if (b.startZone.excluded.isNotEmpty()) {
+                    put("excluded", JSONArray().apply {
+                        b.startZone.excluded.forEach { c -> put(JSONArray().put(c.x).put(c.y)) }
+                    })
+                }
+            })
             put("bonuses", JSONArray().apply {
                 b.bonusSquares.forEach { (c, type) ->
                     if (type != BonusSquareType.NONE) {
@@ -376,11 +386,27 @@ class GrowingBoardStorage(rootDir: File) {
                 val c = Coord(to.getInt("x"), to.getInt("y"))
                 placed[c] = PlacedTile(c, decodeTileImpl(to.getJSONObject("tile")), to.getInt("turn"))
             }
+            val startZone = o.optJSONObject("startZone")?.let { sz ->
+                val xMin = sz.optInt("xMin", w / 2).coerceIn(0, (w - 1).coerceAtLeast(0))
+                val xMax = sz.optInt("xMax", xMin).coerceIn(xMin, (w - 1).coerceAtLeast(0))
+                val yMin = sz.optInt("yMin", h / 2).coerceIn(0, (h - 1).coerceAtLeast(0))
+                val yMax = sz.optInt("yMax", yMin).coerceIn(yMin, (h - 1).coerceAtLeast(0))
+                val excluded = LinkedHashSet<Coord>()
+                sz.optJSONArray("excluded")?.let { exArr ->
+                    for (i in 0 until exArr.length()) {
+                        val pair = exArr.optJSONArray(i) ?: continue
+                        if (pair.length() >= 2) {
+                            excluded += Coord(pair.getInt(0), pair.getInt(1))
+                        }
+                    }
+                }
+                StartZone(xMin..xMax, yMin..yMax, excluded)
+            } ?: StartZone.forDimensions(w, h)
             return Board(
                 width = w,
                 height = h,
                 topology = BoardTopology(),
-                startZone = StartZone.forDimensions(w, h),
+                startZone = startZone,
                 bonusSquares = bonuses,
                 placedTiles = placed
             )

@@ -382,10 +382,10 @@ object BoardPaletteTokens {
             label = "Midnight Obsidian",
             emptyCellLight = 0xFF141824L,
             emptyCellDark = 0xFF141824L,
-            gridLineLight = 0xFF3E4A6BL,
-            gridLineDark = 0xFF3E4A6BL,
+            gridLineLight = 0xFF5E6E96L,
+            gridLineDark = 0xFF5E6E96L,
             swatchPrimary = 0xFF141824L,
-            swatchSecondary = 0xFF3E4A6BL
+            swatchSecondary = 0xFF5E6E96L
         ),
         BoardThemeSpec(
             id = BOARD_THEME_ROYAL_SLATE,

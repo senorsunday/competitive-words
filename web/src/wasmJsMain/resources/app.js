@@ -5,6 +5,7 @@
   let catalog = null;
   let manifestPacks = new Map();
   const loadedLanguages = new Set();
+  const languageLoadEpoch = new Map();
 
   let matchState = null;
   let draftPlacements = []; // [{ x, y, tileId, blank }]
@@ -525,9 +526,13 @@
 
   async function ensureLanguageLoaded(langCode) {
     if (loadedLanguages.has(langCode)) return;
+    const startEpoch = languageLoadEpoch.get(langCode) || 0;
     const langInfo = catalog?.languages?.find((l) => l.code === langCode);
     const displayName = langInfo ? langInfo.displayName : langCode.toUpperCase();
     const rawText = await fetchLexiconText(langCode);
+    if ((languageLoadEpoch.get(langCode) || 0) !== startEpoch || loadedLanguages.has(langCode)) {
+      return;
+    }
     const result = callJson(wasm.loadLexicon, langCode, displayName, rawText);
     if (!result.ok) {
       throw new Error(result.error || `Failed to parse dictionary for ${langCode}`);
@@ -612,17 +617,40 @@
             mp.broadcastAllSeatStates();
           }
         } else {
-          // Prune any draft tile whose square was taken by a real-time bot
-          if (hadBoardChange && draftPlacements.length) {
-            const occupied = new Set(res.state.board.tiles.map((t) => `${t.x},${t.y}`));
-            const validIds = new Set(res.state.rack.map((t) => t.id));
-            draftPlacements = draftPlacements.filter((d) => !occupied.has(`${d.x},${d.y}`) && validIds.has(d.tileId));
+          const prevState = matchState;
+          const growingBoardChanged =
+            res.state.modeFamily === 'GROWING_BOARD' && (
+              !prevState ||
+              prevState.status !== res.state.status ||
+              prevState.board?.width !== res.state.board?.width ||
+              (prevState.board?.tiles?.length || 0) !== (res.state.board?.tiles?.length || 0) ||
+              (prevState.board?.bonuses?.length || 0) !== (res.state.board?.bonuses?.length || 0) ||
+              (prevState.board?.startZone?.length || 0) !== (res.state.board?.startZone?.length || 0) ||
+              (prevState.growing?.decayRingsLost || 0) !== (res.state.growing?.decayRingsLost || 0) ||
+              (prevState.growing?.decayedCenterRadius || 0) !== (res.state.growing?.decayedCenterRadius || 0) ||
+              (prevState.growing?.dangerRingCoords?.length || 0) !== (res.state.growing?.dangerRingCoords?.length || 0)
+            );
+          // Prune any draft tile whose square was taken or decayed away
+          if ((hadBoardChange || growingBoardChanged) && draftPlacements.length) {
+            const occupied = new Set((res.state.board?.tiles || []).map((t) => `${t.x},${t.y}`));
+            const blocked = new Set((res.state.board?.bonuses || []).filter((b) => b.type === 'BLOCKED').map((b) => `${b.x},${b.y}`));
+            const validIds = new Set((res.state.rack || []).map((t) => t.id));
+            draftPlacements = draftPlacements.filter((d) => !occupied.has(`${d.x},${d.y}`) && !blocked.has(`${d.x},${d.y}`) && validIds.has(d.tileId));
           }
           matchState = res.state;
-          if (matchState.modeFamily === 'SPEED_BLITZ' || matchState.modeFamily === 'GROWING_BOARD') {
+          if (matchState.modeFamily === 'SPEED_BLITZ') {
             renderModeHud();
             if (matchState.status === 'FINISHED') {
               renderAll();
+              stopTicker();
+            }
+          } else if (matchState.modeFamily === 'GROWING_BOARD') {
+            if (growingBoardChanged || matchState.status === 'FINISHED') {
+              renderAll();
+            } else {
+              renderModeHud();
+            }
+            if (matchState.status === 'FINISHED') {
               stopTicker();
             }
           } else if (hadBoardChange) {
@@ -1007,7 +1035,8 @@
     if (lastRecordedFinishKey === key) return;
     lastRecordedFinishKey = key;
 
-    const mySeat = state.seats?.[0];
+    const localIdx = localSeatIndex();
+    const mySeat = (state.seats || []).find((s) => s.seatIndex === localIdx) || state.seats?.[0];
     if (!mySeat) return;
     const eligibleSeats = (state.seats || []).filter((s) => !s.resigned);
     const rankingSeats = eligibleSeats.length > 0 ? eligibleSeats : (state.seats || []);
@@ -1120,28 +1149,30 @@
 
   async function startModeSession(config, isMultiplayerHostStart = false) {
     const reqGen = ++setupRequestGeneration;
-    if (!isMultiplayerHostStart && mp && mp.isActive()) {
-      mp.leaveRoom();
-    }
-    stopTicker();
+    const prevMatchState = matchState;
+    const prevScreen = activeScreen;
     const { customDictFile = null, ...rawConfig } = config || {};
     const normalizedConfig = {
       ...rawConfig,
       gameMode: normalizeModeId(rawConfig.gameMode)
     };
-    setActiveScreen('match');
-    el('board-loading').classList.remove('hidden');
-    el('board-grid').classList.add('hidden');
-    el('gridlock-stage').classList.add('hidden');
-    el('practice-stage').classList.add('hidden');
-    el('board-frame').classList.remove('hidden');
-    setLoadingMessage(`Loading ${(normalizedConfig.language || 'en').toUpperCase()} dictionary…`);
+    if (!prevMatchState) {
+      setActiveScreen('match');
+      el('board-loading').classList.remove('hidden');
+      el('board-grid').classList.add('hidden');
+      el('gridlock-stage').classList.add('hidden');
+      el('practice-stage').classList.add('hidden');
+      el('board-frame').classList.remove('hidden');
+      setLoadingMessage(`Loading ${(normalizedConfig.language || 'en').toUpperCase()} dictionary…`);
+    } else {
+      setCommentary(null, `Loading ${(normalizedConfig.language || 'en').toUpperCase()} dictionary…`);
+    }
 
     try {
       const lang = normalizedConfig.language || 'en';
       if (normalizedConfig.gameMode !== 'THEME_MODE') {
         if (customDictFile) {
-          setLoadingMessage(`Importing ${customDictFile.name}…`);
+          if (!prevMatchState) setLoadingMessage(`Importing ${customDictFile.name}…`);
           const buf = await customDictFile.arrayBuffer();
           if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
           const bytes = new Uint8Array(buf);
@@ -1152,6 +1183,8 @@
           if (!dictRes.ok) {
             throw new Error(dictRes.error || `Could not import ${customDictFile.name}`);
           }
+          languageLoadEpoch.set(lang, (languageLoadEpoch.get(lang) || 0) + 1);
+          languageLoadEpoch.set(dictRes.languageCode, (languageLoadEpoch.get(dictRes.languageCode) || 0) + 1);
           loadedLanguages.add(dictRes.languageCode);
         } else {
           await ensureLanguageLoaded(lang);
@@ -1180,6 +1213,11 @@
       if (!res.ok) {
         throw new Error(res.error || 'Could not start mode');
       }
+      if (!isMultiplayerHostStart && mp && mp.isActive()) {
+        mp.leaveRoom();
+      }
+      stopTicker();
+      setActiveScreen('match');
       lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
       activeMatchConfig = { ...lastMatchConfig };
       lastRecordedFinishKey = null;
@@ -1196,7 +1234,17 @@
       return { ok: true, state: matchState };
     } catch (err) {
       if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
-      setLoadingMessage(`Error: ${err.message}`);
+      if (prevMatchState && matchState === prevMatchState) {
+        el('board-loading').classList.add('hidden');
+        setActiveScreen(prevScreen);
+        setCommentary(null, `Error: ${err.message}`);
+        if (prevScreen === 'match') {
+          renderAll();
+        }
+        ensureTickerRunning();
+      } else {
+        setLoadingMessage(`Error: ${err.message}`);
+      }
       return { ok: false, error: err.message };
     }
   }
@@ -1474,6 +1522,9 @@
       if (im.isFrenzyActive) {
         hud.appendChild(makeProgress((im.frenzyRemainingMs / 25000) * 100, true));
       }
+      if (im.bagRevealed) {
+        chips.appendChild(makeChip('🔍 Bag X-Ray Active', 'gold'));
+      }
       if (im.peekedSeat) {
         const peekRow = document.createElement('div');
         peekRow.className = 'muted-label';
@@ -1481,6 +1532,15 @@
         const letters = im.peekedSeat.tiles.map((t) => t.symbol).join(' ');
         peekRow.textContent = `👁 Spyglass (${seatName}, ${im.peekedSeat.turnsRemaining}t left): ${letters}`;
         hud.appendChild(peekRow);
+      }
+      if (im.bagRevealed && Array.isArray(im.revealedBagTiles)) {
+        const bagRow = document.createElement('div');
+        bagRow.className = 'muted-label';
+        const summaryText = im.revealedBagTiles.length
+          ? im.revealedBagTiles.map((t) => `${t.symbol}×${t.count}`).join(' · ')
+          : 'Bag is empty';
+        bagRow.textContent = `🔍 Bag X-Ray: ${summaryText}`;
+        hud.appendChild(bagRow);
       }
       hud.classList.remove('hidden');
       return;
@@ -2859,11 +2919,21 @@
       renderBoard();
       return;
     }
+    const isBoardCell = Boolean(ev.target?.classList?.contains('cell'));
+    const isInteractiveControl = Boolean(
+      !isBoardCell &&
+      ev.target &&
+      (
+        ['BUTTON', 'A', 'SUMMARY'].includes(ev.target.tagName) ||
+        ev.target.closest?.('button, a, [role="button"], [role="menuitem"], [role="tab"]')
+      )
+    );
     if (ev.key === 'Enter') {
+      if (isInteractiveControl) return;
       if (!el('btn-play').disabled) {
         commitPlay();
         ev.preventDefault();
-      } else if (ev.target?.classList?.contains('cell')) {
+      } else if (isBoardCell) {
         const cx = Number(ev.target.dataset?.x);
         const cy = Number(ev.target.dataset?.y);
         if (Number.isInteger(cx) && Number.isInteger(cy)) {
@@ -2879,8 +2949,9 @@
       return;
     }
     if (ev.key === ' ') {
+      if (isInteractiveControl) return;
       ev.preventDefault();
-      if (ev.target?.classList?.contains('cell')) {
+      if (isBoardCell) {
         const cx = Number(ev.target.dataset?.x);
         const cy = Number(ev.target.dataset?.y);
         if (Number.isInteger(cx) && Number.isInteger(cy)) {
@@ -3102,11 +3173,6 @@
     if (isLiveMultiplayerGuest()) {
       const res = await mp.sendGuestAction(actionObj);
       if (!res.ok) setCommentary('Multiplayer', res.error);
-      if (actionObj.type === 'PLAY' || actionObj.type === 'SWAP') {
-        draftPlacements = [];
-        swapMode = false;
-        swapSelectedIds.clear();
-      }
       return;
     }
 
@@ -3280,15 +3346,34 @@
       summary.appendChild(makeChip(`Remaining Tiles in Bag: ${matchState.remainingBagCount}`, 'accent'));
       const grid = el('bag-grid');
       grid.textContent = '';
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.style.gridColumn = '1 / -1';
-      p.textContent = 'Detailed unseen breakdown is kept authoritative on the room host.';
-      grid.appendChild(p);
+      if (matchState.itemMode?.bagRevealed && Array.isArray(matchState.itemMode.revealedBagTiles)) {
+        summary.appendChild(makeChip('🔍 Bag X-Ray Revealed', 'gold'));
+        for (const entry of matchState.itemMode.revealedBagTiles) {
+          const cell = document.createElement('div');
+          cell.className = 'bag-cell';
+          const sym = document.createElement('div');
+          sym.className = 'bag-cell-sym';
+          sym.textContent = entry.symbol;
+          const cnt = document.createElement('div');
+          cnt.className = 'bag-cell-cnt';
+          cnt.textContent = `×${entry.count}`;
+          cell.appendChild(sym);
+          cell.appendChild(cnt);
+          grid.appendChild(cell);
+        }
+      } else {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.style.gridColumn = '1 / -1';
+        p.textContent = 'Detailed unseen breakdown is kept authoritative on the room host.';
+        grid.appendChild(p);
+      }
       el('modal-bag').classList.remove('hidden');
       return;
     }
-    const data = callJson(wasm.getBagTracker);
+    const data = typeof wasm.getBagTrackerForSeat === 'function'
+      ? callJson(wasm.getBagTrackerForSeat, localSeatIndex())
+      : callJson(wasm.getBagTracker);
     if (!data.ok) return;
 
     const summary = el('bag-summary');
@@ -3405,6 +3490,26 @@
       },
       onStateSync: (state, message) => {
         el('board-loading').classList.add('hidden');
+        const prevState = matchState;
+        const turnAdvanced = prevState && state && (
+          prevState.turnNumber !== state.turnNumber ||
+          prevState.activeSeatIndex !== state.activeSeatIndex
+        );
+        if (isLiveMultiplayerGuest() && (turnAdvanced || !state?.simultaneousPlay)) {
+          if (turnAdvanced) {
+            draftPlacements = [];
+            swapMode = false;
+            giftMode = false;
+            swapSelectedIds.clear();
+          } else {
+            // Prune swap selections that are no longer on our rack (e.g. after guest SWAP succeeded)
+            const rackIds = new Set((state?.rack || []).map((t) => t.id));
+            for (const id of Array.from(swapSelectedIds)) {
+              if (!rackIds.has(id)) swapSelectedIds.delete(id);
+            }
+            if (swapMode && swapSelectedIds.size === 0) swapMode = false;
+          }
+        }
         // Prune conflicting draft placements if real-time board changed
         if (draftPlacements.length && state?.board?.tiles) {
           const occ = new Set(state.board.tiles.map((t) => `${t.x},${t.y}`));
@@ -3414,6 +3519,10 @@
         matchState = state;
         if (message) setCommentary('Room Update', message);
         renderAll();
+        if (isLiveMultiplayerHost()) {
+          maybeRunAiTurn();
+          ensureTickerRunning();
+        }
       },
       onChat: (entry) => {
         appendChatMessage(entry);
@@ -3457,7 +3566,11 @@
     el('mp-lobby-code').textContent = view.roomCode || '------';
     el('mp-security-row').textContent = view.encrypted
       ? `🔒 End-to-End Encrypted (ECDH P-256 + AES-256-GCM) · Safety Code: ${view.safetyCode}`
-      : 'Connected via WebSocket Relay · Per-seat rack privacy active (opponents never receive your rack).';
+      : view.encryptionStatus === 'mixed'
+        ? '⚠ Partially encrypted room — waiting for all players to finish key exchange.'
+        : view.encryptionStatus === 'pending'
+          ? '⏳ Establishing End-to-End Encryption (ECDH P-256 + AES-256-GCM)…'
+          : 'Connected via WebSocket Relay · Per-seat rack privacy active (opponents never receive your rack).';
 
     const isHost = view.role === 'HOST';
     el('mp-host-controls').classList.toggle('hidden', !isHost);
@@ -3923,19 +4036,34 @@
       inp.value = '';
     });
 
-    el('lookup-form').addEventListener('submit', (ev) => {
+    el('lookup-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const word = el('lookup-input').value.trim();
       if (!word) return;
-      const res = callJson(wasm.lookupWord, word);
       const out = el('lookup-result');
       out.classList.remove('valid', 'invalid');
+      const useHomeLanguage = !matchState || activeScreen !== 'match';
+      const selectedLang = el('home-language-select')?.value || el('cfg-language')?.value || lastMatchConfig.language || 'en';
+      if (useHomeLanguage) {
+        try {
+          await ensureLanguageLoaded(selectedLang);
+        } catch (err) {
+          out.classList.add('invalid');
+          out.textContent = err?.message || `Dictionary for "${selectedLang}" could not be loaded.`;
+          return;
+        }
+      }
+      const res = (useHomeLanguage && typeof wasm.lookupWordInLanguage === 'function')
+        ? callJson(wasm.lookupWordInLanguage, word, selectedLang)
+        : callJson(wasm.lookupWord, word);
       if (res.ok && res.valid) {
         out.classList.add('valid');
         out.textContent = `"${res.word}" is a valid word in the active dictionary.`;
       } else {
         out.classList.add('invalid');
-        out.textContent = `"${res.word || word.toUpperCase()}" is not in the active dictionary.`;
+        out.textContent = res.ok
+          ? `"${res.word || word.toUpperCase()}" is not in the active dictionary.`
+          : (res.error || `"${word.toUpperCase()}" could not be checked.`);
       }
     });
 

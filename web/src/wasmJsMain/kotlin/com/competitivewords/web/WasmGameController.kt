@@ -433,6 +433,9 @@ internal object WasmGameController {
     /** Returns a per-seat sanitized state JSON so a multiplayer host never leaks opponent racks. */
     fun getStateForSeat(viewerSeatIndex: Int): String {
         val active = activeSession ?: return errorJson("No active match")
+        if (!WasmStateSerializer.hasSeat(active, viewerSeatIndex)) {
+            return errorJson("Invalid viewer seat index: $viewerSeatIndex")
+        }
         return WasmJson.obj {
             bool("ok", true)
             int("viewerSeatIndex", viewerSeatIndex)
@@ -515,7 +518,13 @@ internal object WasmGameController {
     }
 
     fun swapTiles(tileIdsCsv: String): String {
-        val ids = tileIdsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
+        val parts = tileIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return errorJson("Malformed tileIds payload")
+        val ids = ArrayList<Int>(parts.size)
+        for (p in parts) {
+            val id = p.toIntOrNull() ?: return errorJson("Malformed tileIds payload")
+            ids.add(id)
+        }
         return applySeatAction(-1, WasmJson.obj {
             str("type", "SWAP")
             arr("tileIds") { for (id in ids) int(id) }
@@ -665,21 +674,45 @@ internal object WasmGameController {
         }
     }
 
-    fun getBagTracker(): String {
+    fun getBagTracker(): String = getBagTrackerForSeat(-1)
+
+    fun getBagTrackerForSeat(viewerSeatIndex: Int): String {
         val active = activeSession ?: return errorJson("No active match")
+        if (viewerSeatIndex >= 0 && !WasmStateSerializer.hasSeat(active, viewerSeatIndex)) {
+            return errorJson("Invalid viewer seat index: $viewerSeatIndex")
+        }
         val state = when (active) {
             is ActiveSession.Standard -> active.state
             is ActiveSession.Special -> active.session.matchState
-            is ActiveSession.Duplicate -> DuplicateMatchEngine.asSyntheticMatchState(active.session)
-            is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(active.session, active.session.activeSeatIndex)
-            is ActiveSession.FreeForAll -> FreeForAllEngine.asSyntheticMatchState(active.session, active.session.humanSeatIndex())
-            is ActiveSession.GrowingBoard -> GrowingBoardEngine.asSyntheticMatchState(active.session, active.session.activeSeatIndex)
+            is ActiveSession.Duplicate -> {
+                val syn = DuplicateMatchEngine.asSyntheticMatchState(active.session)
+                syn.copy(
+                    racks = mapOf(0 to active.session.sharedRack, 1 to emptyList()),
+                    rackCounts = mapOf(0 to active.session.sharedRack.size, 1 to 0)
+                )
+            }
+            is ActiveSession.ItemMode -> ItemModeEngine.asSyntheticMatchState(
+                active.session,
+                if (viewerSeatIndex >= 0) viewerSeatIndex else active.session.activeSeatIndex
+            )
+            is ActiveSession.FreeForAll -> FreeForAllEngine.asSyntheticMatchState(
+                active.session,
+                if (viewerSeatIndex >= 0) viewerSeatIndex else active.session.humanSeatIndex()
+            )
+            is ActiveSession.GrowingBoard -> GrowingBoardEngine.asSyntheticMatchState(
+                active.session,
+                if (viewerSeatIndex >= 0) viewerSeatIndex else active.session.activeSeatIndex
+            )
             is ActiveSession.ClearBag -> active.session.matchState
             is ActiveSession.DailyBridge -> active.session.matchState
             else -> return errorJson("Tile Bag Tracker not available in this mode")
         }
-        val viewerSeat = state.seats.firstOrNull { it.kind == PlayerKind.HUMAN && it.seatIndex == state.activeSeatIndex }?.seatIndex
-            ?: state.seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex
+        val viewerSeat = if (viewerSeatIndex >= 0 && state.seats.any { it.seatIndex == viewerSeatIndex }) {
+            viewerSeatIndex
+        } else {
+            state.seats.firstOrNull { it.kind == PlayerKind.HUMAN && it.seatIndex == state.activeSeatIndex }?.seatIndex
+                ?: state.seats.firstOrNull { it.kind == PlayerKind.HUMAN }?.seatIndex
+        }
         val summary = TileBagTracker.computeUnseenTiles(state, viewerSeat)
         return WasmJson.obj {
             bool("ok", true)
@@ -734,14 +767,32 @@ internal object WasmGameController {
         }
     }
 
-    fun lookupWord(rawWord: String): String {
+    fun lookupWord(rawWord: String): String = lookupWordInLanguage(rawWord, "")
+
+    fun lookupWordInLanguage(rawWord: String, languageCode: String): String {
         val active = activeSession
-        val primaryLang = active?.languageCode ?: loadedLexicons.keys.firstOrNull() ?: "en"
-        val lex = active?.lexicon ?: loadedLexicons[primaryLang]?.let { CompositeLexicon(listOf(it), false) }
-            ?: return errorJson("No active dictionary")
-        val candidateLangs = when (active) {
-            is ActiveSession.Standard -> active.state.ruleset.languageCodes.ifEmpty { listOf(primaryLang) }
-            else -> lex.lexicons.map { it.ref.languageCode }.distinct().ifEmpty { listOf(primaryLang) }
+        val requestedLang = languageCode.trim().takeIf { it.isNotEmpty() }?.let { LanguageRegistry.get(it).code }
+        val useExplicitLang = requestedLang != null && (active == null || requestedLang != active.languageCode)
+        val primaryLang = if (useExplicitLang) {
+            requestedLang!!
+        } else {
+            active?.languageCode ?: requestedLang ?: loadedLexicons.keys.firstOrNull() ?: "en"
+        }
+        val lex = if (useExplicitLang) {
+            val single = loadedLexicons[primaryLang]
+                ?: return errorJson("Dictionary for '$primaryLang' is not loaded yet.")
+            CompositeLexicon(listOf(single), false)
+        } else {
+            active?.lexicon ?: loadedLexicons[primaryLang]?.let { CompositeLexicon(listOf(it), false) }
+                ?: return errorJson("No active dictionary")
+        }
+        val candidateLangs = if (useExplicitLang) {
+            listOf(primaryLang)
+        } else {
+            when (active) {
+                is ActiveSession.Standard -> active.state.ruleset.languageCodes.ifEmpty { listOf(primaryLang) }
+                else -> lex.lexicons.map { it.ref.languageCode }.distinct().ifEmpty { listOf(primaryLang) }
+            }
         }
         var chosen = RackPracticeEngine.lookupWord(lex, rawWord, LanguageRegistry.get(candidateLangs.first()), maxSuggestions = 12)
         if (!chosen.isExactMatch && candidateLangs.size > 1) {

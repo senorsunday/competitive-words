@@ -21,6 +21,7 @@ object ReplayCodec {
     private const val MAX_RAW_INPUT_BYTES = 128 * 1024
     private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
     private val TOKEN_REGEX = Regex("""CWR2:[A-Za-z0-9_-]{8,}""")
+    private val LEGACY_TOKEN_REGEX = Regex("""CWR1:[A-Za-z0-9_-]{8,}""")
 
     data class PortableReplay(
         val rulesetName: String,
@@ -55,6 +56,9 @@ object ReplayCodec {
     ): String = ShareLinkFormat.buildLink("replay", code, format)
 
     fun extractCode(raw: String): String? = TOKEN_REGEX.find(raw)?.value
+
+    fun isLegacyCode(raw: String): Boolean =
+        extractCode(raw) == null && LEGACY_TOKEN_REGEX.containsMatchIn(raw.trim())
 
     fun encode(replay: PortableReplay): String {
         val protoBytes = encodeProtoBytes(replay)
@@ -471,8 +475,12 @@ object ReplayCodec {
     fun decode(rawInput: String): PortableReplay {
         val trimmed = rawInput.trim()
         require(trimmed.length <= MAX_RAW_INPUT_BYTES) { "Replay payload exceeds maximum size" }
-        val token = extractCode(trimmed)
-            ?: throw IllegalArgumentException("Missing $PREFIX_V2 replay code")
+        val token = extractCode(trimmed) ?: run {
+            if (isLegacyCode(trimmed)) {
+                throw IllegalArgumentException("This replay link uses an older format (CWR1) that is no longer supported. Ask the sender to export a fresh CWR2 replay link.")
+            }
+            throw IllegalArgumentException("Missing $PREFIX_V2 replay code")
+        }
         val compressed = Base64.getUrlDecoder().decode(token.removePrefix(PREFIX_V2))
         return decodeProtoBytes(inflateRaw(compressed))
     }

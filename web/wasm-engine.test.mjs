@@ -376,24 +376,25 @@ test('Host-Authoritative Multiplayer: per-seat rack privacy, turn enforcement, a
         const code = 'TEST99';
         this._room = code;
         this._peerId = env.peerId;
-        rooms.set(code, new Map([[env.peerId, this]]));
-        this._deliver({ type: 'room_created', room: code, peerId: env.peerId, hostToken: 'tok-1', peers: [env.peerId] });
+        rooms.set(code, { hostId: env.peerId, peers: new Map([[env.peerId, this]]) });
+        this._deliver({ type: 'room_created', room: code, peerId: env.peerId, hostId: env.peerId, hostToken: 'tok-1', peers: [env.peerId] });
       } else if (env.type === 'join_room') {
-        const peersMap = rooms.get(env.room);
-        if (!peersMap) {
+        const roomRec = rooms.get(env.room);
+        if (!roomRec) {
           this._deliver({ type: 'error', error: 'room not found' });
           return;
         }
+        const peersMap = roomRec.peers;
         this._room = env.room;
         this._peerId = env.peerId;
         const existing = Array.from(peersMap.keys());
         peersMap.set(env.peerId, this);
-        this._deliver({ type: 'room_joined', room: env.room, peerId: env.peerId, peers: [...existing, env.peerId] });
+        this._deliver({ type: 'room_joined', room: env.room, peerId: env.peerId, hostId: roomRec.hostId, peers: [...existing, env.peerId] });
         for (const [pid, sock] of peersMap) {
           if (pid !== env.peerId) sock._deliver({ type: 'peer_joined', room: env.room, peerId: env.peerId });
         }
       } else if (env.type === 'relay') {
-        const peersMap = rooms.get(env.room);
+        const peersMap = rooms.get(env.room)?.peers;
         if (!peersMap) return;
         for (const [pid, sock] of peersMap) {
           if (pid === env.peerId) continue;
@@ -410,7 +411,7 @@ test('Host-Authoritative Multiplayer: per-seat rack privacy, turn enforcement, a
     close() {
       this.readyState = 3;
       if (this._room && rooms.has(this._room)) {
-        rooms.get(this._room).delete(this._peerId);
+        rooms.get(this._room).peers.delete(this._peerId);
       }
     }
   }
@@ -626,25 +627,26 @@ function createMockRelayHub() {
         const code = `ROOM${String(roomSeq++).padStart(2, '0')}`;
         this._room = code;
         this._peerId = env.peerId;
-        rooms.set(code, new Map([[env.peerId, this]]));
-        this._deliver({ type: 'room_created', room: code, peerId: env.peerId, hostToken: 'tok-1', peers: [env.peerId] });
+        rooms.set(code, { hostId: env.peerId, peers: new Map([[env.peerId, this]]) });
+        this._deliver({ type: 'room_created', room: code, peerId: env.peerId, hostId: env.peerId, hostToken: 'tok-1', peers: [env.peerId] });
       } else if (env.type === 'join_room') {
-        const peersMap = rooms.get(env.room);
-        if (!peersMap) {
+        const roomRec = rooms.get(env.room);
+        if (!roomRec) {
           this._deliver({ type: 'error', error: 'Room not found' });
           return;
         }
+        const peersMap = roomRec.peers;
         this._room = env.room;
         this._peerId = env.peerId;
         const existing = Array.from(peersMap.keys());
         peersMap.set(env.peerId, this);
-        this._deliver({ type: 'room_joined', room: env.room, peerId: env.peerId, peers: [...existing, env.peerId] });
+        this._deliver({ type: 'room_joined', room: env.room, peerId: env.peerId, hostId: roomRec.hostId, peers: [...existing, env.peerId] });
         for (const [pid, sock] of peersMap) {
           if (pid !== env.peerId) sock._deliver({ type: 'peer_joined', room: env.room, peerId: env.peerId });
         }
       } else if (env.type === 'relay') {
         wireRelayLog.push({ from: env.peerId, target: env.target, payload: env.payload });
-        const peersMap = rooms.get(env.room);
+        const peersMap = rooms.get(env.room)?.peers;
         if (!peersMap) return;
         for (const [pid, sock] of peersMap) {
           if (pid === env.peerId) continue;
@@ -661,7 +663,7 @@ function createMockRelayHub() {
     close() {
       this.readyState = 3;
       if (this._room && rooms.has(this._room)) {
-        const peersMap = rooms.get(this._room);
+        const peersMap = rooms.get(this._room).peers;
         peersMap.delete(this._peerId);
         for (const [, sock] of peersMap) {
           sock._deliver({ type: 'peer_left', room: this._room, peerId: this._peerId });
@@ -1332,4 +1334,199 @@ test('PR #3 engine regressions: U+FE0F Mn stripping, empty lexicon rejection, Bi
   assert.equal(observedShiftedHighlight, true, 'Expected to execute at least one Shifty shift turn and verify tile-ID highlight');
 });
 
+test('PR #3 batch 2 WASM engine regressions: seat validation, Duplicate bag dedup, strict swap/seats, FFA tile conservation, sub-second decay, endReason, lookupWordInLanguage', () => {
+  api.init(2026);
+  assert.equal(j(api.loadLexicon('en', 'English', englishLexText)).ok, true);
+  assert.equal(j(api.loadLexicon('es', 'Spanish', spanishLexText)).ok, true);
 
+  // [42] lookupWordInLanguage queries any loaded language independently of active match
+  assert.equal(j(api.lookupWordInLanguage('niño', 'es')).valid, true);
+  assert.equal(j(api.lookupWordInLanguage('quartz', 'en')).valid, true);
+
+  // [5] Duplicate bag tracker does not overcount shared rack tiles
+  const dup = j(api.startMode(JSON.stringify({ gameMode: 'DUPLICATE', language: 'en', aiLevel: 5, seed: 301 })));
+  assert.equal(dup.ok, true);
+  const dupBag = j(api.getBagTrackerForSeat(0));
+  assert.equal(dupBag.ok, true);
+  assert.equal(dupBag.totalUnseen, dup.state.bagRemaining, 'Duplicate unseen tiles must equal bagRemaining without duplicating shared rack');
+
+  // [6] & [15] getBagTrackerForSeat and getStateForSeat validate seatIndex bounds
+  const std = j(api.startMode(JSON.stringify({ gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed: 302 })));
+  assert.equal(std.ok, true);
+  assert.equal(j(api.getStateForSeat(0)).ok, true);
+  assert.equal(j(api.getStateForSeat(1)).ok, true);
+  assert.equal(j(api.getStateForSeat(-1)).ok, false);
+  assert.equal(j(api.getStateForSeat(5)).ok, false);
+  assert.equal(j(api.getBagTrackerForSeat(1)).ok, true);
+  assert.equal(j(api.getBagTrackerForSeat(99)).ok, false);
+
+  // [8] & [11] Strict swap tileIds parsing and atomic rejection
+  assert.equal(j(api.swapTiles('1,abc')).ok, false);
+  assert.equal(j(api.applySeatAction(0, JSON.stringify({ type: 'SWAP', tileIds: [std.state.rack[0].id, 'bad'] }))).ok, false);
+  const bagBeforeBadSwap = std.state.bagRemaining;
+  const dupIdSwap = j(api.applySeatAction(0, JSON.stringify({ type: 'SWAP', tileIds: [std.state.rack[0].id, 999999] })));
+  assert.equal(dupIdSwap.ok, false);
+  assert.equal(j(api.getState()).state.bagRemaining, bagBeforeBadSwap, 'Failed swap must not mutate tile bag');
+
+  // [9] Invalid explicit seats array is rejected instead of silently defaulting
+  const badSeats = j(api.startMode(JSON.stringify({ gameMode: 'STANDARD', language: 'en', seats: 'not-an-array' })));
+  assert.equal(badSeats.ok, false);
+
+  // [10] Mixed Human+AI Free-for-All conserves total tile count (100 standard EN tiles)
+  const ffaMixed = j(api.startMode(JSON.stringify({
+    gameMode: 'FREE_FOR_ALL',
+    language: 'en',
+    seed: 303,
+    seats: [
+      { playerId: 'h1', displayName: 'Host', kind: 'HUMAN' },
+      { playerId: 'b1', displayName: 'Bot', kind: 'AI', aiTier: 4 }
+    ]
+  })));
+  assert.equal(ffaMixed.ok, true);
+  const ffaSeat0 = j(api.getStateForSeat(0)).state;
+  const ffaSeat1 = j(api.getStateForSeat(1)).state;
+  assert.equal(ffaSeat0.bagRemaining + ffaSeat0.rack.length + ffaSeat1.rack.length, 100);
+
+  // [12] Special DRAFT_PICK rejects invalid/unchanged draft pick
+  const draft = j(api.startMode(JSON.stringify({ gameMode: 'DRAFT', language: 'en', seed: 304 })));
+  assert.equal(draft.ok, true);
+  const badDraft = j(api.applySeatAction(0, JSON.stringify({ type: 'DRAFT_PICK', tileId: 999999 })));
+  assert.equal(badDraft.ok, false);
+
+  // [7], [14] & [17] Growing Board: turnHistory inspection, sub-second decay accumulation, and player-ended endReason
+  const gb = j(api.startMode(JSON.stringify({ gameMode: 'GROWING_SOLO', language: 'en', hardModeDecay: true, decayStyle: 'CHASE', seed: 305 })));
+  assert.equal(gb.ok, true);
+  const gbHint = j(api.suggestHint(800));
+  if (gbHint.found) {
+    const gbPlayed = j(api.applySeatAction(0, JSON.stringify({ type: 'PLAY', placements: gbHint.placements })));
+    assert.equal(gbPlayed.ok, true);
+    const insp = j(api.inspectSquare(gbHint.placements[0].x, gbHint.placements[0].y));
+    assert.equal(insp.hasTile, true);
+    assert.equal(insp.placedOnTurn, 1, 'Growing Board inspectSquare must report placedOnTurn from turnHistory');
+  }
+  const decaySec = j(api.getState()).state.growing.decaySeconds;
+  const subSteps = Math.ceil((decaySec * 1000) / 500) + 1;
+  let lastTick = null;
+  for (let i = 0; i < subSteps; i++) {
+    lastTick = j(api.tickSession(500));
+    assert.equal(lastTick.ok, true);
+  }
+  assert.ok(lastTick.state.growing.decayedCenterRadius >= 1, '500ms ticks must accumulate and trigger Growing Board decay');
+  const gbFinished = j(api.applySeatAction(0, JSON.stringify({ type: 'FINISH' })));
+  assert.equal(gbFinished.ok, true);
+  assert.match(gbFinished.state.endReason, /ended by player/i);
+
+  // [17] Speed Blitz FINISH reports ended by player (not time expired)
+  const blitz = j(api.startMode(JSON.stringify({ gameMode: 'SPEED_BLITZ', language: 'en', seed: 306 })));
+  assert.equal(blitz.ok, true);
+  const blitzFin = j(api.applySeatAction(0, JSON.stringify({ type: 'FINISH' })));
+  assert.equal(blitzFin.ok, true);
+  assert.match(blitzFin.state.endReason, /ended by player/i);
+});
+
+test('PR #3 batch 2 multiplayer hardening: hostId authZ, mixed E2E fail-closed, and cancelled connect settlement', async () => {
+  const { MockRelayWebSocket } = createMockRelayHub();
+
+  let g2State = null;
+  let g2Error = null;
+  const host = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true,
+    onHostStartMatch: async (fullConfig) => j(api.startMode(JSON.stringify({ ...fullConfig, seed: 955 }))),
+    onHostGetSeatState: (seatIdx) => j(api.getStateForSeat(seatIdx)).state,
+    onHostSeatAction: async (seatIdx, action) => j(api.applySeatAction(seatIdx, JSON.stringify(action)))
+  });
+  const g1 = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: true
+  });
+  const g2 = new CwMultiplayerManager({
+    webSocketFactory: (url) => new MockRelayWebSocket(url),
+    enableEncryption: false, // unencrypted second guest to test mixed encryption status!
+    onStateSync: (s) => { g2State = s; },
+    onError: (e) => { g2Error = e; }
+  });
+
+  await host.hostRoom({ displayName: 'AuthHost', matchConfig: { gameMode: 'STANDARD', language: 'en' } });
+  await g1.joinRoom({ roomCode: host.roomCode, displayName: 'EncGuest' });
+  await g2.joinRoom({ roomCode: host.roomCode, displayName: 'PlainGuest' });
+  await new Promise((r) => setTimeout(r, 80));
+
+  // [44] Guest 2 bound to authoritative hostPeerId (not Guest 1)
+  assert.equal(g2.hostPeerId, host.peerId);
+
+  // [45] Spoofed host-only messages from Guest 1 to Guest 2 must be ignored
+  await g1.sendRelay(g2.peerId, { kind: 'kicked' }, false);
+  await g1.sendRelay(g2.peerId, { kind: 'state_sync', state: { spoofed: true } }, false);
+  await g1.sendRelay(g2.peerId, { kind: 'host_welcome', hostPeerId: g1.peerId, hostName: 'FakeHost' }, false);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(g2.hostPeerId, host.peerId, 'Non-host peer must never overwrite hostPeerId');
+  assert.equal(g2State, null, 'Spoofed state_sync from non-host peer must be ignored');
+  assert.equal(g2Error, null, 'Spoofed kicked from non-host peer must be ignored');
+
+  // [46] Mixed encryption status: g1 encrypted, g2 unencrypted -> host reports encryptionStatus:'mixed', encrypted:false
+  const mixedLobby = host.getLobbyView();
+  assert.equal(mixedLobby.encrypted, false);
+  assert.equal(mixedLobby.encryptionStatus, 'mixed');
+
+  // [46] Fail closed: corrupting AES key for protected peer g1 must refuse plaintext fallback and return false
+  let hostEncErr = null;
+  host.callbacks.onError = (e) => { hostEncErr = e; };
+  host.peerKeys.delete(g1.peerId); // g1 remains in protectedPeers
+  const sentPlain = await host.sendRelay(g1.peerId, { kind: 'chat', text: 'must-not-leak' });
+  assert.equal(sentPlain, false, 'Must fail closed rather than falling back to plaintext for protected peer');
+  assert.match(String(hostEncErr), /encryption/i);
+
+  host.leaveRoom();
+  g1.leaveRoom();
+  g2.leaveRoom();
+
+  // [44] Reject 3-peer room_joined missing explicit hostId rather than guessing
+  class AmbiguousRelaySocket {
+    constructor() {
+      this.readyState = 1;
+      queueMicrotask(() => { if (this.onopen) this.onopen(); });
+    }
+    send(raw) {
+      const env = JSON.parse(raw);
+      if (env.type === 'join_room') {
+        queueMicrotask(() => {
+          if (this.onmessage) {
+            this.onmessage({
+              data: JSON.stringify({
+                type: 'room_joined',
+                room: env.room,
+                peerId: env.peerId,
+                peers: ['peer-a', 'peer-b', env.peerId]
+              })
+            });
+          }
+        });
+      }
+    }
+    close() { this.readyState = 3; }
+  }
+  const ambGuest = new CwMultiplayerManager({
+    webSocketFactory: () => new AmbiguousRelaySocket(),
+    enableEncryption: false
+  });
+  await assert.rejects(
+    () => ambGuest.joinRoom({ roomCode: 'ABCDEF', displayName: 'Ambig' }),
+    /did not identify the room host/i
+  );
+
+  // [47] Hanging WebSocket cancelled by leaveRoom settles promise immediately instead of hanging
+  class NeverOpensSocket {
+    constructor() { this.readyState = 0; }
+    send() {}
+    close() { this.readyState = 3; }
+  }
+  const cancellingMgr = new CwMultiplayerManager({
+    webSocketFactory: () => new NeverOpensSocket(),
+    enableEncryption: false
+  });
+  const pendingJoin = cancellingMgr.joinRoom({ roomCode: 'ABCDEF', displayName: 'CancelMe' });
+  await new Promise((r) => setTimeout(r, 10));
+  cancellingMgr.leaveRoom(true);
+  await assert.rejects(() => pendingJoin, /cancelled/i);
+});

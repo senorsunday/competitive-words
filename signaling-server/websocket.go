@@ -427,7 +427,8 @@ func headerHasToken(h http.Header, name, token string) bool {
 }
 
 // isAllowedBrowserOrigin permits WebSocket upgrades from the official GitHub Pages Wasm host,
-// local loopback development servers, or explicitly configured ALLOWED_ORIGINS entries.
+// local/LAN development or phone-hosted servers (loopback, RFC1918/private/link-local IPs, .local mDNS),
+// or explicitly configured ALLOWED_ORIGINS entries.
 func isAllowedBrowserOrigin(rawOrigin string) bool {
 	u, err := url.Parse(strings.TrimSpace(rawOrigin))
 	if err != nil || u.Scheme == "" || u.Host == "" {
@@ -440,8 +441,16 @@ func isAllowedBrowserOrigin(rawOrigin string) bool {
 	if scheme == "https" && host == "senorsunday.github.io" {
 		return true
 	}
-	if (scheme == "http" || scheme == "https") && (host == "localhost" || host == "127.0.0.1" || host == "::1") {
-		return true
+	if scheme == "http" || scheme == "https" {
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			return true
+		}
+		if ip := net.ParseIP(host); ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
+			return true
+		}
+		if isLocalMDNSHost(host) {
+			return true
+		}
 	}
 	if extra := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); extra != "" {
 		for _, item := range strings.Split(extra, ",") {
@@ -452,4 +461,26 @@ func isAllowedBrowserOrigin(rawOrigin string) bool {
 		}
 	}
 	return false
+}
+
+func isLocalMDNSHost(host string) bool {
+	if !strings.HasSuffix(host, ".local") || len(host) <= len(".local") {
+		return false
+	}
+	if strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
+		return false
+	}
+	label := strings.TrimSuffix(host, ".local")
+	for _, part := range strings.Split(label, ".") {
+		if part == "" || strings.HasPrefix(part, "-") || strings.HasSuffix(part, "-") {
+			return false
+		}
+		for i := 0; i < len(part); i++ {
+			c := part[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

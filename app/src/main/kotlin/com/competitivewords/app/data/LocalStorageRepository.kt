@@ -202,6 +202,7 @@ class LocalStorageRepository(
     private val overridesFile = File(rootDir, "override_lists.json")
     private val historyFile = File(rootDir, "match_history.json")
     private val activeMatchesDir = File(rootDir, "active_matches")
+    private val legacyActiveMatchFile = File(rootDir, "active_match.json")
     private val quickPlayFile = File(rootDir, "quick_play_settings.json")
     private val networkFile = File(rootDir, "network_settings.json")
     private val dailyProgressFile = File(rootDir, "daily_progress.json")
@@ -285,6 +286,7 @@ class LocalStorageRepository(
             try {
                 val o = JSONObject(readBoundedText(profileFile, MAX_SMALL_FILE_BYTES))
                 val filePublicKey = o.optString("publicKeyHex", "")
+                val legacyPriv = o.optString("privateKeyHex", "")
                 val displayName = o.optString("displayName", defaultName.ifBlank { "Player" })
                 val avatarColorHex = o.optLong("avatarColorHex", 0xFF2E7D32L)
                 if (secretPriv.isNotBlank()) {
@@ -298,10 +300,21 @@ class LocalStorageRepository(
                         publicKeyHex = authoritativePub,
                         privateKeyHex = secretPriv
                     )
-                    if (filePublicKey != authoritativePub && secretsRes !is SecretsLoadResult.Failed) {
+                    if ((filePublicKey != authoritativePub || legacyPriv.isNotBlank()) && secretsRes !is SecretsLoadResult.Failed) {
                         try { saveProfile(loaded) } catch (_: Throwable) {}
                     }
                     return loaded
+                }
+                if (legacyPriv.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
+                    val authoritativePub = deriveAuthoritativePublicKeyHex(legacyPriv, filePublicKey)
+                    val migrated = PlayerProfile(
+                        displayName = displayName.ifBlank { "Player" },
+                        avatarColorHex = avatarColorHex,
+                        publicKeyHex = authoritativePub,
+                        privateKeyHex = legacyPriv
+                    )
+                    try { saveProfile(migrated) } catch (_: Throwable) {}
+                    return migrated
                 }
                 // Restored from backup without device_secrets.enc: preserve displayName & avatar with a fresh keypair
                 if (secretsRes !is SecretsLoadResult.Failed) {
@@ -659,8 +672,9 @@ class LocalStorageRepository(
         val achArr = o.optJSONArray("unlockedAchievementIds")
         if (achArr != null) {
             for (i in 0 until achArr.length()) {
-                val name = achArr.optString(i, "").trim()
-                runCatching { AchievementId.valueOf(name) }.getOrNull()?.let { achIds.add(it) }
+                val rawName = achArr.optString(i, "").trim()
+                val canonicalName = if (rawName == "DAILY_STREAK_7") AchievementId.DAILY_CHALLENGES_7.name else rawName
+                runCatching { AchievementId.valueOf(canonicalName) }.getOrNull()?.let { achIds.add(it) }
             }
         }
         val targets = LinkedHashSet<String>()
@@ -727,7 +741,7 @@ class LocalStorageRepository(
     fun clearLocalStatsAndHistory(): List<String> {
         val files = listOf(
             historyFile, dailyProgressFile, achievementsFile, wordBankFile,
-            duplicateStatsFile, growingBoardStatsFile, itemModeProgressFile
+            duplicateStatsFile, growingBoardStatsFile, itemModeProgressFile, legacyActiveMatchFile
         ) + activeMatchesDir.listFiles().orEmpty()
         return deleteAndListLeftovers(files)
     }
@@ -1369,16 +1383,22 @@ class LocalStorageRepository(
             } ?: NetworkSettings().stunUrls
             val secretsRes = loadSecretsResult()
             val secretCred = (secretsRes as? SecretsLoadResult.Loaded)?.json?.optString(SECRET_TURN_CRED, "").orEmpty()
-            NetworkSettings(
+            val legacyCred = o.optString("turnCred", "")
+            val resolvedCred = secretCred.ifBlank { legacyCred }
+            val settings = NetworkSettings(
                 signalingServerUrl = o.optString("signalingUrl", NetworkSettings().signalingServerUrl),
                 stunUrls = stuns,
                 turnUrl = o.optString("turnUrl", ""),
                 turnUsername = o.optString("turnUser", ""),
-                turnCredential = secretCred,
+                turnCredential = resolvedCred,
                 autoImportMessageTurns = o.optBoolean("autoImportMessageTurns", false),
                 useWebRedirectLinks = o.optBoolean("useWebRedirectLinks", false),
                 serveWasmWebApp = o.optBoolean("serveWasmWebApp", false)
             )
+            if (legacyCred.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
+                try { saveNetworkSettings(settings) } catch (_: Throwable) {}
+            }
+            settings
         }.getOrDefault(NetworkSettings())
     }
 
@@ -1502,9 +1522,18 @@ class LocalStorageRepository(
             val boardTheme = runCatching {
                 BoardTheme.valueOf(o.optString("boardTheme", BoardTheme.CLASSIC_IVORY.name))
             }.getOrDefault(BoardTheme.CLASSIC_IVORY)
-            val tileTheme = runCatching {
-                TileTheme.valueOf(o.optString("tileTheme", TileTheme.CLASSIC_IVORY.name))
-            }.getOrDefault(TileTheme.CLASSIC_IVORY)
+            val defaultTileTheme = when (boardTheme) {
+                BoardTheme.WARM_WALNUT -> TileTheme.WARM_WOOD
+                BoardTheme.MIDNIGHT_OBSIDIAN -> TileTheme.OCEAN_PORCELAIN
+                else -> TileTheme.CLASSIC_IVORY
+            }
+            val tileTheme = if (o.has("tileTheme") && !o.isNull("tileTheme")) {
+                runCatching {
+                    TileTheme.valueOf(o.optString("tileTheme", defaultTileTheme.name))
+                }.getOrDefault(defaultTileTheme)
+            } else {
+                defaultTileTheme
+            }
             AccessibilitySettings(
                 themePreference = runCatching {
                     ThemePreference.valueOf(o.optString("theme", ThemePreference.SYSTEM.name))
@@ -1664,7 +1693,22 @@ class LocalStorageRepository(
         writeAtomic(matchSlotFile(state.matchId), encodeActiveMatchSnapshot(snapshot).toString())
     }
 
+    private fun migrateLegacyActiveMatchIfNeeded() {
+        if (!legacyActiveMatchFile.exists()) return
+        val migrated = runCatching {
+            val snap = decodeActiveMatchSnapshot(JSONObject(legacyActiveMatchFile.readText()))
+            if (snap != null && snap.state.status != MatchStatus.FINISHED && snap.state.status != MatchStatus.ABORTED) {
+                saveInProgressMatch(snap)
+            }
+            true
+        }.getOrDefault(false)
+        if (migrated) {
+            try { legacyActiveMatchFile.delete() } catch (_: Throwable) {}
+        }
+    }
+
     fun loadInProgressMatches(localPlayerId: String? = null): List<ActiveMatchSnapshot> {
+        migrateLegacyActiveMatchIfNeeded()
         if (!activeMatchesDir.exists()) return emptyList()
         val files = activeMatchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         val snapshots = files.mapNotNull { file ->
@@ -1682,6 +1726,7 @@ class LocalStorageRepository(
     }
 
     fun loadInProgressMatch(matchId: String): ActiveMatchSnapshot? {
+        migrateLegacyActiveMatchIfNeeded()
         val direct = matchSlotFile(matchId)
         if (direct.exists()) {
             return runCatching { decodeActiveMatchSnapshot(JSONObject(direct.readText())) }.getOrNull()
@@ -1742,6 +1787,9 @@ class LocalStorageRepository(
             deleteInProgressMatch(matchId)
         } else {
             activeMatchesDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
+            if (legacyActiveMatchFile.exists()) {
+                try { legacyActiveMatchFile.delete() } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -2399,8 +2447,13 @@ class LocalStorageRepository(
         val unlocks = LinkedHashMap<AchievementId, Long>()
         o.optJSONObject("unlocked")?.let { uo ->
             uo.keys().forEach { key ->
-                runCatching { AchievementId.valueOf(key) }.getOrNull()?.let { id ->
-                    unlocks.putIfAbsent(id, uo.optLong(key, 0L))
+                val canonicalKey = if (key == "DAILY_STREAK_7") AchievementId.DAILY_CHALLENGES_7.name else key
+                runCatching { AchievementId.valueOf(canonicalKey) }.getOrNull()?.let { id ->
+                    val ts = uo.optLong(key, 0L)
+                    val prev = unlocks[id]
+                    if (prev == null || (ts > 0L && (prev == 0L || ts < prev))) {
+                        unlocks[id] = ts
+                    }
                 }
             }
         }

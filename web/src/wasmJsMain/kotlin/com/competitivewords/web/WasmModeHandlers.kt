@@ -18,26 +18,27 @@ import kotlin.random.Random
 internal object WasmModeHandlers {
 
     fun parseSeats(cfg: Map<String, String>, defaultAiTier: Int, defaultAiStyle: AiStyle): List<PlayerSeat> {
-        val rawSeats = cfg["seats"]
-        if (!rawSeats.isNullOrBlank()) {
-            val arr = WasmJson.parseObjectArray(rawSeats)
-            if (arr.isNotEmpty()) {
-                return arr.take(4).mapIndexed { idx, obj ->
-                    val kind = if (obj["kind"]?.uppercase() == "AI") PlayerKind.AI else PlayerKind.HUMAN
-                    val name = obj["displayName"]?.trim()?.take(24).orEmpty()
-                        .ifEmpty { if (kind == PlayerKind.AI) "AI Bot ${idx + 1}" else "Player ${idx + 1}" }
-                    val tier = (obj["aiTier"]?.toIntOrNull() ?: defaultAiTier)
-                        .coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
-                    val style = AiStyle.entries.firstOrNull { it.name == obj["aiStyle"] } ?: defaultAiStyle
-                    PlayerSeat(
-                        seatIndex = idx,
-                        playerId = obj["playerId"]?.ifBlank { null } ?: if (kind == PlayerKind.AI) "ai-$idx" else "human-$idx",
-                        displayName = name,
-                        kind = kind,
-                        aiTier = if (kind == PlayerKind.AI) tier else null,
-                        aiStyle = style
-                    )
-                }
+        if (cfg.containsKey("seats")) {
+            val rawSeats = cfg["seats"]
+            val arr = if (rawSeats.isNullOrBlank()) null else WasmJson.parseObjectArrayOrNull(rawSeats)
+            if (arr.isNullOrEmpty()) {
+                throw IllegalArgumentException("Invalid seats configuration")
+            }
+            return arr.take(4).mapIndexed { idx, obj ->
+                val kind = if (obj["kind"]?.uppercase() == "AI") PlayerKind.AI else PlayerKind.HUMAN
+                val name = obj["displayName"]?.trim()?.take(24).orEmpty()
+                    .ifEmpty { if (kind == PlayerKind.AI) "AI Bot ${idx + 1}" else "Player ${idx + 1}" }
+                val tier = (obj["aiTier"]?.toIntOrNull() ?: defaultAiTier)
+                    .coerceIn(AiDifficulty.MIN_LEVEL, AiDifficulty.MAX_LEVEL)
+                val style = AiStyle.entries.firstOrNull { it.name == obj["aiStyle"] } ?: defaultAiStyle
+                PlayerSeat(
+                    seatIndex = idx,
+                    playerId = obj["playerId"]?.ifBlank { null } ?: if (kind == PlayerKind.AI) "ai-$idx" else "human-$idx",
+                    displayName = name,
+                    kind = kind,
+                    aiTier = if (kind == PlayerKind.AI) tier else null,
+                    aiStyle = style
+                )
             }
         }
 
@@ -325,9 +326,10 @@ internal object WasmModeHandlers {
                         boardSizeOverride = if (isGrowing) null else boardSize,
                         rng = seededRng
                     )
-                    // If mixed multiplayer (2+ humans + bots), preserve all seats cleanly.
+                    // If mixed multiplayer (2+ humans + bots), reconstruct full starting bag before dealing all seats.
                     if (humanCount >= 2 && aiCount > 0) {
-                        val remBag = baseSession.tileBag.toMutableList()
+                        val remBag = (baseSession.tileBag + baseSession.racks.values.flatten()).toMutableList()
+                        remBag.shuffle(seededRng)
                         val racks = LinkedHashMap<Int, List<Tile>>()
                         val botStates = LinkedHashMap<Int, FreeForAllEngine.BotThinkState>()
                         for (seat in seats) {
@@ -654,17 +656,29 @@ internal object WasmModeHandlers {
                             Result.success("Played ${preview.formedWords.joinToString(", ") { it.word }} (+${preview.totalScore})")
                         }
                         "SWAP" -> {
-                            val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                            if (state.status != MatchStatus.IN_PROGRESS) {
+                                return Result.failure(IllegalStateException("Match is already finished"))
+                            }
+                            if (effSeat in state.resignedSeats) {
+                                return Result.failure(IllegalStateException("Resigned player cannot swap tiles"))
+                            }
+                            val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                            val ids = parsedIds.distinct()
                             val rack = state.racks[effSeat].orEmpty()
                             val toReturn = rack.filter { it.id in ids }
                             if (ids.isEmpty() || toReturn.size != ids.size) return Result.failure(IllegalArgumentException("Invalid tiles to swap"))
                             if (active.bag.size < state.ruleset.minBagSizeForSwap || active.bag.size < ids.size) {
                                 return Result.failure(IllegalArgumentException("Not enough tiles in bag to swap"))
                             }
-                            val drawn = drawFromBag(active.bag, ids.size)
-                            active.bag.addAll(toReturn)
-                            active.bag.shuffle(rng)
-                            active.state = MatchEngine.applyTileSwap(state, effSeat, ids, drawn)
+                            val candidateBag = active.bag.toMutableList()
+                            val drawn = drawFromBag(candidateBag, ids.size)
+                            candidateBag.addAll(toReturn)
+                            candidateBag.shuffle(rng)
+                            val nextState = MatchEngine.applyTileSwap(state, effSeat, ids, drawn)
+                            active.bag.clear()
+                            active.bag.addAll(candidateBag)
+                            active.state = nextState
                             Result.success("Swapped ${ids.size} tile(s)")
                         }
                         "PASS" -> {
@@ -722,7 +736,9 @@ internal object WasmModeHandlers {
                         }
                         "SWAP" -> {
                             if (s.activeSeatIndex != effSeat) return Result.failure(IllegalStateException("Not your turn"))
-                            val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                            val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                            val ids = parsedIds.distinct()
                             val next = SpecialModesEngine.applySwap(s, ids)
                             if (next === s) return Result.failure(IllegalArgumentException("Cannot swap selected tiles right now"))
                             active.session = next
@@ -736,12 +752,16 @@ internal object WasmModeHandlers {
                         "DRAFT_PICK" -> {
                             if (s.pendingDraftSeatIndex != effSeat) return Result.failure(IllegalStateException("Not your draft pick"))
                             val tileId = actionMap["tileId"]?.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Missing tileId"))
-                            active.session = SpecialModesEngine.pickDraftTile(s, tileId)
+                            val next = SpecialModesEngine.pickDraftTile(s, tileId)
+                            if (next === s) return Result.failure(IllegalArgumentException("Cannot pick selected draft tile"))
+                            active.session = next
                             Result.success("Drafted tile")
                         }
                         "DRAFT_AUTO" -> {
                             if (s.pendingDraftSeatIndex != effSeat) return Result.failure(IllegalStateException("Not your draft pick"))
-                            active.session = SpecialModesEngine.autoPickRemainingDraft(s)
+                            val next = SpecialModesEngine.autoPickRemainingDraft(s)
+                            if (next === s) return Result.failure(IllegalArgumentException("No draft tiles available to auto-pick"))
+                            active.session = next
                             Result.success("Auto-drafted remaining tiles")
                         }
                         "COOP_GIFT" -> {
@@ -773,7 +793,9 @@ internal object WasmModeHandlers {
                             Result.success(next.recentEvents.lastOrNull()?.message)
                         }
                         "SWAP" -> {
-                            val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                            val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                            val ids = parsedIds.distinct()
                             val next = ItemModeEngine.applySwap(s, effSeat, ids, rng)
                                 ?: return Result.failure(IllegalArgumentException("Cannot swap selected tiles"))
                             active.session = next
@@ -821,7 +843,9 @@ internal object WasmModeHandlers {
                             Result.success(res.session.recentEvents.lastOrNull()?.let { "${it.actorName}: ${it.summaryWord} (+${it.scoreDelta})" })
                         }
                         "SWAP" -> {
-                            val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                            val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                            val ids = parsedIds.distinct()
                             val next = FreeForAllEngine.applySwapForSeat(s, effSeat, ids, rng)
                                 ?: return Result.failure(IllegalArgumentException("Swap on cooldown or bag empty"))
                             active.session = next
@@ -844,17 +868,23 @@ internal object WasmModeHandlers {
                                 ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val res = GrowingBoardEngine.applyPlay(s, effSeat, placements, active.lexicon, rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid Growing Board play"))
+                            active.pendingDecayMs = 0L
                             active.session = res.first
                             Result.success("Played +${res.second.scoreDelta}")
                         }
                         "SWAP" -> {
-                            val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                            val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                            val ids = parsedIds.distinct()
                             val res = GrowingBoardEngine.applySwap(s, effSeat, ids, active.lexicon, rng)
                                 ?: return Result.failure(IllegalArgumentException("Swap not allowed (limit reached or empty bag)"))
+                            active.pendingDecayMs = 0L
                             active.session = res.first
                             Result.success("Swapped ${ids.size} tile(s)")
                         }
                         "FINISH", "RESIGN" -> {
+                            active.pendingDecayMs = 0L
+                            active.endedByPlayer = true
                             active.session = s.copy(isFinished = true)
                             Result.success("Growing Board finished")
                         }
@@ -874,7 +904,9 @@ internal object WasmModeHandlers {
                         Result.success("Played +${preview.totalScore}")
                     }
                     "SWAP" -> {
-                        val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                        val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                            ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                        val ids = parsedIds.distinct()
                         val next = ClearBagSolitaireEngine.swapTiles(active.session, ids)
                         if (next === active.session) return Result.failure(IllegalArgumentException("No swaps left or bag empty"))
                         active.session = next
@@ -911,6 +943,7 @@ internal object WasmModeHandlers {
                         Result.success(if (active.session.isPaused) "Paused" else "Resumed")
                     }
                     "FINISH", "RESIGN" -> {
+                        active.endedByPlayer = true
                         active.session = SpeedBlitzEngine.finishEarly(active.session)
                         Result.success("Speed Blitz ended")
                     }
@@ -976,7 +1009,9 @@ internal object WasmModeHandlers {
                         Result.success(if (active.session.isConnected) "Bridge Connected! +${active.session.connectionBonusAwarded} bonus" else "Played +${preview.totalScore}")
                     }
                     "SWAP" -> {
-                        val ids = WasmJson.parseIntArray(actionMap["tileIds"] ?: "[]").distinct()
+                        val parsedIds = WasmJson.parseIntArrayOrNull(actionMap["tileIds"] ?: "[]")
+                            ?: return Result.failure(IllegalArgumentException("Malformed tileIds payload"))
+                        val ids = parsedIds.distinct()
                         val next = DailyBridgeEngine.swapTiles(active.session, ids)
                         if (next === active.session) return Result.failure(IllegalArgumentException("No swaps left or pool empty"))
                         active.session = next
@@ -1083,13 +1118,37 @@ internal object WasmModeHandlers {
                 active.hookChecked = false
                 active.leaveChosenIndex = null
                 when (sub) {
-                    "RACK" -> active.challenge = RackPracticeEngine.generateChallenge(
-                        active.lexicon, profile.distribution, active.rackSize, rng, active.practiceMode, active.includeBlank
-                    )
-                    "HOOK" -> active.hookDrill = RackPracticeEngine.generateHookDrill(active.lexicon, rng)
-                    "LEAVE" -> active.leaveQuiz = RackPracticeEngine.generateLeaveCoachQuiz(
-                        active.lexicon, profile.distribution, englishValues = active.languageCode == "en", rng = rng
-                    )
+                    "RACK" -> {
+                        val generated = RackPracticeEngine.generateChallenge(
+                            active.lexicon, profile.distribution, active.rackSize, rng, active.practiceMode, active.includeBlank
+                        )
+                        active.challenge = generated
+                        if (generated.isUnavailable) {
+                            val msg = "Not enough words in the active dictionary to generate a Rack Practice drill."
+                            active.lastFeedback = msg
+                            return Result.failure(IllegalStateException(msg))
+                        }
+                    }
+                    "HOOK" -> {
+                        val generated = RackPracticeEngine.generateHookDrill(active.lexicon, rng)
+                        active.hookDrill = generated
+                        if (generated == null) {
+                            val msg = "Not enough words in the active dictionary to generate a Hook Drill."
+                            active.lastFeedback = msg
+                            return Result.failure(IllegalStateException(msg))
+                        }
+                    }
+                    "LEAVE" -> {
+                        val generated = RackPracticeEngine.generateLeaveCoachQuiz(
+                            active.lexicon, profile.distribution, englishValues = active.languageCode == "en", rng = rng
+                        )
+                        active.leaveQuiz = generated
+                        if (generated == null) {
+                            val msg = "Not enough words in the active dictionary to generate a Leave Coach quiz."
+                            active.lastFeedback = msg
+                            return Result.failure(IllegalStateException(msg))
+                        }
+                    }
                     "DECK" -> {
                         val dk = RackPracticeEngine.CuratedDeckKind.entries.firstOrNull {
                             it.name == actionMap["deckKind"]?.uppercase()
@@ -1167,6 +1226,7 @@ internal object WasmModeHandlers {
                 val seat = s.activeSeat()
                 if (seat.kind != PlayerKind.AI) return errorJson("Active seat is not controlled by AI")
                 val next = GrowingBoardEngine.applyAiTurn(s, seat.seatIndex, active.lexicon, rng, clampedBudget)
+                active.pendingDecayMs = 0L
                 active.session = next
                 val lastTurn = next.sharedSlot().turnHistory.lastOrNull()
                 WasmJson.obj {
@@ -1209,11 +1269,17 @@ internal object WasmModeHandlers {
                 }
             }
             is ActiveSession.GrowingBoard -> {
-                if (active.session.hardModeDecay && !active.session.isFinished && dt >= 1000L) {
-                    val secs = (dt / 1000L).toInt().coerceAtLeast(1)
-                    val next = GrowingBoardEngine.tickDecayTimer(active.session, active.lexicon, secs)
-                    changed = next !== active.session
-                    active.session = next
+                if (active.session.hardModeDecay && !active.session.isFinished) {
+                    active.pendingDecayMs += dt
+                    val secs = (active.pendingDecayMs / 1000L).toInt()
+                    if (secs >= 1) {
+                        active.pendingDecayMs -= secs * 1000L
+                        val next = GrowingBoardEngine.tickDecayTimer(active.session, active.lexicon, secs)
+                        changed = next !== active.session
+                        active.session = next
+                    }
+                } else {
+                    active.pendingDecayMs = 0L
                 }
             }
             else -> Unit

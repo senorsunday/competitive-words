@@ -18,9 +18,12 @@ object RulesetCodec {
 
     const val PREFIX_V2 = "CW2:"
     const val PREFIX = PREFIX_V2
+    private const val LEGACY_PREFIX_V1 = "CW1:"
     const val DEEP_LINK_PREFIX = "competitivewords://ruleset?data="
     const val WEB_REDIRECT_PREFIX = "${ShareLinkFormat.GITHUB_PAGES_BASE_URL}/ruleset/#data="
     private const val MAX_DECOMPRESSED_BYTES = 128 * 1024
+
+    fun isLegacyCode(raw: String): Boolean = raw.trim().startsWith(LEGACY_PREFIX_V1)
 
     fun buildDeepLink(
         code: String,
@@ -371,6 +374,9 @@ object RulesetCodec {
 
     fun decode(shareCode: String, newId: String = UUID.randomUUID().toString()): Ruleset {
         val trimmed = shareCode.trim()
+        if (isLegacyCode(trimmed)) {
+            throw IllegalArgumentException("This ruleset link uses an older format (CW1) that is no longer supported. Ask the sender to export a fresh CW2 ruleset link.")
+        }
         require(trimmed.startsWith(PREFIX_V2)) { "Ruleset share code must start with $PREFIX_V2" }
         val payload = trimmed.removePrefix(PREFIX_V2).replace("\\s+".toRegex(), "")
         val compressed = Base64.getUrlDecoder().decode(payload)

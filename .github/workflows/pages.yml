@@ -9,6 +9,7 @@ on:
       - "docs/**"
       - "app/src/main/assets/lexicons/**"
       - "scripts/build-lexicon-packs.py"
+      - "scripts/build-wasm-manifest.py"
       - "gradle/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"

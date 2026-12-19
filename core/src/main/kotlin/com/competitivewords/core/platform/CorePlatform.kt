@@ -25,6 +25,8 @@ internal object CorePlatform {
 
     fun isNonSpacingMark(ch: Char): Boolean = Character.getType(ch) == Character.NON_SPACING_MARK.toInt()
 
+    fun isCodePointLetterOrDigit(codePoint: Int): Boolean = Character.isLetterOrDigit(codePoint)
+
     fun isIdeograph(symbol: String): Boolean {
         if (symbol.isEmpty()) return false
         return Character.isIdeographic(symbol.codePointAt(0))
