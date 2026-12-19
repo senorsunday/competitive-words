@@ -363,6 +363,9 @@ internal object WasmGameController {
     fun loadLexicon(languageCode: String, displayName: String, rawText: String): String {
         return try {
             val parsed = LexiconTextParser.parseLines(languageCode, rawText.lineSequence())
+            if (parsed.wordRanks.isEmpty()) {
+                return errorJson("Dictionary contains no valid words")
+            }
             val code = parsed.profile.code
             val ref = LexiconRef(
                 id = "web-$code",
@@ -400,7 +403,8 @@ internal object WasmGameController {
     /** Unified entry point starting ANY of the 13 game mode families. */
     fun startMode(configJson: String): String {
         return try {
-            val cfg = WasmJson.parseFlatObject(configJson)
+            val cfg = WasmJson.parseFlatObjectOrNull(configJson)
+                ?: return errorJson("Invalid match configuration JSON")
             val seed = cfg["seed"]?.toLongOrNull() ?: CorePlatform.currentTimeMillis()
             rng = Random(seed)
             matchCounter++
@@ -442,7 +446,8 @@ internal object WasmGameController {
         val active = activeSession ?: return errorJson("No active match")
         if (active is ActiveSession.Standard) {
             val effSeat = if (seatIndex >= 0) seatIndex else active.state.activeSeatIndex
-            val placements = WasmModeHandlers.parsePlacements(placementsJson)
+            val placements = WasmModeHandlers.parsePlacementsOrNull(placementsJson)
+                ?: return errorJson("Malformed placements payload")
             if (placements.isEmpty()) {
                 return WasmJson.obj {
                     bool("ok", true); bool("valid", false); str("reason", ""); int("totalScore", 0)
@@ -476,7 +481,8 @@ internal object WasmGameController {
 
     fun applySeatAction(seatIndex: Int, actionJson: String): String {
         val active = activeSession ?: return errorJson("No active match")
-        val actionMap = WasmJson.parseFlatObject(actionJson)
+        val actionMap = WasmJson.parseFlatObjectOrNull(actionJson)
+            ?: return errorJson("Invalid action JSON payload")
         val prevStandard = (active as? ActiveSession.Standard)?.let { Triple(it.state.board, it.state.scores, it.state.turnHistory.size) }
         val result = WasmModeHandlers.applySeatAction(active, seatIndex, actionMap, rng)
         return result.fold(
@@ -501,8 +507,12 @@ internal object WasmGameController {
         )
     }
 
-    fun playMove(placementsJson: String): String =
-        applySeatAction(-1, WasmJson.obj { str("type", "PLAY"); raw("placements", placementsJson) })
+    fun playMove(placementsJson: String): String {
+        if (WasmModeHandlers.parsePlacementsOrNull(placementsJson) == null) {
+            return errorJson("Malformed placements payload")
+        }
+        return applySeatAction(-1, WasmJson.obj { str("type", "PLAY"); raw("placements", placementsJson) })
+    }
 
     fun swapTiles(tileIdsCsv: String): String {
         val ids = tileIdsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
@@ -729,18 +739,37 @@ internal object WasmGameController {
         val primaryLang = active?.languageCode ?: loadedLexicons.keys.firstOrNull() ?: "en"
         val lex = active?.lexicon ?: loadedLexicons[primaryLang]?.let { CompositeLexicon(listOf(it), false) }
             ?: return errorJson("No active dictionary")
-        val profile = LanguageRegistry.get(primaryLang)
-        val res = RackPracticeEngine.lookupWord(lex, rawWord, profile, maxSuggestions = 12)
+        val candidateLangs = when (active) {
+            is ActiveSession.Standard -> active.state.ruleset.languageCodes.ifEmpty { listOf(primaryLang) }
+            else -> lex.lexicons.map { it.ref.languageCode }.distinct().ifEmpty { listOf(primaryLang) }
+        }
+        var chosen = RackPracticeEngine.lookupWord(lex, rawWord, LanguageRegistry.get(candidateLangs.first()), maxSuggestions = 12)
+        if (!chosen.isExactMatch && candidateLangs.size > 1) {
+            var bestAltSuggestions: RackPracticeEngine.LookupResult? = null
+            for (lang in candidateLangs.drop(1)) {
+                val alt = RackPracticeEngine.lookupWord(lex, rawWord, LanguageRegistry.get(lang), maxSuggestions = 12)
+                if (alt.isExactMatch) {
+                    chosen = alt
+                    break
+                }
+                if (chosen.prefixSuggestions.isEmpty() && alt.prefixSuggestions.isNotEmpty() && bestAltSuggestions == null) {
+                    bestAltSuggestions = alt
+                }
+            }
+            if (!chosen.isExactMatch && bestAltSuggestions != null) {
+                chosen = bestAltSuggestions
+            }
+        }
         return WasmJson.obj {
             bool("ok", true)
-            str("word", res.normalizedQuery)
-            bool("valid", res.isExactMatch)
-            int("rank", if (res.isExactMatch) lex.wordRank(res.normalizedQuery) else -1)
-            bool("isPalindrome", res.isPalindrome)
-            str("reverseWord", res.reverseWord)
-            arr("frontHooks") { for (h in res.frontHooks) str(h) }
-            arr("backHooks") { for (h in res.backHooks) str(h) }
-            arr("suggestions") { for (s in res.prefixSuggestions) str(s) }
+            str("word", chosen.normalizedQuery)
+            bool("valid", chosen.isExactMatch)
+            int("rank", if (chosen.isExactMatch) lex.wordRank(chosen.normalizedQuery) else -1)
+            bool("isPalindrome", chosen.isPalindrome)
+            str("reverseWord", chosen.reverseWord)
+            arr("frontHooks") { for (h in chosen.frontHooks) str(h) }
+            arr("backHooks") { for (h in chosen.backHooks) str(h) }
+            arr("suggestions") { for (s in chosen.prefixSuggestions) str(s) }
         }
     }
 

@@ -104,14 +104,17 @@ internal object WasmModeHandlers {
                 val presetDesc = RulesetPresets.allPresets(installedRefs).firstOrNull { it.id.name == presetKey }
                     ?: RulesetPresets.allPresets(installedRefs).first()
                 val targetLangs = if (presetDesc.id == RulesetPresets.PresetId.BILINGUAL_EN_ES &&
-                    "en" in loadedLexicons && "es" in loadedLexicons && cfg["language"].isNullOrBlank()
+                    (cfg["language"].isNullOrBlank() || langCode == "en" || langCode == "es")
                 ) {
                     listOf("en", "es")
                 } else {
                     listOf(langCode)
                 }
-                val selected = targetLangs.mapNotNull { loadedLexicons[it] }
-                if (selected.isEmpty()) throw IllegalStateException("Dictionary for '$langCode' is not loaded yet.")
+                val missingLangs = targetLangs.filter { it !in loadedLexicons }
+                if (missingLangs.isNotEmpty()) {
+                    throw IllegalStateException("Dictionary for '${missingLangs.joinToString(", ")}' is not loaded yet.")
+                }
+                val selected = targetLangs.map { loadedLexicons.getValue(it) }
                 val base = presetDesc.ruleset
                 val ruleset = base.copy(
                     languageCodes = targetLangs,
@@ -522,7 +525,8 @@ internal object WasmModeHandlers {
 
     fun previewForSeat(active: ActiveSession, seatIndex: Int, placementsJson: String): String {
         if (active is ActiveSession.DailyBoardClear) {
-            val coords = parseCoords(placementsJson).toSet()
+            val coords = parseCoordsOrNull(placementsJson)?.toSet()
+                ?: return errorJson("Malformed coordinates payload")
             return when (val p = DailyBoardClearEngine.evaluateRemoval(active.session, coords, active.lexicon)) {
                 is DailyBoardClearEngine.PeelPreview.Valid -> WasmJson.obj {
                     bool("ok", true)
@@ -540,7 +544,8 @@ internal object WasmModeHandlers {
             }
         }
 
-        val placements = parsePlacements(placementsJson)
+        val placements = parsePlacementsOrNull(placementsJson)
+            ?: return errorJson("Malformed placements payload")
         if (placements.isEmpty()) {
             return WasmJson.obj {
                 bool("ok", true)
@@ -637,7 +642,8 @@ internal object WasmModeHandlers {
                     }
                     when (type) {
                         "PLAY" -> {
-                            val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                            val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val (resolvedAction, preview) = resolveLoopPreview(state, effSeat, TurnAction.PlayWords(placements), active.lexicon)
                             if (preview !is MatchEngine.MovePreviewResult.Valid) {
                                 val msg = (preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid move"
@@ -675,7 +681,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.Duplicate -> when (type) {
                     "PLAY" -> {
-                        val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                        val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                         val preview = DuplicateMatchEngine.previewHumanPlay(active.session, placements, active.lexicon)
                         if (preview !is MatchEngine.MovePreviewResult.Valid) {
                             return Result.failure(IllegalArgumentException((preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid move"))
@@ -704,7 +711,8 @@ internal object WasmModeHandlers {
                     when (type) {
                         "PLAY" -> {
                             if (s.activeSeatIndex != effSeat) return Result.failure(IllegalStateException("Not your turn"))
-                            val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                            val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val preview = SpecialModesEngine.previewPlay(s, placements, active.lexicon)
                             if (preview !is MatchEngine.MovePreviewResult.Valid) {
                                 return Result.failure(IllegalArgumentException((preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid move"))
@@ -757,7 +765,8 @@ internal object WasmModeHandlers {
                     val effSeat = if (seatIndex >= 0) seatIndex else s.activeSeatIndex
                     when (type) {
                         "PLAY" -> {
-                            val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                            val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val next = ItemModeEngine.applyPlay(s, effSeat, placements, active.lexicon, rng = rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid Item Mode play"))
                             active.session = next
@@ -804,7 +813,8 @@ internal object WasmModeHandlers {
                     val effSeat = if (seatIndex >= 0) seatIndex else s.humanSeatIndex()
                     when (type) {
                         "PLAY" -> {
-                            val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                            val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val res = FreeForAllEngine.applyPlayForSeat(s, effSeat, placements, active.lexicon, rng = rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid or colliding real-time play"))
                             active.session = res.session
@@ -830,7 +840,8 @@ internal object WasmModeHandlers {
                     val effSeat = if (seatIndex >= 0) seatIndex else s.activeSeatIndex
                     when (type) {
                         "PLAY" -> {
-                            val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                            val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                             val res = GrowingBoardEngine.applyPlay(s, effSeat, placements, active.lexicon, rng)
                                 ?: return Result.failure(IllegalArgumentException("Invalid Growing Board play"))
                             active.session = res.first
@@ -853,7 +864,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.ClearBag -> when (type) {
                     "PLAY" -> {
-                        val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                        val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                         val preview = ClearBagSolitaireEngine.previewPlay(active.session, placements, active.lexicon)
                         if (preview !is MatchEngine.MovePreviewResult.Valid) {
                             return Result.failure(IllegalArgumentException((preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid play"))
@@ -881,7 +893,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.SpeedBlitz -> when (type) {
                     "PLAY" -> {
-                        val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                        val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                         val preview = SpeedBlitzEngine.previewPlay(active.session, placements, active.lexicon)
                         if (preview !is MatchEngine.MovePreviewResult.Valid) {
                             return Result.failure(IllegalArgumentException((preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid play"))
@@ -906,7 +919,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.DailyPuzzle -> when (type) {
                     "PLAY" -> {
-                        val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                        val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                         val res = DailyPuzzleEngine.evaluateAttempt(active.spec, placements, active.lexicon)
                         active.lastAttempt = res
                         if (!res.isValid) return Result.failure(IllegalArgumentException(res.invalidReason ?: "Invalid puzzle play"))
@@ -926,7 +940,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.DailyBoardClear -> when (type) {
                     "PEEL", "PLAY" -> {
-                        val coords = parseCoords(actionMap["coords"] ?: actionMap["placements"] ?: "[]").toSet()
+                        val coords = parseCoordsOrNull(actionMap["coords"] ?: actionMap["placements"] ?: "[]")?.toSet()
+                            ?: return Result.failure(IllegalArgumentException("Malformed coordinates payload"))
                         val preview = DailyBoardClearEngine.evaluateRemoval(active.session, coords, active.lexicon)
                         if (preview !is DailyBoardClearEngine.PeelPreview.Valid) {
                             return Result.failure(IllegalArgumentException((preview as? DailyBoardClearEngine.PeelPreview.Invalid)?.reason ?: "Invalid peel"))
@@ -951,7 +966,8 @@ internal object WasmModeHandlers {
 
                 is ActiveSession.DailyBridge -> when (type) {
                     "PLAY" -> {
-                        val placements = parsePlacements(actionMap["placements"] ?: "[]")
+                        val placements = parsePlacementsOrNull(actionMap["placements"] ?: "[]")
+                                ?: return Result.failure(IllegalArgumentException("Malformed placements payload"))
                         val preview = DailyBridgeEngine.previewPlay(active.session, placements, active.lexicon)
                         if (preview !is MatchEngine.MovePreviewResult.Valid) {
                             return Result.failure(IllegalArgumentException((preview as? MatchEngine.MovePreviewResult.Invalid)?.reason ?: "Invalid bridge play"))
@@ -1269,23 +1285,35 @@ internal object WasmModeHandlers {
         }
     }
 
-    fun parsePlacements(placementsJson: String): List<TilePlacementInput> {
-        return WasmJson.parseObjectArray(placementsJson).mapNotNull { m ->
-            val x = m["x"]?.toIntOrNull() ?: return@mapNotNull null
-            val y = m["y"]?.toIntOrNull() ?: return@mapNotNull null
-            val tileId = m["tileId"]?.toIntOrNull() ?: return@mapNotNull null
+    fun parsePlacementsOrNull(placementsJson: String): List<TilePlacementInput>? {
+        val objects = WasmJson.parseObjectArrayOrNull(placementsJson) ?: return null
+        val out = ArrayList<TilePlacementInput>(objects.size)
+        for (m in objects) {
+            val x = m["x"]?.toIntOrNull() ?: return null
+            val y = m["y"]?.toIntOrNull() ?: return null
+            val tileId = m["tileId"]?.toIntOrNull() ?: return null
             val blank = m["blank"]?.takeIf { it.isNotBlank() }
-            TilePlacementInput(coord = Coord(x, y), tileId = tileId, assignedBlankSymbol = blank)
+            out.add(TilePlacementInput(coord = Coord(x, y), tileId = tileId, assignedBlankSymbol = blank))
         }
+        return out
     }
 
-    fun parseCoords(json: String): List<Coord> {
-        return WasmJson.parseObjectArray(json).mapNotNull { m ->
-            val x = m["x"]?.toIntOrNull() ?: return@mapNotNull null
-            val y = m["y"]?.toIntOrNull() ?: return@mapNotNull null
-            Coord(x, y)
+    fun parsePlacements(placementsJson: String): List<TilePlacementInput> =
+        parsePlacementsOrNull(placementsJson) ?: emptyList()
+
+    fun parseCoordsOrNull(json: String): List<Coord>? {
+        val objects = WasmJson.parseObjectArrayOrNull(json) ?: return null
+        val out = ArrayList<Coord>(objects.size)
+        for (m in objects) {
+            val x = m["x"]?.toIntOrNull() ?: return null
+            val y = m["y"]?.toIntOrNull() ?: return null
+            out.add(Coord(x, y))
         }
+        return out
     }
+
+    fun parseCoords(json: String): List<Coord> =
+        parseCoordsOrNull(json) ?: emptyList()
 
     private fun parseItemTarget(m: Map<String, String>): ItemModeEngine.ItemTarget {
         return when ((m["targetKind"] ?: "NONE").uppercase()) {
@@ -1317,7 +1345,9 @@ internal object WasmModeHandlers {
         var preview = MatchEngine.previewPlay(state, seatIndex, cur, lexicon)
         repeat(4) {
             val amb = preview as? MatchEngine.MovePreviewResult.AmbiguousCyclicLoop ?: return cur to preview
-            val pick = amb.validRotations.firstOrNull() ?: return cur to preview
+            val pick = amb.validRotations.minByOrNull { lexicon.wordRank(it.word) }
+                ?: amb.validRotations.firstOrNull()
+                ?: return cur to preview
             cur = cur.copy(chosenLoopStarts = cur.chosenLoopStarts + (amb.spanKey to pick.rotationStart))
             preview = MatchEngine.previewPlay(state, seatIndex, cur, lexicon)
         }

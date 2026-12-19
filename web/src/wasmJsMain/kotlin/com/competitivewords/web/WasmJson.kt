@@ -121,39 +121,41 @@ internal object WasmJson {
 
     fun arr(block: ArrBuilder.() -> Unit): String = ArrBuilder().apply(block).build()
 
-    fun parseFlatObject(json: String): Map<String, String> {
+    private val JSON_NUMBER_REGEX = Regex("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$")
+
+    fun parseFlatObject(json: String): Map<String, String> = parseFlatObjectOrNull(json) ?: emptyMap()
+
+    fun parseFlatObjectOrNull(json: String): Map<String, String>? {
         val result = LinkedHashMap<String, String>()
         var i = skipWs(json, 0)
-        if (i >= json.length || json[i] != '{') return result
-        i++
-        while (i < json.length) {
+        if (i >= json.length || json[i] != '{') return null
+        i = skipWs(json, i + 1)
+        if (i < json.length && json[i] == '}') {
+            return if (skipWs(json, i + 1) == json.length) result else null
+        }
+        while (true) {
             i = skipWs(json, i)
-            if (i >= json.length || json[i] == '}') break
-            if (json[i] == ',') {
-                i++
-                continue
-            }
-            if (json[i] != '"') break
-            val (key, afterKey) = readString(json, i)
+            if (i >= json.length || json[i] != '"') return null
+            val (key, afterKey) = readStringOrNull(json, i) ?: return null
             i = skipWs(json, afterKey)
-            if (i >= json.length || json[i] != ':') break
+            if (i >= json.length || json[i] != ':') return null
             i = skipWs(json, i + 1)
-            if (i >= json.length) break
+            if (i >= json.length) return null
             when (json[i]) {
                 '"' -> {
-                    val (value, afterVal) = readString(json, i)
+                    val (value, afterVal) = readStringOrNull(json, i) ?: return null
                     result[key] = value
                     i = afterVal
                 }
                 '{' -> {
                     val end = findMatchingDelimiter(json, i, '{', '}')
-                    if (end < 0) break
+                    if (end < 0) return null
                     result[key] = json.substring(i, end + 1)
                     i = end + 1
                 }
                 '[' -> {
                     val end = findMatchingDelimiter(json, i, '[', ']')
-                    if (end < 0) break
+                    if (end < 0) return null
                     result[key] = json.substring(i, end + 1)
                     i = end + 1
                 }
@@ -163,11 +165,24 @@ internal object WasmJson {
                         i++
                     }
                     val token = json.substring(start, i)
+                    if (token.isEmpty()) return null
+                    val validPrimitive = token == "true" || token == "false" || token == "null" || JSON_NUMBER_REGEX.matches(token)
+                    if (!validPrimitive) return null
                     if (token != "null") result[key] = token
                 }
             }
+            i = skipWs(json, i)
+            if (i >= json.length) return null
+            when (json[i]) {
+                ',' -> i++
+                '}' -> {
+                    i++
+                    break
+                }
+                else -> return null
+            }
         }
-        return result
+        return if (skipWs(json, i) == json.length) result else null
     }
 
     fun parseIntArray(json: String): List<Int> {
@@ -194,7 +209,7 @@ internal object WasmJson {
                 continue
             }
             if (json[i] == '"') {
-                val (s, next) = readString(json, i)
+                val (s, next) = readStringOrNull(json, i) ?: break
                 result.add(s)
                 i = next
             } else {
@@ -207,25 +222,35 @@ internal object WasmJson {
         return result
     }
 
-    fun parseObjectArray(json: String): List<Map<String, String>> {
+    fun parseObjectArray(json: String): List<Map<String, String>> = parseObjectArrayOrNull(json) ?: emptyList()
+
+    fun parseObjectArrayOrNull(json: String): List<Map<String, String>>? {
         val result = ArrayList<Map<String, String>>()
         var i = skipWs(json, 0)
-        if (i >= json.length || json[i] != '[') return result
-        i++
-        while (i < json.length) {
-            i = skipWs(json, i)
-            if (i >= json.length || json[i] == ']') break
-            if (json[i] == ',') {
-                i++
-                continue
-            }
-            if (json[i] != '{') break
-            val end = findMatchingDelimiter(json, i, '{', '}')
-            if (end < 0) break
-            result.add(parseFlatObject(json.substring(i, end + 1)))
-            i = end + 1
+        if (i >= json.length || json[i] != '[') return null
+        i = skipWs(json, i + 1)
+        if (i < json.length && json[i] == ']') {
+            return if (skipWs(json, i + 1) == json.length) result else null
         }
-        return result
+        while (true) {
+            i = skipWs(json, i)
+            if (i >= json.length || json[i] != '{') return null
+            val end = findMatchingDelimiter(json, i, '{', '}')
+            if (end < 0) return null
+            val parsed = parseFlatObjectOrNull(json.substring(i, end + 1)) ?: return null
+            result.add(parsed)
+            i = skipWs(json, end + 1)
+            if (i >= json.length) return null
+            when (json[i]) {
+                ',' -> i++
+                ']' -> {
+                    i++
+                    break
+                }
+                else -> return null
+            }
+        }
+        return if (skipWs(json, i) == json.length) result else null
     }
 
     private fun findMatchingDelimiter(s: String, start: Int, open: Char, close: Char): Int {
@@ -262,41 +287,15 @@ internal object WasmJson {
         return i
     }
 
-    private fun findMatchingBrace(s: String, start: Int): Int {
-        var depth = 0
-        var inString = false
-        var escape = false
-        for (i in start until s.length) {
-            val ch = s[i]
-            if (inString) {
-                if (escape) {
-                    escape = false
-                } else if (ch == '\\') {
-                    escape = true
-                } else if (ch == '"') {
-                    inString = false
-                }
-            } else {
-                when (ch) {
-                    '"' -> inString = true
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) return i
-                    }
-                }
-            }
-        }
-        return -1
-    }
-
-    private fun readString(s: String, start: Int): Pair<String, Int> {
+    private fun readStringOrNull(s: String, start: Int): Pair<String, Int>? {
+        if (start >= s.length || s[start] != '"') return null
         val sb = StringBuilder()
         var i = start + 1
         while (i < s.length) {
             val ch = s[i++]
             if (ch == '"') return sb.toString() to i
-            if (ch == '\\' && i < s.length) {
+            if (ch == '\\') {
+                if (i >= s.length) return null
                 when (val esc = s[i++]) {
                     '"', '\\', '/' -> sb.append(esc)
                     'b' -> sb.append('\b')
@@ -305,18 +304,17 @@ internal object WasmJson {
                     'r' -> sb.append('\r')
                     't' -> sb.append('\t')
                     'u' -> {
-                        if (i + 4 <= s.length) {
-                            val hex = s.substring(i, i + 4).toIntOrNull(16)
-                            if (hex != null) sb.append(hex.toChar())
-                            i += 4
-                        }
+                        if (i + 4 > s.length) return null
+                        val hex = s.substring(i, i + 4).toIntOrNull(16) ?: return null
+                        sb.append(hex.toChar())
+                        i += 4
                     }
-                    else -> sb.append(esc)
+                    else -> return null
                 }
             } else {
                 sb.append(ch)
             }
         }
-        return sb.toString() to i
+        return null
     }
 }

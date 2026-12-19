@@ -521,6 +521,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 52.dp)
+                                    .testTag("home_quick_play_button")
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(6.dp))

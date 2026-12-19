@@ -49,6 +49,10 @@
     subMode: 'RACK'
   };
 
+  let activeMatchConfig = null;
+  let setupRequestGeneration = 0;
+  let pendingCustomDictFile = null;
+
   let mp = null;
   let lastPreviewValid = false;
   let lastPreviewScore = 0;
@@ -736,7 +740,14 @@
     renderHomeScreen();
   }
 
+  function clearPendingCustomDict() {
+    pendingCustomDictFile = null;
+    const input = el('cfg-custom-dict');
+    if (input) input.value = '';
+  }
+
   function openSetupModalForMode(modeId, presetId = null) {
+    clearPendingCustomDict();
     const targetMode = normalizeModeId(modeId || 'STANDARD');
     const meta = catalogMode(targetMode);
     if (meta?.categoryId) {
@@ -928,6 +939,10 @@
         b.title = `Challenge AI Level ${lvl}`;
         b.addEventListener('click', () => {
           lastMatchConfig.aiLevel = lvl;
+          if (el('cfg-ai-level')) {
+            el('cfg-ai-level').value = String(lvl);
+            updateAiDifficultyPreview(lvl);
+          }
           startModeSession({
             ...lastMatchConfig,
             gameMode: 'STANDARD',
@@ -994,14 +1009,20 @@
 
     const mySeat = state.seats?.[0];
     if (!mySeat) return;
-    const sorted = [...(state.seats || [])].sort((a, b) => b.score - a.score);
-    const didWin = sorted.length === 1 || (sorted[0].seatIndex === mySeat.seatIndex && (sorted.length < 2 || sorted[0].score > sorted[1].score));
+    const eligibleSeats = (state.seats || []).filter((s) => !s.resigned);
+    const rankingSeats = eligibleSeats.length > 0 ? eligibleSeats : (state.seats || []);
+    const sorted = [...rankingSeats].sort((a, b) => b.score - a.score);
+    const didWin = !mySeat.resigned && (
+      (state.seats || []).length === 1 ||
+      (sorted[0].seatIndex === mySeat.seatIndex && (sorted.length < 2 || sorted[0].score > sorted[1].score))
+    );
 
     browserStats.games += 1;
     if (didWin) {
       browserStats.wins += 1;
-      if (state.modeFamily === 'STANDARD' && lastMatchConfig.mode === 'SOLO_AI') {
-        const lvl = Number(lastMatchConfig.aiLevel) || 5;
+      const effectiveCfg = activeMatchConfig || lastMatchConfig;
+      if (state.modeFamily === 'STANDARD' && effectiveCfg.mode === 'SOLO_AI') {
+        const lvl = Number(effectiveCfg.aiLevel) || 5;
         if (!browserStats.beatenLadderLevels.includes(lvl)) {
           browserStats.beatenLadderLevels.push(lvl);
         }
@@ -1098,16 +1119,16 @@
   }
 
   async function startModeSession(config, isMultiplayerHostStart = false) {
+    const reqGen = ++setupRequestGeneration;
     if (!isMultiplayerHostStart && mp && mp.isActive()) {
       mp.leaveRoom();
     }
     stopTicker();
+    const { customDictFile = null, ...rawConfig } = config || {};
     const normalizedConfig = {
-      ...config,
-      gameMode: normalizeModeId(config.gameMode)
+      ...rawConfig,
+      gameMode: normalizeModeId(rawConfig.gameMode)
     };
-    lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
-    lastRecordedFinishKey = null;
     setActiveScreen('match');
     el('board-loading').classList.remove('hidden');
     el('board-grid').classList.add('hidden');
@@ -1119,11 +1140,34 @@
     try {
       const lang = normalizedConfig.language || 'en';
       if (normalizedConfig.gameMode !== 'THEME_MODE') {
-        await ensureLanguageLoaded(lang);
-        if (normalizedConfig.gameMode === 'STANDARD' && normalizedConfig.preset === 'BILINGUAL_EN_ES' && lang === 'en') {
-          await ensureLanguageLoaded('es').catch(() => {});
+        if (customDictFile) {
+          setLoadingMessage(`Importing ${customDictFile.name}…`);
+          const buf = await customDictFile.arrayBuffer();
+          if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
+          const bytes = new Uint8Array(buf);
+          const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+          const text = isGzip ? await decompressGzip(new Response(buf)) : new TextDecoder('utf-8').decode(bytes);
+          if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
+          const dictRes = callJson(wasm.loadLexicon, lang, customDictFile.name, text);
+          if (!dictRes.ok) {
+            throw new Error(dictRes.error || `Could not import ${customDictFile.name}`);
+          }
+          loadedLanguages.add(dictRes.languageCode);
+        } else {
+          await ensureLanguageLoaded(lang);
+          if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
+        }
+        if (
+          normalizedConfig.gameMode === 'STANDARD' &&
+          normalizedConfig.preset === 'BILINGUAL_EN_ES' &&
+          (lang === 'en' || lang === 'es')
+        ) {
+          const companionLang = lang === 'en' ? 'es' : 'en';
+          await ensureLanguageLoaded(companionLang);
+          if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
         }
       }
+      if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
       const payload = {
         ...normalizedConfig,
         seed: normalizedConfig.seed || Date.now()
@@ -1132,9 +1176,13 @@
         delete payload.boardSize;
       }
       const res = callJson(wasm.startMode, JSON.stringify(payload));
+      if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
       if (!res.ok) {
         throw new Error(res.error || 'Could not start mode');
       }
+      lastMatchConfig = { ...lastMatchConfig, ...normalizedConfig };
+      activeMatchConfig = { ...lastMatchConfig };
+      lastRecordedFinishKey = null;
       matchState = res.state;
       clearTransientTurnUi();
 
@@ -1147,6 +1195,7 @@
       }
       return { ok: true, state: matchState };
     } catch (err) {
+      if (reqGen !== setupRequestGeneration) return { ok: false, cancelled: true };
       setLoadingMessage(`Error: ${err.message}`);
       return { ok: false, error: err.message };
     }
@@ -1842,10 +1891,12 @@
       recordFinishedMatchStats(matchState);
       overBanner.textContent = '';
       const msg = document.createElement('span');
-      const sorted = [...matchState.seats].sort((a, b) => b.score - a.score);
+      const eligibleSeats = matchState.seats.filter((s) => !s.resigned);
+      const rankingSeats = eligibleSeats.length > 0 ? eligibleSeats : matchState.seats;
+      const sorted = [...rankingSeats].sort((a, b) => b.score - a.score);
       const leader = sorted[0];
       const tied = sorted.length > 1 && sorted[0].score === sorted[1].score;
-      const headline = sorted.length === 1
+      const headline = matchState.seats.length === 1
         ? `Final Score: ${leader.score} pts`
         : tied
           ? `Draw (${leader.score} pts)`
@@ -1932,10 +1983,19 @@
   function renderBoard() {
     const grid = el('board-grid');
     const b = matchState.board;
+    const activeEl = document.activeElement;
+    const boardHadFocus = Boolean(
+      activeEl && activeEl.classList && activeEl.classList.contains('cell') &&
+      activeEl.parentNode === grid
+    );
     grid.style.setProperty('--cols', String(b.width));
     grid.style.setProperty('--rows', String(b.height));
     grid.textContent = '';
     renderBoardCoordinates(b.width, b.height);
+
+    const focusX = cursor ? cursor.x : Math.floor(b.width / 2);
+    const focusY = cursor ? cursor.y : Math.floor(b.height / 2);
+    let cellToFocus = null;
 
     const startSet = new Set(b.startZone.map((c) => `${c.x},${c.y}`));
     const bonusMap = new Map(b.bonuses.map((bn) => [`${bn.x},${bn.y}`, bn]));
@@ -1962,6 +2022,10 @@
         const cell = document.createElement('div');
         cell.className = 'cell';
         cell.setAttribute('role', 'gridcell');
+        const isRoving = x === focusX && y === focusY;
+        cell.setAttribute('tabindex', isRoving ? '0' : '-1');
+        cell.setAttribute('aria-label', `${String.fromCharCode(65 + (x % 26))}${y + 1}`);
+        if (isRoving) cellToFocus = cell;
         cell.dataset.x = String(x);
         cell.dataset.y = String(y);
 
@@ -2044,6 +2108,10 @@
 
         grid.appendChild(cell);
       }
+    }
+
+    if (boardHadFocus && cellToFocus && typeof cellToFocus.focus === 'function') {
+      cellToFocus.focus();
     }
   }
 
@@ -2689,6 +2757,9 @@
     }
     draftPlacements = draftPlacements.filter((d) => d.tileId !== tileId && !(d.x === x && d.y === y));
     draftPlacements.push({ x, y, tileId, blank: tile.isBlank ? blankOverride : '' });
+    if (cursor && cursor.x === x && cursor.y === y) {
+      cursor = advanceCursorFrom(x, y, cursor.dir);
+    }
     renderAll();
   }
 
@@ -2725,6 +2796,26 @@
   }
 
   function handleKeyDown(ev) {
+    if (ev.key === 'Escape') {
+      const openModals = ['modal-new-match', 'modal-multiplayer', 'modal-display', 'modal-how-to-play',
+        'modal-item-target', 'modal-blank', 'modal-lookup', 'modal-bag', 'modal-inspect']
+        .map((id) => el(id))
+        .filter((node) => node && !node.classList.contains('hidden'));
+      if (openModals.length) {
+        openModals.forEach((node) => {
+          node.classList.add('hidden');
+          if (node.id === 'modal-new-match') clearPendingCustomDict();
+        });
+        closeMatchOverflowMenu();
+        ev.preventDefault();
+        return;
+      }
+      if (el('match-overflow-menu') && !el('match-overflow-menu').classList.contains('hidden')) {
+        closeMatchOverflowMenu();
+        ev.preventDefault();
+        return;
+      }
+    }
     if (activeScreen !== 'match') return;
     if (!canHumanAct() || swapMode || giftMode || anyModalOpen()) return;
     if (ev.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;
@@ -2737,15 +2828,71 @@
       }
       return;
     }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.key)) {
+      if (matchState.modeFamily === 'DAILY_BOARD_CLEAR') return;
+      const b = matchState.board;
+      if (!b || !b.width || !b.height) return;
+      ev.preventDefault();
+      if (!cursor) {
+        cursor = {
+          x: Math.floor(b.width / 2),
+          y: Math.floor(b.height / 2),
+          dir: (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') ? 'V' : 'H'
+        };
+      } else {
+        let { x, y, dir } = cursor;
+        if (ev.key === 'ArrowLeft') {
+          x = matchState.wrapH ? (x - 1 + b.width) % b.width : Math.max(0, x - 1);
+          dir = 'H';
+        } else if (ev.key === 'ArrowRight') {
+          x = matchState.wrapH ? (x + 1) % b.width : Math.min(b.width - 1, x + 1);
+          dir = 'H';
+        } else if (ev.key === 'ArrowUp') {
+          y = matchState.wrapV ? (y - 1 + b.height) % b.height : Math.max(0, y - 1);
+          dir = 'V';
+        } else if (ev.key === 'ArrowDown') {
+          y = matchState.wrapV ? (y + 1) % b.height : Math.min(b.height - 1, y + 1);
+          dir = 'V';
+        }
+        cursor = { x, y, dir };
+      }
+      renderBoard();
+      return;
+    }
     if (ev.key === 'Enter') {
       if (!el('btn-play').disabled) {
         commitPlay();
         ev.preventDefault();
+      } else if (ev.target?.classList?.contains('cell')) {
+        const cx = Number(ev.target.dataset?.x);
+        const cy = Number(ev.target.dataset?.y);
+        if (Number.isInteger(cx) && Number.isInteger(cy)) {
+          if (cursor && cursor.x === cx && cursor.y === cy) {
+            cursor = { x: cx, y: cy, dir: cursor.dir === 'H' ? 'V' : 'H' };
+          } else {
+            cursor = { x: cx, y: cy, dir: cursor ? cursor.dir : 'H' };
+          }
+          renderBoard();
+          ev.preventDefault();
+        }
       }
       return;
     }
     if (ev.key === ' ') {
       ev.preventDefault();
+      if (ev.target?.classList?.contains('cell')) {
+        const cx = Number(ev.target.dataset?.x);
+        const cy = Number(ev.target.dataset?.y);
+        if (Number.isInteger(cx) && Number.isInteger(cy)) {
+          if (cursor && cursor.x === cx && cursor.y === cy) {
+            cursor = { x: cx, y: cy, dir: cursor.dir === 'H' ? 'V' : 'H' };
+          } else {
+            cursor = { x: cx, y: cy, dir: cursor ? cursor.dir : 'H' };
+          }
+          renderBoard();
+          return;
+        }
+      }
       cycleSortRack();
       return;
     }
@@ -2777,10 +2924,8 @@
     if (!matchTile) return;
 
     ev.preventDefault();
-    const { x, y, dir } = cursor;
+    const { x, y } = cursor;
     placeTileAt(matchTile.id, x, y, blankAssign);
-    cursor = advanceCursorFrom(x, y, dir);
-    renderBoard();
   }
 
   function refreshPreview() {
@@ -3051,7 +3196,7 @@
 
   function maybePromptHandoff(prevSeat) {
     if (mp && mp.isActive()) return;
-    if (lastMatchConfig.mode !== 'PASS_AND_PLAY') return;
+    if (activeMatchConfig?.mode !== 'PASS_AND_PLAY') return;
     if (!matchState || matchState.status !== 'IN_PROGRESS') return;
     if (matchState.activeSeatIndex === prevSeat) return;
     const nextSeat = matchState.seats[matchState.activeSeatIndex];
@@ -3078,9 +3223,18 @@
       const res = callJson(wasm.computeAiTurn, 1100);
       aiBusy = false;
       if (res.ok && res.state) {
-        const msg = res.decisionKind === 'PLAY' && res.words?.length
-          ? `${res.speaker}: Played ${res.words.join(', ')} for +${res.score} pts.`
-          : res.rationale || `${res.speaker}: ${res.decisionKind}`;
+        const latestTurn = res.state.history?.[0];
+        const appliedAction = latestTurn?.action || res.decisionKind;
+        let msg;
+        if (appliedAction === 'PLAY' && res.words?.length) {
+          msg = `${res.speaker}: Played ${res.words.join(', ')} for +${res.score} pts.`;
+        } else if (appliedAction === 'SWAP') {
+          msg = `${res.speaker}: Swapped tiles.${res.rationale ? ` (${res.rationale})` : ''}`;
+        } else if (appliedAction === 'PASS') {
+          msg = `${res.speaker}: Passed turn.`;
+        } else {
+          msg = res.rationale || `${res.speaker}: ${appliedAction}`;
+        }
         if (isLiveMultiplayerHost()) {
           await mp.broadcastAllSeatStates(msg);
         } else {
@@ -3472,6 +3626,10 @@
       while (nextLvl <= 12 && beaten.has(nextLvl)) nextLvl++;
       const lvl = Math.min(nextLvl, 12);
       lastMatchConfig.aiLevel = lvl;
+      if (el('cfg-ai-level')) {
+        el('cfg-ai-level').value = String(lvl);
+        updateAiDifficultyPreview(lvl);
+      }
       startModeSession({
         ...lastMatchConfig,
         gameMode: 'STANDARD',
@@ -3668,24 +3826,15 @@
     el('cfg-hard-decay').addEventListener('change', updateSetupFieldVisibility);
     el('cfg-ai-level').addEventListener('input', (ev) => updateAiDifficultyPreview(Number(ev.target.value)));
 
-    el('cfg-custom-dict').addEventListener('change', async (ev) => {
-      const file = ev.target.files?.[0];
-      if (!file) return;
-      const lang = el('cfg-language').value || 'en';
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-      const text = isGzip ? await decompressGzip(new Response(buf)) : new TextDecoder('utf-8').decode(bytes);
-      const res = callJson(wasm.loadLexicon, lang, file.name, text);
-      if (res.ok) {
-        loadedLanguages.add(res.languageCode);
-        setCommentary('Dictionary', `Loaded ${res.wordCount.toLocaleString()} words from ${file.name}.`);
-      }
+    el('cfg-custom-dict').addEventListener('change', (ev) => {
+      pendingCustomDictFile = ev.target.files?.[0] || null;
     });
 
     el('new-match-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       el('modal-new-match').classList.add('hidden');
+      const stagedCustomDict = pendingCustomDictFile;
+      clearPendingCustomDict();
       const selectedMode = hubSelectedMode === 'GRIDLOCK_MEDIUM'
         ? el('cfg-gridlock-size').value
         : hubSelectedMode;
@@ -3705,7 +3854,8 @@
         themeCategory: el('cfg-theme-category').value,
         themeRackSize: Number(el('cfg-theme-rack').value),
         customThemeWords: el('cfg-custom-theme-words').value.trim(),
-        subMode: el('cfg-practice-sub').value
+        subMode: el('cfg-practice-sub').value,
+        customDictFile: stagedCustomDict
       });
     });
 
@@ -3789,16 +3939,20 @@
       }
     });
 
-    document.querySelectorAll('.modal-close').forEach((btn) => {
+    document.querySelectorAll('[data-close], .modal-close').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.close;
-        if (target) el(target).classList.add('hidden');
+        if (target) {
+          el(target)?.classList.add('hidden');
+          if (target === 'modal-new-match') clearPendingCustomDict();
+        }
       });
     });
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (ev) => {
         if (ev.target === backdrop && backdrop.id !== 'modal-handoff') {
           backdrop.classList.add('hidden');
+          if (backdrop.id === 'modal-new-match') clearPendingCustomDict();
         }
       });
     });

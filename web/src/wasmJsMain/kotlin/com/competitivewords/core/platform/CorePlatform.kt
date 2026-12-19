@@ -14,6 +14,8 @@ private fun jsNormalizeNfc(text: String): String = js("text.normalize('NFC')")
 
 private fun jsNormalizeNfd(text: String): String = js("text.normalize('NFD')")
 
+private fun jsIsNonSpacingMark(text: String): Boolean = js("/^\\p{Mn}$/u.test(text)")
+
 private fun jsLocalIsoDate(): String = js(
     """(() => {
         const d = new Date();
@@ -41,12 +43,8 @@ internal object CorePlatform {
     fun normalizeNfd(text: String): String = jsNormalizeNfd(text)
 
     fun isNonSpacingMark(ch: Char): Boolean {
-        val code = ch.code
-        return code in 0x0300..0x036F ||
-            code in 0x1AB0..0x1AFF ||
-            code in 0x1DC0..0x1DFF ||
-            code in 0x20D0..0x20FF ||
-            code in 0xFE20..0xFE2F
+        if (ch.code < 0x0300) return false
+        return jsIsNonSpacingMark(ch.toString())
     }
 
     fun isIdeograph(symbol: String): Boolean {

@@ -459,8 +459,12 @@ class ModeAndAppCoordinatorsRobolectricTest {
         // Swap on human turn advances to AI seat, then stepAiTurn resolves AI turn
         val afterSwap = coord.submitHumanSwap(session, listOf(rack.first().id))
         assertNotNull(afterSwap)
-        val afterAi = coord.stepAiTurn(afterSwap!!.session)
-        assertTrue(afterAi.session.turnNumber >= afterSwap.session.turnNumber)
+        assertEquals(PlayerKind.AI, afterSwap!!.session.activeSeat().kind)
+        val afterAi = coord.stepAiTurn(afterSwap.session)
+        assertTrue(
+            "Expected AI turn to advance turnNumber or finish session",
+            afterAi.session.turnNumber > afterSwap.session.turnNumber || afterAi.session.isFinished
+        )
 
         // Finish session with resignation records history, stats, and deletes resume slot
         val finished = coord.finishSession(afterAi.session, resigningSeatIndex = 0)
@@ -528,8 +532,12 @@ class ModeAndAppCoordinatorsRobolectricTest {
         // Pass advances to AI seat, then runAiTurn executes bot move
         val afterPass = coord.applyPass(used.session, used.updatedProgress ?: progress, localPlayerId = "local-player-1")
         assertNotNull(afterPass)
-        val afterAi = coord.runAiTurn(afterPass!!.session, used.updatedProgress ?: progress, localPlayerId = "local-player-1")
-        assertTrue(afterAi.session.turnNumber >= afterPass.session.turnNumber)
+        assertEquals(PlayerKind.AI, afterPass!!.session.activeSeat().kind)
+        val afterAi = coord.runAiTurn(afterPass.session, used.updatedProgress ?: progress, localPlayerId = "local-player-1")
+        assertTrue(
+            "Expected Item Mode AI turn to advance turnNumber or finish session",
+            afterAi.session.turnNumber > afterPass.session.turnNumber || afterAi.session.isFinished
+        )
 
         // Early finish below threshold does NOT credit matchesPlayedDelta
         val finishedEarly = coord.finishSession(afterAi.session, used.updatedProgress ?: progress, localPlayerId = "local-player-1")
@@ -537,6 +545,7 @@ class ModeAndAppCoordinatorsRobolectricTest {
         val finishedEntry = requireNotNull(finishedEarly.finishedEntry)
         assertEquals("Item Mode", finishedEntry.rulesetName)
         assertNull(finishedEarly.unsavedHistoryEntry)
+        assertEquals(0, (finishedEarly.updatedProgress ?: used.updatedProgress ?: progress).matchesPlayed)
 
         // retryHistorySave & clearingPendingAchievementUpdates work cleanly
         assertNotNull(coord.retryHistorySave(finishedEntry))

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -131,7 +132,8 @@ class DialogsAndSharedPanelsRobolectricTest {
         composeRule.waitForIdle()
 
         assertTrue(summary.isNotBlank())
-        composeRule.onNodeWithText(app.getString(R.string.quick_play_bots_count, 2)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.quick_play_bots_count, 2)).performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.quick_play_save_btn)).performClick()
         composeRule.waitForIdle()
 
@@ -266,7 +268,7 @@ class DialogsAndSharedPanelsRobolectricTest {
         composeRule.waitForIdle()
 
         // Copy button triggers onSent and dismisses Send dialog -> switches to Import dialog
-        composeRule.onNodeWithTag("sms_turn_copy_btn").performClick()
+        composeRule.onNodeWithTag("sms_turn_copy_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, sentCount)
         assertTrue(showImport)
@@ -382,13 +384,13 @@ class DialogsAndSharedPanelsRobolectricTest {
         composeRule.waitForIdle()
 
         // Toggle rings on, then turn lines off -> rings stays on, center-only selectable
-        composeRule.onNodeWithTag("shifty_setup_rings_chip").performClick()
+        composeRule.onNodeWithTag("shifty_setup_rings_chip").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("shifty_setup_ring_center").performClick()
+        composeRule.onNodeWithTag("shifty_setup_ring_center").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("shifty_setup_lines_chip").performClick()
+        composeRule.onNodeWithTag("shifty_setup_lines_chip").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("shifty_setup_start_btn").performClick()
+        composeRule.onNodeWithTag("shifty_setup_start_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertTrue(started)
@@ -447,9 +449,9 @@ class DialogsAndSharedPanelsRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Quick Match").performClick()
-        composeRule.onNodeWithTag("test_guest_sign_in_button").performClick()
-        composeRule.onNodeWithTag("test_mode_launcher").performClick()
+        composeRule.onNodeWithText("Quick Match").performScrollTo().performClick()
+        composeRule.onNodeWithTag("test_guest_sign_in_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("test_mode_launcher").performScrollTo().performClick()
         composeRule.onNodeWithText("Room temporarily unavailable").assertExists()
         composeRule.onNodeWithText("No Matches Yet").assertExists()
         composeRule.onNodeWithText("17").assertExists()

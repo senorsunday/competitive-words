@@ -76,6 +76,26 @@ class ActivityFirebaseAndUhfRobolectricTest {
         }
     }
 
+    private suspend fun waitUntil(
+        timeoutMs: Long = 2_000L,
+        pollMs: Long = 10L,
+        idleMainLooper: Boolean = false,
+        condition: () -> Boolean
+    ) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (idleMainLooper) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            }
+            if (condition()) return
+            delay(pollMs)
+        }
+        if (idleMainLooper) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        assertTrue("Condition not met within ${timeoutMs}ms", condition())
+    }
+
     @Test
     fun mainActivity_extractsAllDeepLinkFormatsAndRejectsInvalidOrOversizedPayloads() {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
@@ -187,8 +207,8 @@ class ActivityFirebaseAndUhfRobolectricTest {
         )
         transport.setConnectionListener { peer, connected -> connectionEvents += (peer to connected) }
 
-        // Allow observers to subscribe
-        delay(80)
+        // Wait for observers to attach before emitting room updates
+        waitUntil { backend.lastOnListenerLost != null }
 
         // Room update adds peer-bob and peer-carol
         val roomWithThree = MultiplayerRoomDoc(
@@ -201,7 +221,10 @@ class ActivityFirebaseAndUhfRobolectricTest {
             )
         )
         backend.roomFlow.emit(roomWithThree)
-        delay(80)
+        waitUntil {
+            transport.connectedPeerIds() == setOf("peer-bob", "peer-carol") &&
+                roomUpdates.size == 1
+        }
 
         assertEquals(setOf("peer-bob", "peer-carol"), transport.connectedPeerIds())
         assertTrue(connectionEvents.contains("peer-bob" to true))
@@ -262,11 +285,9 @@ class ActivityFirebaseAndUhfRobolectricTest {
         )
 
         backend.messagesFlow.emit(listOf(validDoc1, spoofedDoc, reactionDoc, selfDoc, otherTargetDoc, directToAlice))
-        delay(80)
-
         // Attach listener -> pending backlog flushes in order
         transport.setMessageListener { from, msg -> received += (from to msg) }
-        delay(80)
+        waitUntil { received.size == 2 }
 
         assertEquals(2, received.size)
         assertEquals("peer-bob", received[0].first)
@@ -276,20 +297,23 @@ class ActivityFirebaseAndUhfRobolectricTest {
 
         // Replaying the same docs must NOT redeliver duplicates
         backend.messagesFlow.emit(listOf(validDoc1, directToAlice))
-        delay(80)
+        delay(50)
         assertEquals(2, received.size)
 
-        // Outgoing sendToPeer & broadcast use monotonic clientSeq and propagate failures
+        // Outgoing sendToPeer & broadcast use monotonic clientSeq and propagate failures deterministically
+        backend.sendResultProvider = { pkt ->
+            if (pkt.clientSeq == 2L) Result.failure(IllegalStateException("relay down")) else Result.success(Unit)
+        }
         transport.sendToPeer("peer-bob", PeerMessage.LobbyHello("peer-alice", "Alice", emptyMap()))
-        backend.nextSendResult = Result.failure(IllegalStateException("relay down"))
         transport.broadcast(PeerMessage.LobbyHello("peer-alice", "Alice", emptyMap()))
-        delay(100)
+        waitUntil { backend.sentPackets.size == 2 && transportErrors.any { it.contains("relay down") } }
 
-        assertEquals(2, backend.sentPackets.size)
-        assertEquals("peer-bob", backend.sentPackets[0].targetPeerId)
-        assertEquals(1L, backend.sentPackets[0].clientSeq)
-        assertEquals("", backend.sentPackets[1].targetPeerId)
-        assertEquals(2L, backend.sentPackets[1].clientSeq)
+        val sortedSent = backend.sentPackets.sortedBy { it.clientSeq }
+        assertEquals(2, sortedSent.size)
+        assertEquals("peer-bob", sortedSent[0].targetPeerId)
+        assertEquals(1L, sortedSent[0].clientSeq)
+        assertEquals("", sortedSent[1].targetPeerId)
+        assertEquals(2L, sortedSent[1].clientSeq)
         assertTrue(transportErrors.any { it.contains("relay down") })
 
         // Peer leaves room -> connectionListener notified
@@ -299,13 +323,17 @@ class ActivityFirebaseAndUhfRobolectricTest {
                 members = roomWithThree.members.filter { it.uid != "uid-carol" }
             )
         )
-        delay(80)
+        waitUntil { transport.connectedPeerIds() == setOf("peer-bob") && connectionEvents.contains("peer-carol" to false) }
         assertEquals(setOf("peer-bob"), transport.connectedPeerIds())
         assertTrue(connectionEvents.contains("peer-carol" to false))
 
         // Listener loss disconnects remaining peers and reports error
         backend.lastOnListenerLost?.invoke()
-        delay(80)
+        waitUntil {
+            transport.connectedPeerIds().isEmpty() &&
+                connectionEvents.contains("peer-bob" to false) &&
+                transportErrors.any { it.contains("Lost the connection") }
+        }
         assertTrue(transport.connectedPeerIds().isEmpty())
         assertTrue(connectionEvents.contains("peer-bob" to false))
         assertTrue(transportErrors.any { it.contains("Lost the connection") })
@@ -376,16 +404,15 @@ class ActivityFirebaseAndUhfRobolectricTest {
             assertEquals("RECORD_AUDIO_REQUIRED", transceiver.status.value.lastError)
 
             // Oversized payload is rejected before attempting audio playback
-            var txDone: Boolean? = null
+            val txDone = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
             transceiver.transmitPacket(
                 type = UhfAcousticModem.PacketType.JOIN_INVITE,
                 payload = ByteArray(100_000),
                 band = UhfAcousticModem.UhfBand.AUDIBLE_FALLBACK,
-                onComplete = { txDone = it }
+                onComplete = { txDone.set(it) }
             )
-            delay(150)
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertEquals(false, txDone)
+            waitUntil(idleMainLooper = true) { txDone.get() != null && !transceiver.status.value.isTransmitting }
+            assertEquals(false, txDone.get())
             assertFalse(transceiver.status.value.isTransmitting)
             assertEquals("PAYLOAD_TOO_LARGE", transceiver.status.value.lastError)
 
@@ -417,7 +444,7 @@ class ActivityFirebaseAndUhfRobolectricTest {
         val roomFlow = MutableSharedFlow<MultiplayerRoomDoc?>(replay = 1)
         val messagesFlow = MutableSharedFlow<List<RoomMessageDoc>>(replay = 1)
         val sentPackets = CopyOnWriteArrayList<SentPacket>()
-        @Volatile var nextSendResult: Result<Unit> = Result.success(Unit)
+        @Volatile var sendResultProvider: (SentPacket) -> Result<Unit> = { Result.success(Unit) }
         @Volatile var lastOnListenerLost: (() -> Unit)? = null
 
         override suspend fun sendRoomMessage(
@@ -428,10 +455,9 @@ class ActivityFirebaseAndUhfRobolectricTest {
             message: PeerMessage,
             clientSeq: Long
         ): Result<Unit> {
-            sentPackets += SentPacket(roomId, memberUids, senderPeerId, targetPeerId, message, clientSeq)
-            val res = nextSendResult
-            nextSendResult = Result.success(Unit)
-            return res
+            val packet = SentPacket(roomId, memberUids, senderPeerId, targetPeerId, message, clientSeq)
+            sentPackets += packet
+            return sendResultProvider(packet)
         }
 
         override fun observeRoom(roomId: String, onListenerLost: () -> Unit): Flow<MultiplayerRoomDoc?> {

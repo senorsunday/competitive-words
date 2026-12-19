@@ -11,6 +11,18 @@ internal sealed class ActiveSession {
     abstract val lexicon: CompositeLexicon
     abstract val languageCode: String
 
+    private var cachedCountLexicon: CompositeLexicon? = null
+    private var cachedWordCount: Int = 0
+
+    fun dictionaryWordCount(): Int {
+        val current = lexicon
+        if (cachedCountLexicon !== current) {
+            cachedWordCount = current.totalWordCount()
+            cachedCountLexicon = current
+        }
+        return cachedWordCount
+    }
+
     data class Standard(
         var state: MatchState,
         val bag: MutableList<Tile>,

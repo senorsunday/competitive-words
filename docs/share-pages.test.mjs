@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const ROUTES = ["join", "replay", "ruleset", "turn"];
-const DOCS_DIR = path.dirname(new URL(import.meta.url).pathname);
+const DOCS_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 function loadPage(route) {
   const htmlPath = path.join(DOCS_DIR, route, "index.html");

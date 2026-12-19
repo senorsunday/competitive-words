@@ -48,7 +48,8 @@ internal object WasmStateSerializer {
     private fun WasmJson.ObjBuilder.writeBoard(
         board: Board,
         lastTurnCoords: Set<Coord> = emptySet(),
-        ghostTiles: Map<Coord, Tile> = emptyMap()
+        ghostTiles: Map<Coord, Tile> = emptyMap(),
+        lastTurnTileIds: Set<Int> = emptySet()
     ) {
         obj("board") {
             int("width", board.width)
@@ -83,7 +84,10 @@ internal object WasmStateSerializer {
                         int("points", placed.tile.points)
                         bool("isBlank", placed.tile.isBlank)
                         int("placedOnTurn", placed.placedOnTurn)
-                        bool("isLastTurn", coord in lastTurnCoords)
+                        bool(
+                            "isLastTurn",
+                            if (lastTurnTileIds.isNotEmpty()) placed.tile.id in lastTurnTileIds else coord in lastTurnCoords
+                        )
                     }
                 }
             }
@@ -152,13 +156,12 @@ internal object WasmStateSerializer {
 
     private fun serializeStandard(active: ActiveSession.Standard, viewerSeatIndex: Int?): String {
         val state = active.state
-        val lex = active.lexicon
         val board = state.board
         val activeSeat = state.seats.getOrNull(state.activeSeatIndex)
         val visibleRackSeat = resolveViewerSeat(state.seats, state.activeSeatIndex, viewerSeatIndex)
         val activeSymbols = LanguageRegistry.resolveTileDistribution(state.ruleset).nonBlankSymbols
         val lastTurn = state.turnHistory.lastOrNull()
-        val lastTurnCoords = (lastTurn?.action as? TurnAction.PlayWords)?.placements?.map { it.coord }?.toSet().orEmpty()
+        val lastTurnTileIds = (lastTurn?.action as? TurnAction.PlayWords)?.placements?.map { it.tileId }?.toSet().orEmpty()
 
         return WasmJson.obj {
             str("modeFamily", if (active.dailyIsoDate != null) "DAILY_MATCH" else GameCatalog.MODE_ID_STANDARD)
@@ -174,7 +177,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", state.ruleset.minBagSizeForSwap)
             int("rackSize", state.ruleset.rackSize)
             int("fullRackBonus", state.ruleset.fullRackBonus)
-            int("dictionaryWordCount", lex.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", state.ruleset.name)
             bool("wrapH", board.topology.wrapHorizontal)
             bool("wrapV", board.topology.wrapVertical)
@@ -185,7 +188,7 @@ internal object WasmStateSerializer {
                 str("dailyTheme", active.dailyTheme)
             }
             arr("blankChoices") { for (sym in activeSymbols) str(sym) }
-            writeBoard(board, lastTurnCoords)
+            writeBoard(board, lastTurnTileIds = lastTurnTileIds)
             state.pendingBoardShift?.let { shift ->
                 obj("pendingShift") {
                     str("axis", shift.axis.name)
@@ -238,7 +241,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", s.ruleset.rackSize)
             int("fullRackBonus", s.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Duplicate Mode • AI Lv.${s.aiTier}")
             bool("wrapH", s.board.topology.wrapHorizontal)
             bool("wrapV", s.board.topology.wrapVertical)
@@ -338,7 +341,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", state.ruleset.minBagSizeForSwap)
             int("rackSize", state.ruleset.rackSize)
             int("fullRackBonus", state.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", state.ruleset.name)
             bool("wrapH", false)
             bool("wrapV", false)
@@ -467,7 +470,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", s.ruleset.minBagSizeForSwap)
             int("rackSize", s.effectiveRackLimit(visibleSeat))
             int("fullRackBonus", s.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", s.ruleset.name)
             bool("wrapH", false)
             bool("wrapV", false)
@@ -597,7 +600,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", s.ruleset.minBagSizeForSwap)
             int("rackSize", s.ruleset.rackSize)
             int("fullRackBonus", s.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", s.ruleset.name)
             bool("wrapH", false)
             bool("wrapV", false)
@@ -671,7 +674,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", s.ruleset.minBagSizeForSwap)
             int("rackSize", s.ruleset.rackSize)
             int("fullRackBonus", s.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", s.ruleset.name)
             bool("wrapH", false)
             bool("wrapV", false)
@@ -767,7 +770,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", if (s.swapsRemaining > 0) 1 else 999)
             int("rackSize", st.ruleset.rackSize)
             int("fullRackBonus", st.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Clear the Bag Solitaire")
             bool("wrapH", false)
             bool("wrapV", false)
@@ -822,7 +825,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", st.ruleset.rackSize)
             int("fullRackBonus", st.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Speed Blitz (2-Min Time Attack)")
             bool("wrapH", false)
             bool("wrapV", false)
@@ -885,7 +888,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", spec.rack.size)
             int("fullRackBonus", spec.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Daily Puzzle • ${spec.isoDate}")
             bool("wrapH", false)
             bool("wrapV", false)
@@ -948,7 +951,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", 0)
             int("fullRackBonus", 0)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Daily Board Clear • ${s.isoDate}")
             bool("wrapH", false)
             bool("wrapV", false)
@@ -1015,7 +1018,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", if (s.swapsRemaining > 0) 1 else 999)
             int("rackSize", st.ruleset.rackSize)
             int("fullRackBonus", st.ruleset.fullRackBonus)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Daily Word Bridge • ${s.isoDate}")
             bool("wrapH", false)
             bool("wrapV", false)
@@ -1070,7 +1073,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", 0)
             int("fullRackBonus", 0)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Daily Gridlock ${size}×${size} • ${s.isoDate}")
             bool("wrapH", true)
             bool("wrapV", true)
@@ -1162,7 +1165,7 @@ internal object WasmStateSerializer {
             int("minBagSizeForSwap", 999)
             int("rackSize", active.rackSize)
             int("fullRackBonus", 50)
-            int("dictionaryWordCount", active.lexicon.totalWordCount())
+            int("dictionaryWordCount", active.dictionaryWordCount())
             str("rulesetName", "Rack Practice & Word Trainer")
             bool("wrapH", false)
             bool("wrapV", false)

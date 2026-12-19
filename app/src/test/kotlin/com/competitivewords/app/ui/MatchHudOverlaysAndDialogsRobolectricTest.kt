@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.competitivewords.app.R
@@ -370,10 +371,12 @@ class MatchHudOverlaysAndDialogsRobolectricTest {
         composeRule.onNodeWithTag("match_summary_dialog").assertExists()
         composeRule.onNodeWithTag("match_summary_hints_unrated_notice").assertExists()
         composeRule.onNodeWithTag("match_summary_missed_plays_card").assertExists()
-        composeRule.onNodeWithTag("match_summary_score_breakdown_btn").performClick()
+        composeRule.onNodeWithTag("match_summary_score_breakdown_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertEquals(0, breakdownSeat)
 
         composeRule.onNodeWithTag("match_summary_return_home_btn").performClick()
+        composeRule.waitForIdle()
         assertTrue(returnedHome)
     }
 

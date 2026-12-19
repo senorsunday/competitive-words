@@ -9,6 +9,7 @@ import './build/compileSync/wasmJs/main/productionExecutable/kotlin/competitive-
 const require = createRequire(import.meta.url);
 const { CwMultiplayerManager } = require('./src/wasmJsMain/resources/multiplayer.js');
 const indexHtml = fs.readFileSync('web/src/wasmJsMain/resources/index.html', 'utf8');
+const stylesCss = fs.readFileSync('web/src/wasmJsMain/resources/styles.css', 'utf8');
 const appJsSource = fs.readFileSync('web/src/wasmJsMain/resources/app.js', 'utf8');
 
 class FakeClassList {
@@ -60,6 +61,7 @@ class FakeElement {
       }
     }
   }
+  get childNodes() { return this.children; }
   get className() { return this.classList.toString(); }
   set className(val) { this.classList = new FakeClassList(val); }
   get textContent() {
@@ -123,7 +125,9 @@ class FakeElement {
       stopPropagation() {}
     });
   }
-  focus() {}
+  focus() {
+    if (this._ownerDocument) this._ownerDocument.activeElement = this;
+  }
   scrollIntoView() {}
   closest() { return null; }
   querySelectorAll(sel) {
@@ -141,6 +145,9 @@ class FakeElement {
 }
 
 function matchesSimpleSelector(node, sel) {
+  if (sel.includes(',')) {
+    return sel.split(',').some((part) => matchesSimpleSelector(node, part));
+  }
   const trimmed = sel.trim();
   if (trimmed.includes(' ')) {
     const parts = trimmed.split(/\s+/);
@@ -184,6 +191,7 @@ function buildDomFromIndexHtml(searchQuery = '') {
       attrs['data-ai-band'] ||
       attrs['data-launch-mode'] ||
       attrs['data-quick-launch'] ||
+      attrs['data-close'] ||
       (attrs.class && (
         attrs.class.includes('modal-close') ||
         attrs.class.includes('modal-backdrop') ||
@@ -211,16 +219,29 @@ function buildDomFromIndexHtml(searchQuery = '') {
     removeItem: (k) => storage.delete(k)
   };
 
+  const docListeners = new Map();
   const document = {
     documentElement: docElement,
     body,
+    activeElement: body,
     getElementById: (id) => byId.get(id) || null,
-    createElement: (tag) => new FakeElement(tag),
+    createElement: (tag) => {
+      const node = new FakeElement(tag);
+      node._ownerDocument = document;
+      return node;
+    },
     createDocumentFragment: () => new FakeElement('fragment'),
     querySelectorAll: (sel) => allElements.filter((e) => matchesSimpleSelector(e, sel)),
     querySelector: (sel) => allElements.find((e) => matchesSimpleSelector(e, sel)) || null,
-    addEventListener: () => {}
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatchEvent: (ev) => {
+      for (const fn of docListeners.get(ev.type) || []) fn(ev);
+    }
   };
+  for (const node of allElements) node._ownerDocument = document;
 
   const windowListeners = new Map();
   const win = {
@@ -490,3 +511,484 @@ test('app.js launches Growing Board Chase from Android-matched Home Mode Launche
   const centerCell = byId.get('board-grid').children[2 * 5 + 2];
   assert.equal(centerCell.classList.contains('decay-danger'), true);
 });
+
+async function bootApp(searchQuery = '', initialStorage = null) {
+  const ctx = buildDomFromIndexHtml(searchQuery);
+  if (initialStorage) {
+    for (const [k, v] of Object.entries(initialStorage)) {
+      ctx.localStorage.setItem(k, v);
+    }
+  }
+  vm.runInNewContext(appJsSource, ctx.sandbox, { filename: 'app.js' });
+  for (let i = 0; i < 60; i++) {
+    if (ctx.fetchedUrls.includes('lexicons/bundled/en-open.lex')) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return ctx;
+}
+
+async function waitForCondition(predicate, tries = 50) {
+  for (let i = 0; i < tries; i++) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return predicate();
+}
+
+test('Compete tab launches all 9 Daily & Solo Challenges and wires AI Ladder progression', async () => {
+  const preSeeded = JSON.stringify({
+    games: 2,
+    wins: 2,
+    totalScore: 600,
+    bestWord: 'QUARTZ',
+    bestWordScore: 68,
+    beatenLadderLevels: [1, 2],
+    recentGames: []
+  });
+  const { byId, document } = await bootApp('', { 'cw-browser-stats': preSeeded });
+
+  // Switch to Compete tab
+  document.querySelector('[data-home-tab="compete"]').click();
+  assert.equal(byId.get('home-tab-compete').classList.contains('hidden'), false);
+  assert.match(byId.get('home-ladder-progress-label').textContent, /2 \/ 12/);
+
+  // Launch each of the 9 Daily & Solo Challenge quick-launch buttons
+  const quickModes = [
+    { id: 'DAILY_MATCH', expectBoard: true },
+    { id: 'DAILY_PUZZLE', expectBoard: true },
+    { id: 'GRIDLOCK_MEDIUM', expectBoard: true },
+    { id: 'DAILY_BRIDGE', expectBoard: true },
+    { id: 'DAILY_BOARD_CLEAR', expectBoard: true },
+    { id: 'CLEAR_THE_BAG', expectBoard: true },
+    { id: 'SPEED_BLITZ', expectBoard: true },
+    { id: 'SOLITAIRE', expectBoard: true },
+    { id: 'DUPLICATE', expectBoard: true }
+  ];
+
+  for (const mode of quickModes) {
+    const btn = document.querySelector(`[data-quick-launch="${mode.id}"]`);
+    assert.ok(btn, `Expected quick-launch button for ${mode.id}`);
+    btn.click();
+    const loaded = await waitForCondition(() =>
+      !byId.get('screen-match').classList.contains('hidden') &&
+      byId.get('board-grid').children.length > 0
+    );
+    assert.equal(loaded, true, `${mode.id} should launch into Match screen with rendered board`);
+    if (mode.id === 'SPEED_BLITZ') {
+      assert.match(byId.get('btn-swap').textContent, /Dump/i);
+    }
+    if (mode.id === 'SOLITAIRE') {
+      assert.equal(byId.get('scoreboard').children.length, 1, 'Solitaire should have 1 seat');
+    }
+    if (mode.id === 'DAILY_PUZZLE') {
+      assert.equal(byId.get('btn-mode-extra').classList.contains('hidden'), false);
+      byId.get('btn-mode-extra').click();
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    byId.get('btn-back-home').click();
+    assert.equal(byId.get('screen-home').classList.contains('hidden'), false);
+  }
+
+  // AI Ladder: Challenge Next should pick Level 3 (since levels 1 & 2 are pre-seeded as beaten)
+  byId.get('btn-ladder-challenge-next').click();
+  await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden'));
+  assert.equal(byId.get('cfg-ai-level').value, '3');
+
+  // Return home and click Level 10 tile directly in the 12-level AI Ladder grid
+  byId.get('btn-back-home').click();
+  const level10Tile = byId.get('home-ladder-grid').children[9];
+  assert.ok(level10Tile, 'Expected Level 10 ladder tile');
+  level10Tile.click();
+  await waitForCondition(() => !byId.get('screen-match').classList.contains('hidden'));
+  assert.equal(byId.get('cfg-ai-level').value, '10');
+
+  // Match Setup button on Ladder opens Setup modal
+  byId.get('btn-back-home').click();
+  byId.get('btn-ladder-custom').click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+});
+
+test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Special & Item Mode launchers', async () => {
+  const { byId, document, fetchedUrls } = await bootApp('');
+
+  // 1. Select a non-default ruleset card in Home Game Rules list -> summary updates
+  const rulesetCards = byId.get('home-rulesets-list').children;
+  assert.ok(rulesetCards.length >= 3, 'Expected multiple selectable rulesets');
+  const secondRulesetText = rulesetCards[1].textContent;
+  rulesetCards[1].click();
+  assert.ok(byId.get('quick-play-summary').textContent.length > 0);
+  assert.ok(secondRulesetText.length > 0);
+
+  // 2. Switch Active Language to Spanish -> syncs setup & multiplayer selects and loads es-open.lex
+  byId.get('home-language-select').value = 'es';
+  byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
+  assert.equal(byId.get('cfg-language').value, 'es');
+  assert.equal(byId.get('mp-host-language').value, 'es');
+
+  // Select a Featured Preset chip and launch Quick Play -> fetches Spanish lexicon and starts match
+  const firstPreset = byId.get('home-preset-strip').children[0];
+  assert.ok(firstPreset, 'Expected featured preset card');
+  firstPreset.click();
+  byId.get('btn-quick-play').click();
+  const esLoaded = await waitForCondition(() =>
+    fetchedUrls.includes('lexicons/bundled/es-starter.lex') &&
+    !byId.get('screen-match').classList.contains('hidden')
+  );
+  assert.equal(esLoaded, true, 'Switching Home language to es should load es-starter.lex on launch');
+
+  // Switch back to English for mode launcher tests
+  byId.get('btn-back-home').click();
+  byId.get('home-language-select').value = 'en';
+  byId.get('home-language-select').dispatchEvent({ type: 'change', target: byId.get('home-language-select') });
+
+  // 3. Verify Play with Friends and All Game Modes action tiles
+  byId.get('btn-home-play-friends').click();
+  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
+  byId.get('modal-multiplayer').classList.add('hidden');
+
+  byId.get('btn-home-custom-setup').click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  byId.get('modal-new-match').classList.add('hidden');
+
+  // 4. All 6 Special Mode + Featured Mode launcher cards open Setup with their mode selected in #mode-cards-grid
+  const launchModes = [
+    { attr: 'FREE_FOR_ALL', titleMatch: /Free-for-All/i },
+    { attr: 'THEME_MODE', titleMatch: /Theme/i },
+    { attr: 'TERRITORY', titleMatch: /Territory/i },
+    { attr: 'DRAFT', titleMatch: /Draft/i },
+    { attr: 'BOMB_SQUARES', titleMatch: /Bomb/i },
+    { attr: 'COOP_CROSSWORD', titleMatch: /Co-op/i },
+    { attr: 'KING_OF_THE_HILL', titleMatch: /King of the Hill/i },
+    { attr: 'ITEM_MODE', titleMatch: /Item/i }
+  ];
+  for (const { attr, titleMatch } of launchModes) {
+    const card = document.querySelector(`[data-launch-mode="${attr}"]`);
+    assert.ok(card, `Expected launcher card for ${attr}`);
+    card.click();
+    assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false, `${attr} launcher should open Setup`);
+    const selectedCard = byId.get('mode-cards-grid').children.find((c) => c.classList.contains('selected'));
+    assert.ok(selectedCard, `${attr} launcher should highlight a selected mode card`);
+    assert.match(selectedCard.textContent, titleMatch, `${attr} selected mode card should match title`);
+    byId.get('modal-new-match').classList.add('hidden');
+  }
+  const shiftyCard = document.querySelector('[data-launch-preset="SHIFTY"]');
+  assert.ok(shiftyCard, 'Expected Shifty Mode launcher card');
+  shiftyCard.click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  assert.equal(byId.get('cfg-preset').value, 'SHIFTY');
+  byId.get('modal-new-match').classList.add('hidden');
+
+  // 5. Submit Item Mode from Setup -> renders starter Item Tray and activates starter item on click
+  document.querySelector('[data-launch-mode="ITEM_MODE"]').click();
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const itemReady = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    !byId.get('item-tray').classList.contains('hidden') &&
+    byId.get('item-tray').querySelectorAll('.item-card-btn').length > 0
+  );
+  assert.equal(itemReady, true, 'Item Mode should reveal populated Item Tray');
+  const firstItemBtn = byId.get('item-tray').querySelector('.item-card-btn');
+  assert.ok(firstItemBtn, 'Expected starter tactical item card button');
+  firstItemBtn.click();
+  assert.equal(byId.get('item-tray').classList.contains('hidden'), false);
+});
+
+test('Match screen full turn lifecycle (Play, Recall, Swap, Pass, Overflow Menu, Bag/History tabs, Resign) updates Progress stats', async () => {
+  const { byId, document, localStorage } = await bootApp('');
+
+  // Before finishing any game, Progress tab shows 0 matches & Quick-Start Tips
+  document.querySelector('[data-home-tab="progress"]').click();
+  assert.equal(byId.get('stat-games').textContent, '0');
+  assert.equal(byId.get('home-quick-tips-card').classList.contains('hidden'), false);
+  assert.equal(byId.get('home-recent-games-list').children.length, 0);
+
+  // Start Quick Play
+  document.querySelector('[data-home-tab="play"]').click();
+  byId.get('btn-quick-play').click();
+  await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    byId.get('board-grid').children.length === 225 &&
+    byId.get('rack-row').children.length === 7
+  );
+
+  // Overflow menu toggles open/closed and opens How to Play modal
+  assert.equal(byId.get('match-overflow-menu').classList.contains('hidden'), true);
+  byId.get('btn-match-menu').click();
+  assert.equal(byId.get('match-overflow-menu').classList.contains('hidden'), false);
+  assert.equal(byId.get('btn-match-menu').getAttribute('aria-expanded'), 'true');
+  byId.get('btn-how-to-play').click();
+  assert.equal(byId.get('modal-how-to-play').classList.contains('hidden'), false);
+  assert.equal(byId.get('match-overflow-menu').classList.contains('hidden'), true);
+  byId.get('modal-how-to-play').classList.add('hidden');
+
+  // Hint -> Recall clears draft & disables Play
+  byId.get('btn-hint').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(byId.get('btn-play').disabled, false);
+  byId.get('btn-recall').click();
+  assert.equal(byId.get('btn-play').disabled, true);
+  assert.equal(byId.get('preview-score').classList.contains('hidden'), true);
+
+  // Sort rack cycles without error
+  byId.get('btn-sort').click();
+  assert.equal(byId.get('rack-row').children.length, 7);
+
+  // Hint -> Play Word commits a real move through Wasm engine & updates History + Unified Bag modal
+  byId.get('btn-hint').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(byId.get('btn-play').disabled, false);
+  byId.get('btn-play').click();
+  const turnCommitted = await waitForCondition(() => byId.get('history-list').children.length >= 1, 60);
+  assert.equal(turnCommitted, true, 'Committing Hint play should record move in turn history');
+
+  // Open unified Bag & Turn History modal via clickable TopAppBar title and switch tabs
+  byId.get('btn-match-title-bag').click();
+  assert.equal(byId.get('modal-bag').classList.contains('hidden'), false);
+  assert.equal(byId.get('bag-pane-tiles').classList.contains('hidden'), false);
+  assert.equal(byId.get('bag-pane-history').classList.contains('hidden'), true);
+  byId.get('bag-tab-history').click();
+  assert.equal(byId.get('bag-pane-history').classList.contains('hidden'), false);
+  assert.equal(byId.get('bag-pane-tiles').classList.contains('hidden'), true);
+  assert.ok(byId.get('modal-history-list').children.length >= 1, 'Unified modal Turn Log should sync with history');
+  byId.get('bag-tab-tiles').click();
+  assert.equal(byId.get('bag-pane-tiles').classList.contains('hidden'), false);
+  byId.get('modal-bag').classList.add('hidden');
+
+  // Wait for AI turn to finish so human can act again
+  await waitForCondition(() => !byId.get('btn-pass').disabled, 80);
+
+  // Enter Swap mode, select first rack tile, then cancel -> hides swap banner
+  byId.get('btn-swap').click();
+  assert.equal(byId.get('swap-banner').classList.contains('hidden'), false);
+  byId.get('rack-row').children[0].click();
+  assert.equal(byId.get('btn-swap-confirm').disabled, false);
+  byId.get('btn-swap-cancel').click();
+  assert.equal(byId.get('swap-banner').classList.contains('hidden'), true);
+
+  // Enter Swap mode again and confirm tile swap
+  byId.get('btn-swap').click();
+  byId.get('rack-row').children[0].click();
+  byId.get('btn-swap-confirm').click();
+  await waitForCondition(() => byId.get('swap-banner').classList.contains('hidden'), 60);
+  await waitForCondition(() => !byId.get('btn-pass').disabled, 80);
+
+  // Pass turn
+  const historyBeforePass = byId.get('history-list').children.length;
+  byId.get('btn-pass').click();
+  await waitForCondition(() => byId.get('history-list').children.length > historyBeforePass, 80);
+  await waitForCondition(() => !byId.get('btn-resign').disabled, 80);
+
+  // Resign match -> persists browser stats and populates Home Progress tab
+  byId.get('btn-resign').click();
+  await waitForCondition(() => Boolean(localStorage.getItem('cw-browser-stats')), 40);
+  const savedStats = JSON.parse(localStorage.getItem('cw-browser-stats'));
+  assert.equal(savedStats.games, 1);
+  assert.equal(savedStats.recentGames.length, 1);
+
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="progress"]').click();
+  assert.equal(byId.get('stat-games').textContent, '1');
+  assert.equal(byId.get('home-quick-tips-card').classList.contains('hidden'), true);
+  assert.equal(byId.get('home-recent-games-list').children.length, 1);
+});
+
+test('Tools tab wires all 6 Android action tiles and keyboard shortcuts respect active screen & open modals', async () => {
+  const { sandbox, byId, document } = await bootApp('');
+
+  // Open Tools tab
+  document.querySelector('[data-home-tab="tools"]').click();
+  assert.equal(byId.get('home-tab-tools').classList.contains('hidden'), false);
+
+  // 1. Word Lookup tile
+  byId.get('btn-tools-lookup').click();
+  await waitForCondition(() => !byId.get('modal-lookup').classList.contains('hidden'));
+  assert.equal(byId.get('modal-lookup').classList.contains('hidden'), false);
+
+  // Pressing Escape closes open modals
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-lookup').classList.contains('hidden'), true);
+
+  // 2. How to Play tile
+  byId.get('btn-tools-guide').click();
+  assert.equal(byId.get('modal-how-to-play').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-how-to-play').classList.contains('hidden'), true);
+
+  // 3. Dictionaries tile
+  byId.get('btn-tools-dictionaries').click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), true);
+
+  // 4. Display & Accessibility tile
+  byId.get('btn-tools-display').click();
+  assert.equal(byId.get('modal-display').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-display').classList.contains('hidden'), true);
+
+  // 5. Live Multiplayer tile
+  byId.get('btn-tools-multiplayer').click();
+  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
+  sandbox.dispatchEvent({ type: 'keydown', key: 'Escape', target: document.body, preventDefault() {} });
+  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), true);
+
+  // 6. Practice Tools tile launches live Rack Trainer in Match screen
+  byId.get('btn-tools-practice').click();
+  const practiceReady = await waitForCondition(() =>
+    !byId.get('screen-match').classList.contains('hidden') &&
+    !byId.get('practice-stage').classList.contains('hidden')
+  );
+  assert.equal(practiceReady, true, 'Practice Tools should launch live Rack Practice screen');
+
+  // Keyboard shortcut guard: Start a Standard match, return Home, press 'h' -> must NOT trigger Hint while on Home
+  byId.get('btn-back-home').click();
+  document.querySelector('[data-home-tab="play"]').click();
+  byId.get('btn-quick-play').click();
+  await waitForCondition(() => byId.get('board-grid').children.length === 225);
+  byId.get('btn-back-home').click();
+  sandbox.dispatchEvent({ type: 'keydown', key: 'h', target: document.body, preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(byId.get('btn-play').disabled, true, 'Keyboard shortcut H must be ignored while on Home screen');
+});
+
+test('WASM HTML & CSS maintain legal zero-star compliance, no Classic labels, and Android responsive layouts', () => {
+  // Zero center star glyphs anywhere in index.html or styles.css
+  assert.equal(indexHtml.includes('★'), false, 'index.html must never contain a center star glyph');
+  assert.equal(indexHtml.includes('✦'), false, 'index.html must never contain a four-point star glyph');
+  assert.equal(stylesCss.includes('★'), false, 'styles.css must never contain a center star glyph');
+  assert.equal(stylesCss.includes('✦'), false, 'styles.css must never contain a four-point star glyph');
+
+  // Zero visible "Classic" wording in index.html
+  const strippedHtml = indexHtml.replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(/\bclassic\b/i.test(strippedHtml), false, 'index.html must not contain Classic wording');
+
+  // Android-matched adaptive NavigationRail / BottomBar (840px) & two-pane / portrait Match layout (960px)
+  assert.match(stylesCss, /@media\s*\(max-width:\s*840px\)/);
+  assert.match(stylesCss, /@media\s*\(max-width:\s*960px\)/);
+  assert.match(stylesCss, /1\.35fr/);
+  assert.match(stylesCss, /display:\s*contents/);
+
+  // #23: Accessible labels associated with AI difficulty range input and custom dictionary file input
+  assert.match(indexHtml, /<label\s+for="cfg-ai-level"[^>]*>AI Difficulty<\/label>/);
+  assert.match(indexHtml, /<label\s+for="cfg-custom-dict"[^>]*>Optional Custom Word List/);
+});
+
+test('PR #3 UI regressions: Cancel button, staged custom dict, keyboard aiming, cursor advance, resigned winner, and 3P resign handoff', async () => {
+  const { sandbox, byId, document, localStorage } = await bootApp('');
+
+  // #21 & #22: Open New Match setup, stage a custom dictionary file, then click Cancel -> must close modal & NOT load dictionary
+  byId.get('btn-home-custom-setup').click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
+  let stagedFileRead = false;
+  const stagedFile = {
+    name: 'staged.txt',
+    async arrayBuffer() {
+      stagedFileRead = true;
+      return new TextEncoder().encode('ZZZZZ\n').buffer;
+    }
+  };
+  byId.get('cfg-custom-dict').dispatchEvent({ type: 'change', target: { files: [stagedFile] } });
+  assert.equal(stagedFileRead, false, 'Selecting a custom dictionary file must stage it without immediately importing');
+
+  const cancelBtn = document
+    .querySelectorAll('[data-close="modal-new-match"]')
+    .find((b) => b.classList.contains('btn-outlined'));
+  assert.ok(cancelBtn, 'Cancel button with data-close="modal-new-match" must exist');
+  cancelBtn.click();
+  assert.equal(byId.get('modal-new-match').classList.contains('hidden'), true, 'Cancel button must close New Match modal');
+  assert.equal(stagedFileRead, false, 'Cancelling New Match modal must discard staged custom dictionary without reading it');
+
+  // Start a 2-player Solo vs AI match
+  byId.get('btn-quick-play').click();
+  await waitForCondition(() => byId.get('board-grid').children.length === 225);
+
+  // #16: Board cells expose roving tabindex="0" on center cell and Arrow keys move cursor while preserving focus
+  const grid = byId.get('board-grid');
+  const centerIdx = 7 * 15 + 7;
+  const centerCell = grid.children[centerIdx];
+  assert.equal(centerCell.getAttribute('tabindex'), '0');
+  assert.equal(grid.children[0].getAttribute('tabindex'), '-1');
+  centerCell.focus();
+  assert.equal(document.activeElement, centerCell);
+
+  // Press ArrowRight -> initializes cursor at center (7,7) H, then ArrowRight again -> moves to (8,7) and preserves focus
+  sandbox.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: document.activeElement, preventDefault() {} });
+  assert.equal(byId.get('board-grid').children[7 * 15 + 7].classList.contains('cursor-active'), true);
+  assert.equal(document.activeElement.dataset.x, '7');
+  assert.equal(document.activeElement.dataset.y, '7');
+
+  sandbox.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: document.activeElement, preventDefault() {} });
+  assert.equal(byId.get('board-grid').children[7 * 15 + 8].classList.contains('cursor-active'), true);
+  assert.equal(document.activeElement.dataset.x, '8');
+  assert.equal(document.activeElement.dataset.y, '7');
+
+  // Pressing Space while focused on board cell toggles cursor direction H -> V
+  sandbox.dispatchEvent({ type: 'keydown', key: ' ', target: document.activeElement, preventDefault() {} });
+  assert.equal(byId.get('board-grid').children[7 * 15 + 8].textContent, '↓');
+  // Toggle back to H
+  sandbox.dispatchEvent({ type: 'keydown', key: ' ', target: document.activeElement, preventDefault() {} });
+  assert.equal(byId.get('board-grid').children[7 * 15 + 8].textContent, '→');
+
+  // #17: Placing a tile via click onto the cursor cell advances cursor to the next square (9,7)
+  const firstNonBlankIdx = byId.get('rack-row').children.findIndex((c) => !c.classList.contains('is-blank'));
+  assert.ok(firstNonBlankIdx >= 0);
+  byId.get('rack-row').children[firstNonBlankIdx].click();
+  byId.get('board-grid').children[7 * 15 + 8].click();
+  assert.equal(byId.get('board-grid').children[7 * 15 + 8].classList.contains('has-tile'), true);
+  assert.equal(byId.get('board-grid').children[7 * 15 + 9].classList.contains('cursor-active'), true, 'Pointer placement on cursor square must advance cursor');
+
+  // Recall draft, then commit a Hint move so Human leads on score before resigning (#15)
+  byId.get('btn-recall').click();
+  byId.get('btn-hint').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(byId.get('btn-play').disabled, false);
+  byId.get('btn-play').click();
+  await waitForCondition(() => byId.get('history-list').children.length >= 1, 60);
+  await waitForCondition(() => !byId.get('btn-resign').disabled, 80);
+
+  // Resign as Human (even if ahead on score) -> winner banner MUST credit AI opponent, NOT resigned Human
+  byId.get('btn-resign').click();
+  await waitForCondition(() => !byId.get('gameover-banner').classList.contains('hidden'), 60);
+  const bannerText = byId.get('gameover-banner').textContent;
+  assert.doesNotMatch(bannerText, /You wins/i, 'Resigned player must never be announced as winner');
+  const statsAfterResign = JSON.parse(localStorage.getItem('cw-browser-stats'));
+  assert.equal(statsAfterResign.wins, 0, 'Resigned human player must not be credited a win');
+
+  // #19: 3-player Pass & Play resignation keeps match IN_PROGRESS and prompts privacy handoff to Player 2
+  byId.get('btn-new-match').click();
+  byId.get('cfg-mode').value = 'PASS_AND_PLAY';
+  byId.get('cfg-players').value = '3';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await waitForCondition(() => byId.get('scoreboard').children.length === 3, 60);
+  byId.get('btn-resign').click();
+  await waitForCondition(() => !byId.get('modal-handoff').classList.contains('hidden'), 60);
+  assert.match(byId.get('handoff-title').textContent, /Pass to Player 2/i, 'Resigning in 3P Pass & Play must show handoff modal for next human');
+  byId.get('btn-handoff-reveal').click();
+
+  // #20: 3-player Solo vs AI resignation triggers AI seat turn automatically
+  byId.get('btn-new-match').click();
+  byId.get('cfg-mode').value = 'SOLO_AI';
+  byId.get('cfg-players').value = '3';
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await waitForCondition(() => byId.get('scoreboard').children.length === 3 && !byId.get('btn-resign').disabled, 60);
+  byId.get('btn-resign').click();
+  const aiContinued = await waitForCondition(() => byId.get('history-list').children.length >= 2, 120);
+  assert.equal(aiContinued, true, 'Resigning in 3P Solo vs AI must schedule AI turns for remaining bots');
+
+  // Arch #1 & #21: Starting a failing setup (empty custom dict) must NOT flip activeMatchConfig or break current match
+  byId.get('btn-new-match').click();
+  byId.get('cfg-mode').value = 'PASS_AND_PLAY';
+  byId.get('cfg-players').value = '2';
+  const emptyDictFile = {
+    name: 'empty.txt',
+    async arrayBuffer() {
+      return new TextEncoder().encode('###\n').buffer;
+    }
+  };
+  byId.get('cfg-custom-dict').dispatchEvent({ type: 'change', target: { files: [emptyDictFile] } });
+  byId.get('new-match-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await waitForCondition(() => /Error:/i.test(byId.get('loading-status').textContent), 60);
+  assert.match(byId.get('loading-status').textContent, /no valid words/i);
+});
+
+

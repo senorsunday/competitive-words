@@ -46,11 +46,19 @@ class GameModeScreensRobolectricTest {
     )
 
     private fun setAppContent(content: @Composable () -> Unit) {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CompositionLocalProvider(LocalAppResources provides app.resources) {
                 content()
             }
         }
+    }
+
+    private fun settleFrames() {
+        composeRule.mainClock.advanceTimeBy(250L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        composeRule.mainClock.advanceTimeByFrame()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
     }
 
     @Test
@@ -72,10 +80,10 @@ class GameModeScreensRobolectricTest {
 
         val backDesc = app.getString(R.string.action_back)
         for (idx in 0..2) {
-            route = idx
-            composeRule.waitForIdle()
+            composeRule.runOnUiThread { route = idx }
+            settleFrames()
             composeRule.onNodeWithContentDescription(backDesc).performClick()
-            composeRule.waitForIdle()
+            settleFrames()
         }
         assertEquals(3, backCount)
     }
@@ -105,10 +113,10 @@ class GameModeScreensRobolectricTest {
 
         val backDesc = app.getString(R.string.action_back)
         for (idx in 0..3) {
-            route = idx
-            composeRule.waitForIdle()
+            composeRule.runOnUiThread { route = idx }
+            settleFrames()
             composeRule.onNodeWithContentDescription(backDesc).performClick()
-            composeRule.waitForIdle()
+            settleFrames()
         }
         assertEquals(4, backCount)
     }
@@ -139,18 +147,18 @@ class GameModeScreensRobolectricTest {
 
         val backDesc = app.getString(R.string.action_back)
         for (idx in 0..3) {
-            route = idx
-            composeRule.waitForIdle()
+            composeRule.runOnUiThread { route = idx }
+            settleFrames()
             composeRule.onNodeWithContentDescription(backDesc).performClick()
-            composeRule.waitForIdle()
+            settleFrames()
         }
         assertEquals(4, backCount)
 
         // BlankSymbolChooserDialog picks letter "A"
-        route = 4
-        composeRule.waitForIdle()
+        composeRule.runOnUiThread { route = 4 }
+        settleFrames()
         composeRule.onNodeWithText("A").performClick()
-        composeRule.waitForIdle()
+        settleFrames()
         assertEquals("A", chosenBlank)
     }
 }

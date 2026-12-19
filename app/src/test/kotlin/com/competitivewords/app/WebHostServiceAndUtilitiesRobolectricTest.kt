@@ -165,6 +165,10 @@ class WebHostServiceAndUtilitiesRobolectricTest {
             assertNull(errorRef.get())
             assertFalse("First start should report alreadyRunning=false", alreadyRunningFlag.get())
             assertTrue("Expected at least one reachable URL", liveUrls.get().isNotEmpty())
+            val versionDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (coordinator.currentVersion <= initialVersion && System.nanoTime() < versionDeadline) {
+                Thread.sleep(10)
+            }
             assertTrue("State version should increment after start", coordinator.currentVersion > initialVersion)
 
             val versionBeforeBump = coordinator.currentVersion

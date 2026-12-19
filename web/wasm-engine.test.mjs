@@ -1170,4 +1170,166 @@ test('Multiplayer security & resilience: AES-GCM tamper drop, encrypted rejectio
   );
 });
 
+test('PR #3 engine regressions: U+FE0F Mn stripping, empty lexicon rejection, Bilingual EN+ES + NIÑO lookup, strict JSON/placements, Torus rank agreement, and Shifty tile-ID highlight', () => {
+  api.init(2026);
+
+  // Reload English & Spanish bundled lexicons to start from clean baseline
+  const enRes = j(api.loadLexicon('en', 'English', englishLexText));
+  const esRes = j(api.loadLexicon('es', 'Spanish', spanishLexText));
+  assert.equal(enRes.ok, true);
+  assert.equal(esRes.ok, true);
+
+  // #5: Empty / invalid custom dictionary must be rejected and preserve active English lexicon
+  const emptyImport = j(api.loadLexicon('en', 'empty.txt', '   \n# comment\nA\n'));
+  assert.equal(emptyImport.ok, false, 'Empty lexicon import must fail');
+  assert.match(emptyImport.error, /no valid words/i);
+
+  // #4: U+FE0F (Variation Selector-16, Unicode Mn) must be stripped during normalization
+  const mnLookup = j(api.lookupWord('quartz\uFE0F'));
+  assert.equal(mnLookup.ok, true);
+  assert.equal(mnLookup.valid, true, 'Word with U+FE0F variation selector should normalize and match');
+  assert.equal(mnLookup.word, 'QUARTZ');
+
+  // #6 & #8: BILINGUAL_EN_ES preserves both EN and ES even when explicit language:"en" is sent,
+  // and lookupWord normalizes across all active languages (e.g. Spanish NIÑO).
+  const biStart = j(
+    api.startMode(JSON.stringify({
+      gameMode: 'STANDARD',
+      preset: 'BILINGUAL_EN_ES',
+      language: 'en',
+      mode: 'PASS_AND_PLAY',
+      seed: 4242
+    }))
+  );
+  assert.equal(biStart.ok, true, `BILINGUAL_EN_ES failed: ${biStart.error}`);
+  assert.ok(
+    biStart.state.dictionaryWordCount > enRes.wordCount,
+    'Bilingual EN+ES dictionary must include both English and Spanish words'
+  );
+  const enWord = j(api.lookupWord('quartz'));
+  assert.equal(enWord.valid, true);
+  const esTildeWord = j(api.lookupWord('niño'));
+  assert.equal(esTildeWord.ok, true);
+  assert.equal(esTildeWord.valid, true, 'Spanish word with Ñ must match in Bilingual EN+ES match');
+  assert.equal(esTildeWord.word, 'NIÑO');
+
+  // #12: Strict JSON validation rejects truncated/malformed objects in startMode and applySeatAction
+  for (const badJson of ['{', '{"gameMode":', '{"gameMode":"STANDARD"', '{} trailing', '[]', '']) {
+    const startBad = j(api.startMode(badJson));
+    assert.equal(startBad.ok, false, `startMode should reject malformed JSON: ${badJson}`);
+    const actBad = j(api.applySeatAction(0, badJson));
+    assert.equal(actBad.ok, false, `applySeatAction should reject malformed JSON: ${badJson}`);
+  }
+
+  // #13: Strict placement validation rejects truncated arrays or entries missing x/y/tileId
+  const stdStart = j(
+    api.startMode(JSON.stringify({ gameMode: 'STANDARD', preset: 'STANDARD', language: 'en', mode: 'PASS_AND_PLAY', seed: 505 }))
+  );
+  assert.equal(stdStart.ok, true);
+  const firstTileId = stdStart.state.rack[0].id;
+  for (const badPlacements of [
+    '[{"x":7}]',
+    `[{"x":7,"y":7,"tileId":${firstTileId}},{"x":8,"y":7}]`,
+    '[{"x":7,"y":7,"tileId":1',
+    '[{"x":7,"y":7,"tileId":"NaN"}]',
+    'not-json'
+  ]) {
+    const prevBad = j(api.previewMove(badPlacements));
+    assert.equal(prevBad.ok, false, `previewMove should reject malformed placements: ${badPlacements}`);
+    const playBad = j(api.playMove(badPlacements));
+    assert.equal(playBad.ok, false, `playMove should reject malformed placements: ${badPlacements}`);
+  }
+
+  // #7: Torus wrapped-loop preview/play picks the most familiar rotation (lowest wordRank), matching AI/Coach
+  const torusProbe = j(
+    api.startMode(JSON.stringify({
+      gameMode: 'STANDARD',
+      preset: 'STANDARD',
+      language: 'en',
+      mode: 'PASS_AND_PLAY',
+      boardSize: 5,
+      wrapH: true,
+      wrapV: true,
+      seed: 1
+    }))
+  );
+  assert.equal(torusProbe.ok, true);
+  const nonBlankRack = torusProbe.state.rack.filter((t) => !t.isBlank).slice(0, 5);
+  if (nonBlankRack.length === 5) {
+    const rot0 = nonBlankRack.map((t) => t.symbol).join('');
+    const rot2 = rot0.slice(2) + rot0.slice(0, 2);
+    if (rot0 !== rot2) {
+      const rankLex = `${rot2}\t1\n${rot0}\t500\n`;
+      assert.equal(j(api.loadLexicon('en', 'cyclic-rank', rankLex)).ok, true);
+      const torusMatch = j(
+        api.startMode(JSON.stringify({
+          gameMode: 'STANDARD',
+          preset: 'STANDARD',
+          language: 'en',
+          mode: 'PASS_AND_PLAY',
+          boardSize: 5,
+          wrapH: true,
+          wrapV: true,
+          seed: 1
+        }))
+      );
+      assert.equal(torusMatch.ok, true);
+      const placements = torusMatch.state.rack.filter((t) => !t.isBlank).slice(0, 5).map((t, idx) => ({
+        x: idx,
+        y: 2,
+        tileId: t.id
+      }));
+      const prev = j(api.previewMove(JSON.stringify(placements)));
+      assert.equal(prev.ok, true);
+      assert.equal(prev.valid, true);
+      assert.equal(prev.words[0].word, rot2, 'Wrapped Torus preview should prefer the most familiar rotation (lowest wordRank)');
+      const played = j(api.playMove(JSON.stringify(placements)));
+      assert.equal(played.ok, true);
+      assert.equal(played.state.history[0].words[0].word, rot2, 'Wrapped Torus play should commit the same rotation');
+    }
+  }
+
+  // Restore full English lexicon for Shifty board test
+  assert.equal(j(api.loadLexicon('en', 'English', englishLexText)).ok, true);
+
+  // #11: Shifty board last-turn highlight tracks shifted tiles by tileId even after a shift executes
+  const shiftyStart = j(
+    api.startMode(JSON.stringify({
+      gameMode: 'STANDARD',
+      preset: 'SHIFTY_BOARD',
+      language: 'en',
+      mode: 'PASS_AND_PLAY',
+      seed: 113
+    }))
+  );
+  assert.equal(shiftyStart.ok, true);
+  let curState = shiftyStart.state;
+  let observedShiftedHighlight = false;
+  for (let step = 0; step < 8 && curState.status === 'IN_PROGRESS'; step++) {
+    const pendingBefore = curState.pendingShift;
+    const hint = j(api.suggestHint(600));
+    if (!hint.found) {
+      const p = j(api.passTurn());
+      assert.equal(p.ok, true);
+      curState = p.state;
+      assert.equal(curState.board.tiles.some((t) => t.isLastTurn), false, 'No tiles should have isLastTurn after PASS');
+      continue;
+    }
+    const playedIds = new Set(hint.placements.map((p) => p.tileId));
+    const played = j(api.playMove(JSON.stringify(hint.placements)));
+    assert.equal(played.ok, true);
+    curState = played.state;
+    const highlightedIds = new Set(curState.board.tiles.filter((t) => t.isLastTurn).map((t) => t.tileId));
+    for (const tid of playedIds) {
+      assert.equal(highlightedIds.has(tid), true, `Placed tile ${tid} must remain highlighted via isLastTurn`);
+    }
+    assert.equal(highlightedIds.size, playedIds.size, 'Only tiles from the last turn should have isLastTurn=true');
+    if (pendingBefore && pendingBefore.turnsUntil === 1) {
+      observedShiftedHighlight = true;
+      break;
+    }
+  }
+  assert.equal(observedShiftedHighlight, true, 'Expected to execute at least one Shifty shift turn and verify tile-ID highlight');
+});
+
 

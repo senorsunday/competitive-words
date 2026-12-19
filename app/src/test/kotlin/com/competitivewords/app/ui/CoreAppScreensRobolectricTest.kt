@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.competitivewords.app.R
 import com.competitivewords.app.data.MatchHistoryEntry
@@ -70,6 +71,7 @@ class CoreAppScreensRobolectricTest {
     @Test
     fun homeScreen_rendersMainHubAndFiresNavigationCallbacks() {
         val vm = createViewModel()
+        vm.completeOnboarding()
         var quickPlayClicked = false
         var settingsClicked = false
 
@@ -99,7 +101,7 @@ class CoreAppScreensRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("home_quick_play_button").assertExists().performClick()
+        composeRule.onNodeWithTag("home_quick_play_button").assertExists().performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(quickPlayClicked)
         assertTrue(!settingsClicked)
