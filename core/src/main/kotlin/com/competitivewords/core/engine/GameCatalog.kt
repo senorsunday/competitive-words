@@ -38,7 +38,8 @@ object GameCatalog {
         val usesPracticeOptions: Boolean = false,
         val usesLanguage: Boolean = true,
         val alwaysNeedsAi: Boolean = false,
-        val supportsAiStyle: Boolean = true
+        val supportsAiStyle: Boolean = true,
+        val isInDevelopment: Boolean = false
     )
 
     data class ItemDisplayMetadata(
@@ -66,7 +67,7 @@ object GameCatalog {
     val modeCategories: List<ModeCategory> = listOf(
         ModeCategory("standard", "Standard & Boards"),
         ModeCategory("live", "Live & Competitive"),
-        ModeCategory("strategic", "Strategic Modes"),
+        ModeCategory("strategic", "In-Development Modes"),
         ModeCategory("daily", "Daily & Solo")
     )
 
@@ -157,7 +158,19 @@ object GameCatalog {
             supportsAiStyle = false
         ),
 
-        // Strategic Modes (exact Android strings.xml copy)
+        // In-Development Modes (exact Android HomeScreen order & strings.xml copy)
+        GameModeDescriptor(
+            id = "THEME_MODE",
+            categoryId = "strategic",
+            title = "Theme Mode",
+            shortTitle = "Theme Mode",
+            description = "Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.",
+            welcomeMessage = "Play words matching today's theme dictionary — 6+ and 8+ letter plays earn Theme Mastery bonuses!",
+            supportsMultiplayer = true,
+            usesThemeOptions = true,
+            usesLanguage = false,
+            isInDevelopment = true
+        ),
         GameModeDescriptor(
             id = "TERRITORY",
             categoryId = "strategic",
@@ -165,7 +178,8 @@ object GameCatalog {
             shortTitle = "Territory",
             description = "Claim squares with your tiles and steal adjacent rival territory. Biggest connected cluster wins end-game bonuses.",
             welcomeMessage = "Claim squares with your words and build the largest connected territory!",
-            supportsMultiplayer = true
+            supportsMultiplayer = true,
+            isInDevelopment = true
         ),
         GameModeDescriptor(
             id = "DRAFT",
@@ -174,7 +188,8 @@ object GameCatalog {
             shortTitle = "Draft Mode",
             description = "Refill your rack by drafting tiles from a shared face-up 6-tile market instead of blind drawing.",
             welcomeMessage = "After each play, draft replacement tiles from the shared 6-tile face-up market.",
-            supportsMultiplayer = true
+            supportsMultiplayer = true,
+            isInDevelopment = true
         ),
         GameModeDescriptor(
             id = "BOMB_SQUARES",
@@ -183,7 +198,8 @@ object GameCatalog {
             shortTitle = "Bomb Squares",
             description = "Ticking bombs appear on the board. Play on them to defuse for +15 pts before they detonate a 3×3 crater!",
             welcomeMessage = "Play across ticking bomb squares to defuse them for +15 pts before detonation!",
-            supportsMultiplayer = true
+            supportsMultiplayer = true,
+            isInDevelopment = true
         ),
         GameModeDescriptor(
             id = "COOP_CROSSWORD",
@@ -193,7 +209,8 @@ object GameCatalog {
             description = "Team up to hit a shared score goal together. Gift key tiles to your partner to unlock huge combos.",
             welcomeMessage = "Combine your team score to hit the goal — use Gift Tile to help your partner!",
             supportsMultiplayer = true,
-            usesCoopTarget = true
+            usesCoopTarget = true,
+            isInDevelopment = true
         ),
         GameModeDescriptor(
             id = "KING_OF_THE_HILL",
@@ -202,18 +219,8 @@ object GameCatalog {
             shortTitle = "King of the Hill",
             description = "A golden 3×3 Crown Zone moves every 3 turns with boosted multipliers and +5 bonus per tile inside.",
             welcomeMessage = "Control the roaming 3×3 golden Crown Zone for +5 bonus points per tile!",
-            supportsMultiplayer = true
-        ),
-        GameModeDescriptor(
-            id = "THEME_MODE",
-            categoryId = "strategic",
-            title = "Theme Mode",
-            shortTitle = "Theme Mode",
-            description = "Only words from the chosen theme dictionary are legal! Features 13×13 boards, larger racks, extra blanks, and +10/+20 Theme Mastery bonuses.",
-            welcomeMessage = "Play words matching today's theme dictionary — 6+ and 8+ letter plays earn Theme Mastery bonuses!",
             supportsMultiplayer = true,
-            usesThemeOptions = true,
-            usesLanguage = false
+            isInDevelopment = true
         ),
 
         // Daily & Solo

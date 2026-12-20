@@ -650,22 +650,27 @@ test('Play tab wires Ruleset cards, Featured Presets, Language switch, and Speci
   assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false);
   byId.get('modal-new-match').classList.add('hidden');
 
-  // 4. All 6 Special Mode + Featured Mode launcher cards open Setup with their mode selected in #mode-cards-grid
+  // 4. All 6 In-Development Mode + Featured Mode launcher cards open Setup with their mode selected in #mode-cards-grid
   const launchModes = [
-    { attr: 'FREE_FOR_ALL', titleMatch: /Free-for-All/i },
-    { attr: 'THEME_MODE', titleMatch: /Theme/i },
-    { attr: 'TERRITORY', titleMatch: /Territory/i },
-    { attr: 'DRAFT', titleMatch: /Draft/i },
-    { attr: 'BOMB_SQUARES', titleMatch: /Bomb/i },
-    { attr: 'COOP_CROSSWORD', titleMatch: /Co-op/i },
-    { attr: 'KING_OF_THE_HILL', titleMatch: /King of the Hill/i },
-    { attr: 'ITEM_MODE', titleMatch: /Item/i }
+    { attr: 'FREE_FOR_ALL', titleMatch: /Free-for-All/i, inDev: false },
+    { attr: 'THEME_MODE', titleMatch: /Theme/i, inDev: true },
+    { attr: 'TERRITORY', titleMatch: /Territory/i, inDev: true },
+    { attr: 'DRAFT', titleMatch: /Draft/i, inDev: true },
+    { attr: 'BOMB_SQUARES', titleMatch: /Bomb/i, inDev: true },
+    { attr: 'COOP_CROSSWORD', titleMatch: /Co-op/i, inDev: true },
+    { attr: 'KING_OF_THE_HILL', titleMatch: /King of the Hill/i, inDev: true },
+    { attr: 'ITEM_MODE', titleMatch: /Item/i, inDev: false }
   ];
-  for (const { attr, titleMatch } of launchModes) {
+  for (const { attr, titleMatch, inDev } of launchModes) {
     const card = document.querySelector(`[data-launch-mode="${attr}"]`);
     assert.ok(card, `Expected launcher card for ${attr}`);
     card.click();
     assert.equal(byId.get('modal-new-match').classList.contains('hidden'), false, `${attr} launcher should open Setup`);
+    assert.equal(
+      byId.get('setup-in-dev-badge').classList.contains('hidden'),
+      !inDev,
+      `${attr} should ${inDev ? 'show' : 'hide'} the In Development badge in Setup`
+    );
     const selectedCard = byId.get('mode-cards-grid').children.find((c) => c.classList.contains('selected'));
     assert.ok(selectedCard, `${attr} launcher should highlight a selected mode card`);
     assert.match(selectedCard.textContent, titleMatch, `${attr} selected mode card should match title`);
@@ -858,9 +863,12 @@ test('WASM HTML & CSS maintain legal zero-star compliance, no Classic labels, an
   assert.equal(stylesCss.includes('★'), false, 'styles.css must never contain a center star glyph');
   assert.equal(stylesCss.includes('✦'), false, 'styles.css must never contain a four-point star glyph');
 
-  // Zero visible "Classic" wording in index.html
+  // Zero visible "Classic" wording and consistent Android "In-Development Modes" terminology in index.html
   const strippedHtml = indexHtml.replace(/<!--[\s\S]*?-->/g, '');
   assert.equal(/\bclassic\b/i.test(strippedHtml), false, 'index.html must not contain Classic wording');
+  assert.equal(/\bspecial modes\b/i.test(strippedHtml), false, 'index.html must use Android In-Development Modes label, not Special Modes');
+  assert.match(strippedHtml, /In-Development Modes/);
+  assert.match(strippedHtml, /In Development/);
 
   // Android-matched adaptive NavigationRail / BottomBar (840px) & two-pane / portrait Match layout (960px)
   assert.match(stylesCss, /@media\s*\(max-width:\s*840px\)/);

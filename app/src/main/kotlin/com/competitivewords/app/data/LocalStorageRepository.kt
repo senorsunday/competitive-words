@@ -305,7 +305,7 @@ class LocalStorageRepository(
                     }
                     return loaded
                 }
-                if (legacyPriv.isNotBlank() && secretsRes !is SecretsLoadResult.Failed) {
+                if (legacyPriv.isNotBlank()) {
                     val authoritativePub = deriveAuthoritativePublicKeyHex(legacyPriv, filePublicKey)
                     val migrated = PlayerProfile(
                         displayName = displayName.ifBlank { "Player" },
@@ -313,7 +313,9 @@ class LocalStorageRepository(
                         publicKeyHex = authoritativePub,
                         privateKeyHex = legacyPriv
                     )
-                    try { saveProfile(migrated) } catch (_: Throwable) {}
+                    if (secretsRes !is SecretsLoadResult.Failed) {
+                        try { saveProfile(migrated) } catch (_: Throwable) {}
+                    }
                     return migrated
                 }
                 // Restored from backup without device_secrets.enc: preserve displayName & avatar with a fresh keypair

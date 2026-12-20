@@ -186,35 +186,35 @@
               </button>
             </div>
 
-            <!-- Android In-Development / Special Modes Section (6 cards in exact Android order) -->
+            <!-- Android In-Development Modes Section (6 cards in exact Android order & copy) -->
             <div class="home-section">
               <div class="section-header-row">
-                <h2 class="section-title">Special Modes</h2>
-                <span class="pill pill-tertiary">6 Variants</span>
+                <h2 class="section-title">In-Development Modes</h2>
+                <span class="pill pill-tertiary">In Development</span>
               </div>
-              <p class="section-sub">Experimental and strategic twists on the shared board.</p>
+              <p class="section-sub">Experimental modes — tap any mode to configure match options before playing.</p>
               <div class="mode-launcher-stack">
                 <button type="button" class="mode-launcher-card accent-primary subtle" data-launch-mode="THEME_MODE" data-launch-open-setup="true">
                   <span class="launcher-icon" aria-hidden="true">📖</span>
                   <span class="launcher-copy">
                     <span class="launcher-title">Theme Mode</span>
-                    <span class="launcher-sub">Play from curated topic dictionaries or your own custom word list</span>
+                    <span class="launcher-sub">Play exclusively with curated thematic words (Foods, Countries, Emotions, Animals, Science, Sports) using bigger 9–11 tile racks and empirically balanced bags.</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="mode-launcher-card accent-secondary subtle" data-launch-mode="TERRITORY" data-launch-open-setup="true">
                   <span class="launcher-icon" aria-hidden="true">🗺</span>
                   <span class="launcher-copy">
-                    <span class="launcher-title">Territory Control</span>
-                    <span class="launcher-sub">Claim squares and build contiguous territory chains for bonus points</span>
+                    <span class="launcher-title">Territory</span>
+                    <span class="launcher-sub">Claim squares with your tiles and steal adjacent rival territory. Biggest connected cluster wins end-game bonuses.</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="mode-launcher-card accent-tertiary subtle" data-launch-mode="DRAFT" data-launch-open-setup="true">
                   <span class="launcher-icon" aria-hidden="true">🎴</span>
                   <span class="launcher-copy">
-                    <span class="launcher-title">Open Draft Mode</span>
-                    <span class="launcher-sub">Draft replacement tiles face-up from a shared 12-tile market</span>
+                    <span class="launcher-title">Draft Mode</span>
+                    <span class="launcher-sub">Refill your rack by drafting tiles from a shared face-up 6-tile market instead of blind drawing.</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
@@ -222,7 +222,7 @@
                   <span class="launcher-icon" aria-hidden="true">🔥</span>
                   <span class="launcher-copy">
                     <span class="launcher-title">Bomb Squares</span>
-                    <span class="launcher-sub">Defuse live countdown tiles with big words before they detonate</span>
+                    <span class="launcher-sub">Ticking bombs appear on the board. Play on them to defuse for +15 pts before they detonate a 3×3 crater!</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
@@ -230,7 +230,7 @@
                   <span class="launcher-icon" aria-hidden="true">🤝</span>
                   <span class="launcher-copy">
                     <span class="launcher-title">Co-op Crossword</span>
-                    <span class="launcher-sub">Team up on a shared score target and gift tiles to partners</span>
+                    <span class="launcher-sub">Team up to hit a shared score goal together. Gift key tiles to your partner to unlock huge combos.</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
@@ -238,7 +238,7 @@
                   <span class="launcher-icon" aria-hidden="true">👑</span>
                   <span class="launcher-copy">
                     <span class="launcher-title">King of the Hill</span>
-                    <span class="launcher-sub">Hold the glowing center hill squares to earn per-turn control points</span>
+                    <span class="launcher-sub">A golden 3×3 Crown Zone moves every 3 turns with boosted multipliers and +5 bonus per tile inside.</span>
                   </span>
                   <span class="launcher-chevron" aria-hidden="true">›</span>
                 </button>
@@ -647,7 +647,10 @@
   <div id="modal-new-match" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
     <div class="modal-card modal-card-lg">
       <div class="modal-head">
-        <h2 id="new-match-title">Game Modes &amp; Match Setup</h2>
+        <div class="modal-head-title-row">
+          <h2 id="new-match-title">Game Modes &amp; Match Setup</h2>
+          <span id="setup-in-dev-badge" class="pill pill-tertiary hidden">In Development</span>
+        </div>
         <button class="btn btn-icon modal-close" data-close="modal-new-match" type="button" aria-label="Close">✕</button>
       </div>
       <form id="new-match-form" class="modal-body">

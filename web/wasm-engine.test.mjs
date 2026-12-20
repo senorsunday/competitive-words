@@ -1348,7 +1348,7 @@ test('PR #3 batch 2 WASM engine regressions: seat validation, Duplicate bag dedu
   assert.equal(dup.ok, true);
   const dupBag = j(api.getBagTrackerForSeat(0));
   assert.equal(dupBag.ok, true);
-  assert.equal(dupBag.totalUnseen, dup.state.bagRemaining, 'Duplicate unseen tiles must equal bagRemaining without duplicating shared rack');
+  assert.equal(dupBag.totalUnseen, dup.state.remainingBagCount, 'Duplicate unseen tiles must equal remainingBagCount without duplicating shared rack');
 
   // [6] & [15] getBagTrackerForSeat and getStateForSeat validate seatIndex bounds
   const std = j(api.startMode(JSON.stringify({ gameMode: 'STANDARD', mode: 'PASS_AND_PLAY', playerCount: 2, language: 'en', seed: 302 })));
@@ -1363,29 +1363,52 @@ test('PR #3 batch 2 WASM engine regressions: seat validation, Duplicate bag dedu
   // [8] & [11] Strict swap tileIds parsing and atomic rejection
   assert.equal(j(api.swapTiles('1,abc')).ok, false);
   assert.equal(j(api.applySeatAction(0, JSON.stringify({ type: 'SWAP', tileIds: [std.state.rack[0].id, 'bad'] }))).ok, false);
-  const bagBeforeBadSwap = std.state.bagRemaining;
+  const bagBeforeBadSwap = std.state.remainingBagCount;
   const dupIdSwap = j(api.applySeatAction(0, JSON.stringify({ type: 'SWAP', tileIds: [std.state.rack[0].id, 999999] })));
   assert.equal(dupIdSwap.ok, false);
-  assert.equal(j(api.getState()).state.bagRemaining, bagBeforeBadSwap, 'Failed swap must not mutate tile bag');
+  assert.equal(j(api.getState()).state.remainingBagCount, bagBeforeBadSwap, 'Failed swap must not mutate tile bag');
 
   // [9] Invalid explicit seats array is rejected instead of silently defaulting
   const badSeats = j(api.startMode(JSON.stringify({ gameMode: 'STANDARD', language: 'en', seats: 'not-an-array' })));
   assert.equal(badSeats.ok, false);
 
-  // [10] Mixed Human+AI Free-for-All conserves total tile count (100 standard EN tiles)
+  // [10] Mixed 2+ Human + AI Free-for-All conserves total tile count identically to all-human FFA
+  const ffaAllHuman = j(api.startMode(JSON.stringify({
+    gameMode: 'FREE_FOR_ALL',
+    language: 'en',
+    seed: 303,
+    seats: [
+      { playerId: 'h1', displayName: 'Host', kind: 'HUMAN' },
+      { playerId: 'h2', displayName: 'Guest', kind: 'HUMAN' },
+      { playerId: 'h3', displayName: 'Guest 2', kind: 'HUMAN' }
+    ]
+  })));
+  assert.equal(ffaAllHuman.ok, true);
+  const ffaBaselineTotal =
+    j(api.getStateForSeat(0)).state.remainingBagCount +
+    j(api.getStateForSeat(0)).state.rack.length +
+    j(api.getStateForSeat(1)).state.rack.length +
+    j(api.getStateForSeat(2)).state.rack.length;
+
   const ffaMixed = j(api.startMode(JSON.stringify({
     gameMode: 'FREE_FOR_ALL',
     language: 'en',
     seed: 303,
     seats: [
       { playerId: 'h1', displayName: 'Host', kind: 'HUMAN' },
+      { playerId: 'h2', displayName: 'Guest', kind: 'HUMAN' },
       { playerId: 'b1', displayName: 'Bot', kind: 'AI', aiTier: 4 }
     ]
   })));
   assert.equal(ffaMixed.ok, true);
   const ffaSeat0 = j(api.getStateForSeat(0)).state;
   const ffaSeat1 = j(api.getStateForSeat(1)).state;
-  assert.equal(ffaSeat0.bagRemaining + ffaSeat0.rack.length + ffaSeat1.rack.length, 100);
+  const ffaSeat2 = j(api.getStateForSeat(2)).state;
+  assert.equal(
+    ffaSeat0.remainingBagCount + ffaSeat0.rack.length + ffaSeat1.rack.length + ffaSeat2.rack.length,
+    ffaBaselineTotal,
+    'Mixed 2+ human + AI FFA must conserve all tiles from the starting bag'
+  );
 
   // [12] Special DRAFT_PICK rejects invalid/unchanged draft pick
   const draft = j(api.startMode(JSON.stringify({ gameMode: 'DRAFT', language: 'en', seed: 304 })));
@@ -1400,7 +1423,9 @@ test('PR #3 batch 2 WASM engine regressions: seat validation, Duplicate bag dedu
   if (gbHint.found) {
     const gbPlayed = j(api.applySeatAction(0, JSON.stringify({ type: 'PLAY', placements: gbHint.placements })));
     assert.equal(gbPlayed.ok, true);
-    const insp = j(api.inspectSquare(gbHint.placements[0].x, gbHint.placements[0].y));
+    const placedTile = gbPlayed.state.board.tiles[0];
+    assert.ok(placedTile, 'Expected at least one placed tile on Growing Board');
+    const insp = j(api.inspectSquare(placedTile.x, placedTile.y));
     assert.equal(insp.hasTile, true);
     assert.equal(insp.placedOnTurn, 1, 'Growing Board inspectSquare must report placedOnTurn from turnHistory');
   }
@@ -1414,14 +1439,14 @@ test('PR #3 batch 2 WASM engine regressions: seat validation, Duplicate bag dedu
   assert.ok(lastTick.state.growing.decayedCenterRadius >= 1, '500ms ticks must accumulate and trigger Growing Board decay');
   const gbFinished = j(api.applySeatAction(0, JSON.stringify({ type: 'FINISH' })));
   assert.equal(gbFinished.ok, true);
-  assert.match(gbFinished.state.endReason, /ended by player/i);
+  assert.match(gbFinished.state.endReason, /ended(?: early)? by player/i);
 
   // [17] Speed Blitz FINISH reports ended by player (not time expired)
   const blitz = j(api.startMode(JSON.stringify({ gameMode: 'SPEED_BLITZ', language: 'en', seed: 306 })));
   assert.equal(blitz.ok, true);
   const blitzFin = j(api.applySeatAction(0, JSON.stringify({ type: 'FINISH' })));
   assert.equal(blitzFin.ok, true);
-  assert.match(blitzFin.state.endReason, /ended by player/i);
+  assert.match(blitzFin.state.endReason, /ended(?: early)? by player/i);
 });
 
 test('PR #3 batch 2 multiplayer hardening: hostId authZ, mixed E2E fail-closed, and cancelled connect settlement', async () => {

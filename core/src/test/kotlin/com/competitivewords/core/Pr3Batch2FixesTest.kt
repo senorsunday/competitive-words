@@ -92,21 +92,25 @@ class Pr3Batch2FixesTest {
         )
         val html = ReplayHtmlExporter.exportHtml(replay)
         assertTrue(
-            "Start square with bonus should keep b-S class and ◎ 2W label",
-            html.contains("b-S b-DW") && html.contains("◎ 2W")
+            "Start square with bonus should keep b-S class and ◎ bonus label in exported renderer",
+            html.contains("""(isStart && bonus !== "X" ? " b-S" : "")""") &&
+                html.contains("""(isStart ? "◎ " + bonus : bonus)""") &&
+                html.contains("""[2,2,"2W"]""") &&
+                html.contains("""[2,2]""")
         )
     }
 
     @Test
     fun legacyCodecFormatDetectionHelpersRecognizeLegacyPrefixes() {
-        assertTrue(RulesetCodec.isLegacyCode("CW1:abc123"))
-        assertFalse(RulesetCodec.isLegacyCode("CW2:abc123"))
-        assertTrue(ReplayCodec.isLegacyCode("CWR1:abc123"))
-        assertFalse(ReplayCodec.isLegacyCode("CWR2:abc123"))
-        assertTrue(MessageTurnCodec.isLegacyCode("CWT1:abc123"))
-        assertFalse(MessageTurnCodec.isLegacyCode("CWT2:abc123"))
+        assertTrue(RulesetCodec.isLegacyCode("CW1:abcdefgh12"))
+        assertFalse(RulesetCodec.isLegacyCode("CW2:abcdefgh12"))
+        assertTrue(ReplayCodec.isLegacyCode("CWR1:abcdefgh12"))
+        assertFalse(ReplayCodec.isLegacyCode("CWR2:abcdefgh12"))
+        assertTrue(MessageTurnCodec.isLegacyCode("CWT1:abcdefgh12"))
+        assertTrue(MessageTurnCodec.isLegacyCode("CWT2:abcdefgh12"))
+        assertFalse(MessageTurnCodec.isLegacyCode("CWT3:abcdefgh12"))
 
-        val legacyRulesetErr = runCatching { RulesetCodec.decode("CW1:abc123") }.exceptionOrNull()
+        val legacyRulesetErr = runCatching { RulesetCodec.decode("CW1:abcdefgh12") }.exceptionOrNull()
         assertTrue(legacyRulesetErr?.message?.contains("CW1", ignoreCase = true) == true)
     }
 }

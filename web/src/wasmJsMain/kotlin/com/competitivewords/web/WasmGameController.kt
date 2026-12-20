@@ -63,6 +63,7 @@ internal object WasmGameController {
                         bool("usesLanguage", m.usesLanguage)
                         bool("alwaysNeedsAi", m.alwaysNeedsAi)
                         bool("supportsAiStyle", m.supportsAiStyle)
+                        bool("isInDevelopment", m.isInDevelopment)
                     }
                 }
             }

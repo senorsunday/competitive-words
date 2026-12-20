@@ -413,7 +413,7 @@ internal object WasmModeHandlers {
                 ActiveSession.GrowingBoard(session = session, lexicon = lex, languageCode = single.ref.languageCode)
             }
 
-            "CLEAR_BAG" -> {
+            "CLEAR_BAG", "CLEAR_THE_BAG" -> {
                 val (single, lex) = requireLexicon()
                 val session = ClearBagSolitaireEngine.startNew(
                     languageCode = single.ref.languageCode,

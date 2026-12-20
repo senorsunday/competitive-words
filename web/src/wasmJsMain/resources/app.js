@@ -155,7 +155,8 @@
   }
 
   function normalizeModeId(raw) {
-    return String(raw || '').trim().toUpperCase() || 'STANDARD';
+    const norm = String(raw || '').trim().toUpperCase() || 'STANDARD';
+    return norm === 'CLEAR_THE_BAG' ? 'CLEAR_BAG' : norm;
   }
 
   function catalogMode(modeId) {
@@ -1086,13 +1087,22 @@
       card.type = 'button';
       card.className = 'mode-card';
       if (hubSelectedMode === item.id) card.classList.add('selected');
+      const titleRow = document.createElement('div');
+      titleRow.className = 'mode-card-header';
       const title = document.createElement('div');
       title.className = 'mode-card-title';
       title.textContent = item.title;
+      titleRow.appendChild(title);
+      if (item.isInDevelopment) {
+        const badge = document.createElement('span');
+        badge.className = 'pill pill-tertiary mode-card-badge';
+        badge.textContent = 'In Development';
+        titleRow.appendChild(badge);
+      }
       const desc = document.createElement('div');
       desc.className = 'mode-card-desc';
       desc.textContent = item.description;
-      card.appendChild(title);
+      card.appendChild(titleRow);
       card.appendChild(desc);
       card.addEventListener('click', () => {
         hubSelectedMode = item.id;
@@ -1115,11 +1125,13 @@
       usesPracticeOptions: false,
       usesLanguage: true,
       alwaysNeedsAi: false,
-      supportsAiStyle: true
+      supportsAiStyle: true,
+      isInDevelopment: false
     };
     const isSoloOnly = Boolean(meta.isSoloOnly);
     const needsAi = Boolean(meta.alwaysNeedsAi) || (!isSoloOnly && el('cfg-mode').value === 'SOLO_AI');
 
+    el('setup-in-dev-badge')?.classList.toggle('hidden', !meta.isInDevelopment);
     el('cfg-match-type-field').classList.toggle('hidden', isSoloOnly);
     el('cfg-players-field').classList.toggle('hidden', isSoloOnly || el('cfg-mode').value === 'SOLO_SOLITAIRE');
     el('cfg-preset-field').classList.toggle('hidden', !meta.usesPresets);
@@ -1237,6 +1249,7 @@
       if (prevMatchState && matchState === prevMatchState) {
         el('board-loading').classList.add('hidden');
         setActiveScreen(prevScreen);
+        setLoadingMessage(`Error: ${err.message}`);
         setCommentary(null, `Error: ${err.message}`);
         if (prevScreen === 'match') {
           renderAll();
