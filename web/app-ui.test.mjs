@@ -1026,3 +1026,60 @@ test('PR #3 batch 2 UI regressions: Home language lookup, focused button Space/E
   });
   assert.equal(prevented, false, 'Space on a focused button must not be prevented by board cursor handler');
 });
+
+test('Multiplayer modal wires Online Relay, Direct P2P WebRTC, and Local Tabs transports and ?localroom= invite params', async () => {
+  // 1. ?localroom= auto-opens Multiplayer modal on the Local Tabs transport with code prefilled
+  const { sandbox: localSandbox, byId: localById } = buildDomFromIndexHtml('?localroom=xy78kp');
+  vm.runInNewContext(appJsSource, localSandbox, { filename: 'app.js' });
+  await waitForCondition(() => !localById.get('modal-multiplayer').classList.contains('hidden'));
+  assert.equal(localById.get('modal-multiplayer').classList.contains('hidden'), false);
+  assert.equal(localById.get('mp-tab-local').classList.contains('active'), true);
+  assert.equal(localById.get('mp-tab-relay').classList.contains('active'), false);
+  assert.equal(localById.get('mp-relay-url-field').classList.contains('hidden'), true);
+  assert.equal(localById.get('mp-join-code').value, 'XY78KP');
+
+  // 2. Switching between Relay, Direct P2P WebRTC, and Local Tabs updates setup fields and hosts a Local Tab room
+  const { sandbox, byId } = await bootApp('');
+  const channels = new Map();
+  sandbox.BroadcastChannel = class MockBC {
+    constructor(name) {
+      this.name = name;
+      this.onmessage = null;
+      if (!channels.has(name)) channels.set(name, new Set());
+      channels.get(name).add(this);
+    }
+    postMessage() {}
+    close() { channels.get(this.name)?.delete(this); }
+  };
+
+  byId.get('btn-home-play-friends').click();
+  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), false);
+  assert.equal(byId.get('mp-tab-relay').classList.contains('active'), true);
+  assert.equal(byId.get('mp-relay-url-field').classList.contains('hidden'), false);
+  assert.equal(byId.get('mp-webrtc-join-wrap').classList.contains('hidden'), true);
+
+  // Switch to Direct P2P (WebRTC)
+  byId.get('mp-tab-webrtc').click();
+  assert.equal(byId.get('mp-tab-webrtc').classList.contains('active'), true);
+  assert.equal(byId.get('mp-relay-url-field').classList.contains('hidden'), true);
+  assert.equal(byId.get('mp-join-code-wrap').classList.contains('hidden'), true);
+  assert.equal(byId.get('mp-webrtc-join-wrap').classList.contains('hidden'), false);
+  assert.match(byId.get('btn-mp-host').textContent, /Direct P2P/i);
+
+  // Switch to Local Tabs and host a room -> transitions into Lobby view
+  byId.get('mp-tab-local').click();
+  assert.equal(byId.get('mp-tab-local').classList.contains('active'), true);
+  assert.equal(byId.get('mp-join-code-wrap').classList.contains('hidden'), false);
+  assert.equal(byId.get('mp-webrtc-join-wrap').classList.contains('hidden'), true);
+
+  byId.get('btn-mp-host').click();
+  const inLobby = await waitForCondition(() => !byId.get('mp-lobby-view').classList.contains('hidden'));
+  assert.equal(inLobby, true, 'Hosting a Local Tab room should enter lobby view');
+  assert.match(byId.get('mp-lobby-code').textContent, /^[A-Z0-9]{6}$/);
+  assert.equal(byId.get('mp-lobby-code-label').textContent, 'Local Tab Room');
+  assert.equal(byId.get('mp-webrtc-handshake-panel').classList.contains('hidden'), true);
+
+  byId.get('btn-mp-leave').click();
+  assert.equal(byId.get('modal-multiplayer').classList.contains('hidden'), true);
+});
+

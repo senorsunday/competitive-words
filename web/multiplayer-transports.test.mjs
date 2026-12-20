@@ -1,0 +1,481 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import zlib from 'node:zlib';
+
+import './build/compileSync/wasmJs/main/productionExecutable/kotlin/competitive-words-wasm.mjs';
+
+const require = createRequire(import.meta.url);
+const {
+  CwMultiplayerManager,
+  TRANSPORT_MODES,
+  encodeSignalToken,
+  decodeSignalToken
+} = require('./src/wasmJsMain/resources/multiplayer.js');
+
+const wasm = globalThis.cwWasm;
+assert.ok(wasm, 'Expected globalThis.cwWasm to be initialized');
+
+function callJson(fn, ...args) {
+  return JSON.parse(fn(...args));
+}
+
+function loadBundledEnglishLexicon() {
+  const bytes = fs.readFileSync('app/src/main/assets/lexicons/en-open.lex');
+  const text = zlib.gunzipSync(bytes).toString('utf8');
+  const res = callJson(wasm.loadLexicon, 'en', 'English (Open)', text);
+  assert.equal(res.ok, true);
+}
+
+// ---- In-memory BroadcastChannel mock ----
+class FakeBroadcastBus {
+  constructor() {
+    this.channels = new Map(); // name -> Set<FakeBroadcastChannel>
+  }
+  factory() {
+    const bus = this;
+    return (name) => new FakeBroadcastChannel(bus, name);
+  }
+}
+
+class FakeBroadcastChannel {
+  constructor(bus, name) {
+    this._bus = bus;
+    this.name = name;
+    this.onmessage = null;
+    this.closed = false;
+    if (!bus.channels.has(name)) bus.channels.set(name, new Set());
+    bus.channels.get(name).add(this);
+  }
+  postMessage(data) {
+    if (this.closed) return;
+    const peers = this._bus.channels.get(this.name);
+    if (!peers) return;
+    const clone = JSON.parse(JSON.stringify(data));
+    for (const peer of Array.from(peers)) {
+      if (peer === this || peer.closed) continue;
+      queueMicrotask(() => {
+        if (!peer.closed && typeof peer.onmessage === 'function') {
+          peer.onmessage({ data: clone });
+        }
+      });
+    }
+  }
+  close() {
+    this.closed = true;
+    const peers = this._bus.channels.get(this.name);
+    if (peers) peers.delete(this);
+  }
+}
+
+// ---- In-memory RTCPeerConnection + RTCDataChannel mock ----
+class FakeRtcNetwork {
+  constructor() {
+    this.offers = new Map(); // offerSdp -> { pc, dc }
+    this.answers = new Map(); // answerSdp -> { pc, dc }
+    this.counter = 0;
+  }
+  factory() {
+    const net = this;
+    return (cfg) => new FakeRtcPeerConnection(net, cfg);
+  }
+}
+
+class FakeRtcDataChannel {
+  constructor(label) {
+    this.label = label;
+    this.readyState = 'connecting';
+    this.peer = null;
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this.onerror = null;
+  }
+  _link(other) {
+    this.peer = other;
+    other.peer = this;
+    this.readyState = 'open';
+    other.readyState = 'open';
+    queueMicrotask(() => {
+      if (this.readyState === 'open' && typeof this.onopen === 'function') this.onopen();
+      if (other.readyState === 'open' && typeof other.onopen === 'function') other.onopen();
+    });
+  }
+  send(data) {
+    if (this.readyState !== 'open' || !this.peer || this.peer.readyState !== 'open') {
+      throw new Error('DataChannel is not open');
+    }
+    const target = this.peer;
+    queueMicrotask(() => {
+      if (target.readyState === 'open' && typeof target.onmessage === 'function') {
+        target.onmessage({ data });
+      }
+    });
+  }
+  close() {
+    if (this.readyState === 'closed') return;
+    this.readyState = 'closed';
+    const other = this.peer;
+    this.peer = null;
+    if (typeof this.onclose === 'function') this.onclose();
+    if (other && other.readyState !== 'closed') {
+      other.readyState = 'closed';
+      other.peer = null;
+      queueMicrotask(() => {
+        if (typeof other.onclose === 'function') other.onclose();
+      });
+    }
+  }
+}
+
+class FakeRtcPeerConnection {
+  constructor(net, cfg) {
+    this._net = net;
+    this.config = cfg;
+    this.iceGatheringState = 'new';
+    this.connectionState = 'new';
+    this.localDescription = null;
+    this.remoteDescription = null;
+    this.ondatachannel = null;
+    this.onconnectionstatechange = null;
+    this.onicecandidate = null;
+    this.onicegatheringstatechange = null;
+    this._listeners = new Map();
+    this._dc = null;
+    this._offerSdp = null;
+  }
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+    this._listeners.get(type).add(fn);
+  }
+  removeEventListener(type, fn) {
+    this._listeners.get(type)?.delete(fn);
+  }
+  _emit(type, ev) {
+    const handler = this[`on${type}`];
+    if (typeof handler === 'function') handler(ev);
+    for (const fn of this._listeners.get(type) || []) fn(ev);
+  }
+  createDataChannel(label) {
+    this._dc = new FakeRtcDataChannel(label);
+    return this._dc;
+  }
+  async createOffer() {
+    const id = ++this._net.counter;
+    return { type: 'offer', sdp: `v=0\r\no=- ${id} 2 IN IP4 127.0.0.1\r\ns=cw-offer-${id}\r\n` };
+  }
+  async createAnswer() {
+    const id = ++this._net.counter;
+    return { type: 'answer', sdp: `v=0\r\no=- ${id} 2 IN IP4 127.0.0.1\r\ns=cw-answer-${id}\r\n` };
+  }
+  async setLocalDescription(desc) {
+    this.localDescription = desc;
+    if (desc.type === 'offer') {
+      this._offerSdp = desc.sdp;
+      this._net.offers.set(desc.sdp, { pc: this, dc: this._dc });
+    } else if (desc.type === 'answer') {
+      this._net.answers.set(desc.sdp, { pc: this, offerSdp: this.remoteDescription?.sdp });
+    }
+    queueMicrotask(() => {
+      this.iceGatheringState = 'complete';
+      this._emit('icegatheringstatechange', {});
+      this._emit('icecandidate', { candidate: null });
+    });
+  }
+  async setRemoteDescription(desc) {
+    this.remoteDescription = desc;
+    if (desc.type === 'answer') {
+      const guestRecord = this._net.answers.get(desc.sdp);
+      if (!guestRecord) throw new Error('Unknown remote answer SDP');
+      const guestPc = guestRecord.pc;
+      const guestDc = new FakeRtcDataChannel(this._dc?.label || 'cw-game');
+      guestPc._dc = guestDc;
+      this.connectionState = 'connected';
+      guestPc.connectionState = 'connected';
+      queueMicrotask(() => {
+        if (typeof guestPc.ondatachannel === 'function') {
+          guestPc.ondatachannel({ channel: guestDc });
+        }
+        this._dc._link(guestDc);
+      });
+    }
+  }
+  close() {
+    if (this.connectionState === 'closed') return;
+    this.connectionState = 'closed';
+    if (this._dc) this._dc.close();
+  }
+}
+
+async function waitFor(predicate, tries = 80) {
+  for (let i = 0; i < tries; i++) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  return predicate();
+}
+
+test('Signal token codec round-trips CWW1 compressed and CWW0 uncompressed tokens and rejects malformed input', async () => {
+  const sample = {
+    v: 1,
+    kind: 'offer',
+    room: 'K7M9PQ',
+    peerId: 'web-abcdef0123456789',
+    hostName: 'HostPlayer',
+    slot: 'slot-1234567',
+    sdp: 'v=0\r\no=- 12345 2 IN IP4 127.0.0.1\r\na=candidate:1 1 UDP 2122252543 192.0.2.1 54321 typ host\r\n'
+  };
+  const encoded = await encodeSignalToken(sample);
+  assert.match(encoded, /^CWW1:[A-Za-z0-9_-]+$/);
+  const decoded = await decodeSignalToken(encoded);
+  assert.deepEqual(decoded, sample);
+
+  // Whitespace / line-wrapped paste tolerance
+  const wrapped = `${encoded.slice(0, 24)}\n  ${encoded.slice(24)}  `;
+  assert.deepEqual(await decodeSignalToken(wrapped), sample);
+
+  // Uncompressed CWW0 fallback compatibility
+  const b64url = Buffer.from(JSON.stringify(sample), 'utf8').toString('base64url');
+  assert.deepEqual(await decodeSignalToken(`CWW0:${b64url}`), sample);
+
+  // Reject invalid / truncated / missing-field tokens
+  await assert.rejects(() => decodeSignalToken(''), /Paste a valid/);
+  await assert.rejects(() => decodeSignalToken('NOTATOKEN:123'), /Invalid direct P2P code/);
+  await assert.rejects(() => decodeSignalToken('CWW0:!!!bad!!!'), /Invalid direct P2P code/);
+  const incomplete = Buffer.from(JSON.stringify({ v: 1, kind: 'offer' }), 'utf8').toString('base64url');
+  await assert.rejects(() => decodeSignalToken(`CWW0:${incomplete}`), /missing required WebRTC session fields/);
+});
+
+test('Direct P2P WebRTC transport: offer/reply handshake, lobby sync, authoritative match start, rack privacy, guest action, chat & disconnect', async () => {
+  callJson(wasm.init, 20261220);
+  loadBundledEnglishLexicon();
+
+  const rtcNet = new FakeRtcNetwork();
+  let hostState = null;
+  let guestState = null;
+  const hostChats = [];
+  const guestChats = [];
+  const hostErrors = [];
+  const guestErrors = [];
+
+  const host = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    iceGatherTimeoutMs: 500,
+    onHostStartMatch: async (fullConfig) => {
+      const cfg = {
+        gameMode: fullConfig.gameMode,
+        preset: fullConfig.preset,
+        language: fullConfig.language,
+        seats: fullConfig.seats
+      };
+      const res = callJson(wasm.startMode, JSON.stringify(cfg));
+      return { ok: Boolean(res.ok), error: res.error };
+    },
+    onHostGetSeatState: (seatIndex) => {
+      const res = callJson(wasm.getStateForSeat, seatIndex);
+      return res.ok ? res.state : null;
+    },
+    onHostSeatAction: async (seatIndex, actionObj) => {
+      return callJson(wasm.applySeatAction, seatIndex, JSON.stringify(actionObj));
+    },
+    onMatchStarted: ({ state }) => { hostState = state; },
+    onStateSync: (state) => { hostState = state; },
+    onChat: (entry) => hostChats.push(entry),
+    onError: (e) => hostErrors.push(e)
+  });
+
+  const guest = new CwMultiplayerManager({
+    rtcPeerConnectionFactory: rtcNet.factory(),
+    iceGatherTimeoutMs: 500,
+    onMatchStarted: ({ state }) => { guestState = state; },
+    onStateSync: (state) => { guestState = state; },
+    onChat: (entry) => guestChats.push(entry),
+    onError: (e) => guestErrors.push(e)
+  });
+
+  // 1. Host creates Direct P2P room & gets initial CWW1 invite
+  const hosted = await host.hostDirectWebRtc({
+    displayName: 'AliceHost',
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
+  });
+  assert.equal(host.transportMode, TRANSPORT_MODES.WEBRTC);
+  assert.match(hosted.roomCode, /^[A-Z0-9]{6}$/);
+  assert.match(hosted.inviteCode, /^CWW1:/);
+  assert.equal(host.buildInviteUrl(), '');
+
+  // Wrong token type rejected by host
+  await assert.rejects(() => host.acceptDirectReply(hosted.inviteCode), /Expected a guest reply code/);
+
+  // 2. Guest pastes invite code -> gets CWW1 reply code
+  const joined = await guest.joinDirectWebRtc({
+    inviteCode: hosted.inviteCode,
+    displayName: 'BobGuest'
+  });
+  assert.equal(guest.transportMode, TRANSPORT_MODES.WEBRTC);
+  assert.equal(joined.roomCode, hosted.roomCode);
+  assert.match(joined.replyCode, /^CWW1:/);
+
+  // 3. Host accepts guest reply -> DataChannel opens, hello/host_welcome/ECDH + lobby sync complete
+  const accepted = await host.acceptDirectReply(joined.replyCode);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.guestName, 'BobGuest');
+
+  const synced = await waitFor(() =>
+    host.getLobbyView().seats.length === 2 &&
+    guest.getLobbyView().seats.length === 2 &&
+    guest.getLobbyView().webrtcConnected === true
+  );
+  assert.equal(synced, true, 'Host and guest should sync 2-player lobby over WebRTC DataChannel');
+  assert.equal(host.getLobbyView().encrypted, true);
+  assert.equal(guest.getLobbyView().encrypted, true);
+
+  // Guest toggles ready -> host sees ready state
+  await guest.toggleReady();
+  const readySynced = await waitFor(() => host.getLobbyView().seats[1]?.ready === true);
+  assert.equal(readySynced, true);
+
+  // 4. Host starts match -> both receive sanitized per-seat states with distinct racks
+  await host.startMatch();
+  const matchReady = await waitFor(() => Boolean(hostState) && Boolean(guestState));
+  assert.equal(matchReady, true);
+  assert.equal(hostState.visibleRackSeat, 0);
+  assert.equal(guestState.visibleRackSeat, 1);
+  const hostRackIds = new Set(hostState.rack.map((t) => t.id));
+  for (const tile of guestState.rack) {
+    assert.equal(hostRackIds.has(tile.id), false, 'Guest rack tiles must never overlap host rack tiles');
+  }
+
+  // 5. Turn enforcement: Host plays a legal hint move, then Guest passes over WebRTC DataChannel
+  const hintRes = callJson(wasm.suggestHint, 1000);
+  assert.equal(hintRes.ok, true);
+  assert.equal(hintRes.found, true);
+  assert.ok(hintRes.placements?.length > 0);
+  const hostMoveRes = callJson(wasm.applySeatAction, 0, JSON.stringify({
+    type: 'PLAY',
+    placements: hintRes.placements
+  }));
+  assert.equal(hostMoveRes.ok, true);
+  await host.broadcastAllSeatStates('AliceHost played opening move');
+
+  const guestTurn = await waitFor(() => guestState.activeSeatIndex === 1 && guestState.turnNumber === 2);
+  assert.equal(guestTurn, true);
+
+  const guestPassRes = await guest.sendGuestAction({ type: 'PASS' });
+  assert.equal(guestPassRes.ok, true);
+  const hostTurnAgain = await waitFor(() => hostState.activeSeatIndex === 0 && hostState.turnNumber === 3);
+  assert.equal(hostTurnAgain, true);
+
+  // 6. Chat over WebRTC DataChannel
+  await guest.sendChat('Nice opening word!');
+  const chatDelivered = await waitFor(() => hostChats.some((c) => c.text === 'Nice opening word!' && c.sender === 'BobGuest'));
+  assert.equal(chatDelivered, true);
+
+  // 7. Disconnect cleanup
+  guest.leaveRoom();
+  const disconnected = await waitFor(() => host.humanPeers.find((p) => p.displayName === 'BobGuest')?.connected === false);
+  assert.equal(disconnected, true);
+  host.leaveRoom();
+  assert.equal(host.status, 'DISCONNECTED');
+  assert.equal(hostErrors.length, 0);
+  assert.equal(guestErrors.length, 0);
+});
+
+test('Same-Browser Local Tab (BroadcastChannel) transport: host/join, ?localroom= invite URL, lobby sync, match play & timeout', async () => {
+  callJson(wasm.init, 20261221);
+  loadBundledEnglishLexicon();
+
+  const bus = new FakeBroadcastBus();
+  let hostState = null;
+  let guestState = null;
+  const hostChats = [];
+
+  const host = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    onHostStartMatch: async (fullConfig) => {
+      const res = callJson(wasm.startMode, JSON.stringify({
+        gameMode: fullConfig.gameMode,
+        preset: fullConfig.preset,
+        language: fullConfig.language,
+        seats: fullConfig.seats
+      }));
+      return { ok: Boolean(res.ok), error: res.error };
+    },
+    onHostGetSeatState: (seatIndex) => {
+      const res = callJson(wasm.getStateForSeat, seatIndex);
+      return res.ok ? res.state : null;
+    },
+    onHostSeatAction: async (seatIndex, actionObj) => {
+      return callJson(wasm.applySeatAction, seatIndex, JSON.stringify(actionObj));
+    },
+    onMatchStarted: ({ state }) => { hostState = state; },
+    onStateSync: (state) => { hostState = state; },
+    onChat: (entry) => hostChats.push(entry)
+  });
+
+  const guest = new CwMultiplayerManager({
+    broadcastChannelFactory: bus.factory(),
+    onMatchStarted: ({ state }) => { guestState = state; },
+    onStateSync: (state) => { guestState = state; }
+  });
+
+  // 1. Host creates local tab room -> generates ?localroom=XXXXXX invite URL
+  const hosted = await host.hostLocalTabRoom({
+    displayName: 'TabHost',
+    matchConfig: { gameMode: 'STANDARD', preset: 'STANDARD', language: 'en' }
+  });
+  assert.equal(host.transportMode, TRANSPORT_MODES.LOCAL_TAB);
+  assert.match(hosted.roomCode, /^[A-Z0-9]{6}$/);
+  const inviteParsed = new URL(hosted.inviteUrl);
+  assert.equal(inviteParsed.searchParams.get('localroom'), hosted.roomCode);
+  assert.equal(inviteParsed.searchParams.has('room'), false);
+
+  // 2. Guest joins same local room over BroadcastChannel
+  const joined = await guest.joinLocalTabRoom({
+    roomCode: hosted.roomCode,
+    displayName: 'TabGuest',
+    timeoutMs: 1000
+  });
+  assert.equal(joined.roomCode, hosted.roomCode);
+  assert.equal(guest.transportMode, TRANSPORT_MODES.LOCAL_TAB);
+
+  const lobbySynced = await waitFor(() =>
+    host.getLobbyView().seats.length === 2 &&
+    guest.getLobbyView().seats.length === 2
+  );
+  assert.equal(lobbySynced, true);
+
+  // 3. Host starts match -> per-seat state delivered to both tabs
+  await host.startMatch();
+  const started = await waitFor(() => Boolean(hostState) && Boolean(guestState));
+  assert.equal(started, true);
+  assert.equal(hostState.visibleRackSeat, 0);
+  assert.equal(guestState.visibleRackSeat, 1);
+
+  // 4. Host passes, then Guest passes over BroadcastChannel
+  const hostPass = callJson(wasm.applySeatAction, 0, JSON.stringify({ type: 'PASS' }));
+  assert.equal(hostPass.ok, true);
+  await host.broadcastAllSeatStates('TabHost passed');
+
+  const guestTurn = await waitFor(() => guestState.activeSeatIndex === 1 && guestState.turnNumber === 2);
+  assert.equal(guestTurn, true);
+
+  const guestPass = await guest.sendGuestAction({ type: 'PASS' });
+  assert.equal(guestPass.ok, true);
+  const backToHost = await waitFor(() => hostState.activeSeatIndex === 0 && hostState.turnNumber === 3);
+  assert.equal(backToHost, true);
+
+  // 5. Leave notifies host & cleans up BroadcastChannel
+  guest.leaveRoom();
+  const leftNotified = await waitFor(() => host.humanPeers.find((p) => p.displayName === 'TabGuest')?.connected === false);
+  assert.equal(leftNotified, true);
+  host.leaveRoom();
+
+  // 6. Joining a non-existent local room times out cleanly with descriptive error
+  const lonelyGuest = new CwMultiplayerManager({ broadcastChannelFactory: bus.factory() });
+  await assert.rejects(
+    () => lonelyGuest.joinLocalTabRoom({ roomCode: 'NOHOST', displayName: 'Solo', timeoutMs: 350 }),
+    /No local host tab found for room NOHOST/
+  );
+  assert.equal(lonelyGuest.status, 'DISCONNECTED');
+});

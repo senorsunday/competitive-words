@@ -854,12 +854,18 @@
 
         <!-- Disconnected Setup View -->
         <div id="mp-setup-view" class="mp-setup-view">
+          <div id="mp-transport-tabs" class="mode-tabs" role="tablist" aria-label="Multiplayer transport">
+            <button id="mp-tab-relay" type="button" class="mode-tab active" data-mp-transport="RELAY" role="tab" aria-selected="true">Online Room (Relay)</button>
+            <button id="mp-tab-webrtc" type="button" class="mode-tab" data-mp-transport="WEBRTC" role="tab" aria-selected="false">Direct P2P (No Server)</button>
+            <button id="mp-tab-local" type="button" class="mode-tab" data-mp-transport="LOCAL_TAB" role="tab" aria-selected="false">Local Tabs (Same Browser)</button>
+          </div>
+
           <div class="form-grid">
             <label class="field">
               <span>Your Display Name</span>
               <input id="mp-display-name" type="text" maxlength="24" value="You" placeholder="Your name">
             </label>
-            <label class="field">
+            <label id="mp-relay-url-field" class="field">
               <span>Relay Server URL</span>
               <input id="mp-relay-url" type="text" value="wss://competitive-words-signaling.fly.dev/ws" spellcheck="false">
             </label>
@@ -867,8 +873,8 @@
 
           <div class="mp-split">
             <div class="mp-card">
-              <h3>Host a Room</h3>
-              <p class="muted">Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.</p>
+              <h3 id="mp-host-heading">Host a Room</h3>
+              <p id="mp-host-desc" class="muted">Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.</p>
               <label class="field">
                 <span>Multiplayer Mode</span>
                 <select id="mp-host-mode"></select>
@@ -885,14 +891,23 @@
             </div>
 
             <div class="mp-card">
-              <h3>Join a Room</h3>
-              <p class="muted">Enter the 6-character code from the host (or open their invite link directly).</p>
-              <label class="field">
-                <span>Room Code</span>
-                <input id="mp-join-code" type="text" maxlength="8" placeholder="e.g. K7M9PQ" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:700;">
-              </label>
-              <button id="btn-mp-join" type="button" class="btn btn-tonal" style="width:100%;margin-top:8px;">Join Room</button>
-              <p class="muted" style="margin-top:12px;font-size:0.75rem;">
+              <h3 id="mp-join-heading">Join a Room</h3>
+              <p id="mp-join-desc" class="muted">Enter the 6-character code from the host (or open their invite link directly).</p>
+              <div id="mp-join-code-wrap">
+                <label class="field">
+                  <span>Room Code</span>
+                  <input id="mp-join-code" type="text" maxlength="8" placeholder="e.g. K7M9PQ" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:700;">
+                </label>
+                <button id="btn-mp-join" type="button" class="btn btn-tonal" style="width:100%;margin-top:8px;">Join Room</button>
+              </div>
+              <div id="mp-webrtc-join-wrap" class="hidden">
+                <label class="field">
+                  <span>Host Invite Code (CWW1:…)</span>
+                  <textarea id="mp-webrtc-invite-input" class="mp-token-box" rows="3" placeholder="Paste the host's CWW1: invite code here…" spellcheck="false"></textarea>
+                </label>
+                <button id="btn-mp-webrtc-join" type="button" class="btn btn-tonal" style="width:100%;margin-top:8px;">Create Reply Code</button>
+              </div>
+              <p id="mp-join-privacy-note" class="muted" style="margin-top:12px;font-size:0.75rem;">
                 Each player only receives their own rack &amp; items from the host. End-to-end Web Crypto encryption activates automatically over HTTPS.
               </p>
             </div>
@@ -903,7 +918,7 @@
         <div id="mp-lobby-view" class="mp-lobby-view hidden">
           <div class="mp-room-banner">
             <div>
-              <div class="muted-label">Room Code</div>
+              <div id="mp-lobby-code-label" class="muted-label">Room Code</div>
               <div id="mp-lobby-code" class="mp-big-code">------</div>
             </div>
             <div class="mp-room-actions">
@@ -913,6 +928,40 @@
           </div>
 
           <div id="mp-security-row" class="mp-security-row muted"></div>
+
+          <!-- Direct P2P WebRTC Handshake Controls (only shown in WEBRTC transport mode) -->
+          <div id="mp-webrtc-handshake-panel" class="mp-webrtc-panel hidden">
+            <div id="mp-webrtc-host-panel" class="hidden">
+              <div class="mp-webrtc-step">
+                <div class="mp-webrtc-step-head">
+                  <strong>1. Send Invite Code to Guest</strong>
+                  <div class="mp-room-actions">
+                    <button id="btn-mp-webrtc-copy-invite" type="button" class="btn btn-primary btn-sm">Copy Invite Code</button>
+                    <button id="btn-mp-webrtc-new-invite" type="button" class="btn btn-outlined btn-sm">+ New Guest Invite</button>
+                  </div>
+                </div>
+                <textarea id="mp-webrtc-host-invite" class="mp-token-box" rows="2" readonly spellcheck="false" aria-label="Host WebRTC invite code"></textarea>
+              </div>
+              <div class="mp-webrtc-step">
+                <div class="mp-webrtc-step-head">
+                  <strong>2. Paste Guest's Reply Code</strong>
+                  <button id="btn-mp-webrtc-accept-reply" type="button" class="btn btn-tonal btn-sm">Connect Guest</button>
+                </div>
+                <textarea id="mp-webrtc-host-reply-input" class="mp-token-box" rows="2" placeholder="Paste the guest's CWW1: reply code here…" spellcheck="false" aria-label="Guest WebRTC reply code"></textarea>
+              </div>
+            </div>
+
+            <div id="mp-webrtc-guest-panel" class="hidden">
+              <div id="mp-webrtc-guest-status" class="muted" style="margin-bottom:6px;">
+                Send this reply code back to the host. You will connect automatically once the host pastes it.
+              </div>
+              <div class="mp-webrtc-step-head">
+                <strong>Your Reply Code</strong>
+                <button id="btn-mp-webrtc-copy-reply" type="button" class="btn btn-primary btn-sm">Copy Reply Code</button>
+              </div>
+              <textarea id="mp-webrtc-guest-reply" class="mp-token-box" rows="2" readonly spellcheck="false" aria-label="Your WebRTC reply code"></textarea>
+            </div>
+          </div>
 
           <div id="mp-host-controls" class="form-grid hidden" style="margin-top:10px;">
             <label class="field">

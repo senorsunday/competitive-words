@@ -1,21 +1,39 @@
 /**
  * Browser Host-Authoritative Multiplayer Client for Competitive Words (Kotlin/Wasm).
  *
- * Connects to the Competitive Words WebSocket signaling/relay server using the exact
- * SignalEnvelope protocol (`create_room`, `join_room`, `relay`, `room_created`,
- * `room_joined`, `peer_joined`, `peer_left`, `error`).
+ * Supports three browser transports over the same host-authoritative game protocol:
+ * 1. Online Room (WebSocket Relay): connects to the Competitive Words signaling/relay
+ *    server using the SignalEnvelope protocol (`create_room`, `join_room`, `relay`,
+ *    `room_created`, `room_joined`, `peer_joined`, `peer_left`, `error`).
+ * 2. Direct P2P (Zero-Server WebRTC DataChannel): serverless peer-to-peer rooms using
+ *    compact `CWW1:` offer/reply handshake codes over DTLS-encrypted RTCDataChannels.
+ * 3. Local Tabs (Same-Browser BroadcastChannel): zero-setup multi-tab hosting in one
+ *    browser using `?localroom=` invite links.
  *
  * Security & Fair-Play Guarantees:
  * - Host runs the authoritative Kotlin/Wasm engine and strictly maps `peerId -> seatIndex`.
  * - Each remote human guest receives ONLY `getStateForSeat(theirSeatIndex)`, so opponent
  *   racks and held items are never transmitted over the wire.
  * - Optional ECDH P-256 + AES-256-GCM end-to-end encryption protects relayed payloads
- *   whenever Web Crypto (`crypto.subtle`) is available.
+ *   whenever Web Crypto (`crypto.subtle`) is available, alongside WebRTC DTLS.
  */
 (function (root) {
   'use strict';
 
   const DEFAULT_RELAY_URL = 'wss://competitive-words-signaling.fly.dev/ws';
+
+  const TRANSPORT_MODES = {
+    RELAY: 'RELAY',
+    WEBRTC: 'WEBRTC',
+    LOCAL_TAB: 'LOCAL_TAB'
+  };
+
+  const DEFAULT_ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ];
+
+  const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   let MULTIPLAYER_MODES = [
     'STANDARD',
@@ -36,15 +54,29 @@
     return String(raw || '').trim().toUpperCase() || 'STANDARD';
   }
 
-  function randomId(prefix) {
-    const bytes = new Uint8Array(8);
+  function randomBytes(length) {
+    const bytes = new Uint8Array(length);
     if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
       crypto.getRandomValues(bytes);
     } else {
       for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
     }
+    return bytes;
+  }
+
+  function randomId(prefix) {
+    const bytes = randomBytes(8);
     const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     return `${prefix}-${hex}`;
+  }
+
+  function generateRoomCode(length = 6) {
+    const bytes = randomBytes(length);
+    let out = '';
+    for (let i = 0; i < length; i++) {
+      out += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+    }
+    return out;
   }
 
   function bytesToBase64(bytes) {
@@ -64,6 +96,154 @@
     return new Uint8Array(Buffer.from(b64, 'base64'));
   }
 
+  function bytesToBase64Url(bytes) {
+    return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToBytes(str) {
+    const clean = String(str || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = clean.length % 4 === 0 ? '' : '='.repeat(4 - (clean.length % 4));
+    return base64ToBytes(clean + pad);
+  }
+
+  async function deflateRawBytes(rawBytes) {
+    if (typeof CompressionStream === 'function') {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      writer.write(rawBytes);
+      writer.close();
+      const chunks = [];
+      const reader = cs.readable.getReader();
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.byteLength;
+      }
+      return out;
+    }
+    return null;
+  }
+
+  async function inflateRawBytes(compressedBytes) {
+    if (typeof DecompressionStream === 'function') {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(compressedBytes);
+      writer.close();
+      const chunks = [];
+      const reader = ds.readable.getReader();
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.byteLength;
+      }
+      return out;
+    }
+    throw new Error('This browser does not support compressed WebRTC invite codes.');
+  }
+
+  async function encodeSignalToken(payloadObj) {
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
+    try {
+      const compressed = await deflateRawBytes(jsonBytes);
+      if (compressed && compressed.byteLength > 0) {
+        return `CWW1:${bytesToBase64Url(compressed)}`;
+      }
+    } catch {
+      // Fall back to uncompressed CWW0 token
+    }
+    return `CWW0:${bytesToBase64Url(jsonBytes)}`;
+  }
+
+  async function decodeSignalToken(rawToken) {
+    const trimmed = String(rawToken || '').trim().replace(/\s+/g, '');
+    if (!trimmed) {
+      throw new Error('Paste a valid CWW1: invite or reply code.');
+    }
+    let jsonText = '';
+    try {
+      if (trimmed.startsWith('CWW1:')) {
+        const compressed = base64UrlToBytes(trimmed.slice(5));
+        const raw = await inflateRawBytes(compressed);
+        jsonText = new TextDecoder().decode(raw);
+      } else if (trimmed.startsWith('CWW0:')) {
+        const raw = base64UrlToBytes(trimmed.slice(5));
+        jsonText = new TextDecoder().decode(raw);
+      } else {
+        throw new Error('Unrecognized code prefix');
+      }
+    } catch (err) {
+      throw new Error(`Invalid direct P2P code: ${err?.message || 'could not decode token'}`);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      throw new Error('Invalid direct P2P code: malformed payload.');
+    }
+    if (!parsed || typeof parsed !== 'object' || parsed.v !== 1 || !parsed.kind || !parsed.sdp || !parsed.peerId) {
+      throw new Error('Invalid direct P2P code: missing required WebRTC session fields.');
+    }
+    return parsed;
+  }
+
+  function waitForIceGatheringComplete(pc, timeoutMs = 4500) {
+    if (!pc || pc.iceGatheringState === 'complete') {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (typeof pc.removeEventListener === 'function') {
+          pc.removeEventListener('icegatheringstatechange', onState);
+          pc.removeEventListener('icecandidate', onCand);
+        }
+        resolve();
+      };
+      const onState = () => {
+        if (pc.iceGatheringState === 'complete') done();
+      };
+      const onCand = (ev) => {
+        if (!ev || ev.candidate === null) done();
+      };
+      const timer = setTimeout(done, Math.max(250, timeoutMs));
+      if (typeof pc.addEventListener === 'function') {
+        pc.addEventListener('icegatheringstatechange', onState);
+        pc.addEventListener('icecandidate', onCand);
+      } else {
+        const prevState = pc.onicegatheringstatechange;
+        const prevCand = pc.onicecandidate;
+        pc.onicegatheringstatechange = (...args) => {
+          if (prevState) prevState(...args);
+          onState();
+        };
+        pc.onicecandidate = (ev) => {
+          if (prevCand) prevCand(ev);
+          onCand(ev);
+        };
+      }
+    });
+  }
+
   function subtleCrypto() {
     if (typeof crypto !== 'undefined' && crypto && crypto.subtle) return crypto.subtle;
     return null;
@@ -72,6 +252,20 @@
   class CwMultiplayerManager {
     constructor(options = {}) {
       this.webSocketFactory = options.webSocketFactory || ((url) => new WebSocket(url));
+      this.rtcPeerConnectionFactory = options.rtcPeerConnectionFactory || ((cfg) => {
+        if (typeof RTCPeerConnection !== 'function') {
+          throw new Error('WebRTC (RTCPeerConnection) is not supported in this browser.');
+        }
+        return new RTCPeerConnection(cfg);
+      });
+      this.broadcastChannelFactory = options.broadcastChannelFactory || ((name) => {
+        if (typeof BroadcastChannel !== 'function') {
+          throw new Error('BroadcastChannel is not supported in this browser.');
+        }
+        return new BroadcastChannel(name);
+      });
+      this.iceServers = Array.isArray(options.iceServers) ? options.iceServers : DEFAULT_ICE_SERVERS;
+      this.iceGatherTimeoutMs = typeof options.iceGatherTimeoutMs === 'number' ? options.iceGatherTimeoutMs : 4500;
       this.enableEncryption = options.enableEncryption !== false;
       this.callbacks = {
         onStatusChange: options.onStatusChange || (() => {}),
@@ -92,6 +286,7 @@
 
     resetState() {
       this.ws = null;
+      this.transportMode = TRANSPORT_MODES.RELAY; // RELAY | WEBRTC | LOCAL_TAB
       this.status = 'DISCONNECTED'; // DISCONNECTED | CONNECTING | LOBBY | IN_MATCH
       this.role = null; // 'HOST' | 'GUEST'
       this.relayUrl = DEFAULT_RELAY_URL;
@@ -130,6 +325,17 @@
       this.peerKeys = new Map(); // peerId -> { aesKey, safetyCode }
       this.protectedPeers = new Set(); // peerIds that have negotiated E2E keys (fail closed)
       this.safetyCode = null;
+
+      // Direct P2P WebRTC state
+      this.rtcPeers = new Map(); // peerId -> { pc, dc, slotKey }
+      this.pendingOffers = new Map(); // slotKey -> { slotKey, pc, dc, inviteCode, createdAt }
+      this.guestRtc = null; // { pc, dc, hostPeerId, replyCode }
+      this.activeInviteCode = '';
+      this.activeReplyCode = '';
+
+      // Same-browser Local Tab (BroadcastChannel) state
+      this.localChannel = null;
+      this.localJoinTimer = null;
     }
 
     isActive() {
@@ -217,11 +423,17 @@
         if (encryptedCount > 0) {
           return { encrypted: false, encryptionStatus: 'mixed' };
         }
+        if (this.transportMode === TRANSPORT_MODES.WEBRTC) {
+          return { encrypted: true, encryptionStatus: 'dtls' };
+        }
         return { encrypted: false, encryptionStatus: this.enableEncryption ? 'pending' : 'none' };
       }
       if (this.role === 'GUEST') {
         if (this.hostPeerId && this.peerKeys.has(this.hostPeerId)) {
           return { encrypted: true, encryptionStatus: 'all' };
+        }
+        if (this.transportMode === TRANSPORT_MODES.WEBRTC && this.guestRtc?.dc?.readyState === 'open') {
+          return { encrypted: true, encryptionStatus: 'dtls' };
         }
         return { encrypted: false, encryptionStatus: this.enableEncryption ? 'pending' : 'none' };
       }
@@ -272,6 +484,7 @@
       this.callbacks.onStatusChange({
         status: this.status,
         role: this.role,
+        transportMode: this.transportMode,
         roomCode: this.roomCode,
         mySeatIndex: this.mySeatIndex,
         safetyCode: this.safetyCode,
@@ -282,10 +495,17 @@
     }
 
     buildInviteUrl(baseHref) {
-      if (!this.roomCode) return '';
+      if (!this.roomCode || this.transportMode === TRANSPORT_MODES.WEBRTC) return '';
       try {
         const href = baseHref || (typeof window !== 'undefined' && window.location ? window.location.href : 'https://senorsunday.github.io/competitive-words/play/');
         const url = new URL(href);
+        if (this.transportMode === TRANSPORT_MODES.LOCAL_TAB) {
+          url.searchParams.delete('room');
+          url.searchParams.delete('relay');
+          url.searchParams.set('localroom', this.roomCode);
+          return url.toString();
+        }
+        url.searchParams.delete('localroom');
         url.searchParams.set('room', this.roomCode);
         if (this.relayUrl && this.relayUrl !== DEFAULT_RELAY_URL) {
           url.searchParams.set('relay', this.relayUrl);
@@ -294,6 +514,9 @@
         }
         return url.toString();
       } catch {
+        if (this.transportMode === TRANSPORT_MODES.LOCAL_TAB) {
+          return `?localroom=${encodeURIComponent(this.roomCode)}`;
+        }
         return `?room=${encodeURIComponent(this.roomCode)}`;
       }
     }
@@ -303,6 +526,9 @@
       if (!attempt) return;
       attempt.active = false;
       this._activeAttempt = null;
+      if (attempt.timer) {
+        clearTimeout(attempt.timer);
+      }
       if (attempt.socket) {
         try {
           attempt.socket.onopen = null;
@@ -321,6 +547,7 @@
     async hostRoom({ displayName, relayUrl, matchConfig } = {}) {
       this.leaveRoom(true);
       const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.RELAY;
       this.role = 'HOST';
       this.displayName = (displayName || 'Host').trim().slice(0, 24) || 'Host';
       this.relayUrl = (relayUrl || DEFAULT_RELAY_URL).trim() || DEFAULT_RELAY_URL;
@@ -357,6 +584,7 @@
       }
       this.leaveRoom(true);
       const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.RELAY;
       this.role = 'GUEST';
       this.roomCode = normalized;
       this.displayName = (displayName || 'Guest').trim().slice(0, 24) || 'Guest';
@@ -372,6 +600,547 @@
           peerId: this.peerId
         });
       });
+    }
+
+    // ---- Direct P2P WebRTC Transport (Zero-Server Manual Signaling) ----
+
+    async hostDirectWebRtc({ displayName, matchConfig } = {}) {
+      this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.WEBRTC;
+      this.role = 'HOST';
+      this.roomCode = generateRoomCode(6);
+      this.displayName = (displayName || 'Host').trim().slice(0, 24) || 'Host';
+      if (matchConfig) {
+        this.matchConfig = { ...this.matchConfig, ...matchConfig };
+        if (this.matchConfig.gameMode) {
+          this.matchConfig.gameMode = normalizeGameMode(this.matchConfig.gameMode);
+        }
+      }
+      this.mySeatIndex = 0;
+      this.hostPeerId = this.peerId;
+      this.humanPeers = [{
+        peerId: this.peerId,
+        displayName: this.displayName,
+        ready: true,
+        isHost: true,
+        connected: true
+      }];
+      await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
+      this.setStatus('LOBBY', `Direct P2P room ${this.roomCode} created`);
+      try {
+        const invite = await this.createDirectOfferInvite();
+        if (opSeq !== this._connectSeq) {
+          throw new Error('Connection cancelled');
+        }
+        return {
+          roomCode: this.roomCode,
+          role: 'HOST',
+          slotKey: invite.slotKey,
+          inviteCode: invite.inviteCode
+        };
+      } catch (err) {
+        this.leaveRoom(true);
+        const msg = err?.message || 'Could not initialize Direct P2P WebRTC room.';
+        this.setStatus('DISCONNECTED', msg);
+        this.callbacks.onError(msg);
+        throw err;
+      }
+    }
+
+    async createDirectOfferInvite() {
+      if (this.role !== 'HOST' || this.transportMode !== TRANSPORT_MODES.WEBRTC || !this.isActive()) {
+        throw new Error('Start hosting a Direct P2P room before generating invite codes.');
+      }
+      if (this.humanPeers.length >= this.maxPlayers) {
+        throw new Error('Room is full (4 players max).');
+      }
+      const opSeq = this._connectSeq;
+      const pc = this.rtcPeerConnectionFactory({ iceServers: this.iceServers });
+      const dc = pc.createDataChannel('cw-game', { ordered: true });
+      const slotKey = randomId('slot').slice(0, 12);
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await waitForIceGatheringComplete(pc, this.iceGatherTimeoutMs);
+        if (opSeq !== this._connectSeq) {
+          try { dc.close(); } catch {}
+          try { pc.close(); } catch {}
+          throw new Error('Connection cancelled');
+        }
+        const sdp = pc.localDescription?.sdp || offer?.sdp;
+        if (!sdp) {
+          throw new Error('WebRTC failed to produce a local session offer.');
+        }
+        const inviteCode = await encodeSignalToken({
+          v: 1,
+          kind: 'offer',
+          room: this.roomCode,
+          peerId: this.peerId,
+          hostName: this.displayName,
+          slot: slotKey,
+          sdp
+        });
+        if (opSeq !== this._connectSeq) {
+          try { dc.close(); } catch {}
+          try { pc.close(); } catch {}
+          throw new Error('Connection cancelled');
+        }
+        this.pendingOffers.set(slotKey, { slotKey, pc, dc, inviteCode, createdAt: Date.now() });
+        this.activeInviteCode = inviteCode;
+        this.emitLobbySnapshot();
+        return { slotKey, inviteCode, roomCode: this.roomCode };
+      } catch (err) {
+        try { dc.close(); } catch {}
+        try { pc.close(); } catch {}
+        throw err;
+      }
+    }
+
+    async acceptDirectReply(rawReplyCode) {
+      if (this.role !== 'HOST' || this.transportMode !== TRANSPORT_MODES.WEBRTC || !this.isActive()) {
+        throw new Error('Only an active Direct P2P host can accept guest reply codes.');
+      }
+      const data = await decodeSignalToken(rawReplyCode);
+      if (data.kind !== 'answer') {
+        throw new Error('Expected a guest reply code, not a host invite code.');
+      }
+      if (data.room && this.roomCode && data.room !== this.roomCode) {
+        throw new Error(`Reply code belongs to room ${data.room}, not ${this.roomCode}.`);
+      }
+      if (data.peerId === this.peerId) {
+        throw new Error('Cannot connect to your own reply code.');
+      }
+      const pending = (data.slot && this.pendingOffers.get(data.slot)) || this.pendingOffers.values().next().value;
+      if (!pending) {
+        throw new Error('No pending guest invite found. Generate a new invite code first.');
+      }
+      const existingPeer = this.humanPeers.find((p) => p.peerId === data.peerId);
+      if (!existingPeer && this.humanPeers.length >= this.maxPlayers) {
+        throw new Error('Room is full (4 players max).');
+      }
+
+      this.pendingOffers.delete(pending.slotKey);
+      if (this.activeInviteCode === pending.inviteCode) {
+        const nextPending = this.pendingOffers.values().next().value;
+        this.activeInviteCode = nextPending ? nextPending.inviteCode : '';
+      }
+
+      const remotePeerId = data.peerId;
+      const prevEntry = this.rtcPeers.get(remotePeerId);
+      if (prevEntry) {
+        this._closeRtcEntry(prevEntry);
+      }
+      const entry = { pc: pending.pc, dc: pending.dc, slotKey: pending.slotKey, closed: false };
+      this.rtcPeers.set(remotePeerId, entry);
+      this._wireHostDataChannel(remotePeerId, entry, this._connectSeq);
+
+      try {
+        await pending.pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
+      } catch (err) {
+        this.rtcPeers.delete(remotePeerId);
+        this._closeRtcEntry(entry);
+        throw new Error(`Could not apply guest reply: ${err?.message || 'WebRTC negotiation failed'}`);
+      }
+
+      this.emitLobbySnapshot();
+      return {
+        ok: true,
+        peerId: remotePeerId,
+        guestName: String(data.guestName || 'Guest').trim().slice(0, 24) || 'Guest'
+      };
+    }
+
+    _wireHostDataChannel(remotePeerId, entry, opSeq) {
+      const { pc, dc } = entry;
+      const isCurrent = () => opSeq === this._connectSeq && this.rtcPeers.get(remotePeerId) === entry;
+      let opened = false;
+      const handleOpen = () => {
+        if (!isCurrent() || opened) return;
+        opened = true;
+        this.handleRawMessage({ type: 'peer_joined', peerId: remotePeerId }, null);
+      };
+      const handleDisconnect = () => {
+        if (!isCurrent() || entry.closed) return;
+        entry.closed = true;
+        this.rtcPeers.delete(remotePeerId);
+        this._closeRtcEntry(entry);
+        this.handleRawMessage({ type: 'peer_left', peerId: remotePeerId }, null);
+      };
+      dc.onopen = handleOpen;
+      dc.onmessage = (ev) => {
+        if (!isCurrent()) return;
+        let parsed;
+        try {
+          parsed = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        } catch {
+          return;
+        }
+        if (!parsed || typeof parsed !== 'object') return;
+        // Enforce peer identity from the authenticated DataChannel rather than trusting payload peerId
+        parsed.peerId = remotePeerId;
+        this.handleRawMessage(parsed, null);
+      };
+      dc.onclose = handleDisconnect;
+      dc.onerror = () => {
+        if (!isCurrent()) return;
+        this.callbacks.onError('Direct P2P connection error with guest.');
+      };
+      pc.onconnectionstatechange = () => {
+        if (!isCurrent()) return;
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          handleDisconnect();
+        }
+      };
+      if (dc.readyState === 'open') {
+        handleOpen();
+      }
+    }
+
+    async joinDirectWebRtc({ inviteCode, displayName } = {}) {
+      const data = await decodeSignalToken(inviteCode);
+      if (data.kind !== 'offer') {
+        throw new Error('Expected a host invite code, not a guest reply code.');
+      }
+      this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.WEBRTC;
+      this.role = 'GUEST';
+      this.roomCode = String(data.room || generateRoomCode(6)).trim().toUpperCase();
+      this.hostPeerId = data.peerId;
+      this.displayName = (displayName || 'Guest').trim().slice(0, 24) || 'Guest';
+      await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
+
+      const pc = this.rtcPeerConnectionFactory({ iceServers: this.iceServers });
+      const guestEntry = { pc, dc: null, hostPeerId: this.hostPeerId, replyCode: '', closed: false, helloSent: false };
+      this.guestRtc = guestEntry;
+
+      const wireGuestDc = (dc) => {
+        if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry) return;
+        guestEntry.dc = dc;
+        const onOpen = async () => {
+          if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry || guestEntry.helloSent) return;
+          guestEntry.helloSent = true;
+          this.setStatus(this.status === 'IN_MATCH' ? 'IN_MATCH' : 'LOBBY', 'Direct P2P channel connected');
+          await this.sendRelay(this.hostPeerId, {
+            kind: 'hello',
+            displayName: this.displayName,
+            pubKeyJwk: this.publicKeyJwk
+          }, false);
+          this.emitLobbySnapshot();
+        };
+        const onClose = () => {
+          if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry || guestEntry.closed) return;
+          guestEntry.closed = true;
+          this.handleRawMessage({ type: 'peer_left', peerId: this.hostPeerId }, null);
+        };
+        dc.onopen = onOpen;
+        dc.onmessage = (ev) => {
+          if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry) return;
+          let parsed;
+          try {
+            parsed = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          } catch {
+            return;
+          }
+          if (!parsed || typeof parsed !== 'object') return;
+          parsed.peerId = this.hostPeerId;
+          this.handleRawMessage(parsed, null);
+        };
+        dc.onclose = onClose;
+        dc.onerror = () => {
+          if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry) return;
+          this.callbacks.onError('Direct P2P connection error with host.');
+        };
+        if (dc.readyState === 'open') {
+          onOpen();
+        }
+      };
+
+      pc.ondatachannel = (ev) => {
+        if (ev && ev.channel) wireGuestDc(ev.channel);
+      };
+      pc.onconnectionstatechange = () => {
+        if (opSeq !== this._connectSeq || this.guestRtc !== guestEntry || guestEntry.closed) return;
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          guestEntry.closed = true;
+          this.handleRawMessage({ type: 'peer_left', peerId: this.hostPeerId }, null);
+        }
+      };
+
+      try {
+        await pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await waitForIceGatheringComplete(pc, this.iceGatherTimeoutMs);
+        if (opSeq !== this._connectSeq) {
+          this._closeRtcEntry(guestEntry);
+          throw new Error('Connection cancelled');
+        }
+        const sdp = pc.localDescription?.sdp || answer?.sdp;
+        if (!sdp) {
+          throw new Error('WebRTC failed to produce a reply answer.');
+        }
+        const replyCode = await encodeSignalToken({
+          v: 1,
+          kind: 'answer',
+          room: this.roomCode,
+          peerId: this.peerId,
+          guestName: this.displayName,
+          slot: data.slot || '',
+          sdp
+        });
+        if (opSeq !== this._connectSeq) {
+          this._closeRtcEntry(guestEntry);
+          throw new Error('Connection cancelled');
+        }
+        guestEntry.replyCode = replyCode;
+        this.activeReplyCode = replyCode;
+        this.setStatus('LOBBY', 'Reply code ready — send it to the host to connect');
+        this.emitLobbySnapshot();
+        return {
+          roomCode: this.roomCode,
+          role: 'GUEST',
+          hostPeerId: this.hostPeerId,
+          hostName: data.hostName || 'Host',
+          replyCode
+        };
+      } catch (err) {
+        this.leaveRoom(true);
+        const msg = err?.message || 'Could not process host invite code.';
+        this.setStatus('DISCONNECTED', msg);
+        this.callbacks.onError(msg);
+        throw err;
+      }
+    }
+
+    _closeRtcEntry(entry) {
+      if (!entry) return;
+      if (entry.dc) {
+        try {
+          entry.dc.onopen = null;
+          entry.dc.onmessage = null;
+          entry.dc.onclose = null;
+          entry.dc.onerror = null;
+          entry.dc.close();
+        } catch {}
+      }
+      if (entry.pc) {
+        try {
+          entry.pc.ondatachannel = null;
+          entry.pc.onconnectionstatechange = null;
+          entry.pc.onicecandidate = null;
+          entry.pc.onicegatheringstatechange = null;
+          entry.pc.close();
+        } catch {}
+      }
+    }
+
+    // ---- Same-Browser Local Tab Transport (BroadcastChannel) ----
+
+    async hostLocalTabRoom({ displayName, matchConfig } = {}) {
+      this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.LOCAL_TAB;
+      this.role = 'HOST';
+      this.roomCode = generateRoomCode(6);
+      this.displayName = (displayName || 'Host').trim().slice(0, 24) || 'Host';
+      if (matchConfig) {
+        this.matchConfig = { ...this.matchConfig, ...matchConfig };
+        if (this.matchConfig.gameMode) {
+          this.matchConfig.gameMode = normalizeGameMode(this.matchConfig.gameMode);
+        }
+      }
+      this.mySeatIndex = 0;
+      this.hostPeerId = this.peerId;
+      this.humanPeers = [{
+        peerId: this.peerId,
+        displayName: this.displayName,
+        ready: true,
+        isHost: true,
+        connected: true
+      }];
+      await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
+      try {
+        this.localChannel = this.broadcastChannelFactory(`cw-local-room-${this.roomCode}`);
+      } catch (err) {
+        this.leaveRoom(true);
+        const msg = err?.message || 'BroadcastChannel is unavailable in this browser.';
+        this.setStatus('DISCONNECTED', msg);
+        this.callbacks.onError(msg);
+        throw err;
+      }
+      this.localChannel.onmessage = (ev) => this.handleLocalChannelMessage(ev?.data, opSeq);
+      this.setStatus('LOBBY', `Local tab room ${this.roomCode} created`);
+      this.emitLobbySnapshot();
+      return {
+        roomCode: this.roomCode,
+        role: 'HOST',
+        inviteUrl: this.buildInviteUrl()
+      };
+    }
+
+    async joinLocalTabRoom({ roomCode, displayName, timeoutMs = 4000 } = {}) {
+      const normalized = String(roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (normalized.length < 4 || normalized.length > 10) {
+        const msg = 'Enter a valid 6-character local room code.';
+        this.callbacks.onError(msg);
+        throw new Error(msg);
+      }
+      this.leaveRoom(true);
+      const opSeq = ++this._connectSeq;
+      this.transportMode = TRANSPORT_MODES.LOCAL_TAB;
+      this.role = 'GUEST';
+      this.roomCode = normalized;
+      this.displayName = (displayName || 'Guest').trim().slice(0, 24) || 'Guest';
+      await this.initCryptoKeys();
+      if (opSeq !== this._connectSeq) {
+        throw new Error('Connection cancelled');
+      }
+
+      this.cancelActiveAttempt('Connection superseded');
+      this.setStatus('CONNECTING', `Looking for local room ${this.roomCode} in another tab…`);
+
+      return new Promise((resolve, reject) => {
+        const attempt = {
+          id: opSeq,
+          active: true,
+          settled: false,
+          socket: null,
+          timer: null,
+          resolve,
+          reject
+        };
+        this._activeAttempt = attempt;
+        attempt.settleReady = (val) => {
+          if (!attempt.active || attempt.settled) return;
+          attempt.settled = true;
+          clearTimeout(attempt.timer);
+          attempt.timer = null;
+          if (this._activeAttempt === attempt) this._activeAttempt = null;
+          resolve(val);
+        };
+        attempt.settleFail = (err) => {
+          if (!attempt.active || attempt.settled) return;
+          attempt.settled = true;
+          clearTimeout(attempt.timer);
+          attempt.timer = null;
+          attempt.active = false;
+          if (this._activeAttempt === attempt) this._activeAttempt = null;
+          reject(err);
+        };
+
+        try {
+          this.localChannel = this.broadcastChannelFactory(`cw-local-room-${this.roomCode}`);
+        } catch (err) {
+          const msg = err?.message || 'BroadcastChannel is unavailable in this browser.';
+          this.callbacks.onError(msg);
+          this.setStatus('DISCONNECTED', msg);
+          attempt.settleFail(err);
+          return;
+        }
+
+        this.localChannel.onmessage = (ev) => this.handleLocalChannelMessage(ev?.data, opSeq, attempt);
+        attempt.timer = setTimeout(() => {
+          if (!attempt.active || attempt.settled) return;
+          const msg = `No local host tab found for room ${this.roomCode}. Open a host room in another tab of this same browser.`;
+          this.callbacks.onError(msg);
+          attempt.settleFail(new Error(msg));
+          this.leaveRoom(true);
+          this.setStatus('DISCONNECTED', msg);
+        }, Math.max(300, timeoutMs));
+        this.localJoinTimer = attempt.timer;
+
+        this.localChannel.postMessage({
+          sys: 'join_req',
+          from: this.peerId,
+          room: this.roomCode
+        });
+      });
+    }
+
+    async handleLocalChannelMessage(msg, opSeq, attempt = this._activeAttempt) {
+      if (opSeq !== this._connectSeq || !msg || typeof msg !== 'object') return;
+      if (msg.room && this.roomCode && msg.room !== this.roomCode) return;
+      const sender = msg.from || msg.peerId;
+      if (!sender || sender === this.peerId) return;
+      if (msg.target && msg.target !== this.peerId) return;
+
+      switch (msg.sys) {
+        case 'join_req': {
+          if (this.role !== 'HOST' || !this.localChannel) return;
+          const exists = this.humanPeers.some((p) => p.peerId === sender);
+          if (!exists && this.humanPeers.length >= this.maxPlayers) {
+            this.localChannel.postMessage({
+              sys: 'join_error',
+              from: this.peerId,
+              target: sender,
+              room: this.roomCode,
+              error: 'Room is full (4 players max).'
+            });
+            return;
+          }
+          this.localChannel.postMessage({
+            sys: 'join_ack',
+            from: this.peerId,
+            target: sender,
+            room: this.roomCode
+          });
+          await this.handleRawMessage({ type: 'peer_joined', peerId: sender }, null);
+          break;
+        }
+        case 'join_ack': {
+          if (this.role !== 'GUEST') return;
+          if (this.localJoinTimer) {
+            clearTimeout(this.localJoinTimer);
+            this.localJoinTimer = null;
+          }
+          this.hostPeerId = sender;
+          this.setStatus('LOBBY', `Joined local tab room ${this.roomCode}`);
+          await this.sendRelay(this.hostPeerId, {
+            kind: 'hello',
+            displayName: this.displayName,
+            pubKeyJwk: this.publicKeyJwk
+          }, false);
+          if (opSeq !== this._connectSeq) return;
+          if (attempt?.settleReady) {
+            attempt.settleReady({ roomCode: this.roomCode, role: 'GUEST' });
+          }
+          break;
+        }
+        case 'join_error': {
+          if (this.role !== 'GUEST') return;
+          const errMsg = msg.error || 'Could not join local room.';
+          this.callbacks.onError(errMsg);
+          if (attempt?.settleFail) attempt.settleFail(new Error(errMsg));
+          this.leaveRoom(true);
+          this.setStatus('DISCONNECTED', errMsg);
+          break;
+        }
+        case 'peer_left': {
+          await this.handleRawMessage({ type: 'peer_left', peerId: sender }, null);
+          break;
+        }
+        case 'relay': {
+          await this.handleRawMessage({
+            type: 'relay',
+            room: this.roomCode,
+            peerId: sender,
+            target: msg.target || '',
+            payload: msg.payload
+          }, null);
+          break;
+        }
+      }
     }
 
     connectSocket(onOpenAction) {
@@ -451,7 +1220,6 @@
     }
 
     async sendRelay(targetPeerId, payloadObj, allowEncryption = true) {
-      if (!this.ws || this.ws.readyState !== 1) return false;
       let body = payloadObj;
       if (allowEncryption && targetPeerId) {
         try {
@@ -461,6 +1229,41 @@
           return false;
         }
       }
+      if (this.transportMode === TRANSPORT_MODES.WEBRTC) {
+        const frame = JSON.stringify({
+          type: 'relay',
+          room: this.roomCode,
+          peerId: this.peerId,
+          target: targetPeerId || '',
+          payload: body
+        });
+        const dc = this.role === 'HOST'
+          ? this.rtcPeers.get(targetPeerId)?.dc
+          : this.guestRtc?.dc;
+        if (!dc || dc.readyState !== 'open') return false;
+        try {
+          dc.send(frame);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      if (this.transportMode === TRANSPORT_MODES.LOCAL_TAB) {
+        if (!this.localChannel) return false;
+        try {
+          this.localChannel.postMessage({
+            sys: 'relay',
+            room: this.roomCode,
+            peerId: this.peerId,
+            target: targetPeerId || '',
+            payload: body
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      if (!this.ws || this.ws.readyState !== 1) return false;
       return this.sendEnvelope({
         type: 'relay',
         room: this.roomCode,
@@ -812,10 +1615,14 @@
         const seats = this.buildProjectedSeats();
         return {
           role: 'HOST',
+          transportMode: this.transportMode,
           status: this.status,
           roomCode: this.roomCode,
           relayUrl: this.relayUrl,
           inviteUrl: this.buildInviteUrl(),
+          activeInviteCode: this.activeInviteCode,
+          pendingOfferCount: this.pendingOffers.size,
+          webrtcConnected: this.rtcPeers.size > 0,
           matchConfig: { ...this.matchConfig },
           aiFillCount: this.aiFillCount,
           seats,
@@ -828,10 +1635,13 @@
       const snap = this.lobbySnapshot || {};
       return {
         role: 'GUEST',
+        transportMode: this.transportMode,
         status: this.status,
         roomCode: this.roomCode,
         relayUrl: this.relayUrl,
         inviteUrl: this.buildInviteUrl(),
+        activeReplyCode: this.activeReplyCode,
+        webrtcConnected: Boolean(this.guestRtc?.dc && this.guestRtc.dc.readyState === 'open'),
         matchConfig: { ...(snap.matchConfig || this.matchConfig) },
         aiFillCount: snap.aiFillCount || 0,
         seats: snap.seats || [],
@@ -885,6 +1695,15 @@
     async kickPeer(peerId) {
       if (this.role !== 'HOST' || peerId === this.peerId) return;
       await this.sendRelay(peerId, { kind: 'kicked' });
+      const rtcEntry = this.rtcPeers.get(peerId);
+      if (rtcEntry) {
+        this.rtcPeers.delete(peerId);
+        if (rtcEntry.dc) {
+          rtcEntry.dc.onmessage = null;
+          rtcEntry.dc.onclose = null;
+        }
+        setTimeout(() => this._closeRtcEntry(rtcEntry), 50);
+      }
       this.humanPeers = this.humanPeers.filter((p) => p.peerId !== peerId);
       this.peerKeys.delete(peerId);
       this.protectedPeers.delete(peerId);
@@ -1028,12 +1847,53 @@
           sock.close();
         } catch {}
       }
+      if (this.pendingOffers && this.pendingOffers.size > 0) {
+        for (const pending of this.pendingOffers.values()) {
+          this._closeRtcEntry(pending);
+        }
+        this.pendingOffers.clear();
+      }
+      if (this.rtcPeers && this.rtcPeers.size > 0) {
+        for (const entry of this.rtcPeers.values()) {
+          this._closeRtcEntry(entry);
+        }
+        this.rtcPeers.clear();
+      }
+      if (this.guestRtc) {
+        this._closeRtcEntry(this.guestRtc);
+        this.guestRtc = null;
+      }
+      if (this.localJoinTimer) {
+        clearTimeout(this.localJoinTimer);
+        this.localJoinTimer = null;
+      }
+      if (this.localChannel) {
+        const ch = this.localChannel;
+        const myId = this.peerId;
+        const code = this.roomCode;
+        this.localChannel = null;
+        try {
+          ch.onmessage = null;
+          ch.postMessage({ sys: 'peer_left', from: myId, room: code });
+        } catch {}
+        try {
+          ch.close();
+        } catch {}
+      }
       const prevCb = this.callbacks;
-      const prevFactory = this.webSocketFactory;
+      const prevWsFactory = this.webSocketFactory;
+      const prevRtcFactory = this.rtcPeerConnectionFactory;
+      const prevBcFactory = this.broadcastChannelFactory;
+      const prevIceServers = this.iceServers;
+      const prevIceTimeout = this.iceGatherTimeoutMs;
       const prevEnc = this.enableEncryption;
       this.resetState();
       this.callbacks = prevCb;
-      this.webSocketFactory = prevFactory;
+      this.webSocketFactory = prevWsFactory;
+      this.rtcPeerConnectionFactory = prevRtcFactory;
+      this.broadcastChannelFactory = prevBcFactory;
+      this.iceServers = prevIceServers;
+      this.iceGatherTimeoutMs = prevIceTimeout;
       this.enableEncryption = prevEnc;
       if (!silent) {
         this.setStatus('DISCONNECTED', 'Left room');
@@ -1042,8 +1902,12 @@
   }
 
   CwMultiplayerManager.DEFAULT_RELAY_URL = DEFAULT_RELAY_URL;
+  CwMultiplayerManager.DEFAULT_ICE_SERVERS = DEFAULT_ICE_SERVERS;
+  CwMultiplayerManager.TRANSPORT_MODES = TRANSPORT_MODES;
   CwMultiplayerManager.MULTIPLAYER_MODES = MULTIPLAYER_MODES;
   CwMultiplayerManager.normalizeGameMode = normalizeGameMode;
+  CwMultiplayerManager.encodeSignalToken = encodeSignalToken;
+  CwMultiplayerManager.decodeSignalToken = decodeSignalToken;
   CwMultiplayerManager.setMultiplayerModes = (modes) => {
     if (Array.isArray(modes) && modes.length > 0) {
       MULTIPLAYER_MODES = modes.map((m) => normalizeGameMode(m));
@@ -1053,6 +1917,15 @@
 
   root.CwMultiplayerManager = CwMultiplayerManager;
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { CwMultiplayerManager, DEFAULT_RELAY_URL, MULTIPLAYER_MODES, normalizeGameMode };
+    module.exports = {
+      CwMultiplayerManager,
+      DEFAULT_RELAY_URL,
+      DEFAULT_ICE_SERVERS,
+      TRANSPORT_MODES,
+      MULTIPLAYER_MODES,
+      normalizeGameMode,
+      encodeSignalToken,
+      decodeSignalToken
+    };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

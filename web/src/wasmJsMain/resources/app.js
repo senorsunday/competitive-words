@@ -3438,6 +3438,54 @@
   }
 
   // ---- Multiplayer UI Wiring ----
+  let selectedMpTransport = 'RELAY';
+
+  function setMpTransportTab(transport) {
+    const next = transport === 'WEBRTC' || transport === 'LOCAL_TAB' ? transport : 'RELAY';
+    selectedMpTransport = next;
+    const tabs = [
+      { id: 'mp-tab-relay', mode: 'RELAY' },
+      { id: 'mp-tab-webrtc', mode: 'WEBRTC' },
+      { id: 'mp-tab-local', mode: 'LOCAL_TAB' }
+    ];
+    for (const t of tabs) {
+      const btn = el(t.id);
+      if (!btn) continue;
+      const active = t.mode === next;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    el('mp-relay-url-field')?.classList.toggle('hidden', next !== 'RELAY');
+    el('mp-join-code-wrap')?.classList.toggle('hidden', next === 'WEBRTC');
+    el('mp-webrtc-join-wrap')?.classList.toggle('hidden', next !== 'WEBRTC');
+
+    const hostDesc = el('mp-host-desc');
+    const hostBtn = el('btn-mp-host');
+    const joinDesc = el('mp-join-desc');
+    const joinBtn = el('btn-mp-join');
+    const privacyNote = el('mp-join-privacy-note');
+
+    if (next === 'WEBRTC') {
+      if (hostDesc) hostDesc.textContent = 'Host directly browser-to-browser with no relay server. Exchange a compact CWW1: invite & reply code with each guest (up to 4 players).';
+      if (hostBtn) hostBtn.textContent = 'Host Direct P2P Room';
+      if (joinDesc) joinDesc.textContent = 'Paste the host’s CWW1: invite code to generate your reply code, then send it back to connect directly.';
+      if (privacyNote) privacyNote.textContent = 'Direct WebRTC DataChannels use DTLS encryption plus automatic Web Crypto E2E encryption. No game data passes through any relay server.';
+    } else if (next === 'LOCAL_TAB') {
+      if (hostDesc) hostDesc.textContent = 'Host a zero-setup room across tabs in this same browser — great for testing multiplayer or playing on two windows.';
+      if (hostBtn) hostBtn.textContent = 'Host Local Tab Room';
+      if (joinDesc) joinDesc.textContent = 'Enter the 6-character code from another tab in this browser (or open the ?localroom= invite link in a new tab).';
+      if (joinBtn) joinBtn.textContent = 'Join Local Tab Room';
+      if (privacyNote) privacyNote.textContent = 'Local Tab rooms run entirely inside your browser via BroadcastChannel with host-authoritative rack privacy.';
+    } else {
+      if (hostDesc) hostDesc.textContent = 'Run the authoritative Wasm game engine in your browser and share a room code or invite link for up to 4 players.';
+      if (hostBtn) hostBtn.textContent = 'Host New Room';
+      if (joinDesc) joinDesc.textContent = 'Enter the 6-character code from the host (or open their invite link directly).';
+      if (joinBtn) joinBtn.textContent = 'Join Room';
+      if (privacyNote) privacyNote.textContent = 'Each player only receives their own rack & items from the host. End-to-end Web Crypto encryption activates automatically over HTTPS.';
+    }
+  }
+
   function initMultiplayer() {
     if (typeof window.CwMultiplayerManager !== 'function') return;
     mp = new window.CwMultiplayerManager({
@@ -3451,13 +3499,22 @@
           if (mpBtn) mpBtn.textContent = '👥 Live Multiplayer Room';
         } else {
           const roleLbl = st.role === 'HOST' ? 'Host' : `Seat ${(st.mySeatIndex || 0) + 1}`;
+          const transportTag = st.transportMode === 'WEBRTC'
+            ? 'Direct P2P'
+            : st.transportMode === 'LOCAL_TAB'
+              ? 'Local Tabs'
+              : 'Live WebSocket Relay';
           pill.textContent = `Room ${st.roomCode || '…'} · ${roleLbl}`;
           pill.classList.remove('hidden');
           sidePanel.classList.remove('hidden');
           el('mp-panel-code').textContent = st.roomCode || '';
           el('mp-panel-meta').textContent = st.encrypted
-            ? `🔒 E2E Encrypted (${st.safetyCode}) · ${roleLbl}`
-            : `Live WebSocket Relay · ${roleLbl}`;
+            ? st.encryptionStatus === 'dtls'
+              ? `🔒 Direct P2P (WebRTC DTLS) · ${roleLbl}`
+              : `🔒 ${transportTag} · E2E (${st.safetyCode}) · ${roleLbl}`
+            : `${transportTag} · ${roleLbl}`;
+          const copyInline = el('btn-mp-copy-inline');
+          if (copyInline) copyInline.classList.toggle('hidden', st.transportMode === 'WEBRTC');
           if (mpBtn) mpBtn.textContent = `👥 Room ${st.roomCode || '…'}`;
         }
         renderMultiplayerModal();
@@ -3563,20 +3620,63 @@
     if (!inRoom) return;
 
     const view = mp.getLobbyView();
+    const isWebRtc = view.transportMode === 'WEBRTC';
+    const isLocalTab = view.transportMode === 'LOCAL_TAB';
+    const isHost = view.role === 'HOST';
+
     el('mp-lobby-code').textContent = view.roomCode || '------';
+    const codeLabel = el('mp-lobby-code-label');
+    if (codeLabel) {
+      codeLabel.textContent = isWebRtc ? 'Direct P2P Room' : isLocalTab ? 'Local Tab Room' : 'Room Code';
+    }
+    el('btn-mp-copy-link')?.classList.toggle('hidden', isWebRtc);
+
+    const transportPrefix = isWebRtc
+      ? 'Direct P2P (WebRTC)'
+      : isLocalTab
+        ? 'Local Tabs (Same Browser)'
+        : 'WebSocket Relay';
+
     el('mp-security-row').textContent = view.encrypted
-      ? `🔒 End-to-End Encrypted (ECDH P-256 + AES-256-GCM) · Safety Code: ${view.safetyCode}`
+      ? view.encryptionStatus === 'dtls'
+        ? `🔒 ${transportPrefix} · DTLS Encrypted DataChannel · Per-seat rack privacy active.`
+        : `🔒 ${transportPrefix} · End-to-End Encrypted (ECDH P-256 + AES-256-GCM) · Safety Code: ${view.safetyCode}`
       : view.encryptionStatus === 'mixed'
         ? '⚠ Partially encrypted room — waiting for all players to finish key exchange.'
         : view.encryptionStatus === 'pending'
-          ? '⏳ Establishing End-to-End Encryption (ECDH P-256 + AES-256-GCM)…'
-          : 'Connected via WebSocket Relay · Per-seat rack privacy active (opponents never receive your rack).';
+          ? `⏳ ${transportPrefix} · Establishing End-to-End Encryption (ECDH P-256 + AES-256-GCM)…`
+          : `Connected via ${transportPrefix} · Per-seat rack privacy active (opponents never receive your rack).`;
 
-    const isHost = view.role === 'HOST';
+    // Direct P2P WebRTC Handshake Controls
+    const rtcPanel = el('mp-webrtc-handshake-panel');
+    if (rtcPanel) {
+      rtcPanel.classList.toggle('hidden', !isWebRtc);
+      el('mp-webrtc-host-panel')?.classList.toggle('hidden', !(isWebRtc && isHost));
+      el('mp-webrtc-guest-panel')?.classList.toggle('hidden', !(isWebRtc && !isHost));
+      if (isWebRtc && isHost) {
+        const inviteBox = el('mp-webrtc-host-invite');
+        if (inviteBox) inviteBox.value = view.activeInviteCode || '';
+        const newInviteBtn = el('btn-mp-webrtc-new-invite');
+        if (newInviteBtn) {
+          const humansCount = view.seats.filter((s) => s.kind === 'HUMAN').length;
+          newInviteBtn.disabled = humansCount >= 4;
+        }
+      } else if (isWebRtc && !isHost) {
+        const replyBox = el('mp-webrtc-guest-reply');
+        if (replyBox) replyBox.value = view.activeReplyCode || '';
+        const statusEl = el('mp-webrtc-guest-status');
+        if (statusEl) {
+          statusEl.textContent = view.webrtcConnected
+            ? '✓ Connected directly to host via WebRTC P2P!'
+            : 'Send this reply code back to the host. You will connect automatically once the host pastes it.';
+        }
+      }
+    }
+
     el('mp-host-controls').classList.toggle('hidden', !isHost);
     el('mp-guest-summary').classList.toggle('hidden', isHost);
     el('btn-mp-start').classList.toggle('hidden', !isHost);
-    el('btn-mp-ready').classList.toggle('hidden', isHost);
+    el('btn-mp-ready').classList.toggle('hidden', isHost || (isWebRtc && !view.webrtcConnected));
 
     if (isHost) {
       el('mp-lobby-mode').value = normalizeModeId(view.matchConfig.gameMode);
@@ -3586,8 +3686,9 @@
     } else {
       const guestModeDesc = catalogMode(view.matchConfig.gameMode);
       const guestModeName = guestModeDesc?.title || normalizeModeId(view.matchConfig.gameMode).replace(/_/g, ' ');
-      el('mp-guest-summary').textContent =
-        `Host selected: ${guestModeName} · ${(view.matchConfig.language || 'en').toUpperCase()}`;
+      el('mp-guest-summary').textContent = isWebRtc && !view.webrtcConnected
+        ? 'Waiting for host to accept your reply code…'
+        : `Host selected: ${guestModeName} · ${(view.matchConfig.language || 'en').toUpperCase()}`;
       el('btn-mp-ready').textContent = view.guestReady ? '✓ Ready (Click to Unready)' : 'Mark Ready';
     }
 
@@ -3972,25 +4073,43 @@
       });
     });
 
-    // Multiplayer buttons
+    // Multiplayer transport tabs & buttons
+    ['mp-tab-relay', 'mp-tab-webrtc', 'mp-tab-local'].forEach((tabId) => {
+      const btn = el(tabId);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        el('mp-error-box')?.classList.add('hidden');
+        setMpTransportTab(btn.dataset.mpTransport || 'RELAY');
+      });
+    });
+    setMpTransportTab(selectedMpTransport);
+
     el('mp-host-mode').addEventListener('change', (ev) => {
       const desc = catalogMode(ev.target.value);
       el('mp-host-preset-field').classList.toggle('hidden', !desc?.usesPresets);
     });
     el('btn-mp-host').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
+      const displayName = el('mp-display-name').value.trim() || 'Host';
+      const matchConfig = {
+        gameMode: normalizeModeId(el('mp-host-mode').value),
+        preset: el('mp-host-preset').value,
+        language: el('mp-host-language').value,
+        aiLevel: lastMatchConfig.aiLevel || 5,
+        aiStyle: lastMatchConfig.aiStyle || 'BALANCED'
+      };
       try {
-        await mp.hostRoom({
-          displayName: el('mp-display-name').value.trim() || 'Host',
-          relayUrl: el('mp-relay-url').value.trim(),
-          matchConfig: {
-            gameMode: normalizeModeId(el('mp-host-mode').value),
-            preset: el('mp-host-preset').value,
-            language: el('mp-host-language').value,
-            aiLevel: lastMatchConfig.aiLevel || 5,
-            aiStyle: lastMatchConfig.aiStyle || 'BALANCED'
-          }
-        });
+        if (selectedMpTransport === 'WEBRTC') {
+          await mp.hostDirectWebRtc({ displayName, matchConfig });
+        } else if (selectedMpTransport === 'LOCAL_TAB') {
+          await mp.hostLocalTabRoom({ displayName, matchConfig });
+        } else {
+          await mp.hostRoom({
+            displayName,
+            relayUrl: el('mp-relay-url').value.trim(),
+            matchConfig
+          });
+        }
       } catch (err) {
         el('mp-error-box').textContent = err.message;
         el('mp-error-box').classList.remove('hidden');
@@ -3998,16 +4117,64 @@
     });
     el('btn-mp-join').addEventListener('click', async () => {
       el('mp-error-box').classList.add('hidden');
+      const roomCode = el('mp-join-code').value.trim().toUpperCase();
+      const displayName = el('mp-display-name').value.trim() || 'Guest';
       try {
-        await mp.joinRoom({
-          roomCode: el('mp-join-code').value.trim().toUpperCase(),
-          displayName: el('mp-display-name').value.trim() || 'Guest',
-          relayUrl: el('mp-relay-url').value.trim()
+        if (selectedMpTransport === 'LOCAL_TAB') {
+          await mp.joinLocalTabRoom({ roomCode, displayName });
+        } else {
+          await mp.joinRoom({
+            roomCode,
+            displayName,
+            relayUrl: el('mp-relay-url').value.trim()
+          });
+        }
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('btn-mp-webrtc-join')?.addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      try {
+        await mp.joinDirectWebRtc({
+          inviteCode: el('mp-webrtc-invite-input')?.value.trim() || '',
+          displayName: el('mp-display-name').value.trim() || 'Guest'
         });
       } catch (err) {
         el('mp-error-box').textContent = err.message;
         el('mp-error-box').classList.remove('hidden');
       }
+    });
+    el('btn-mp-webrtc-copy-invite')?.addEventListener('click', () => {
+      const code = el('mp-webrtc-host-invite')?.value || '';
+      if (code) copyText(code, 'WebRTC invite code');
+    });
+    el('btn-mp-webrtc-new-invite')?.addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      try {
+        await mp.createDirectOfferInvite();
+        showReactionToast('✓ Generated new guest invite code');
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('btn-mp-webrtc-accept-reply')?.addEventListener('click', async () => {
+      el('mp-error-box').classList.add('hidden');
+      const replyInp = el('mp-webrtc-host-reply-input');
+      try {
+        const res = await mp.acceptDirectReply(replyInp?.value || '');
+        if (replyInp) replyInp.value = '';
+        showReactionToast(`✓ Connecting ${res.guestName || 'guest'}…`);
+      } catch (err) {
+        el('mp-error-box').textContent = err.message;
+        el('mp-error-box').classList.remove('hidden');
+      }
+    });
+    el('btn-mp-webrtc-copy-reply')?.addEventListener('click', () => {
+      const code = el('mp-webrtc-guest-reply')?.value || '';
+      if (code) copyText(code, 'WebRTC reply code');
     });
     el('mp-lobby-mode').addEventListener('change', (ev) => mp.updateMatchConfig({ gameMode: normalizeModeId(ev.target.value) }));
     el('mp-lobby-bots').addEventListener('change', (ev) => mp.setAiFillCount(Number(ev.target.value)));
@@ -4026,8 +4193,14 @@
       el('modal-multiplayer').classList.add('hidden');
     });
     el('btn-mp-copy-code').addEventListener('click', () => copyText(mp.roomCode || '', 'room code'));
-    el('btn-mp-copy-link').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
-    el('btn-mp-copy-inline').addEventListener('click', () => copyText(mp.buildInviteUrl(), 'invite link'));
+    el('btn-mp-copy-link').addEventListener('click', () => {
+      const url = mp.buildInviteUrl();
+      if (url) copyText(url, 'invite link');
+    });
+    el('btn-mp-copy-inline').addEventListener('click', () => {
+      const url = mp.buildInviteUrl();
+      if (url) copyText(url, 'invite link');
+    });
     el('mp-chat-form').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const inp = el('mp-chat-input');
@@ -4091,10 +4264,16 @@
   function checkInviteUrlParams() {
     try {
       const params = new URLSearchParams(window.location.search);
+      const localRoom = params.get('localroom');
       const room = params.get('room');
       const relay = params.get('relay');
       if (relay) el('mp-relay-url').value = relay;
-      if (room) {
+      if (localRoom) {
+        setMpTransportTab('LOCAL_TAB');
+        el('mp-join-code').value = localRoom.toUpperCase();
+        el('modal-multiplayer').classList.remove('hidden');
+      } else if (room) {
+        setMpTransportTab('RELAY');
         el('mp-join-code').value = room.toUpperCase();
         el('modal-multiplayer').classList.remove('hidden');
       }
