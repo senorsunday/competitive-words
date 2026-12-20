@@ -20,6 +20,11 @@ internal class WebHostLifecycleCoordinator(
     @Volatile private var runningServeStaticAtRoot: Boolean = false
     // The URLs the running server reported from its actual bind; reused while it stays up.
     @Volatile private var liveUrls: List<String> = emptyList()
+    // Static-only server for the downloaded WASM app while hosting a LAN match. It listens on its own
+    // port, so the app runs on a different origin from the match API and can't read seat tokens.
+    @Volatile private var wasmAppServer: LocalWebHostServer? = null
+    @Volatile private var wasmAppUrls: List<String> = emptyList()
+    @Volatile private var runningTls: javax.net.ssl.SSLContext? = null
 
     val currentVersion: Long get() = stateVersion.get()
 
@@ -49,8 +54,13 @@ internal class WebHostLifecycleCoordinator(
         onHttpsUnavailable: () -> Unit = {},
         /** Optional provider for serving the downloaded WebAssembly web bundle. */
         staticAssetProvider: ((String) -> StaticHttpAsset?)? = null,
-        /** When true, serves [staticAssetProvider] directly at `/` instead of the LAN match client. */
-        serveStaticAtRoot: Boolean = false
+        /**
+         * When true, runs a static-only WASM app server instead of the LAN match server. When false
+         * and [staticAssetProvider] is set, the WASM app is served by a second server on another port.
+         */
+        serveStaticAtRoot: Boolean = false,
+        /** The WASM app server that runs alongside a LAN match is live at these URLs. */
+        onWasmAppLive: (urls: List<String>) -> Unit = {}
     ) {
         LocalWebHostService.onStopRequested = onStopRequested
         // The service can report a failed promotion before onLive has run. Such a report is held and
@@ -79,11 +89,17 @@ internal class WebHostLifecycleCoordinator(
             onLive(urls, true)
             val heldUnavailable = markLiveReported()
             if (!launched || heldUnavailable) onBackgroundHostingUnavailable()
+            if (!serveStaticAtRoot && staticAssetProvider != null) {
+                startWasmAppServer(existing, bridge, staticAssetProvider, onWasmAppLive)
+            } else {
+                stopWasmAppServer()
+            }
             return
         }
         val htmlBytesProvider: () -> ByteArray = {
             application.assets.open("web/index.html").use { it.readBytes() }
         }
+        stopWasmAppServer()
         existing?.close()
         // Browsers send the join PIN, seat tokens and racks, so serve HTTPS. If the certificate can't
         // be loaded or made, host over plain HTTP rather than not at all, and say so.
@@ -94,10 +110,12 @@ internal class WebHostLifecycleCoordinator(
             indexHtmlProvider = htmlBytesProvider,
             bridge = bridge,
             tls = tls?.sslContext,
-            staticAssetProvider = staticAssetProvider,
+            // The match server never serves the downloaded app (see startWasmAppServer).
+            staticAssetProvider = if (serveStaticAtRoot) staticAssetProvider else null,
             serveStaticAtRoot = serveStaticAtRoot
         )
         synchronized(this) {
+            runningTls = tls?.sslContext
             liveUrls = emptyList()
             liveReported = false
             unavailableBeforeLive = false
@@ -105,7 +123,7 @@ internal class WebHostLifecycleCoordinator(
             server = created
         }
         created.start(
-            preferredPort = 8080,
+            preferredPort = if (serveStaticAtRoot) LocalWebHostServer.DEFAULT_WASM_APP_PORT else LocalWebHostServer.DEFAULT_API_PORT,
             bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
             onStarted = { _, urls ->
                 // Ignore a start that finished after Stop, or after a newer start replaced this server.
@@ -123,6 +141,9 @@ internal class WebHostLifecycleCoordinator(
                     val heldUnavailable = markLiveReported()
                     if (!launched || heldUnavailable) onBackgroundHostingUnavailable()
                     bumpStateVersion()
+                    if (!serveStaticAtRoot && staticAssetProvider != null) {
+                        startWasmAppServer(created, bridge, staticAssetProvider, onWasmAppLive)
+                    }
                 } else {
                     created.close()
                 }
@@ -153,12 +174,82 @@ internal class WebHostLifecycleCoordinator(
         unavailableBeforeLive.also { unavailableBeforeLive = false }
     }
 
+    /**
+     * Starts (or re-reports) the static-only WASM app server that runs beside the LAN match server
+     * [owner]. It binds [LocalWebHostServer.DEFAULT_WASM_APP_PORT], whose range never overlaps the
+     * match server's, so the downloaded app and the seat-token API are always different origins.
+     * A failure here leaves match hosting running; the app link just isn't offered.
+     */
+    private fun startWasmAppServer(
+        owner: LocalWebHostServer,
+        bridge: WebHostBridge,
+        staticAssetProvider: (String) -> StaticHttpAsset?,
+        onWasmAppLive: (urls: List<String>) -> Unit
+    ) {
+        val running = wasmAppServer
+        if (running != null && running.isRunning) {
+            val urls = wasmAppUrls.ifEmpty { LocalWebHostServer.buildReachableUrls(running.port, running.scheme) }
+            onWasmAppLive(urls)
+            return
+        }
+        val created = LocalWebHostServer(
+            indexHtmlProvider = { ByteArray(0) },
+            bridge = bridge,
+            tls = runningTls,
+            staticAssetProvider = staticAssetProvider,
+            serveStaticAtRoot = true
+        )
+        var ownerCurrent = false
+        val previous = synchronized(this) {
+            ownerCurrent = server === owner
+            if (ownerCurrent) {
+                wasmAppUrls = emptyList()
+                wasmAppServer.also { wasmAppServer = created }
+            } else null
+        }
+        previous?.close()
+        if (!ownerCurrent) {
+            created.close()
+            return
+        }
+        created.start(
+            preferredPort = LocalWebHostServer.DEFAULT_WASM_APP_PORT,
+            bindAddress = LocalWebHostServer.resolvePreferredLanBindAddress(),
+            onStarted = { _, urls ->
+                val current = synchronized(this) {
+                    (wasmAppServer === created && server === owner).also { live ->
+                        if (live) wasmAppUrls = urls
+                    }
+                }
+                if (current) onWasmAppLive(urls) else stopWasmAppServer(created)
+            },
+            onError = { stopWasmAppServer(created) }
+        )
+    }
+
+    /** Stops the WASM app server; with [only], only if that instance is still the current one. */
+    private fun stopWasmAppServer(only: LocalWebHostServer? = null) {
+        val discarded = synchronized(this) {
+            val current = wasmAppServer
+            if (only != null && current !== only) {
+                only
+            } else {
+                wasmAppServer = null
+                wasmAppUrls = emptyList()
+                current
+            }
+        }
+        discarded?.close()
+    }
+
     fun stop() {
+        stopWasmAppServer()
         val discarded = synchronized(this) {
             LocalWebHostService.onStopRequested = null
             LocalWebHostService.onForegroundUnavailable = null
             LocalWebHostService.stop(application)
             liveUrls = emptyList()
+            runningTls = null
             certificateFingerprint = null
             server.also { server = null }
         }

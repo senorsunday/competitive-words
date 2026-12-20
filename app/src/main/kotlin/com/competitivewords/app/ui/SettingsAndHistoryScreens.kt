@@ -1706,7 +1706,7 @@ fun ProfileAndSettingsScreen(
                                             Text(tr(R.string.wasm_host_start_btn))
                                         }
                                     } else {
-                                        val primaryWasmUrl = uiState.wasmHostUrls.firstOrNull() ?: "https://127.0.0.1:8080"
+                                        val primaryWasmUrl = uiState.wasmHostUrls.firstOrNull() ?: "https://127.0.0.1:${com.competitivewords.app.network.LocalWebHostServer.DEFAULT_WASM_APP_PORT}"
                                         Text(
                                             text = tr(R.string.wasm_host_running_title),
                                             style = MaterialTheme.typography.titleSmall,

@@ -30,15 +30,23 @@ data class SavedGrowingBoardSummary(
 /**
  * Multi-slot persistence for in-progress Growing Board sessions.
  *
- * Each (mode, hardModeDecay) combination saves to its own atomic JSON file under
+ * Each (mode, decay style) combination saves to its own atomic JSON file under
  * `growing_board_slots/<slotKey>.json`, allowing players to leave one Growing Board game paused
  * while starting and playing a different Growing Board mode or difficulty.
+ *
+ * Chase saves live in a separate `growing_board_chase_slots/` folder instead. App versions from
+ * before Chase list and resume every `.json` file in `growing_board_slots/`, and they would read a
+ * Chase save as an Outer-Ring Hard Mode game with a default start zone, so a rolled-back app could
+ * continue it under different rules. Keeping Chase saves out of that folder means an older app
+ * never sees them.
  */
 class GrowingBoardStorage(rootDir: File) {
 
     companion object {
         private const val MAX_SLOT_FILE_BYTES = 4 * 1024 * 1024L
         private val SLOT_KEY_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+        private val CHASE_SLOT_SUFFIX =
+            "_" + GrowingBoardEngine.storageSlotKey(GrowingBoardMode.SOLO, GrowingBoardEngine.DecayStyle.CHASE).substringAfterLast('_')
 
         internal fun encodeSessionJson(
             s: GrowingBoardSession,
@@ -533,10 +541,46 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     private val slotsDir = File(rootDir, "growing_board_slots").apply { mkdirs() }
+    private val chaseSlotsDir = File(rootDir, "growing_board_chase_slots").apply { mkdirs() }
+
+    init {
+        moveChaseSlotsOutOfLegacyFolder()
+    }
+
+    private fun isChaseSlotKey(slotKey: String): Boolean = slotKey.endsWith(CHASE_SLOT_SUFFIX)
+
+    private fun dirForSlot(slotKey: String): File = if (isChaseSlotKey(slotKey)) chaseSlotsDir else slotsDir
+
+    /**
+     * Moves Chase saves written by earlier builds into [chaseSlotsDir], where older app versions
+     * can't find them. A save already in [chaseSlotsDir] is the newer one and is kept.
+     */
+    private fun moveChaseSlotsOutOfLegacyFolder() {
+        val stray = slotsDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".json") && isChaseSlotKey(f.name.removeSuffix(".json"))
+        } ?: return
+        for (file in stray) {
+            val target = File(chaseSlotsDir, file.name)
+            try {
+                if (target.exists()) {
+                    file.delete()
+                } else {
+                    java.nio.file.Files.move(
+                        file.toPath(),
+                        target.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                    restrictToOwner(target)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("GrowingBoardStorage", "Could not move Chase save ${file.name}", e)
+            }
+        }
+    }
 
     private fun safeSlotFile(slotKey: String, suffix: String = ".json"): File? {
         if (!SLOT_KEY_REGEX.matches(slotKey)) return null
-        val canonicalRoot = slotsDir.canonicalFile
+        val canonicalRoot = dirForSlot(slotKey).canonicalFile
         val candidate = File(canonicalRoot, "$slotKey$suffix").canonicalFile
         return if (candidate.path.startsWith(canonicalRoot.path + File.separator)) candidate else null
     }
@@ -600,7 +644,8 @@ class GrowingBoardStorage(rootDir: File) {
     /** Deletes every slot; true only when none remain. */
     fun clearAllSlots(): Boolean {
         slotsDir.listFiles()?.forEach { it.delete() }
-        return slotsDir.listFiles().isNullOrEmpty()
+        chaseSlotsDir.listFiles()?.forEach { it.delete() }
+        return slotsDir.listFiles().isNullOrEmpty() && chaseSlotsDir.listFiles().isNullOrEmpty()
     }
 
     fun loadSession(slotKey: String): GrowingBoardSession? {
@@ -612,9 +657,11 @@ class GrowingBoardStorage(rootDir: File) {
     }
 
     fun listSavedSummaries(): List<SavedGrowingBoardSummary> {
-        val files = slotsDir.listFiles { f ->
+        val accept = java.io.FileFilter { f ->
             f.isFile && f.name.endsWith(".json") && f.length() <= MAX_SLOT_FILE_BYTES
-        } ?: return emptyList()
+        }
+        val files: List<File> = slotsDir.listFiles(accept).orEmpty().toList() + chaseSlotsDir.listFiles(accept).orEmpty().toList()
+        if (files.isEmpty()) return emptyList()
         return files.mapNotNull { file ->
             runCatching {
                 val o = JSONObject(file.readText())

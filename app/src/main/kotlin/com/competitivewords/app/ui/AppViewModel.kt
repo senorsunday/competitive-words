@@ -148,6 +148,8 @@ data class AppUiState(
     val discoveredLocalLobbies: List<Pair<String, String>> = emptyList(),
     val webHostRunning: Boolean = false,
     val webHostUrls: List<String> = emptyList(),
+    /** Where the downloaded WASM app is served beside a LAN match (its own port, so its own origin). */
+    val webHostWasmAppUrls: List<String> = emptyList(),
     /** SHA-256 fingerprint of the web host's HTTPS certificate; null when not serving HTTPS. */
     val webHostCertFingerprint: String? = null,
     val webHostRequirePin: Boolean = false,
@@ -1326,6 +1328,7 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     webHostRunning = true,
                     webHostUrls = urls,
+                    webHostWasmAppUrls = if (staticProvider != null) _uiState.value.webHostWasmAppUrls else emptyList(),
                     webHostCertFingerprint = webHostCoordinator.certificateFingerprint,
                     wasmStandaloneHostRunning = false,
                     wasmHostUrls = emptyList(),
@@ -1341,6 +1344,7 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     webHostRunning = false,
                     webHostUrls = emptyList(),
+                    webHostWasmAppUrls = emptyList(),
                     webHostCertFingerprint = null,
                     statusMessage = res().getString(R.string.status_web_error, err)
                 )
@@ -1352,7 +1356,10 @@ class AppViewModel(
                 postStatus(res().getString(R.string.status_web_https_unavailable))
             },
             staticAssetProvider = staticProvider,
-            serveStaticAtRoot = false
+            serveStaticAtRoot = false,
+            onWasmAppLive = { urls ->
+                _uiState.update { it.copy(webHostWasmAppUrls = urls) }
+            }
         )
     }
 
@@ -1364,6 +1371,7 @@ class AppViewModel(
         _uiState.value = _uiState.value.copy(
             webHostRunning = false,
             webHostUrls = emptyList(),
+            webHostWasmAppUrls = emptyList(),
             webHostCertFingerprint = null,
             wasmStandaloneHostRunning = false,
             wasmHostUrls = emptyList(),
@@ -1473,6 +1481,7 @@ class AppViewModel(
                 _uiState.value = _uiState.value.copy(
                     webHostRunning = false,
                     webHostUrls = emptyList(),
+                    webHostWasmAppUrls = emptyList(),
                     webHostCertFingerprint = null,
                     wasmStandaloneHostRunning = true,
                     wasmHostUrls = urls,
@@ -1511,6 +1520,7 @@ class AppViewModel(
             wasmHostCertFingerprint = null,
             webHostRunning = false,
             webHostUrls = emptyList(),
+            webHostWasmAppUrls = emptyList(),
             webHostCertFingerprint = null,
             statusMessage = res().getString(R.string.status_web_stopped)
         )

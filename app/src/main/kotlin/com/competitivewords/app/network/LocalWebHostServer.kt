@@ -117,9 +117,11 @@ class LocalWebHostServer(
      */
     private val staticAssetProvider: ((String) -> StaticHttpAsset?)? = null,
     /**
-     * When true (standalone WASM host mode), serves [staticAssetProvider] directly at `/`.
-     * When false (match host mode), serves the LAN match client at `/` and optionally exposes
-     * the full WASM build at `/wasm/` when [staticAssetProvider] is provided.
+     * When true (WASM app mode), serves [staticAssetProvider] at `/` and nothing else: every
+     * `/api/` route answers 404, so the downloaded app never runs on an origin that holds seat tokens.
+     * When false (match host mode), serves the LAN match client and its `/api/` routes only; the
+     * downloaded WASM build is never served here; run a separate WASM app server on another port
+     * ([DEFAULT_WASM_APP_PORT]) so the two stay on different origins.
      */
     private val serveStaticAtRoot: Boolean = false
 ) {
@@ -557,6 +559,10 @@ class LocalWebHostServer(
         if (req.method == "OPTIONS") {
             return HttpResponse(204, "text/plain; charset=utf-8", ByteArray(0))
         }
+        if (serveStaticAtRoot && (req.path == "/api" || req.path.startsWith("/api/"))) {
+            // The WASM app server is static-only: the native match API lives on its own origin.
+            return jsonResponse(404, JSONObject().put("ok", false).put("error", "Not found"))
+        }
         val requiredPin = bridge.requiredJoinPin()?.trim()?.takeIf { it.isNotEmpty() }
         return when {
             req.method == "GET" && (req.path == "/" || req.path == "/index.html") -> {
@@ -571,11 +577,10 @@ class LocalWebHostServer(
                     HttpResponse(200, "text/html; charset=utf-8", indexHtmlProvider())
                 }
             }
-            req.method == "GET" && req.path == "/wasm" && staticAssetProvider != null -> {
-                val target = if (serveStaticAtRoot) "/" else "/wasm/"
-                HttpResponse(302, "text/plain; charset=utf-8", ByteArray(0), locationHeader = target)
+            req.method == "GET" && req.path == "/wasm" && serveStaticAtRoot && staticAssetProvider != null -> {
+                HttpResponse(302, "text/plain; charset=utf-8", ByteArray(0), locationHeader = "/")
             }
-            req.method == "GET" && req.path.startsWith("/wasm/") && staticAssetProvider != null -> {
+            req.method == "GET" && req.path.startsWith("/wasm/") && serveStaticAtRoot && staticAssetProvider != null -> {
                 val rel = req.path.removePrefix("/wasm/").ifEmpty { "index.html" }
                 val asset = staticAssetProvider.invoke(rel)
                 if (asset != null) {
@@ -1211,6 +1216,13 @@ class LocalWebHostServer(
     }
 
     companion object {
+        /** Preferred port of the LAN match server (LAN client + `/api/`). */
+        const val DEFAULT_API_PORT = 8080
+        /**
+         * Preferred port of the static-only WASM app server. Its fallback range (+10) never overlaps
+         * [DEFAULT_API_PORT]'s, so the downloaded app and the match API never share an origin.
+         */
+        const val DEFAULT_WASM_APP_PORT = 8180
         private const val MAX_HEADER_BYTES = 32 * 1024
         private const val MAX_HEADER_COUNT = 64
         private const val MAX_LINE_BYTES = 8 * 1024

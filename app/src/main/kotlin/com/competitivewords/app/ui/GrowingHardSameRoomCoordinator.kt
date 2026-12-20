@@ -568,7 +568,8 @@ internal class GrowingHardSameRoomCoordinator(
                         peerId = localPeerIdProvider(),
                         displayName = displayNameProvider().ifBlank { "Player" },
                         lexiconChecksums = emptyMap(),
-                        gameKind = SameRoomGame.GROWING_HARD
+                        gameKind = SameRoomGame.GROWING_HARD,
+                        capabilities = setOf(SameRoomGame.CAP_CHASE)
                     )
                 )
                 if (isHost) {
@@ -604,6 +605,15 @@ internal class GrowingHardSameRoomCoordinator(
                         // Only guests of this game join (FFA and Growing Hard share discovery). A
                         // transport's own unlabeled hello is followed by the coordinator's labeled one.
                         if (message.gameKind != SameRoomGame.GROWING_HARD) return@setMessageListener
+                        // Builds from before Chase don't announce CAP_CHASE and would play a Chase room
+                        // under Outer-Ring rules. Don't seat them; the lobby they receive has a game
+                        // kind they don't know, so they leave it.
+                        if (resolvedDecayStyle() == GrowingBoardEngine.DecayStyle.CHASE &&
+                            SameRoomGame.CAP_CHASE !in message.capabilities
+                        ) {
+                            broadcastLobbySync()
+                            return@setMessageListener
+                        }
                         val cleanName = Ruleset.sanitizeName(message.displayName).take(24).ifBlank { "Player" }
                         val activeMatch = currentSessionProvider()
                         if (activeMatch != null) {
@@ -631,7 +641,7 @@ internal class GrowingHardSameRoomCoordinator(
                     if (!isHost) {
                         val boundHost = state.hostPeerId
                         if (boundHost.isNotBlank() && senderId != boundHost) return@setMessageListener
-                        if (message.gameKind != SameRoomGame.GROWING_HARD) {
+                        if (!SameRoomGame.isGrowingHard(message.gameKind)) {
                             // A lobby for the other game: leave before joining its roster.
                             stopAll(preserveTransport = true)
                             updateState { it.copy(errorMessage = "That room is hosting Free-for-All.") }
@@ -690,6 +700,11 @@ internal class GrowingHardSameRoomCoordinator(
         }
     }
 
+    /** Chase lobbies use their own game kind, which builds from before Chase refuse (see [SameRoomGame]). */
+    private fun lobbyGameKind(): String =
+        if (resolvedDecayStyle() == GrowingBoardEngine.DecayStyle.CHASE) SameRoomGame.GROWING_HARD_CHASE
+        else SameRoomGame.GROWING_HARD
+
     private fun broadcastLobbySync() {
         val current = state
         val transport = activePeerTransport ?: return
@@ -704,7 +719,7 @@ internal class GrowingHardSameRoomCoordinator(
                 maxPlayers = current.maxPlayers,
                 players = current.players.map { it.playerId to it.displayName },
                 started = currentSessionProvider() != null,
-                gameKind = SameRoomGame.GROWING_HARD
+                gameKind = lobbyGameKind()
             )
         )
     }
